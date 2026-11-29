@@ -74,7 +74,10 @@ else
     STRIP_CMD    = (command -v sstrip >/dev/null 2>&1 && sstrip $@) || strip --strip-all $@
 endif
 
-# Optional extra flags (used by the PGO build: PGO_FLAGS=-fprofile-generate / -fprofile-use ...)
+# Optional extra flags.  Profile-guided builds of the extractor are produced by
+# ./pgo-build.sh, which drives the two stages itself (-fprofile-generate=DIR on an
+# instrumented build, then -fprofile-use=DIR on a clean rebuild); a plain `make`
+# never adds profile flags.  See the script header for the training set.
 MODE_CFLAGS  += $(PGO_FLAGS)
 MODE_LDFLAGS += $(PGO_FLAGS)
 
