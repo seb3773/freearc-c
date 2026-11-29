@@ -412,6 +412,39 @@ int tor_compress (PackMethod m, CALLBACK_FUNC *callback, void *auxdata)
 }
 
 
+// Copies an LZ77 match of len bytes from dst-dist to dst, dst > src.
+// Only used by the fast path: the source is entirely decoded and there are
+// more than len free bytes before write_end, so a few bytes of over-write
+// are harmless (the caller's buffer has PAD_FOR_TABLES*2 slack).
+// Matches touching each other are the normal case (dist < len); copying in
+// steps no longer than dist keeps the byte-by-byte semantics exactly.
+static inline void tor_copy_match (BYTE *dst, const BYTE *src, UINT len, UINT dist)
+{
+    if (dist >= len) {
+        memcpy (dst, src, len);
+        return;
+    }
+    if (dist >= 32) {
+        do { memcpy (dst, src, 32); dst += 32; src += 32; len -= 32; } while (len >= 32);
+    } else if (dist >= 16) {
+        do { memcpy (dst, src, 16); dst += 16; src += 16; len -= 16; } while (len >= 16);
+    } else if (dist >= 8) {
+        do { memcpy (dst, src, 8);  dst += 8;  src += 8;  len -= 8;  } while (len >= 8);
+    } else {
+        // dist 1..7: the repeat period is shorter than a machine word, so build
+        // the pattern with byte stores (identical to the original loop; every
+        // read src[i] aliases an already written dst[i-dist]).
+        while (len >= 8) {
+            dst[0]=src[0]; dst[1]=src[1]; dst[2]=src[2]; dst[3]=src[3];
+            dst[4]=src[4]; dst[5]=src[5]; dst[6]=src[6]; dst[7]=src[7];
+            dst += 8; src += 8; len -= 8;
+        }
+    }
+    if (len >= 8 && dist >= 8) { memcpy (dst, src, 8); dst += 8; src += 8; len -= 8; }
+    if (len >= 4 && dist >= 4) { memcpy (dst, src, 4); dst += 4; src += 4; len -= 4; }
+    while (len--)  *dst++ = *src++;
+}
+
 template <class Decoder>
 int tor_decompress0 (CALLBACK_FUNC *callback, void *auxdata, int _bufsize, int minlen)
 {
@@ -447,9 +480,8 @@ int tor_decompress0 (CALLBACK_FUNC *callback, void *auxdata, int _bufsize, int m
 
             // Check for simple match (i.e. match not requiring any special handling, >99% of matches fail to this category)
             if (output-outbuf>=dist && write_end-output>len) {
-                BYTE *p = output-dist;
-                do   *output++ = *p++;
-                while (--len);
+                tor_copy_match (output, output-dist, len, dist);
+                output += len;
 
             // Check that it's a proper match
             } else if (len<IMPOSSIBLE_LEN) {

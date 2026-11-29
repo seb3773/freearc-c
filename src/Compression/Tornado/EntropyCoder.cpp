@@ -278,8 +278,13 @@ struct HuffmanTree
     int    maxbits_so_far;            //   Maximum maxbits encountered so far
     uint8  bits[MAXHUF];              //   Number of bits for each symbol
     uint32 code[MAXHUF];              //   Code (bit sequence) for each symbol
-    int    fast_index[1<<FAST_BITS];  //   Direct decoding table for short codes (<=FAST_BITS)
-    uint16 *index;                    //   Direct decoding table for long codes
+    short  fast_index[1<<FAST_BITS];  //   Direct decoding table for short codes (<=FAST_BITS);
+                                      //   for a longer code it holds -(prefix_block+2)
+    uint16 *index;                    //   Per-prefix second-level tables for long codes
+                                      //   (index[block<<shift | bits FAST_BITS..])
+    int    index_maxbits;             //   Size of the blocks currently allocated in index[]
+    int    long_blocks;               //   Number of first-level prefixes owned by long codes
+    uint8  seen[1<<(FAST_BITS-3)];    //   Build-time marker for those prefixes
 
     HuffmanTree (CodecDirection _type, int _n);
     ~HuffmanTree()                                {free(index);}
@@ -289,12 +294,14 @@ struct HuffmanTree
     // Decode value by code (todo: and return its bitsize)
     int Decode (UINT code)
     {
-        // We first try to decode value using first FAST_BITS input bits
-        // via small fast_index[] table. If this cannot produce single decoded
-        // value (flagged by x<0) then we decode using maxbits input bits
-        // via index[] table which guarantees single-meaning decoding
+        // Codes of at most FAST_BITS bits resolve with one lookup in fast_index[].
+        // Longer codes are rare; they resolve through the small second-level table
+        // belonging to their FAST_BITS-bit prefix.  Bytes of the code below bit
+        // FAST_BITS do not matter here because every code sharing those bits is
+        // already disambiguated by the first table (exactly as before).
         int x = fast_index[mask(code,FAST_BITS)];
-        return x>=0? x : index[code];
+        if (x >= 0)  return x;
+        return index[((-x-2) << (maxbits-FAST_BITS)) | (code>>FAST_BITS)];
     }
 };
 
@@ -305,6 +312,8 @@ HuffmanTree::HuffmanTree (CodecDirection _type, int _n)
     type  = _type;
     n     = _n;
     index = NULL;
+    index_maxbits = 0;
+    long_blocks = 0;
     maxbits_so_far = 0;
     iterate_var(s,n) counter[s]=1;   // STATIC: counter[s]=0
     build_tree(0);                   // STATIC: remove this line
@@ -407,24 +416,42 @@ void HuffmanTree::build_tree (int rescale_mode)
     } else {
         // Use symbol with smallest frequency to determine maximum number of bits in any code
         maxbits = buf[0].bits;
-        // 'index' table should contain at least 1<<maxbits elements
-        if (maxbits > maxbits_so_far) {
-            maxbits_so_far = maxbits;
-            index = (uint16*) realloc (index, (1<<maxbits)*sizeof(*index));
+        // Decode tables.  Short codes fill their range of the 2048-entry first-level
+        // table.  Long codes get a small second-level table per FAST_BITS-bit prefix,
+        // sized for the current maxbits: that is n_blocks<<(maxbits-FAST_BITS) entries
+        // instead of the old flat 1<<maxbits, which is rebuilt every HUFBLOCKSIZE
+        // symbols and used to be the most expensive part of this function.
+        if (maxbits > FAST_BITS) {
+            if (maxbits > index_maxbits) {
+                index_maxbits = maxbits;
+                index = (uint16*) realloc (index, ((1<<FAST_BITS)<<(maxbits-FAST_BITS))*sizeof(*index));
+            }
+            // Assign one block per distinct prefix of a long code; -1 means "still free",
+            // any other value is -(block+2) and can only be produced below.
+            // 'seen' is only 256 bytes per rebuild, versus clearing the whole 4 KB
+            // first-level table: every one of its slots is rewritten below anyway
+            // (short codes fill their range, long codes write their block id).
+            long_blocks = 0;
+            memset (seen, 0, sizeof(seen));
+            iterate_var(i,b) if (buf[i].bits > FAST_BITS) {
+                UINT pfx = mask(buf[i].code,FAST_BITS);
+                if (!(seen[pfx>>3] & (1<<(pfx&7)))) {
+                    seen[pfx>>3] |= 1<<(pfx&7);
+                    fast_index[pfx] = -(short)(++long_blocks+1);
+                }
+            }
         }
         iterate_var(i,b) {
             UINT s     = buf[i].left;
             UINT sbits = buf[i].bits;
             UINT scode = buf[i].code;
             bits[s] = sbits;
-            // For decoder we fill index[] table used to decode symbols using first 'maxbits' of input
-            // (it is always possible because maxbits is a maximum number of bits in any code)
-            // We also fill fast_index[] table used to decode short codes
             if (sbits<=FAST_BITS) {
                 iterate_var(j, 1<<(FAST_BITS-sbits))   fast_index [scode + (j<<sbits)] = s;
             } else {
-                fast_index[mask(scode,FAST_BITS)] = -1;
-                iterate_var(j, 1<<(maxbits-sbits))     index [scode + (j<<sbits)] = s;
+                int blk = -fast_index[mask(scode,FAST_BITS)]-2;
+                iterate_var(j, 1<<(maxbits-sbits))
+                    index [(blk << (maxbits-FAST_BITS)) + (scode>>FAST_BITS) + (j<<(sbits-FAST_BITS))] = s;
             }
         }
     }
