@@ -39,6 +39,42 @@
 #include <stdio.h>
 #include "libGRZip.h"
 
+/* Work tables of the inverse BWT are read in a random order, one access per state.
+   With 8 MB blocks the LF table is 32 MB, far beyond the last-level cache, so every
+   step is a cache miss, and a good part of the remaining cost is a TLB miss on 4 KB
+   pages. Mapping the tables with MADV_HUGEPAGE turns those 8192 page walks into 16
+   huge-page lookups. */
+#if defined(__linux__)
+#include <sys/mman.h>
+#define BWT_HAVE_MMAP 1
+#endif
+
+static void * BWT_AllocWork(size_t Bytes)
+{
+#ifdef BWT_HAVE_MMAP
+  size_t Page=(size_t)4096, MapSize=(Bytes+Page-1) & ~(Page-1);
+  void * p=mmap(NULL,MapSize,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+  if (p==MAP_FAILED) return (NULL);
+#ifdef MADV_HUGEPAGE
+  madvise(p,MapSize,MADV_HUGEPAGE);
+#endif
+  return (p);
+#else
+  return (BigAlloc((UINT)Bytes));
+#endif
+}
+
+static void BWT_FreeWork(void * p,size_t Bytes)
+{
+  if (p==NULL) return;
+#ifdef BWT_HAVE_MMAP
+  size_t Page=(size_t)4096, MapSize=(Bytes+Page-1) & ~(Page-1);
+  munmap(p,MapSize);
+#else
+  BigFree(p);
+#endif
+}
+
 #define BWT_MaxByte                 256
 #define BWT_MaxWord                 65536
 #define BWT_MinQSort                20
@@ -400,13 +436,90 @@ sint32 GRZip_StrongBWT_Encode(uint8 * Input,sint32 Size,uint8 * Output)
 
 #endif  // !defined (FREEARC_DECOMPRESS_ONLY)
 
+/* Smallest block decoded with the unrolled table. Below ~256 KB the one-step LF
+   table still fits in the last-level cache, where cutting the number of dependent
+   loads buys nothing and the extra table only costs memory. */
+#define BWT_TwoStep_MinSize         (256*1024)
+
+/* Classical inverse BWT: one dependent random load per output byte. */
+static void BWT_UnLF1(uint8 * Input,sint32 Size,const uint32 * T,const uint32 * Count,sint32 FBP)
+{
+  sint32 i;
+  for (i=Size-1;i>=0;i--)
+  {
+    uint32 u=T[FBP];
+    uint8  c=(uint8)(u & 0xFF);
+    FBP=(u>>8)+Count[c];
+    Input[i]=c;
+  }
+}
+
+/* Unrolled inverse BWT.
+
+   The one-step loop above is a pure dependency chain: the address of the next load
+   is only known after the previous load returned, so its cost is one full memory
+   latency per output byte, and no amount of SIMD can help (there is nothing to
+   vectorize along the chain).
+
+   Precomputing a table of four LF steps costs one extra pass over T, but that pass
+   is latency-tolerant: its iterations are mutually independent, so the out-of-order
+   engine keeps a dozen loads in flight. The decode loop then emits four output bytes
+   and advances four LF steps per single dependent load:
+
+       E[x] = (p4 << 32) | (c4 << 24) | (c3 << 16) | (c2 << 8) | c1
+       c1..c4 = the next four bytes of the reversed BWT output
+       p4     = LF(LF(LF(LF(x))))
+
+   The entry count differs between the two BWT layouts (Size for the fast sorter,
+   Size+1 for the strong one), hence the Entries parameter. The produced bytes are
+   identical to BWT_UnLF1: same LF sequence, same output order. */
+static sint32 BWT_UnLF4(uint8 * Input,sint32 Size,const uint32 * T,const uint32 * Count,sint32 FBP,sint32 Entries)
+{
+  sint32 i;
+  size_t ESize=(size_t)Entries*sizeof(uint64_t);
+  uint64_t * E=(uint64_t *)BWT_AllocWork(ESize);
+  if (E==NULL) return (GRZ_NOT_ENOUGH_MEMORY);
+
+  for (i=0;i<Entries;i++)
+  {
+    uint32 u=T[i];      uint32 p1=(u>>8)+Count[u & 0xFF];
+    uint32 v=T[p1];     uint32 p2=(v>>8)+Count[v & 0xFF];
+    uint32 w=T[p2];     uint32 p3=(w>>8)+Count[w & 0xFF];
+    uint32 z=T[p3];     uint32 p4=(z>>8)+Count[z & 0xFF];
+    E[i]=((uint64_t)p4           << 32) | ((uint64_t)(z & 0xFF) << 24) |
+         ((uint64_t)(w & 0xFF)   << 16) | ((uint64_t)(v & 0xFF) <<  8) |
+         ((uint64_t)(u & 0xFF));
+  }
+
+  uint32 p=(uint32)FBP;
+  for (i=Size;i>=4;i-=4)
+  {
+    uint64_t e=E[p];
+    Input[i-1]=(uint8)( e      & 0xFF);
+    Input[i-2]=(uint8)((e>> 8) & 0xFF);
+    Input[i-3]=(uint8)((e>>16) & 0xFF);
+    Input[i-4]=(uint8)((e>>24) & 0xFF);
+    p=(uint32)(e>>32);
+  }
+  if (i)
+  {
+    uint64_t e=E[p];
+    sint32 j;
+    for (j=0;j<i;j++) Input[i-1-j]=(uint8)(e>>(8*j));
+  }
+
+  BWT_FreeWork(E,ESize);
+  return GRZ_NO_ERROR;
+}
+
 sint32 GRZip_StrongBWT_Decode(uint8 * Input,sint32 Size,sint32 FBP)
 {
   uint32 Count[BWT_MaxByte];
   sint32 i;
   uint32 Sum;
 
-  uint32 * T=(uint32 *)BigAlloc((Size+1)*sizeof(uint32));
+  size_t TSize=((size_t)Size+1)*sizeof(uint32);
+  uint32 * T=(uint32 *)BWT_AllocWork(TSize);
   if (T==NULL) return (GRZ_NOT_ENOUGH_MEMORY);
 
   memset(Count,0,BWT_MaxByte*sizeof(uint32));
@@ -425,16 +538,14 @@ sint32 GRZip_StrongBWT_Decode(uint8 * Input,sint32 Size,sint32 FBP)
 
   for (Sum=1,i=0;i<BWT_MaxByte;i++){Sum+=Count[i];Count[i]=Sum-Count[i];}
 
-  for (FBP=0,i=Size-1;i>=0;i--)
-  {
-    uint32 u=T[FBP];
-    uint8  c=u&0xFF;
-    FBP=(u>>8)+Count[c];
-    Input[i]=c;
-  }
+  sint32 Result=GRZ_NO_ERROR;
+  if (Size>=BWT_TwoStep_MinSize)
+    Result=BWT_UnLF4(Input,Size,T,Count,0,Size+1);
+  else
+    BWT_UnLF1(Input,Size,T,Count,0);
 
-  BigFree(T);
-  return GRZ_NO_ERROR;
+  BWT_FreeWork(T,TSize);
+  return (Result);
 }
 
 #ifndef FREEARC_DECOMPRESS_ONLY
@@ -955,7 +1066,8 @@ sint32 GRZip_FastBWT_Decode(uint8 * Input,sint32 Size,sint32 FBP)
   sint32 i;
   uint32 Sum;
 
-  uint32 * T=(uint32 *)BigAlloc(Size*sizeof(uint32));
+  size_t TSize=(size_t)Size*sizeof(uint32);
+  uint32 * T=(uint32 *)BWT_AllocWork(TSize);
   if (T==NULL) return (GRZ_NOT_ENOUGH_MEMORY);
 
   memset(Count,0,BWT_MaxByte*sizeof(uint32));
@@ -968,16 +1080,14 @@ sint32 GRZip_FastBWT_Decode(uint8 * Input,sint32 Size,sint32 FBP)
 
   for (Sum=0,i=0;i<BWT_MaxByte;i++){Sum+=Count[i];Count[i]=Sum-Count[i];}
 
-  for (i=Size-1;i>=0;i--)
-  {
-    uint32 u=T[FBP];
-    uint8  c=u&0xFF;
-    FBP=(u>>8)+Count[c];
-    Input[i]=c;
-  }
+  sint32 Result=GRZ_NO_ERROR;
+  if (Size>=BWT_TwoStep_MinSize)
+    Result=BWT_UnLF4(Input,Size,T,Count,FBP,Size);
+  else
+    BWT_UnLF1(Input,Size,T,Count,FBP);
 
-  BigFree(T);
-  return GRZ_NO_ERROR;
+  BWT_FreeWork(T,TSize);
+  return (Result);
 }
 
 #ifndef FREEARC_DECOMPRESS_ONLY
