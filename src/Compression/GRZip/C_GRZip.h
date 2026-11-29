@@ -1,6 +1,15 @@
 #include "../Compression.h"
 #include "libGRZip.h"
 
+// Decompression memory of one thread: 3 block-sized buffers (compressed input,
+// decompressed output, LZP scratch) + the inverse-BWT work tables, i.e. the LF table
+// (4 bytes/byte) and the unrolled table (8 bytes/byte) which live at the same time
+// while the second one is built = 15 bytes per block byte, plus room for
+// LZP_MaxMatchLen in each buffer. If the unrolled table cannot be allocated the
+// decoder falls back to the one-step loop (4 bytes/byte) and needs less.
+#define GRZ_DEC_Scale  15
+#define GRZ_DEC_Slack  (128*1024)
+
 int __cdecl grzip_compress   (int Method,
                       int BlockSize,
                       int EnableLZP,
@@ -48,11 +57,19 @@ public:
   virtual MemSize GetDictionary         (void)         {return BlockSize;}
   virtual MemSize GetBlockSize          (void)         {return BlockSize;}
   virtual void    SetCompressionMem     (MemSize mem)  {SetBlockSize (mem/9/GetCompressionThreads());}
-  virtual void    SetDecompressionMem   (MemSize mem)  {SetBlockSize (mem/5/GetCompressionThreads());}
+  // Mirrors GetDecompressionMem: 15*BlockSize per thread (see the note there)
+  virtual void    SetDecompressionMem   (MemSize mem)  {MemSize PerThread = mem/GetCompressionThreads();
+                                                        SetBlockSize (PerThread > GRZ_DEC_Slack? (PerThread-GRZ_DEC_Slack)/GRZ_DEC_Scale : 1);}
   virtual void    SetDictionary         (MemSize dict) {SetBlockSize (dict);}
   virtual void    SetBlockSize          (MemSize bs);
 #endif
-  virtual MemSize GetDecompressionMem   (void)         {return BlockSize*5*GetCompressionThreads();}
+  // Peak decompression memory of one thread, in bytes:
+  //   InBuf + OutBuf + LZPBuffer = 3*BlockSize (plus LZP_MaxMatchLen each)
+  //   inverse-BWT work tables   = 4*Size (LF) + 8*Size (unrolled) = 12*BlockSize,
+  //                               both live at the same time while the unrolled
+  //                               table is built; if it cannot be allocated the
+  //                               decoder falls back to the one-step loop.
+  virtual MemSize GetDecompressionMem   (void)         {return (BlockSize*GRZ_DEC_Scale + GRZ_DEC_Slack)*GetCompressionThreads();}
 };
 
 // Разборщик строки метода сжатия GRZIP
