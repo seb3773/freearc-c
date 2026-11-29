@@ -581,7 +581,16 @@ sint32 GRZip_WFC_Ari_Encode(uint8* Input,sint32 Size,uint8* Output)
    one). What is left is call overhead plus two writes that are provably no-ops:
    when no shift happened, WFC_List[j] already holds c and Char2Index[c] already
    holds j. So test the first comparison before writing, and skip the stores when it
-   fails. Same arithmetic, same list, same order. */
+   fails. Same arithmetic, same list, same order.
+
+   The all-twelve-equal branch collapses the twelve weight updates into one when the
+   history at 1,2,4,...,2048 is a single long run. Measured: 0 of 9,472,429 symbols
+   on text50m, and run-heavy inputs (8 MB of zeros or of 0xFF) are already reduced
+   upstream, so the archive carries ~320 bytes and WFC never sees the run. Removing
+   it anyway costs 2.6% (5.946 s vs 5.798 s user, six interleaved runs): without the
+   branch gcc lays the twelve updates inline in the loop body, and explicit
+   __builtin_prefetch in place of it measured slower still (6.0 s). Kept as a cheap
+   run guard that also keeps the updates out of the main loop's instruction path. */
 #define Update_Weight_Hot(c,Weight)                       \
 {                                                         \
   sint32 W=(CharWeight[c]-=Weight);                       \
