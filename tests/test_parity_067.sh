@@ -250,6 +250,96 @@ for ds in "" "-dsgerpn" "-dsgercpn" "-dsepn" "-ds-"; do
     fi
 done
 
+# Fix A + Fix B regression tests: collation ('sr@ije' < 'sr'), near_size boundaries (1024 / 16384 / 16385),
+# .packlist vs no-ext (PAPER1), case-insensitive *.lib -> $obj, 0-byte typed files, multi-level dir order,
+# and DICT GroupByBlockSize block splitting under -mt1 and -mt4
+EDGE_CORPUS="$TMP_ROOT/edge_corpus"
+mkdir -p "$EDGE_CORPUS/loc/sr/LC_MESSAGES" "$EDGE_CORPUS/loc/sr@ije/LC_MESSAGES" "$EDGE_CORPUS/loc/sr@Latn/LC_MESSAGES"
+mkdir -p "$EDGE_CORPUS/tree/z_dir/sub2" "$EDGE_CORPUS/tree/a_dir/sub1/deep"
+mkdir -p "$EDGE_CORPUS/ver/v1" "$EDGE_CORPUS/ver/v2" "$EDGE_CORPUS/ver/v3"
+python3 - "$EDGE_CORPUS" << 'PY'
+import os, sys, struct
+base = sys.argv[1]
+# 1. sr / sr@ije / sr@Latn collation + near_size > 16 KiB
+for loc, sz in (("sr", 24000), ("sr@ije", 24000), ("sr@Latn", 24000)):
+    open(os.path.join(base, "loc", loc, "LC_MESSAGES", "glib20.mo"), "wb").write(b"\xde\x12\x04\x95" + bytes((i*7) % 256 for i in range(sz - 4)))
+# 2. near_size 1024 vs 16384 (exact match only) vs 16385..32768 (2x range)
+for sub, sz in (("v1", 1024), ("v2", 1024), ("v3", 1025)):
+    open(os.path.join(base, "ver", sub, "item.bin"), "wb").write(bytes(range(256)) * (sz // 256 + 1))
+    open(os.path.join(base, "ver", sub, "item.bin"), "r+b").truncate(sz)
+for sub, sz in (("v1", 16384), ("v2", 16385), ("v3", 32768)):
+    with open(os.path.join(base, "ver", sub, "bound.dat"), "wb") as f:
+        f.write((bytes((i * 19) % 256 for i in range(256)) * 200)[:sz])
+# 3. arc.groups classification traps (.packlist, PAPER1, COPY.LIB, .pgm, .doc, empty)
+open(os.path.join(base, "tree", ".packlist"), "wb").write(b"\x01\x02\x03\x04" * 4000)
+open(os.path.join(base, "tree", "PAPER1"), "wb").write(b"English prose text sample line.\n" * 600)
+open(os.path.join(base, "tree", "COPYING.LIB"), "wb").write(b"GNU LIBRARY GENERAL PUBLIC LICENSE\n" * 400)
+open(os.path.join(base, "tree", "empty.lib"), "wb").write(b"")
+open(os.path.join(base, "tree", "img.pgm"), "wb").write(b"P5\n64 64\n255\n" + bytes((i * 5) % 256 for i in range(4096)))
+open(os.path.join(base, "tree", "ohs.doc"), "wb").write(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes((i * 11) % 256 for i in range(20000)))
+open(os.path.join(base, "tree", "a_dir", "sub1", "deep", "x.txt"), "wb").write(b"deep text line\n" * 800)
+open(os.path.join(base, "tree", "z_dir", "sub2", "y.txt"), "wb").write(b"second text line\n" * 900)
+# 4. Multiple varied-prose text files triggering REAL $text detection + DICT GroupByBlockSize (128 KiB -> 4*128 KiB = 512 KiB threshold)
+# Distinct Zipf-like word frequencies avoid equal-count qsort ties between glibc and legacy MSVCRT in Dict.
+words = ["compression", "archive", "dictionary", "sorting", "algorithm", "stream", "block", "header",
+         "buffer", "memory", "window", "matching", "entropy", "model", "symbol", "context", "prediction",
+         "offset", "length", "table", "bucket", "standard", "legacy", "format", "kernel", "thread", "pipeline"]
+for k in range(6):
+    lines = []
+    for r in range(2600):
+        # Distinct selection rates per word index produce unique word counts for Dict
+        picked = [w for idx, w in enumerate(words) if (r + k + idx * 3) % (idx + 3) == 0]
+        if not picked:
+            picked = [words[0], words[1]]
+        lines.append(f"Record {k:02d}/{r:04d}: " + " ".join(picked) + " prose segment.\n")
+    open(os.path.join(base, "tree", f"chunk_{k}.txt"), "w", encoding="utf-8").writelines(lines)
+PY
+
+check_edge_parity() {
+    local flags="$1"
+    local strict_comp="${2:-1}"
+    local c_arc="$TMP_ROOT/edge_c.arc"
+    local e_arc="$TMP_ROOT/edge_e.arc"
+    rm -f "$c_arc" "$e_arc"
+    (cd "$EDGE_CORPUS" && "$ARC" a -q $flags "$c_arc" loc ver tree) || { fail "Edge $flags: arc failed"; return; }
+    (cd "$EDGE_CORPUS" && WINEDEBUG=-all wine "$ARC067" a -cfg- $flags "$e_arc" loc ver tree >/dev/null 2>&1) || { fail "Edge $flags: Arc.exe failed"; return; }
+    if [ "$(v_files "$c_arc")" != "$(v_files "$e_arc")" ]; then
+        fail "Edge $flags: file order mismatch vs Arc.exe 0.67"
+        return
+    fi
+    if [ "$strict_comp" = "1" ]; then
+        if [ "$(lt_blocks "$c_arc")" != "$(lt_blocks "$e_arc")" ]; then
+            fail "Edge $flags: block split/method/size mismatch vs Arc.exe 0.67"
+            return
+        fi
+    else
+        local cb eb
+        cb="$(lt_blocks "$c_arc" | awk -F'|' '{print $1"|"$3"|"$4}')"
+        eb="$(lt_blocks "$e_arc" | awk -F'|' '{print $1"|"$3"|"$4}')"
+        if [ "$cb" != "$eb" ]; then
+            fail "Edge $flags: block split/orig/method mismatch vs Arc.exe 0.67"
+            return
+        fi
+    fi
+    if ! WINEDEBUG=-all wine "$UNARC067" t "$c_arc" >/dev/null 2>&1; then
+        fail "Edge $flags: unarc.exe 0.67 failed to test archive"
+        return
+    fi
+    if ! "$UNARC" t "$e_arc" >/dev/null 2>&1; then
+        fail "Edge $flags: modern unarc failed to test Arc.exe archive"
+        return
+    fi
+    pass "Edge parity OK for '$flags'"
+}
+
+check_edge_parity "-mt1 -m5"
+check_edge_parity "-mt4 -m5"
+check_edge_parity "-mt1 -m4"
+check_edge_parity "-mt1 -mlzma:64kb/\$text=dict:128kb:75%+lzma:64kb"
+check_edge_parity "-mt4 -mlzma:64kb/\$text=dict:128kb:75%+lzma:64kb"
+check_edge_parity "-mt1 -mgrzip" 0
+check_edge_parity "-mt1 -m0"
+
 echo "=================================================================="
 echo " Parity 0.67 Summary: $PASS_CNT passed, $FAIL_CNT failed"
 echo "=================================================================="

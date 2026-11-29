@@ -873,7 +873,7 @@ void detect_datatype_utf8 (BYTE *buf, int bufsize, char *type, int allow_utf8_ex
 
     // Òèï äàííûõ: $compressed åñëè íå ñæèìàåòñÿ íè order-0 íè lz77.
     //             $text åñëè àêòèâíûõ ñèìâîëîâ îò 17 äî 80, ÷èñëî ïîâòîðîâ äèñòàíöèé íåâåëèêî è lz-ìàò÷è ñîñòàâëÿþò õîòÿ áû 10% äàííûõ
-    strcpy (type, buf==NULL                                 ? "$compressed $text" :  // list of data types this procedure is able to recognize
+    strcpy (type, buf==NULL                                 ? "$precomp $compressed $text" :  // list of data types this procedure is able to recognize
 
                   order0 > 0.95*bufsize
                     // && matches < bufsize/100

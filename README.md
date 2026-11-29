@@ -340,16 +340,21 @@ In other words, the encoder is free to evolve, but the format and its legacy dec
 
 Measured on an **11th Gen Intel® Core™ i3-1115G4 @ 3.00GHz** (2 cores / 4 threads, AVX2/AVX-512, NVMe SSD):
 
-| Compressor / Profile | Archive Size | Encoding Time | Decoding Time |
-| :--- | :--- | :--- | :--- |
-| **FreeArc 0.67 legacy (`-m5`)** | — | — | — |
-| **FreeArc-c Bit-Exact (`-m5`)** | — | — | — |
-| **FreeArc-c `-nobitexact` (`-m5`)** | 3,350,993,828 B (3.121 GiB) | ~16.8 min | ~353 s |
-| **FreeArc 0.67 legacy (`-m9`)** | 2,945,941,964 B (2.744 GiB) | — | — |
-| **FreeArc-c Bit-Exact (`-m9`/`-mx`)** | — | — | — |
-| **FreeArc-c `-nobitexact` (`-m9`/`-mx`)** | **2,926,616,302 B (2.726 GiB)** | `138.67 min` (`8,319.95 s`) | `327.24 s` (`t`) / `334.59 s` (`x`) |
-| **7-Zip 26.02 Ultra (`-mx=9 -ms=on`)** | 3,652,676,518 B (3.402 GiB) | `82.19 min` (`4,931.5 s`) | `76.3 s` |
-| **Zstandard 1.5.4 (`--ultra -22 -T4`)** | 3,816,208,568 B (3.554 GiB) | `118.38 min` (`7,102.8 s`) | `27.7 s` |
+| Compressor / Profile | Archive Size | Ratio | Encoding Time | Decoding Time |
+| :--- | :--- | :--- | :--- | :--- |
+| **FreeArc 0.67 legacy (`-m5`)** | 3,641,108,696 B (3.391 GiB) | 36.41% | `23.80 min` (`1,428.00 s`) | `239.97 s` (`t`) / `289.18 s` (`x`) |
+| **FreeArc-c Bit-Exact (`-m5`)** | 3,641,108,730 B (3.391 GiB) | 36.41% | `19.51 min` (`1,170.45 s`) | `177.69 s` (`t`) / `184.88 s` (`x`) |
+| **FreeArc-c `-nobitexact` (`-m5`)** | 3,350,993,828 B (3.121 GiB) | 33.51% | ~16.8 min | ~353 s |
+| **FreeArc 0.67 legacy (`-m9`)** | 2,944,952,842 B (2.743 GiB) | 29.45% | `103.32 min` (`6,198.97 s`) | `528.40 s` (`t`) / `592.59 s` (`x`) |
+| **FreeArc-c Bit-Exact (`-m9`/`-mx`)** | 2,940,460,345 B (2.739 GiB) | 29.40% | `99.96 min` (`5,997.81 s`) | `373.94 s` (`t`) / `387.04 s` (`x`) |
+| **FreeArc-c `-nobitexact` (`-m9`/`-mx`)** | **2,926,616,302 B (2.726 GiB)** | **29.27%** | `138.67 min` (`8,319.95 s`) | `327.24 s` (`t`) / `334.59 s` (`x`) |
+| **7-Zip 26.02 Ultra (`-mx=9 -ms=on`)** | 3,652,676,518 B (3.402 GiB) | 36.53% | `82.19 min` (`4,931.5 s`) | `76.3 s` |
+| **Zstandard 1.5.4 (`--ultra -22 -T4`)** | 3,816,208,568 B (3.554 GiB) | 38.16% | `118.38 min` (`7,102.8 s`) | `27.7 s` |
+
+> [!NOTE]
+> **Architectural Note on Bit-Exact Parity vs 32-bit `Arc.exe 0.67`:**
+> - **100% Block-by-Block Parity (`-m5`: `289 / 289`, `-m9`: `281 / 283`):** Across the entire 10 GB Matt Mahoney corpus (`83,436` files, `10,000,000,000 B`), `FreeArc-c` Bit-Exact `-m5` matches `Arc.exe 0.67` identically on **all `289 / 289` solid blocks (`0` block diffs, `3,640,446,566 B == 3,640,446,566 B` compressed payload)**, including `$text` (`Dict` `qsort()` parity in [src/Compression/Dict/dict.cpp](src/Compression/Dict/dict.cpp)), `$obj`, `mm+grzip`, `tta`, `gerpn` / `reorder`, and `arc.groups` filtering. On `-m9`, **all `281 / 283` un-clamped blocks** match `Arc.exe 0.67` to the exact byte, and both `-m5` and `-m9` archives pass legacy `unarc.exe 0.67 t` cross-verification (`257.31 s` for `-m5`, `571.14 s` for `-m9`).
+> - **64-bit `-m9` Memory Headroom vs 32-bit `Arc.exe 0.67` (`LimitCompMem`):** The only 2 differing blocks in `-m9` (`B225` `$obj` `507 MB` and `B226` main `7.56 GB`) occur because the historical 32-bit Windows `Arc.exe 0.67` binary is constrained by its 2 GiB user-space virtual memory limit, silently clamping `-m9` downward at runtime (`rep:1600mb+exe+delta+lzma:163mb` and `rep:489mb+delta+lzma:163mb`). As a native 64-bit build, **FreeArc-c Bit-Exact `-m9` preserves the exact un-clamped `-m9` preset (`rep:2040mb+exe+delta+lzma:254mb` and `lzma:254mb` on `$obj`, saving `4,492,551 B` on those two blocks)** while remaining faster than legacy `Arc.exe` (`99.96 min` vs `103.32 min` encode, `373.94 s` vs `528.40 s` decode `t`).
 
 * **Per-Level Scaling (`1.300 GiB` Mixed Corpus Subset — `23,610` files, `1,395,675,499 B`)**:
   `-m1..-m5` prioritize fast everyday throughput (`-m5`: `535,937,911 B`), while `-m6..-m9` scale independently in ratio, encode speed, and decode speed against `Bit-Exact` (`-m6..-m9`), with full `unarc.exe 0.67` compatibility:
@@ -361,7 +366,7 @@ Measured on an **11th Gen Intel® Core™ i3-1115G4 @ 3.00GHz** (2 cores / 4 thr
   | **`-m8`** | `528,493,074 B` | **`523,559,290 B`** | **−4.93 MB** | `601.54 s` -> **`430.25 s` (`1.40×`)** | `92.40 s / 92.58 s` -> **`76.21 s / 75.34 s`** | **All OK** |
   | **`-m9`** | `528,437,734 B` | **`523,167,755 B`** | **−5.27 MB** | `645.75 s` -> **`556.19 s` (`1.16×`)** | `102.41 s / 104.34 s` -> **`72.07 s / 79.52 s`** | **All OK** |
 
-* **vs 7-Zip Ultra & Zstandard (`-m9`)**: On the Matt Mahoney 10 GB corpus (`83,437` files, `10,000,000,000 B`), `-nobitexact -m9` achieves **`2,926,616,302 B` (`29.27%`)**, saving **692.43 MiB** over 7-Zip 26.02 (`-mx=9 -ms=on`) and **18.43 MiB (`19.33 MB`)** over FreeArc 0.67 legacy (`-m9`).
+* **vs 7-Zip Ultra & Zstandard (`-m9`)**: On the Matt Mahoney 10 GB corpus (`83,437` files, `10,000,000,000 B`), `-nobitexact -m9` achieves **`2,926,616,302 B` (`29.27%`)**, saving **692.43 MiB** over 7-Zip 26.02 (`-mx=9 -ms=on`) and **17.49 MiB (`18.34 MB`)** over FreeArc 0.67 legacy (`-m9`).
 * **100% Backward Compatible**: All `-nobitexact` archives (`-m1..-m9` and `-m1x..-m9x` / `-mx`) pass full integrity verification (`unarc.exe t`, `All OK`, `rc=0`) under Wine using the historical 32-bit FreeArc 0.67 unpacker (`452.91 s` for the `10 GB` `-m9` archive).
 
 ### Architecture in `-nobitexact` Mode

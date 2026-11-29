@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <dirent.h>
 #include <errno.h>
 #include <libgen.h>
@@ -7,6 +8,7 @@
 #include <map>
 #include <set>
 #include <stdarg.h>
+#include <stdint.h>
 #include <string>
 #include <strings.h>
 #include <sys/stat.h>
@@ -142,6 +144,11 @@ bool g_opt_nobitexact = false;
 static bool g_opt_solid_continuous = false;
 static std::string g_sort_order = "gerpn";
 static bool g_sort_explicit = false;
+static std::string g_opt_groups_file = "--";
+static int g_opt_autodetect = -1;
+static std::string g_opt_solid_raw;
+static bool g_has_solid_raw = false;
+static const char *g_self_argv0 = NULL;
 static uint64 default_parallel_mem_budget(uint64 limit_comp_mem);
 int g_opt_mc = 0;
 int g_opt_fb = 0;
@@ -178,10 +185,12 @@ struct FileRec {
   bool has_sig;
   uint64 simhash;
   bool has_simhash;
+  int arc_group;
 
   FileRec()
       : size(0), mtime(0), isdir(0), crc(0), mode(0), is_symlink(false),
-        content_sig(0), has_sig(false), simhash(0), has_simhash(false) {}
+        content_sig(0), has_sig(false), simhash(0), has_simhash(false),
+        arc_group(-1) {}
 };
 
 struct BlockInfo {
@@ -1435,11 +1444,15 @@ expand_auto_groups(const char *name, int cpus) {
     return out;
   bool mt = cpus >= 2;
   bool mt3 = cpus >= 3;
+  const char *bz96 = g_opt_nobitexact ? "96m" : "96mb";
   std::string lzma4 =
-      mt3 ? "4x4:lzma:96m:normal:16:mc8" : "lzma:96m:normal:16:mc8";
+      mt3 ? (std::string("4x4:lzma:") + bz96 + ":normal:16:mc8")
+          : "lzma:96m:normal:16:mc8";
   std::string lzma5 =
-      mt3 ? "4x4:lzma:96m:normal:32:mc32" : "lzma:96m:normal:32:mc32";
-  std::string bin3 = mt ? "4x4:lzma:96m:fast:32:mc4" : "lzma:96m:fast:32:mc4";
+      mt3 ? (std::string("4x4:lzma:") + bz96 + ":normal:32:mc32")
+          : "lzma:96m:normal:32:mc32";
+  std::string bin3 = mt ? (std::string("4x4:lzma:") + bz96 + ":fast:32:mc4")
+                        : "lzma:96m:fast:32:mc4";
   uint64 phys_nbx = g_opt_nobitexact ? GetPhysicalMemory() : 0;
   bool big_ram_nbx = (phys_nbx == 0 || phys_nbx >= 8ull * gb);
   bool huge_ram_nbx = (phys_nbx == 0 || phys_nbx >= 16ull * gb);
@@ -2985,6 +2998,1299 @@ static void sort_files_bitexact(std::vector<FileRec> &files,
     files.push_back(items[i].rec);
 }
 
+/* ============================================================================
+ * FreeArc 0.67 Bit-Exact Engine (Fix A + Fix B)
+ * Strictly isolated from -nobitexact so max-ratio heuristics never interfere
+ * and changes here have zero impact on -nobitexact.
+ * ============================================================================ */
+
+static inline unsigned char arc_ascii_lower(unsigned char c) {
+  return (c >= 'A' && c <= 'Z') ? (unsigned char)(c - 'A' + 'a') : c;
+}
+
+static inline unsigned char arc_win_fold_char(unsigned char c) {
+  if (c == '/')
+    return '\\';
+  return arc_ascii_lower(c);
+}
+
+static std::string arc_ascii_tolower_str(const std::string &s) {
+  std::string out = s;
+  for (size_t i = 0; i < out.size(); i++)
+    out[i] = (char)arc_ascii_lower((unsigned char)out[i]);
+  return out;
+}
+
+/* Matches Haskell PackedString comparePS = C-locale strcasecmp on Windows
+ * backslashes ('\\' == 92 sorts after '@' == 64 and '[' == 91, and equal
+ * case-folded strings compare equal with return value 0). */
+static int arc_ps_icmp(const std::string &a, const std::string &b) {
+  size_t na = a.size(), nb = b.size(), n = (na < nb) ? na : nb;
+  for (size_t i = 0; i < n; i++) {
+    unsigned char la = arc_win_fold_char((unsigned char)a[i]);
+    unsigned char lb = arc_win_fold_char((unsigned char)b[i]);
+    if (la != lb)
+      return (la < lb) ? -1 : 1;
+  }
+  if (na != nb)
+    return (na < nb) ? -1 : 1;
+  return 0;
+}
+
+static bool arc_walk_name_less(const std::string &a, const std::string &b) {
+  int c = arc_ps_icmp(a, b);
+  if (c != 0)
+    return c < 0;
+  return a < b;
+}
+
+/* Matches Haskell fpLCExtension: lowercased suffix including leading '.',
+ * or "." when basename has no '.' (e.g. "PAPER1" -> ".", ".packlist" -> ".packlist"). */
+static std::string arc_ext_lc(const std::string &name) {
+  size_t dot = name.rfind('.');
+  if (dot == std::string::npos)
+    return ".";
+  return arc_ascii_tolower_str(name.substr(dot));
+}
+
+static void arc_split_filename3(const std::string &spec, std::string &dir,
+                                std::string &base, std::string &ext) {
+  size_t sl = spec.rfind('/');
+  std::string fn;
+  if (sl != std::string::npos) {
+    dir = spec.substr(0, sl);
+    fn = spec.substr(sl + 1);
+  } else {
+    dir.clear();
+    fn = spec;
+  }
+  size_t dot = fn.rfind('.');
+  if (dot != std::string::npos) {
+    base = fn.substr(0, dot);
+    ext = fn.substr(dot);
+  } else {
+    base = fn;
+    ext.clear();
+  }
+}
+
+/* Iterative anchored wildcard matcher matching Haskell compile_RE / match_RE
+ * semantics ('*' matches 0+ chars, '?' matches any 1 char). */
+static bool arc_match_simple(const char *p, const char *s) {
+  const char *star_p = NULL;
+  const char *star_s = NULL;
+  while (*s) {
+    if (*p == '*') {
+      star_p = ++p;
+      star_s = s;
+    } else if (*p == '?' || *p == *s) {
+      p++;
+      s++;
+    } else if (star_p) {
+      p = star_p;
+      s = ++star_s;
+    } else {
+      return false;
+    }
+  }
+  while (*p == '*')
+    p++;
+  return *p == '\0';
+}
+
+/* Decode next UTF-8 codepoint just like Haskell utf8_to_unicode / FileInfo.hs,
+ * falling back to raw byte value on non-UTF-8 sequences. */
+static uint32 arc_filename_hash(int32 seed, const std::string &s) {
+  uint32 h = (uint32)seed;
+  const unsigned char *p = (const unsigned char *)s.data();
+  size_t n = s.size(), i = 0;
+  while (i < n) {
+    uint32 cp = p[i];
+    if (cp < 0x80u) {
+      i += 1;
+    } else if ((cp & 0xE0u) == 0xC0u && i + 1 < n && (p[i + 1] & 0xC0u) == 0x80u) {
+      uint32 v = ((cp & 0x1Fu) << 6) | (p[i + 1] & 0x3Fu);
+      if (v >= 0x80u) {
+        cp = v;
+        i += 2;
+      } else {
+        i += 1;
+      }
+    } else if ((cp & 0xF0u) == 0xE0u && i + 2 < n &&
+               (p[i + 1] & 0xC0u) == 0x80u && (p[i + 2] & 0xC0u) == 0x80u) {
+      uint32 v = ((cp & 0x0Fu) << 12) | ((p[i + 1] & 0x3Fu) << 6) |
+                 (p[i + 2] & 0x3Fu);
+      if (v >= 0x800u) {
+        cp = v;
+        i += 3;
+      } else {
+        i += 1;
+      }
+    } else if ((cp & 0xF8u) == 0xF0u && i + 3 < n &&
+               (p[i + 1] & 0xC0u) == 0x80u && (p[i + 2] & 0xC0u) == 0x80u &&
+               (p[i + 3] & 0xC0u) == 0x80u) {
+      uint32 v = ((cp & 0x07u) << 18) | ((p[i + 1] & 0x3Fu) << 12) |
+                 ((p[i + 2] & 0x3Fu) << 6) | (p[i + 3] & 0x3Fu);
+      if (v >= 0x10000u && v <= 0x10FFFFu) {
+        cp = v;
+        i += 4;
+      } else {
+        i += 1;
+      }
+    } else {
+      i += 1;
+    }
+    h = h * 37u + cp;
+  }
+  return h;
+}
+
+/* GHC 6.10.4 Data.HashTable (base-3.0.3.0) Larson dynamic hashing:
+ * LIFO prepends on bucket chains, first eq match wins, table doubles preserving
+ * chain order when kcount - 64 > 7 * nbuckets. */
+template <typename Key, typename HashFn, typename EqFn>
+struct LegacyHashTable {
+  static const size_t TABLE_MIN = 8;
+  static const size_t TABLE_MAX = 32u * 1024u * 1024u;
+  static const size_t HLOAD = 7;
+  static const size_t HYSTERESIS = 64;
+
+  struct Node {
+    Key key;
+    size_t val;
+    Node *next;
+    Node(const Key &k, size_t v, Node *nx) : key(k), val(v), next(nx) {}
+  };
+
+  std::vector<Node *> buckets;
+  size_t mask;
+  size_t kcount;
+  HashFn hash_fn;
+  EqFn eq_fn;
+
+  LegacyHashTable() : buckets(TABLE_MIN, (Node *)NULL), mask(TABLE_MIN - 1), kcount(0) {}
+  ~LegacyHashTable() {
+    for (size_t i = 0; i < buckets.size(); i++) {
+      Node *cur = buckets[i];
+      while (cur) {
+        Node *nx = cur->next;
+        delete cur;
+        cur = nx;
+      }
+    }
+  }
+
+  bool lookup(const Key &key, size_t &out_val) const {
+    uint32 h = hash_fn(key);
+    for (Node *cur = buckets[(size_t)h & mask]; cur; cur = cur->next) {
+      if (eq_fn(key, cur->key)) {
+        out_val = cur->val;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void insert(const Key &key, size_t val) {
+    uint32 h = hash_fn(key);
+    size_t idx = (size_t)h & mask;
+    buckets[idx] = new Node(key, val, buckets[idx]);
+    kcount++;
+    if (kcount > HYSTERESIS && (kcount - HYSTERESIS) > HLOAD * (mask + 1))
+      expand();
+  }
+
+  void expand() {
+    size_t oldsize = mask + 1;
+    size_t newmask = 2 * mask + 1;
+    if (newmask > TABLE_MAX - 1)
+      return;
+    std::vector<Node *> nb(newmask + 1, (Node *)NULL);
+    for (size_t oldidx = 0; oldidx < oldsize; oldidx++) {
+      Node *old_head = NULL, *old_tail = NULL;
+      Node *new_head = NULL, *new_tail = NULL;
+      Node *cur = buckets[oldidx];
+      while (cur) {
+        Node *nx = cur->next;
+        cur->next = NULL;
+        if (((size_t)hash_fn(cur->key) & newmask) == oldidx) {
+          if (!old_head)
+            old_head = cur;
+          else
+            old_tail->next = cur;
+          old_tail = cur;
+        } else {
+          if (!new_head)
+            new_head = cur;
+          else
+            new_tail->next = cur;
+          new_tail = cur;
+        }
+        cur = nx;
+      }
+      nb[oldidx] = old_head;
+      nb[oldidx + oldsize] = new_head;
+    }
+    buckets.swap(nb);
+    mask = newmask;
+  }
+};
+
+struct LegacyH1Key {
+  std::string ext;
+  uint64 size;
+};
+struct LegacyH1Hash {
+  uint32 operator()(const LegacyH1Key &k) const {
+    return arc_filename_hash((int32)(uint32)k.size, k.ext);
+  }
+};
+struct LegacyH1Eq {
+  bool operator()(const LegacyH1Key &a, const LegacyH1Key &b) const {
+    return a.size == b.size && a.ext == b.ext;
+  }
+};
+
+struct LegacyH2Key {
+  std::string name;
+  uint64 size;
+};
+struct LegacyH2Hash {
+  uint32 operator()(const LegacyH2Key &k) const {
+    return arc_filename_hash(0, k.name);
+  }
+};
+struct LegacyH2Eq {
+  bool operator()(const LegacyH2Key &k1, const LegacyH2Key &k2) const {
+    if (arc_ps_icmp(k1.name, k2.name) != 0)
+      return false;
+    if (k1.size <= 16384ull)
+      return k1.size == k2.size;
+    return (k2.size / 2ull) <= k1.size &&
+           (k1.size / 2ull) <= k2.size &&
+           k1.size <= k2.size * 2ull;
+  }
+};
+
+struct LegacyArcGroups {
+  enum MatchKind { MATCH_ALL = 0, MATCH_EXT = 1, MATCH_NAME = 2, MATCH_PATH = 3 };
+  struct Matcher {
+    MatchKind kind;
+    std::string pat;
+  };
+  std::vector<std::string> lines;
+  std::vector<Matcher> matchers;
+  int default_group;
+
+  explicit LegacyArcGroups(const std::string &groups_file_opt, const char *argv0)
+      : default_group(0) {
+    load(groups_file_opt, argv0);
+  }
+
+  static void split_words_lc(const std::string &line,
+                             std::vector<std::string> &out) {
+    out.clear();
+    size_t i = 0, n = line.size();
+    while (i < n) {
+      while (i < n && (line[i] == ' ' || line[i] == '\t'))
+        i++;
+      if (i >= n)
+        break;
+      size_t j = i;
+      while (j < n && line[j] != ' ' && line[j] != '\t')
+        j++;
+      out.push_back(arc_ascii_tolower_str(line.substr(i, j - i)));
+      i = j;
+    }
+  }
+
+  bool try_load_file(const std::string &path) {
+    FILE *fp = fopen(path.c_str(), "rb");
+    if (!fp)
+      return false;
+    lines.clear();
+    char buf[4096];
+    std::string cur;
+    bool eof = false;
+    while (!eof) {
+      if (!fgets(buf, sizeof(buf), fp)) {
+        eof = true;
+        if (cur.empty())
+          break;
+      } else {
+        cur += buf;
+        if (cur.empty() || cur[cur.size() - 1] != '\n')
+          continue;
+      }
+      while (!cur.empty() &&
+             (cur[cur.size() - 1] == '\n' || cur[cur.size() - 1] == '\r'))
+        cur.resize(cur.size() - 1);
+      for (size_t i = 0; i < cur.size(); i++) {
+        if (cur[i] == '\\')
+          cur[i] = '/';
+      }
+      if (!cur.empty() && cur[0] != ';')
+        lines.push_back(cur);
+      cur.clear();
+    }
+    fclose(fp);
+    return true;
+  }
+
+  void load_builtin() {
+    static const char *const kBuiltin[398] = {
+    "$text", "file_id.diz", "descript.ion", "files.bbs", "read.me", "readme",
+    "readme.*", "*.", "*.txt", "*.asc", "*.lng", "*.css",
+    "*.dtd", "*.dtdxml", "*.htm", "*.html", "*.shtml", "*.xml",
+    "*.xsl", "*.xsd", "*.docbook", "*.fo", "*.vcproj", "*.sgml",
+    "*.yaml", "*.asp", "*.cgi", "*.rd", "*.cue", "*.1",
+    "*.man", "*.pod", "*.pl", "*.prl", "*.pm", "*.rex",
+    "*.rb", "*.rbw", "*.py", "*.sed", "*.awk", "*.tcl",
+    "*.lua", "*.mlua", "*.php", "*.m4", "*.el", "*.elc",
+    "*.vim", "*.sh", "*.ksh", "*.csh", "*.bash", "*.bat",
+    "*.cmd", "*.btm", "*.bas", "*.vbs", "*.fpp", "*.for",
+    "*.f", "*.ada", "*.adb", "*.ads", "*.lfm", "*.lpi",
+    "*.lrs", "*.dfm", "*.pas", "*.src", "*.s", "*.asi",
+    "*.inc", "*.asm", "*.xs", "*.y", "*.h", "*.hpp",
+    "*.ipp", "*.hxx", "*.c", "*.cpp", "*.cxx", "*.c++",
+    "*.cc", "*.objc", "*.d", "*.cs", "*.java", "*.js",
+    "*.hc", "*.gc", "*.hsc", "*.hs", "*.lhs", "*.mli",
+    "*.ml", "*.hrl", "*.erl", "*.scm", "*.vi", "*.lst",
+    "*.log", "*.ini", "*.cfg", "makefile", "makefile.*", "*.mak",
+    "*.in", "*.dsp", "*.dsw", "*.rc", "*.idl", "*.~*",
+    "*.bak", "*.tar", "*.sql", "*.pkt", "*.xbm", "*.xpm",
+    "*.reg", "*.ps", "*.dvi", "*.tex", "*.txi", "*.texi",
+    "*.texinfo", "*.info", "*.hlf", "*.eng", "*.rus", "*.cnt",
+    "*.tbb", "*.tbi", "*.toc", "*.mbx", "*.csv", "*.rtf",
+    "*.wrd", "*.wri", "$binary", "*.doc", "$default", "*.hlp",
+    "*.inf", "*.xls", "*.ppt", "*.mdb", "*.dbf", "$exe",
+    "*.com", "*.exe", "*.scr", "*.sfx", "*.dll", "*.so",
+    "*.ocx", "*.bpl", "*.dpl", "*.ovr", "*.ovl", "*.rtl",
+    "*.386", "*.vxd", "*.drv", "*.sys", "$iso", "*.iso",
+    "*.nrg", "*.bin", "*.img", "*.mds", "*.mdf", "*.c2d",
+    "*.ashdisc", "*.isz", "*.b6t", "*.b5t", "*.b5i", "*.bwt",
+    "*.bwi", "*.lcd", "*.ccd", "*.dvd", "*.000", "*.cdi",
+    "*.dao", "*.tao", "*.cif", "*.xmf", "*.xmd", "*.p01",
+    "*.md1", "*.xa", "*.pdi", "*.dmg", "*.VaporCD", "*.ncd",
+    "*.pxi", "*.rif", "*.rdf", "*.gcd", "*.gi", "*.ixa",
+    "*.fc4", "*.fcd", "*.vcd", "*.vdi", "*.ima", "*.bif",
+    "$obj", "*.dcu", "*.obj", "*.o", "*.a", "*.lib",
+    "$bmp", "*.bmp", "*.tif", "*.tiff", "*.tga", "*.wbm",
+    "*.wbmp", "*.pgm", "*.pnm", "*.ppm", "$wav", "*.wav",
+    "*.wave", "*.pcm", "*.aif", "*.aifc", "*.aiff", "*.au",
+    "*.snd", "*.xac", "*.iff", "*.voc", "*.paf", "*.sd2",
+    "$mod", "*.stm", "*.mod", "*.s3m", "*.it", "*.xm",
+    "*.s3m", "*.669", "*.dmf", "*.gt2", "*.mdl", "*.okt",
+    "*.skm", "*.umx", "$precomp", "*.pdf", "*.swf", "*.zip",
+    "*.jar", "*.png", "*.gif", "*.gz", "*.tgz", "*.svgz",
+    "*.sis", "*.gadget", "*.fb2z", "*.docx", "*.docm", "*.dotx",
+    "*.dotm", "*.xlsx", "*.xlsm", "*.xltx", "*.xltm", "*.xlam",
+    "*.pptx", "*.pptm", "*.potx", "*.potm", "*.ppam", "*.ppsx",
+    "*.ppsm", "*.odt", "*.ott", "*.odm", "*.oth", "*.ods",
+    "*.ots", "*.odg", "*.otg", "*.odp", "*.otp", "*.odf",
+    "*.odb", "*.oxt", "*.sxw", "*.stw", "*.sxg", "*.sxc",
+    "*.stc", "*.sxi", "*.sti", "*.sxd", "*.std", "*.sxm",
+    "*.ear?", "*.war?", "*.itz", "*.xmz", "*.s3z", "*.mdz",
+    "*.pak", "*.pk3", "*.pk4", "*.eaz", "*.age3scn", "*.scx",
+    "*.xmb", "*.a2c", "*.acm", "*.ahm", "*.frame", "*.jaz",
+    "*.sequence", "*.wd", "*.rfd", "*.rfh", "*.gtr", "*.lod",
+    "*.ezd", "*.cmo", "*.nmo", "*.sue", "*.cmo", "*.nmo",
+    "*.trc", "*.clz", "*.sga", "*.gsv", "$jpg", "$jpgsolid",
+    "*.jpg", "*.jpeg", "$compressed", "*.mp3", "*.ogg", "*.aac",
+    "*.flv", "*.avi", "*.wmv", "*.mov", "*.vob", "*.3gp",
+    "*.asf", "*.mp4", "*.m4v", "*.mpg", "*.mkv", "*.ts",
+    "*.mts", "*.m2ts", "*.divx", "*.pmd", "*.pmm", "*.pms",
+    "*.bz", "*.bz2", "*.??_", "*.??$", "*.zoo", "*.arc",
+    "*.hyp", "*.pak", "*.lzh", "*.chz", "*.arj", "*.a0?",
+    "*.lim", "*.ark", "*.hpk", "*.cab", "*.bs2", "*.bsn",
+    "*.ain", "*.r0?", "*.rar", "*.uc2", "*.ha", "*.ufa",
+    "*.bix", "*.7z", "*.j", "*.uha", "*.ccm", "*.ccmx",
+    "*.chm", "*.djvu"
+    };
+    lines.assign(kBuiltin, kBuiltin + 398);
+  }
+
+  void load(const std::string &groups_file_opt, const char *argv0) {
+    lines.clear();
+    if (groups_file_opt.empty()) {
+      lines.push_back("*");
+    } else if (groups_file_opt != "--") {
+      if (!try_load_file(groups_file_opt)) {
+        msg("WARNING: cannot open groups file '%s'\n", groups_file_opt.c_str());
+        load_builtin();
+      }
+    } else {
+      bool loaded = false;
+      if (argv0 && *argv0) {
+        std::string exe_dir = argv0;
+        size_t sl = exe_dir.find_last_of("/\\");
+        if (sl != std::string::npos) {
+          std::string p = exe_dir.substr(0, sl + 1) + "arc.groups";
+          loaded = try_load_file(p);
+        }
+      }
+      if (!loaded)
+        loaded = try_load_file("arc.groups");
+      if (!loaded)
+        load_builtin();
+    }
+
+    matchers.resize(lines.size());
+    default_group = (int)lines.size();
+    for (size_t i = 0; i < lines.size(); i++) {
+      const std::string &spec = lines[i];
+      if (default_group == (int)lines.size() &&
+          arc_ascii_tolower_str(spec) == "$default")
+        default_group = (int)i;
+      Matcher &m = matchers[i];
+      if (spec == "*") {
+        m.kind = MATCH_ALL;
+      } else {
+        std::string d, b, e;
+        arc_split_filename3(spec, d, b, e);
+        if (d.empty() && b == "*") {
+          m.kind = MATCH_EXT;
+          m.pat = arc_ascii_tolower_str(e);
+        } else if (d.empty()) {
+          m.kind = MATCH_NAME;
+          m.pat = arc_ascii_tolower_str(spec);
+        } else {
+          m.kind = MATCH_PATH;
+          m.pat = arc_ascii_tolower_str(spec);
+        }
+      }
+    }
+  }
+
+  int find_group(const FileRec &f) const {
+    std::string name_lc = arc_ascii_tolower_str(f.name);
+    std::string ext_lc = arc_ext_lc(f.name);
+    std::string full_lc;
+    bool have_full = false;
+    for (size_t i = 0; i < matchers.size(); i++) {
+      const Matcher &m = matchers[i];
+      switch (m.kind) {
+      case MATCH_ALL:
+        return (int)i;
+      case MATCH_EXT:
+        if (arc_match_simple(m.pat.c_str(), ext_lc.c_str()))
+          return (int)i;
+        break;
+      case MATCH_NAME:
+        if (arc_match_simple(m.pat.c_str(), name_lc.c_str()))
+          return (int)i;
+        break;
+      case MATCH_PATH:
+        if (!have_full) {
+          full_lc = f.dir.empty()
+                        ? name_lc
+                        : (arc_ascii_tolower_str(f.dir) + "/" + name_lc);
+          have_full = true;
+        }
+        if (arc_match_simple(m.pat.c_str(), full_lc.c_str()))
+          return (int)i;
+        break;
+      }
+    }
+    return default_group;
+  }
+
+  void build_group_types(
+      const std::vector<std::pair<std::string, std::string> > &auto_groups,
+      std::vector<int> &out_group_types) const {
+    std::vector<std::string> comp_types(auto_groups.size());
+    for (size_t i = 0; i < auto_groups.size(); i++)
+      comp_types[i] = arc_ascii_tolower_str(auto_groups[i].first);
+
+    std::vector<std::string> lower_lines(lines.size() + 1);
+    for (size_t i = 0; i < lines.size(); i++)
+      lower_lines[i] = arc_ascii_tolower_str(lines[i]);
+    lower_lines[lines.size()] = "$default";
+
+    out_group_types.resize(lower_lines.size(), 0);
+    std::string cur_t = "$binary";
+    std::vector<std::string> words;
+    for (size_t i = 0; i < lower_lines.size(); i++) {
+      const std::string &x = lower_lines[i];
+      std::string tname;
+      if (!x.empty() && x[0] == '$' && x != "$default") {
+        tname = x;
+        split_words_lc(x, words);
+        std::string proper;
+        for (size_t w = 0; w < words.size() && proper.empty(); w++) {
+          for (size_t ct = 0; ct < comp_types.size(); ct++) {
+            if (words[w] == comp_types[ct]) {
+              proper = words[w];
+              break;
+            }
+          }
+        }
+        cur_t = proper;
+      } else {
+        tname = cur_t;
+      }
+      int idx = 0;
+      for (size_t ct = 0; ct < comp_types.size(); ct++) {
+        if (tname == comp_types[ct]) {
+          idx = (int)ct;
+          break;
+        }
+      }
+      out_group_types[i] = idx;
+    }
+  }
+};
+
+struct LegacyReorderItem {
+  size_t num;
+  FileRec rec;
+};
+
+struct LegacyReorderFinalCmp {
+  bool operator()(const LegacyReorderItem &a, const LegacyReorderItem &b) const {
+    if (a.num != b.num)
+      return a.num < b.num;
+    if (a.rec.size != b.rec.size)
+      return a.rec.size < b.rec.size;
+    int nc = arc_ps_icmp(a.rec.name, b.rec.name);
+    if (nc != 0)
+      return nc < 0;
+    return arc_ps_icmp(a.rec.dir, b.rec.dir) < 0;
+  }
+};
+
+static void legacy_reorder(std::vector<FileRec> &files) {
+  if (files.size() <= 1)
+    return;
+  LegacyHashTable<LegacyH1Key, LegacyH1Hash, LegacyH1Eq> h1;
+  LegacyHashTable<LegacyH2Key, LegacyH2Hash, LegacyH2Eq> h2;
+  std::vector<LegacyReorderItem> items(files.size());
+  for (size_t num = 0; num < files.size(); num++) {
+    const FileRec &f = files[num];
+    uint64 sz = f.size;
+    size_t newnum = num;
+    if (sz > 1024ull) {
+      LegacyH1Key k1;
+      k1.ext = arc_ext_lc(f.name);
+      k1.size = sz;
+      LegacyH2Key k2;
+      k2.name = f.name;
+      k2.size = sz;
+      bool found = false;
+      if (sz > 16384ull)
+        found = h1.lookup(k1, newnum);
+      if (!found)
+        found = h2.lookup(k2, newnum);
+      if (!found)
+        newnum = num;
+      h1.insert(k1, newnum);
+      h2.insert(k2, newnum);
+    }
+    items[num].num = newnum;
+    items[num].rec = f;
+  }
+  std::stable_sort(items.begin(), items.end(), LegacyReorderFinalCmp());
+  for (size_t i = 0; i < files.size(); i++)
+    files[i] = items[i].rec;
+}
+
+struct LegacyGenericCmp {
+  std::string keys;
+  explicit LegacyGenericCmp(const std::string &k) : keys(k) {}
+  bool operator()(const FileRec &a, const FileRec &b) const {
+    for (size_t i = 0; i < keys.size(); i++) {
+      char c = keys[i];
+      int d = 0;
+      if (c == 'p')
+        d = arc_ps_icmp(a.dir, b.dir);
+      else if (c == 'n')
+        d = arc_ps_icmp(a.name, b.name);
+      else if (c == 'e') {
+        std::string ea = arc_ext_lc(a.name), eb = arc_ext_lc(b.name);
+        if (ea != eb)
+          return ea < eb;
+      } else if (c == 's' || c == 'c' || c == 'i') {
+        if (a.size != b.size)
+          return a.size < b.size;
+      } else if (c == 't') {
+        if (a.mtime != b.mtime)
+          return a.mtime < b.mtime;
+      } else if (c == 'g') {
+        if (a.arc_group != b.arc_group)
+          return a.arc_group < b.arc_group;
+      }
+      if (d != 0)
+        return d < 0;
+    }
+    return false;
+  }
+};
+
+static void legacy_sort_rec(std::vector<FileRec> &lst,
+                            const std::string &order, int num_groups) {
+  if (order.empty() || lst.size() <= 1)
+    return;
+  char k = order[0];
+  std::string rest = order.substr(1);
+  if (k == 'g') {
+    std::vector<std::vector<FileRec> > parts((size_t)num_groups);
+    for (size_t i = 0; i < lst.size(); i++) {
+      int g = lst[i].arc_group;
+      if (g < 0 || g >= num_groups)
+        g = num_groups - 1;
+      parts[(size_t)g].push_back(lst[i]);
+    }
+    lst.clear();
+    for (size_t g = 0; g < parts.size(); g++) {
+      if (parts[g].empty())
+        continue;
+      legacy_sort_rec(parts[g], rest, num_groups);
+      lst.insert(lst.end(), parts[g].begin(), parts[g].end());
+    }
+    return;
+  }
+  if (k == 'e') {
+    std::map<std::string, std::vector<FileRec> > buckets;
+    for (size_t i = 0; i < lst.size(); i++)
+      buckets[arc_ext_lc(lst[i].name)].push_back(lst[i]);
+    lst.clear();
+    for (std::map<std::string, std::vector<FileRec> >::iterator it =
+             buckets.begin();
+         it != buckets.end(); ++it) {
+      legacy_sort_rec(it->second, rest, num_groups);
+      lst.insert(lst.end(), it->second.begin(), it->second.end());
+    }
+    return;
+  }
+  if (k == 'r') {
+    legacy_sort_rec(lst, rest, num_groups);
+    legacy_reorder(lst);
+    return;
+  }
+  if (k == 'c') {
+    std::vector<FileRec> small, large;
+    small.reserve(lst.size());
+    for (size_t i = 0; i < lst.size(); i++) {
+      if (lst[i].size < 131072ull)
+        small.push_back(lst[i]);
+      else
+        large.push_back(lst[i]);
+    }
+    legacy_sort_rec(small, rest, num_groups);
+    legacy_sort_rec(large, "s", num_groups);
+    lst.swap(small);
+    lst.insert(lst.end(), large.begin(), large.end());
+    return;
+  }
+  size_t ipos = order.find('i');
+  if (ipos != std::string::npos) {
+    std::string o1 = order.substr(0, ipos);
+    std::string o2 = order.substr(ipos + 1);
+    std::stable_sort(lst.begin(), lst.end(), LegacyGenericCmp(o1));
+    LegacyGenericCmp o1cmp(o1);
+    std::vector<FileRec> out;
+    out.reserve(lst.size());
+    size_t s = 0;
+    while (s < lst.size()) {
+      size_t e = s + 1;
+      while (e < lst.size() && !o1cmp(lst[s], lst[e]) && !o1cmp(lst[e], lst[s]))
+        e++;
+      std::vector<FileRec> grp(lst.begin() + s, lst.begin() + e);
+      std::stable_sort(grp.begin(), grp.end(), LegacyGenericCmp(o2));
+      std::vector<FileRec> singles, full_groups;
+      size_t gs = 0;
+      while (gs < grp.size()) {
+        std::string k3 = arc_ascii_tolower_str(grp[gs].name).substr(0, 3);
+        size_t ge = gs + 1;
+        while (ge < grp.size() &&
+               arc_ascii_tolower_str(grp[ge].name).substr(0, 3) == k3)
+          ge++;
+        if (ge - gs == 1)
+          singles.push_back(grp[gs]);
+        else
+          full_groups.insert(full_groups.end(), grp.begin() + gs, grp.begin() + ge);
+        gs = ge;
+      }
+      std::stable_sort(singles.begin(), singles.end(), LegacyGenericCmp("s"));
+      out.insert(out.end(), singles.begin(), singles.end());
+      out.insert(out.end(), full_groups.begin(), full_groups.end());
+      s = e;
+    }
+    lst.swap(out);
+    return;
+  }
+  std::stable_sort(lst.begin(), lst.end(), LegacyGenericCmp(order));
+}
+
+static void legacy_sort_files(std::vector<FileRec> &files,
+                              const LegacyArcGroups &groups,
+                              const std::string &order) {
+  for (size_t i = 0; i < files.size(); i++)
+    files[i].arc_group = groups.find_group(files[i]);
+  if (files.size() <= 1 || order.empty())
+    return;
+  std::vector<FileRec> dirs, normal;
+  dirs.reserve(files.size());
+  normal.reserve(files.size());
+  for (size_t i = 0; i < files.size(); i++) {
+    if (files[i].isdir)
+      dirs.push_back(files[i]);
+    else
+      normal.push_back(files[i]);
+  }
+  legacy_sort_rec(normal, order, (int)groups.lines.size() + 1);
+  files.swap(dirs);
+  files.insert(files.end(), normal.begin(), normal.end());
+}
+
+enum LegacyGroupKind {
+  LG_ALL = 0,
+  LG_NONE = 1,
+  LG_EXT = 2,
+  LG_SIZE = 3,
+  LG_BSIZE = 4,
+  LG_NUMBER = 5
+};
+
+struct LegacyGroupCrit {
+  LegacyGroupKind kind;
+  uint64 param;
+  LegacyGroupCrit(LegacyGroupKind k = LG_ALL, uint64 p = 0)
+      : kind(k), param(p) {}
+};
+
+static std::vector<LegacyGroupCrit>
+legacy_parse_solid_crits(bool has_solid_raw, const std::string &solid_raw,
+                         int solid_flag, uint64 solid_block_size,
+                         int solid_block_files) {
+  std::vector<LegacyGroupCrit> crits;
+  if (!has_solid_raw) {
+    if (solid_flag == 0)
+      crits.push_back(LegacyGroupCrit(LG_NONE, 0));
+    else if (solid_block_files == 1)
+      crits.push_back(LegacyGroupCrit(LG_NONE, 0));
+    else if (solid_block_files > 1)
+      crits.push_back(LegacyGroupCrit(LG_NUMBER, (uint64)solid_block_files));
+    else if (solid_block_size > 0)
+      crits.push_back(LegacyGroupCrit(LG_SIZE, solid_block_size));
+    else
+      crits.push_back(LegacyGroupCrit(LG_ALL, 0));
+    return crits;
+  }
+  if (solid_raw.empty() || solid_raw == "7z" || solid_raw == "cab") {
+    crits.push_back(LegacyGroupCrit(LG_ALL, 0));
+    return crits;
+  }
+  if (solid_raw == "-" || solid_raw == "zip" || solid_raw == "arj") {
+    crits.push_back(LegacyGroupCrit(LG_NONE, 0));
+    return crits;
+  }
+  std::string dat = solid_raw;
+  size_t semi = dat.find(';');
+  if (semi != std::string::npos)
+    dat = dat.substr(semi + 1);
+  if (dat.empty()) {
+    crits.push_back(LegacyGroupCrit(LG_ALL, 0));
+    return crits;
+  }
+  size_t pos = 0;
+  while (pos < dat.size()) {
+    if (dat[pos] == 'e' || dat[pos] == 'E') {
+      crits.push_back(LegacyGroupCrit(LG_EXT, 0));
+      pos++;
+      continue;
+    }
+    size_t start = pos;
+    while (pos < dat.size() && isdigit((unsigned char)dat[pos]))
+      pos++;
+    uint64 num = (uint64)strtoull(dat.substr(start, pos - start).c_str(), NULL, 10);
+    if (pos >= dat.size()) {
+      crits.push_back(LegacyGroupCrit(num == 1 ? LG_NONE : LG_NUMBER, num));
+      break;
+    }
+    char unit = (char)tolower((unsigned char)dat[pos]);
+    pos++;
+    if (unit == 'f') {
+      crits.push_back(LegacyGroupCrit(num == 1 ? LG_NONE : LG_NUMBER, num));
+    } else {
+      if (pos < dat.size() && (dat[pos] == 'b' || dat[pos] == 'B'))
+        pos++;
+      uint64 mult = 1;
+      if (unit == 'k')
+        mult = kb;
+      else if (unit == 'm')
+        mult = mb;
+      else if (unit == 'g')
+        mult = 1024ull * mb;
+      else if (unit == 't')
+        mult = 1024ull * 1024ull * mb;
+      crits.push_back(LegacyGroupCrit(LG_SIZE, num * mult));
+    }
+  }
+  if (crits.empty())
+    crits.push_back(LegacyGroupCrit(LG_ALL, 0));
+  return crits;
+}
+
+static size_t legacy_split_len(const LegacyGroupCrit &c,
+                               const FileRec *files, size_t count) {
+  switch (c.kind) {
+  case LG_NONE:
+    return 1;
+  case LG_ALL:
+    return count;
+  case LG_EXT: {
+    if (count == 0)
+      return 0;
+    std::string e0 = arc_ext_lc(files[0].name);
+    size_t n = 1;
+    while (n < count && arc_ext_lc(files[n].name) == e0)
+      n++;
+    return n;
+  }
+  case LG_SIZE:
+  case LG_BSIZE: {
+    uint64 limit = c.param;
+    if (c.kind == LG_BSIZE && limit <= 8ull * mb)
+      limit *= 4ull;
+    uint64 tot = 0;
+    size_t n = 0;
+    while (n < count) {
+      if (tot + files[n].size >= limit)
+        break;
+      tot += files[n].size;
+      n++;
+    }
+    if (c.kind == LG_SIZE)
+      return std::min(count, n + 1);
+    return std::max<size_t>(1, n);
+  }
+  case LG_NUMBER:
+    return std::max<size_t>(1, (size_t)std::min<uint64>(count, c.param));
+  }
+  return count;
+}
+
+struct LegacySlice {
+  size_t start;
+  size_t count;
+};
+
+static void legacy_split_by(const std::vector<LegacyGroupCrit> &crits,
+                            const FileRec *files, size_t count,
+                            std::vector<LegacySlice> &out) {
+  out.clear();
+  size_t pos = 0;
+  while (pos < count) {
+    size_t n = count - pos;
+    for (size_t ci = 0; ci < crits.size(); ci++) {
+      size_t cn = legacy_split_len(crits[ci], files + pos, count - pos);
+      if (cn < n)
+        n = cn;
+    }
+    if (n < 1)
+      n = 1;
+    if (n > count - pos)
+      n = count - pos;
+    LegacySlice sl;
+    sl.start = pos;
+    sl.count = n;
+    out.push_back(sl);
+    pos += n;
+  }
+}
+
+static std::string legacy_default_type(
+    const FileRec &f, const std::vector<int> &group_types,
+    const std::vector<std::pair<std::string, std::string> > &auto_groups,
+    const std::vector<std::string> &detectable_types) {
+  int g = f.arc_group;
+  int ti = (g >= 0 && g < (int)group_types.size()) ? group_types[(size_t)g] : 0;
+  std::string t =
+      (ti >= 0 && ti < (int)auto_groups.size())
+          ? arc_ascii_tolower_str(auto_groups[(size_t)ti].first)
+          : std::string();
+  if (t.empty())
+    return "$binary";
+  for (size_t i = 0; i < detectable_types.size(); i++) {
+    if (t == detectable_types[i])
+      return "$binary";
+  }
+  return t;
+}
+
+static bool legacy_probe_mm(FILE *fp, uint64 filesize, int detect_level) {
+  return detect_file_mm(fp, filesize, detect_level);
+}
+
+static void legacy_check_positions(
+    const FileRec &f, const std::string &default_type, int detect_level,
+    uint64 blocksize, const std::vector<uint64> &positions,
+    std::vector<std::string> &out_types) {
+  out_types.clear();
+  if (f.is_symlink || f.path.empty()) {
+    out_types.push_back("default");
+    return;
+  }
+  FILE *fp = fopen(f.path.c_str(), "rb");
+  if (!fp) {
+    out_types.push_back("default");
+    return;
+  }
+  bool is_mm = (default_type == "$bmp" || default_type == "$wav");
+  if (is_mm && legacy_probe_mm(fp, f.size, detect_level)) {
+    fclose(fp);
+    out_types.push_back(default_type);
+    return;
+  }
+  std::vector<char> buf((size_t)(blocksize > 0 ? blocksize : 1));
+  for (size_t i = 0; i < positions.size(); i++) {
+    size_t got = 0;
+    if (blocksize == 0 || !read_file_chunk(fp, positions[i], blocksize, buf, got) ||
+        got == 0) {
+      out_types.push_back("default");
+      continue;
+    }
+    if (is_mm && detect_mm_header(detect_level, &buf[0], (int)got) != 0) {
+      out_types.push_back(default_type);
+      continue;
+    }
+    char typ[128];
+    typ[0] = '\0';
+    detect_datatype((BYTE *)&buf[0], (int)got, typ);
+    out_types.push_back(typ[0] ? typ : "default");
+  }
+  fclose(fp);
+}
+
+static int legacy_choose_type_idx(
+    const std::vector<std::string> &dataTypes, const std::string &default_type,
+    const std::vector<std::pair<std::string, std::string> > &auto_groups) {
+  std::string best = "default";
+  if (!dataTypes.empty()) {
+    int total = (int)dataTypes.size();
+    int lenx = 0;
+    std::string x;
+    bool all_eq = true;
+    for (int i = 0; i < total; i++) {
+      if (dataTypes[i] == "default")
+        continue;
+      if (lenx == 0)
+        x = dataTypes[i];
+      else if (dataTypes[i] != x)
+        all_eq = false;
+      lenx++;
+    }
+    if (lenx > 0 && all_eq &&
+        (lenx == total || (total >= aCHUNKS && lenx == total - 1) ||
+         lenx * 12 >= total * 11))
+      best = x;
+  }
+  if (best == "default")
+    best = default_type;
+  std::vector<std::string> words;
+  LegacyArcGroups::split_words_lc(best, words);
+  for (size_t w = 0; w < words.size(); w++) {
+    for (size_t ct = 0; ct < auto_groups.size(); ct++) {
+      if (words[w] == arc_ascii_tolower_str(auto_groups[ct].first))
+        return (int)ct;
+    }
+  }
+  return 0;
+}
+
+struct LegacyTypeChunk {
+  int method_idx;
+  size_t start;
+  size_t count;
+};
+
+static void legacy_single_file_type(
+    const FileRec *normal_files, size_t idx,
+    const std::vector<int> &group_types,
+    const std::vector<std::pair<std::string, std::string> > &auto_groups,
+    const std::vector<std::string> &detectable_types, int detect_level,
+    std::vector<LegacyTypeChunk> &out) {
+  const FileRec &f = normal_files[idx];
+  uint64 filesize = f.size;
+  uint64 chunks = filesize / (uint64)aCHUNK_SIZE + 1ull;
+  uint64 n = (chunks < (uint64)aCHUNKS)
+                 ? chunks
+                 : (uint64)lround(sqrt((double)aCHUNKS * (double)chunks));
+  if (n < 1)
+    n = 1;
+  uint64 blocksize = filesize / n;
+  if ((uint64)aCHUNK_SIZE < blocksize)
+    blocksize = (uint64)aCHUNK_SIZE;
+  uint64 step = (blocksize > 0 && filesize > n * blocksize)
+                    ? (filesize - n * blocksize) / n
+                    : 0;
+  std::vector<uint64> positions;
+  if (blocksize == 0) {
+    positions.push_back(0);
+  } else {
+    positions.reserve((size_t)n);
+    for (uint64 k = 0; k < n; k++)
+      positions.push_back(k * (blocksize + step));
+  }
+  std::string dt =
+      legacy_default_type(f, group_types, auto_groups, detectable_types);
+  std::vector<std::string> dataTypes;
+  legacy_check_positions(f, dt, detect_level, blocksize, positions, dataTypes);
+  LegacyTypeChunk ch;
+  ch.method_idx = legacy_choose_type_idx(dataTypes, dt, auto_groups);
+  ch.start = idx;
+  ch.count = 1;
+  out.push_back(ch);
+}
+
+static void legacy_group_type(
+    const FileRec *normal_files, size_t start, size_t count,
+    const std::vector<int> &group_types,
+    const std::vector<std::pair<std::string, std::string> > &auto_groups,
+    const std::vector<std::string> &detectable_types, int detect_level,
+    std::vector<LegacyTypeChunk> &out) {
+  if (count == 0)
+    return;
+  if (count == 1) {
+    legacy_single_file_type(normal_files, start, group_types, auto_groups,
+                            detectable_types, detect_level, out);
+    return;
+  }
+  std::string dt = legacy_default_type(normal_files[start], group_types,
+                                       auto_groups, detectable_types);
+  std::vector<LegacySlice> fileGroups;
+  std::vector<size_t> filesToTry;
+  if (count <= (size_t)aCHUNKS) {
+    for (size_t k = 0; k < count; k++) {
+      LegacySlice sl = {start + k, 1};
+      fileGroups.push_back(sl);
+      filesToTry.push_back(start + k);
+    }
+  } else {
+    uint64 totallen = 0;
+    for (size_t k = 0; k < count; k++)
+      totallen += normal_files[start + k].size;
+    std::vector<LegacyGroupCrit> sz_crit(1, LegacyGroupCrit(LG_SIZE, totallen / (uint64)aCHUNKS));
+    legacy_split_by(sz_crit, normal_files + start, count, fileGroups);
+    for (size_t gi = 0; gi < fileGroups.size(); gi++) {
+      fileGroups[gi].start += start;
+      size_t best_idx = fileGroups[gi].start;
+      for (size_t j = 1; j < fileGroups[gi].count; j++) {
+        size_t cand = fileGroups[gi].start + j;
+        /* GHC Data.List.maximumBy keeps the LAST maximum on a tie (>=). */
+        if (normal_files[cand].size >= normal_files[best_idx].size)
+          best_idx = cand;
+      }
+      filesToTry.push_back(best_idx);
+    }
+  }
+  std::vector<std::string> dataTypes;
+  std::vector<uint64> zero_pos(1, 0);
+  for (size_t ti = 0; ti < filesToTry.size(); ti++) {
+    std::vector<std::string> one;
+    legacy_check_positions(normal_files[filesToTry[ti]], dt, detect_level,
+                           (uint64)aCHUNK_SIZE, zero_pos, one);
+    if (one.empty())
+      dataTypes.push_back("default");
+    else
+      dataTypes.insert(dataTypes.end(), one.begin(), one.end());
+  }
+  int chosen_idx = legacy_choose_type_idx(dataTypes, dt, auto_groups);
+  bool all_same = true;
+  for (size_t i = 1; i < dataTypes.size(); i++) {
+    if (dataTypes[i] != dataTypes[0]) {
+      all_same = false;
+      break;
+    }
+  }
+  if (!all_same) {
+    for (size_t gi = 0; gi < fileGroups.size(); gi++) {
+      legacy_group_type(normal_files, fileGroups[gi].start, fileGroups[gi].count,
+                        group_types, auto_groups, detectable_types,
+                        detect_level, out);
+    }
+    return;
+  }
+  LegacyTypeChunk ch;
+  ch.method_idx = chosen_idx;
+  ch.start = start;
+  ch.count = count;
+  out.push_back(ch);
+}
+
+static std::vector<std::string> legacy_split_plus(const std::string &mth) {
+  std::vector<std::string> stages;
+  size_t p = 0;
+  while (p <= mth.size()) {
+    size_t plus = mth.find('+', p);
+    std::string st = (plus == std::string::npos) ? mth.substr(p)
+                                                 : mth.substr(p, plus - p);
+    if (!st.empty())
+      stages.push_back(st);
+    if (plus == std::string::npos)
+      break;
+    p = plus + 1;
+  }
+  return stages;
+}
+
+static bool legacy_is_very_fast_method(const std::string &mth) {
+  std::vector<std::string> stages = legacy_split_plus(mth);
+  if (stages.size() != 1)
+    return false;
+  return CompressionService((char *)stages[0].c_str(),
+                            (char *)"VeryFast?") > 0;
+}
+
+struct LegacyStageMethodGroup {
+  std::string method;
+  std::vector<std::string> stages;
+  std::vector<FileRec> files;
+};
+
+struct LegacyStageMethodCmp {
+  bool operator()(const LegacyStageMethodGroup &a,
+                  const LegacyStageMethodGroup &b) const {
+    return std::lexicographical_compare(a.stages.begin(), a.stages.end(),
+                                        b.stages.begin(), b.stages.end());
+  }
+};
+
+static void legacy_split_file_types_and_merge(
+    const std::vector<FileRec> &normal_files, const LegacyArcGroups &groups,
+    const std::vector<std::pair<std::string, std::string> > &auto_groups,
+    int detect_level, std::vector<LegacyStageMethodGroup> &out_merged) {
+  out_merged.clear();
+  if (normal_files.empty())
+    return;
+
+  std::vector<int> group_types;
+  groups.build_group_types(auto_groups, group_types);
+
+  char det_buf[1024];
+  det_buf[0] = '\0';
+  detect_datatype(NULL, 0, det_buf);
+  std::vector<std::string> detectable_types;
+  LegacyArcGroups::split_words_lc(det_buf, detectable_types);
+
+  bool has_detectable = false;
+  for (size_t i = 0; i < auto_groups.size() && !has_detectable; i++) {
+    std::string ct = arc_ascii_tolower_str(auto_groups[i].first);
+    for (size_t j = 0; j < detectable_types.size(); j++) {
+      if (ct == detectable_types[j]) {
+        has_detectable = true;
+        break;
+      }
+    }
+  }
+
+  std::vector<LegacyTypeChunk> chunks;
+  if (detect_level <= 1 || !has_detectable) {
+    for (size_t i = 0; i < normal_files.size(); i++) {
+      int g = normal_files[i].arc_group;
+      int ti =
+          (g >= 0 && g < (int)group_types.size()) ? group_types[(size_t)g] : 0;
+      LegacyTypeChunk ch = {ti, i, 1};
+      chunks.push_back(ch);
+    }
+  } else {
+    std::vector<LegacyGroupCrit> seg_crits;
+    seg_crits.push_back(LegacyGroupCrit(LG_EXT, 0));
+    seg_crits.push_back(LegacyGroupCrit(LG_BSIZE, 2ull * mb));
+    std::vector<LegacySlice> segs;
+    legacy_split_by(seg_crits, &normal_files[0], normal_files.size(), segs);
+    for (size_t si = 0; si < segs.size(); si++) {
+      if (segs[si].count == 1) {
+        legacy_single_file_type(&normal_files[0], segs[si].start, group_types,
+                                auto_groups, detectable_types, detect_level,
+                                chunks);
+      } else {
+        legacy_group_type(&normal_files[0], segs[si].start, segs[si].count,
+                          group_types, auto_groups, detectable_types,
+                          detect_level, chunks);
+      }
+    }
+  }
+
+  std::vector<LegacyStageMethodGroup> raw(chunks.size());
+  for (size_t ci = 0; ci < chunks.size(); ci++) {
+    int mi = chunks[ci].method_idx;
+    if (mi < 0 || mi >= (int)auto_groups.size())
+      mi = 0;
+    raw[ci].method = auto_groups[(size_t)mi].second;
+    raw[ci].stages = legacy_split_plus(raw[ci].method);
+    raw[ci].files.assign(normal_files.begin() + chunks[ci].start,
+                         normal_files.begin() + chunks[ci].start +
+                             chunks[ci].count);
+  }
+  std::stable_sort(raw.begin(), raw.end(), LegacyStageMethodCmp());
+  for (size_t i = 0; i < raw.size(); i++) {
+    if (!out_merged.empty() && out_merged.back().stages == raw[i].stages) {
+      out_merged.back().files.insert(out_merged.back().files.end(),
+                                     raw[i].files.begin(), raw[i].files.end());
+    } else {
+      out_merged.push_back(LegacyStageMethodGroup());
+      out_merged.back().method = raw[i].method;
+      out_merged.back().stages = raw[i].stages;
+      out_merged.back().files.swap(raw[i].files);
+    }
+  }
+}
+
+struct BlockTask {
+  int start;
+  int count;
+  std::string method;
+  std::string dtype;
+};
+
+static void legacy_split_one_type(const std::string &method,
+                                  const std::vector<FileRec> &grp_files,
+                                  const std::vector<LegacyGroupCrit> &base_crits,
+                                  std::vector<FileRec> &out_files,
+                                  std::vector<BlockTask> &out_tasks) {
+  if (grp_files.empty())
+    return;
+  if (method == aNO_COMPRESSION) {
+    BlockTask t;
+    t.start = (int)out_files.size();
+    t.count = (int)grp_files.size();
+    t.method = method;
+    out_files.insert(out_files.end(), grp_files.begin(), grp_files.end());
+    out_tasks.push_back(t);
+    return;
+  }
+  std::vector<std::string> stages = legacy_split_plus(method);
+  std::vector<LegacyGroupCrit> crits = base_crits;
+  if (!stages.empty()) {
+    const std::string &first = stages[0];
+    bool nonsolid =
+        CompressionService((char *)first.c_str(), (char *)"nosolid?") > 0;
+    bool is_dict =
+        (first == "dict" || first.compare(0, 5, "dict:") == 0);
+    MemSize bs = GetBlockSize((char *)first.c_str());
+    if (nonsolid) {
+      crits.assign(1, LegacyGroupCrit(LG_NONE, 0));
+    } else if (is_dict && bs > 0) {
+      crits.insert(crits.begin(), LegacyGroupCrit(LG_BSIZE, (uint64)bs));
+    } else if (stages.size() == 1 && bs > 0) {
+      crits.insert(crits.begin(), LegacyGroupCrit(LG_BSIZE, (uint64)bs));
+    }
+  }
+  std::vector<LegacySlice> slices;
+  legacy_split_by(crits, &grp_files[0], grp_files.size(), slices);
+  for (size_t si = 0; si < slices.size(); si++) {
+    BlockTask t;
+    t.start = (int)out_files.size();
+    t.count = (int)slices[si].count;
+    t.method = method;
+    out_files.insert(out_files.end(), grp_files.begin() + slices[si].start,
+                     grp_files.begin() + slices[si].start + slices[si].count);
+    out_tasks.push_back(t);
+  }
+}
+
 static bool file_sort_epn(const FileRec &a, const FileRec &b) {
   std::string ea = file_ext_lc(a.name);
   std::string eb = file_ext_lc(b.name);
@@ -3362,6 +4668,82 @@ static void add_symlink_entry(std::vector<FileRec> &files,
   files.push_back(f);
 }
 
+struct LegacyWalkDirNode {
+  std::string fs;
+  std::string st;
+};
+
+static void legacy_walk_dir_children(
+    std::vector<FileRec> &files, std::set<std::string> &seen,
+    const std::string &dir_fs, const std::string &dir_st,
+    const struct stat *skip_arc, int ep, const std::vector<std::string> &ex,
+    const std::vector<std::string> &inc, const std::string &ap,
+    const char *skip_arc_path) {
+  DIR *d = opendir(dir_fs.c_str());
+  if (!d) {
+    msg("WARNING: skip directory %s (%s)\n", dir_fs.c_str(), strerror(errno));
+    return;
+  }
+  std::vector<std::string> names;
+  while (struct dirent *e = readdir(d)) {
+    if (strequ(e->d_name, ".") || strequ(e->d_name, ".."))
+      continue;
+    names.push_back(e->d_name);
+  }
+  closedir(d);
+  std::sort(names.begin(), names.end(), arc_walk_name_less);
+  std::vector<LegacyWalkDirNode> subdirs;
+  for (size_t i = 0; i < names.size(); i++) {
+    std::string child_fs = dir_fs + "/" + names[i];
+    std::string child_st = join_stored(dir_st, names[i].c_str());
+    struct stat cst;
+    if (lstat(child_fs.c_str(), &cst) != 0) {
+      msg("WARNING: skip %s (%s)\n", child_fs.c_str(), strerror(errno));
+      continue;
+    }
+    if (skip_arc && S_ISREG(cst.st_mode) && same_file(cst, *skip_arc))
+      continue;
+    if (skip_arc_path && S_ISREG(cst.st_mode) &&
+        is_same_file_path(child_fs.c_str(), skip_arc_path))
+      continue;
+#ifndef _WIN32
+    if (S_ISLNK(cst.st_mode)) {
+      char target[PATH_MAX];
+      ssize_t len = readlink(child_fs.c_str(), target, sizeof(target) - 1);
+      if (len >= 0) {
+        target[len] = '\0';
+        add_symlink_entry(files, seen, child_fs.c_str(), child_st, cst, target,
+                          ep, ex, inc, ap);
+      } else {
+        msg("WARNING: cannot readlink %s (%s)\n", child_fs.c_str(),
+            strerror(errno));
+      }
+      continue;
+    }
+#endif
+    if (S_ISREG(cst.st_mode)) {
+      add_entry(files, seen, child_fs.c_str(), child_st, cst, 0, ep, ex, inc,
+                ap);
+    } else if (S_ISDIR(cst.st_mode)) {
+      std::string ep_st = apply_ep(child_st, ep);
+      if (!ap.empty() && !ep_st.empty())
+        ep_st = join_stored(ap, ep_st.c_str());
+      if (excluded(child_st, ex) || excluded(ep_st, ex))
+        continue;
+      add_entry(files, seen, child_fs.c_str(), child_st, cst, 1, ep, ex, inc,
+                ap);
+      LegacyWalkDirNode sub = {child_fs, child_st};
+      subdirs.push_back(sub);
+    } else {
+      msg("WARNING: skip non-regular %s\n", child_fs.c_str());
+    }
+  }
+  for (size_t i = 0; i < subdirs.size(); i++) {
+    legacy_walk_dir_children(files, seen, subdirs[i].fs, subdirs[i].st,
+                             skip_arc, ep, ex, inc, ap, skip_arc_path);
+  }
+}
+
 static void walk_path(std::vector<FileRec> &files, std::set<std::string> &seen,
                       const char *fspath, const std::string &stored,
                       const struct stat *skip_arc, int recurse, int ep,
@@ -3410,6 +4792,11 @@ static void walk_path(std::vector<FileRec> &files, std::set<std::string> &seen,
   add_entry(files, seen, fspath, stored, st, 1, ep, ex, inc, ap);
   if (!recurse)
     return;
+  if (!g_opt_nobitexact) {
+    legacy_walk_dir_children(files, seen, fspath, stored, skip_arc, ep, ex, inc,
+                             ap, skip_arc_path);
+    return;
+  }
   DIR *d = opendir(fspath);
   if (!d) {
     msg("WARNING: skip directory %s (%s)\n", fspath, strerror(errno));
@@ -3460,24 +4847,133 @@ static void walk_input(std::vector<FileRec> &files, std::set<std::string> &seen,
           strerror(errno));
       return;
     }
+    std::vector<std::string> matches;
     while (struct dirent *e = readdir(d)) {
       if (strequ(e->d_name, ".") || strequ(e->d_name, ".."))
         continue;
       if (glob_match(pattern.c_str(), e->d_name)) {
+        if (!g_opt_nobitexact) {
+          matches.push_back(e->d_name);
+        } else {
+          std::string child_raw =
+              rel_dir.empty() ? e->d_name : (rel_dir + "/" + e->d_name);
+          std::string child_fs = fs_dir + "/" + e->d_name;
+          std::string child_stored = normalize_stored(child_raw.c_str());
+          walk_path(files, seen, child_fs.c_str(), child_stored, skip_arc,
+                    recurse, ep, ex, inc, ap, skip_arc_path);
+        }
+      }
+    }
+    closedir(d);
+    if (!g_opt_nobitexact) {
+      std::sort(matches.begin(), matches.end(), arc_walk_name_less);
+      for (size_t i = 0; i < matches.size(); i++) {
         std::string child_raw =
-            rel_dir.empty() ? e->d_name : (rel_dir + "/" + e->d_name);
-        std::string child_fs = fs_dir + "/" + e->d_name;
+            rel_dir.empty() ? matches[i] : (rel_dir + "/" + matches[i]);
+        std::string child_fs = fs_dir + "/" + matches[i];
         std::string child_stored = normalize_stored(child_raw.c_str());
         walk_path(files, seen, child_fs.c_str(), child_stored, skip_arc,
                   recurse, ep, ex, inc, ap, skip_arc_path);
       }
     }
-    closedir(d);
     return;
   }
 
   walk_path(files, seen, fspath.c_str(), stored, skip_arc, recurse, ep, ex, inc,
             ap, skip_arc_path);
+}
+
+struct LegacyInputItem {
+  bool is_dir;
+  std::string key_dir;
+  std::string key_base;
+  std::string raw;
+  std::string fspath;
+  std::string stored;
+};
+
+struct LegacyInputLess {
+  bool operator()(const LegacyInputItem &a, const LegacyInputItem &b) const {
+    if (arc_walk_name_less(a.key_dir, b.key_dir))
+      return true;
+    if (arc_walk_name_less(b.key_dir, a.key_dir))
+      return false;
+    if (!a.is_dir && !b.is_dir)
+      return arc_walk_name_less(a.key_base, b.key_base);
+    return false;
+  }
+};
+
+/* Matches Haskell FileInfo.hs find_filter_and_process_files: directory roots
+ * themselves are emitted in CLI arg order first, then inputs/subtrees are
+ * grouped by parent directory and walked in case-insensitive alphabetical order. */
+static void collect_inputs(
+    std::vector<FileRec> &files, std::set<std::string> &seen,
+    const std::vector<std::string> &inputs, const std::string &diskpath,
+    const struct stat *skip_arc, int recurse, int ep,
+    const std::vector<std::string> &ex, const std::vector<std::string> &inc,
+    const std::string &ap, const char *skip_arc_path) {
+  if (g_opt_nobitexact) {
+    for (size_t i = 0; i < inputs.size(); i++) {
+      walk_input(files, seen, inputs[i], diskpath, skip_arc, recurse, ep, ex,
+                 inc, ap, skip_arc_path);
+    }
+    return;
+  }
+  std::vector<LegacyInputItem> items;
+  items.reserve(inputs.size());
+  for (size_t i = 0; i < inputs.size(); i++) {
+    const std::string &raw = inputs[i];
+    bool has_wild = (raw.find('*') != std::string::npos ||
+                     raw.find('?') != std::string::npos);
+    std::string fspath =
+        is_absolute_path(raw) ? raw : join_fspath(diskpath, raw);
+    std::string stored = normalize_stored(raw.c_str());
+    struct stat st;
+    if (!has_wild && !stored.empty() && lstat(fspath.c_str(), &st) == 0 &&
+        S_ISDIR(st.st_mode)) {
+      walk_path(files, seen, fspath.c_str(), stored, skip_arc, 0, ep, ex, inc,
+                ap, skip_arc_path);
+      LegacyInputItem it;
+      it.is_dir = true;
+      it.key_dir = stored;
+      it.raw = raw;
+      it.fspath = fspath;
+      it.stored = stored;
+      items.push_back(it);
+    } else {
+      LegacyInputItem it;
+      it.is_dir = false;
+      std::string norm = stored;
+      size_t sl = norm.find_last_of('/');
+      if (sl != std::string::npos) {
+        it.key_dir = norm.substr(0, sl);
+        it.key_base = norm.substr(sl + 1);
+      } else {
+        it.key_base = norm;
+      }
+      it.raw = raw;
+      items.push_back(it);
+    }
+  }
+  std::stable_sort(items.begin(), items.end(), LegacyInputLess());
+  for (size_t i = 0; i < items.size(); i++) {
+    if (items[i].is_dir) {
+      if (recurse) {
+        std::string ep_st = apply_ep(items[i].stored, ep);
+        if (!ap.empty() && !ep_st.empty())
+          ep_st = join_stored(ap, ep_st.c_str());
+        if (!excluded(items[i].stored, ex) && !excluded(ep_st, ex)) {
+          legacy_walk_dir_children(files, seen, items[i].fspath,
+                                   items[i].stored, skip_arc, ep, ex, inc, ap,
+                                   skip_arc_path);
+        }
+      }
+    } else {
+      walk_input(files, seen, items[i].raw, diskpath, skip_arc, recurse, ep, ex,
+                 inc, ap, skip_arc_path);
+    }
+  }
 }
 
 static BlockInfo write_control_block(VolumeWriter *out, int type,
@@ -3851,13 +5347,6 @@ static BlockInfo compress_range(IArchiveWriter *out, const char *method,
   b.crc = 0;
   return b;
 }
-
-struct BlockTask {
-  int start;
-  int count;
-  std::string method;
-  std::string dtype;
-};
 
 struct BlockCompressJob {
   int block_idx;
@@ -4485,6 +5974,16 @@ static bool write_archive(
   // explicit -ds is given: gerpn scattered C/docs across 4x4 chunks (+800 KB).
   bool nbx_hi_sort = false;
 
+  ByteWriter header;
+  header.write_u32(aSIGNATURE);
+  header.write_u32(aARCHIVE_VERSION);
+  BlockInfo header_block =
+      write_control_block(&out, HEADER_BLOCK, aNO_COMPRESSION, header);
+
+  std::vector<std::pair<std::string, std::string> > auto_groups;
+  std::string default_method = method ? method : aNO_COMPRESSION;
+  std::vector<BlockTask> tasks;
+
   if (g_opt_nobitexact) {
     if (sort_files) {
       if (g_sort_explicit)
@@ -4494,55 +5993,37 @@ static bool write_archive(
       else
         std::sort(files.begin(), files.end(), file_sort_smart);
     }
-  } else {
-    bool is_store_mode =
-        (!method || strequ(method, "0") || strequ(method, aNO_COMPRESSION) ||
-         strequ(method, "copy"));
-    std::string eff_order = g_sort_order;
-    if (!sort_files || (is_store_mode && !g_sort_explicit))
-      eff_order = "pn";
-    sort_files_bitexact(files, eff_order);
-  }
 
-  ByteWriter header;
-  header.write_u32(aSIGNATURE);
-  header.write_u32(aARCHIVE_VERSION);
-  BlockInfo header_block =
-      write_control_block(&out, HEADER_BLOCK, aNO_COMPRESSION, header);
-
-  for (size_t i = 0; i < files.size(); i++) {
-    std::string disp = join_stored(files[i].dir, files[i].name.c_str());
-    if (files[i].is_symlink)
-      msg("Adding symlink %s -> %s\n", disp.c_str(),
-          files[i].symlink_target.c_str());
-    else if (files[i].isdir)
-      msg("Adding %s/\n", disp.c_str());
-    else
-      msg("Compressing %s (%llu bytes)\n", disp.c_str(),
-          (unsigned long long)files[i].size);
-  }
-
-  std::vector<std::pair<std::string, std::string>> auto_groups;
-  std::string default_method = method ? method : aNO_COMPRESSION;
-  if (use_auto) {
-    if (strchr(method, '/'))
-      auto_groups = parse_slash_auto_groups(method);
-    else
-      auto_groups = expand_auto_groups(method, GetCompressionThreads());
-    if (!extra_filters.empty()) {
-      for (size_t gi = 0; gi < auto_groups.size(); gi++)
-        auto_groups[gi].second =
-            apply_extra_filters(auto_groups[gi].second, extra_filters);
+    for (size_t i = 0; i < files.size(); i++) {
+      std::string disp = join_stored(files[i].dir, files[i].name.c_str());
+      if (files[i].is_symlink)
+        msg("Adding symlink %s -> %s\n", disp.c_str(),
+            files[i].symlink_target.c_str());
+      else if (files[i].isdir)
+        msg("Adding %s/\n", disp.c_str());
+      else
+        msg("Compressing %s (%llu bytes)\n", disp.c_str(),
+            (unsigned long long)files[i].size);
     }
-    if (limit_decomp_mem > 0 || limit_comp_mem > 0) {
-      for (size_t gi = 0; gi < auto_groups.size(); gi++)
-        auto_groups[gi].second = apply_mem_limits(
-            auto_groups[gi].second, limit_decomp_mem, limit_comp_mem);
-    }
-    default_method = auto_default_method(auto_groups);
-    if (auto_has_detectable_types(auto_groups))
-      detect_file_types(files, auto_method_level(method), nbx_hi_auto);
-    if (g_opt_nobitexact) {
+
+    if (use_auto) {
+      if (strchr(method, '/'))
+        auto_groups = parse_slash_auto_groups(method);
+      else
+        auto_groups = expand_auto_groups(method, GetCompressionThreads());
+      if (!extra_filters.empty()) {
+        for (size_t gi = 0; gi < auto_groups.size(); gi++)
+          auto_groups[gi].second =
+              apply_extra_filters(auto_groups[gi].second, extra_filters);
+      }
+      if (limit_decomp_mem > 0 || limit_comp_mem > 0) {
+        for (size_t gi = 0; gi < auto_groups.size(); gi++)
+          auto_groups[gi].second = apply_mem_limits(
+              auto_groups[gi].second, limit_decomp_mem, limit_comp_mem);
+      }
+      default_method = auto_default_method(auto_groups);
+      if (auto_has_detectable_types(auto_groups))
+        detect_file_types(files, auto_method_level(method), nbx_hi_auto);
       int code_gi = -1;
       for (size_t gi = 0; gi < auto_groups.size(); gi++) {
         if (auto_groups[gi].first == "$code") {
@@ -4565,157 +6046,248 @@ static bool write_archive(
             files[i].datatype = "$text";
         }
       }
-    }
-    if (sort_files && g_opt_nobitexact) {
-      if (g_sort_explicit)
-        sort_files_bitexact(files, g_sort_order);
-      else if (nbx_hi_sort)
-        sort_files_bitexact(files, "gerpn", true);
-      else
-        std::sort(files.begin(), files.end(), file_sort_smart);
-    }
-    std::map<std::string, std::vector<FileRec>> by_method;
-    std::vector<std::string> method_order;
-    for (size_t i = 0; i < files.size(); i++) {
-      std::string mth =
-          (!g_opt_nobitexact && files[i].isdir)
-              ? std::string(aNO_COMPRESSION)
-              : auto_method_for_type(auto_groups, files[i].datatype);
-      std::string bkey = (nbx_hi_auto && files[i].datatype == "$obj")
-                             ? (std::string("OBJ|") + mth)
-                             : mth;
-      if (by_method.find(bkey) == by_method.end())
-        method_order.push_back(bkey);
-      by_method[bkey].push_back(files[i]);
-    }
-    std::sort(method_order.begin(), method_order.end());
-    if (!g_opt_nobitexact) {
-      std::vector<std::string>::iterator it_st =
-          std::find(method_order.begin(), method_order.end(),
-                    std::string(aNO_COMPRESSION));
-      if (it_st != method_order.end() && it_st != method_order.begin()) {
-        std::rotate(method_order.begin(), it_st, it_st + 1);
+      if (sort_files) {
+        if (g_sort_explicit)
+          sort_files_bitexact(files, g_sort_order);
+        else if (nbx_hi_sort)
+          sort_files_bitexact(files, "gerpn", true);
+        else
+          std::sort(files.begin(), files.end(), file_sort_smart);
       }
+      std::map<std::string, std::vector<FileRec> > by_method;
+      std::vector<std::string> method_order;
+      for (size_t i = 0; i < files.size(); i++) {
+        std::string mth = auto_method_for_type(auto_groups, files[i].datatype);
+        std::string bkey = (nbx_hi_auto && files[i].datatype == "$obj")
+                               ? (std::string("OBJ|") + mth)
+                               : mth;
+        if (by_method.find(bkey) == by_method.end())
+          method_order.push_back(bkey);
+        by_method[bkey].push_back(files[i]);
+      }
+      std::sort(method_order.begin(), method_order.end());
+      std::vector<FileRec> reordered;
+      reordered.reserve(files.size());
+      for (size_t i = 0; i < method_order.size(); i++) {
+        std::vector<FileRec> &grp = by_method[method_order[i]];
+        if (sort_files && !nbx_hi_sort && !g_sort_explicit)
+          cluster_simhash_group(grp);
+        reordered.insert(reordered.end(), grp.begin(), grp.end());
+      }
+      files.swap(reordered);
     }
-    std::vector<FileRec> reordered;
-    reordered.reserve(files.size());
-    for (size_t i = 0; i < method_order.size(); i++) {
-      std::vector<FileRec> &grp = by_method[method_order[i]];
-      if (sort_files && g_opt_nobitexact && !nbx_hi_sort && !g_sort_explicit)
-        cluster_simhash_group(grp);
-      reordered.insert(reordered.end(), grp.begin(), grp.end());
-    }
-    files.swap(reordered);
-  }
 
-  std::vector<BlockTask> tasks;
-  if (use_auto && !files.empty()) {
-    int i = 0;
-    while (i < (int)files.size()) {
-      std::string mth =
-          (!g_opt_nobitexact && files[i].isdir)
-              ? std::string(aNO_COMPRESSION)
-              : auto_method_for_type(auto_groups, files[i].datatype);
-      bool is_obj_i = nbx_hi_auto && files[i].datatype == "$obj";
-      bool same_dt = true;
-      int j = i + 1;
-      while (j < (int)files.size()) {
-        std::string jm =
-            (!g_opt_nobitexact && files[j].isdir)
-                ? std::string(aNO_COMPRESSION)
-                : auto_method_for_type(auto_groups, files[j].datatype);
-        bool is_obj_j = nbx_hi_auto && files[j].datatype == "$obj";
-        if (jm != mth || is_obj_j != is_obj_i)
-          break;
-        if (files[j].datatype != files[i].datatype)
-          same_dt = false;
-        j++;
-      }
-      BlockTask t;
-      t.start = i;
-      t.count = j - i;
-      t.method = mth;
-      t.dtype = same_dt ? files[i].datatype : std::string();
-      tasks.push_back(t);
-      i = j;
-    }
-  } else if (solid == 1 && solid_block_size == 0 && solid_block_files == 0) {
-    if (!files.empty()) {
-      BlockTask t;
-      t.start = 0;
-      t.count = (int)files.size();
-      t.method = default_method;
-      tasks.push_back(t);
-    }
-  } else if (solid == 0 || solid_block_files == 1) {
-    for (int i = 0; i < (int)files.size(); i++) {
-      BlockTask t;
-      t.start = i;
-      t.count = 1;
-      t.method = default_method;
-      tasks.push_back(t);
-    }
-  } else if (solid_block_files > 1) {
-    for (int i = 0; i < (int)files.size(); i += solid_block_files) {
-      BlockTask t;
-      t.start = i;
-      t.count = std::min(solid_block_files, (int)files.size() - i);
-      t.method = default_method;
-      tasks.push_back(t);
-    }
-  } else if (solid_block_size > 0) {
-    int cur_start = 0;
-    uint64 cur_size = 0;
-    for (int i = 0; i < (int)files.size(); i++) {
-      cur_size += files[i].size;
-      if (cur_size >= solid_block_size && i > cur_start) {
+    if (use_auto && !files.empty()) {
+      int i = 0;
+      while (i < (int)files.size()) {
+        std::string mth = auto_method_for_type(auto_groups, files[i].datatype);
+        bool is_obj_i = nbx_hi_auto && files[i].datatype == "$obj";
+        bool same_dt = true;
+        int j = i + 1;
+        while (j < (int)files.size()) {
+          std::string jm = auto_method_for_type(auto_groups, files[j].datatype);
+          bool is_obj_j = nbx_hi_auto && files[j].datatype == "$obj";
+          if (jm != mth || is_obj_j != is_obj_i)
+            break;
+          if (files[j].datatype != files[i].datatype)
+            same_dt = false;
+          j++;
+        }
         BlockTask t;
-        t.start = cur_start;
-        t.count = i - cur_start + 1;
+        t.start = i;
+        t.count = j - i;
+        t.method = mth;
+        t.dtype = same_dt ? files[i].datatype : std::string();
+        tasks.push_back(t);
+        i = j;
+      }
+    } else if (solid == 1 && solid_block_size == 0 && solid_block_files == 0) {
+      if (!files.empty()) {
+        BlockTask t;
+        t.start = 0;
+        t.count = (int)files.size();
         t.method = default_method;
         tasks.push_back(t);
-        cur_start = i + 1;
-        cur_size = 0;
+      }
+    } else if (solid == 0 || solid_block_files == 1) {
+      for (int i = 0; i < (int)files.size(); i++) {
+        BlockTask t;
+        t.start = i;
+        t.count = 1;
+        t.method = default_method;
+        tasks.push_back(t);
+      }
+    } else if (solid_block_files > 1) {
+      for (int i = 0; i < (int)files.size(); i += solid_block_files) {
+        BlockTask t;
+        t.start = i;
+        t.count = std::min(solid_block_files, (int)files.size() - i);
+        t.method = default_method;
+        tasks.push_back(t);
+      }
+    } else if (solid_block_size > 0) {
+      int cur_start = 0;
+      uint64 cur_size = 0;
+      for (int i = 0; i < (int)files.size(); i++) {
+        cur_size += files[i].size;
+        if (cur_size >= solid_block_size && i > cur_start) {
+          BlockTask t;
+          t.start = cur_start;
+          t.count = i - cur_start + 1;
+          t.method = default_method;
+          tasks.push_back(t);
+          cur_start = i + 1;
+          cur_size = 0;
+        }
+      }
+      if (cur_start < (int)files.size()) {
+        BlockTask t;
+        t.start = cur_start;
+        t.count = (int)files.size() - cur_start;
+        t.method = default_method;
+        tasks.push_back(t);
+      }
+    } else {
+      if (!files.empty()) {
+        BlockTask t;
+        t.start = 0;
+        t.count = (int)files.size();
+        t.method = default_method;
+        tasks.push_back(t);
       }
     }
-    if (cur_start < (int)files.size()) {
-      BlockTask t;
-      t.start = cur_start;
-      t.count = (int)files.size() - cur_start;
-      t.method = default_method;
-      tasks.push_back(t);
+
+    {
+      std::vector<BlockTask> expanded;
+      expanded.reserve(tasks.size());
+      for (size_t i = 0; i < tasks.size(); i++) {
+        const std::string &mth =
+            tasks[i].method.empty() ? default_method : tasks[i].method;
+        bool keep_bmp_solid = (nbx_hi_auto && tasks[i].dtype == "$bmp" &&
+                               mth.compare(0, 3, "mm+") == 0);
+        if (tasks[i].count > 1 && !keep_bmp_solid && method_is_nonsolid(mth)) {
+          for (int k = 0; k < tasks[i].count; k++) {
+            BlockTask t;
+            t.start = tasks[i].start + k;
+            t.count = 1;
+            t.method = mth;
+            expanded.push_back(t);
+          }
+        } else {
+          expanded.push_back(tasks[i]);
+        }
+      }
+      tasks.swap(expanded);
     }
   } else {
-    if (!files.empty()) {
-      BlockTask t;
-      t.start = 0;
-      t.count = (int)files.size();
-      t.method = default_method;
-      tasks.push_back(t);
-    }
-  }
-
-  {
-    std::vector<BlockTask> expanded;
-    expanded.reserve(tasks.size());
-    for (size_t i = 0; i < tasks.size(); i++) {
-      const std::string &mth =
-          tasks[i].method.empty() ? default_method : tasks[i].method;
-      bool keep_bmp_solid = (nbx_hi_auto && tasks[i].dtype == "$bmp" &&
-                             mth.compare(0, 3, "mm+") == 0);
-      if (tasks[i].count > 1 && !keep_bmp_solid && method_is_nonsolid(mth)) {
-        for (int k = 0; k < tasks[i].count; k++) {
-          BlockTask t;
-          t.start = tasks[i].start + k;
-          t.count = 1;
-          t.method = mth;
-          expanded.push_back(t);
+    if (use_auto) {
+      if (strchr(method, '/')) {
+        auto_groups = parse_slash_auto_groups(method);
+        for (size_t gi = 0; gi < auto_groups.size(); gi++) {
+          if (auto_groups[gi].first.empty() && gi > 0) {
+            std::pair<std::string, std::string> def = auto_groups[gi];
+            auto_groups.erase(auto_groups.begin() + gi);
+            auto_groups.insert(auto_groups.begin(), def);
+            break;
+          }
         }
       } else {
-        expanded.push_back(tasks[i]);
+        auto_groups = expand_auto_groups(method, GetCompressionThreads());
+      }
+      if (!extra_filters.empty()) {
+        for (size_t gi = 0; gi < auto_groups.size(); gi++)
+          auto_groups[gi].second =
+              apply_extra_filters(auto_groups[gi].second, extra_filters);
+      }
+      if (limit_decomp_mem > 0 || limit_comp_mem > 0) {
+        for (size_t gi = 0; gi < auto_groups.size(); gi++)
+          auto_groups[gi].second = apply_mem_limits(
+              auto_groups[gi].second, limit_decomp_mem, limit_comp_mem);
+      }
+      default_method = auto_default_method(auto_groups);
+    } else if (!extra_filters.empty() || limit_decomp_mem > 0 ||
+               limit_comp_mem > 0) {
+      if (!extra_filters.empty() && default_method != aNO_COMPRESSION)
+        default_method = apply_extra_filters(default_method, extra_filters);
+      if (limit_decomp_mem > 0 || limit_comp_mem > 0)
+        default_method = apply_mem_limits(default_method, limit_decomp_mem,
+                                          limit_comp_mem);
+    }
+
+    std::vector<LegacyGroupCrit> solid_crits = legacy_parse_solid_crits(
+        g_has_solid_raw, g_opt_solid_raw, solid, solid_block_size,
+        solid_block_files);
+    bool is_store_mode =
+        (!method || strequ(method, "0") || strequ(method, aNO_COMPRESSION) ||
+         strequ(method, "copy"));
+    bool solid_is_none =
+        (solid_crits.size() == 1 && solid_crits[0].kind == LG_NONE);
+    bool is_very_fast = legacy_is_very_fast_method(default_method);
+    std::string eff_order = g_sort_order;
+    if (!sort_files ||
+        (!g_sort_explicit &&
+         (is_store_mode || solid_is_none || is_very_fast)))
+      eff_order = "";
+
+    LegacyArcGroups legacy_groups(g_opt_groups_file, g_self_argv0);
+    legacy_sort_files(files, legacy_groups, eff_order);
+
+    for (size_t i = 0; i < files.size(); i++) {
+      std::string disp = join_stored(files[i].dir, files[i].name.c_str());
+      if (files[i].is_symlink)
+        msg("Adding symlink %s -> %s\n", disp.c_str(),
+            files[i].symlink_target.c_str());
+      else if (files[i].isdir)
+        msg("Adding %s/\n", disp.c_str());
+      else
+        msg("Compressing %s (%llu bytes)\n", disp.c_str(),
+            (unsigned long long)files[i].size);
+    }
+
+    std::vector<FileRec> dirs, normal;
+    dirs.reserve(files.size());
+    normal.reserve(files.size());
+    for (size_t i = 0; i < files.size(); i++) {
+      if (files[i].isdir)
+        dirs.push_back(files[i]);
+      else
+        normal.push_back(files[i]);
+    }
+
+    std::vector<FileRec> new_files;
+    new_files.reserve(files.size());
+    if (!dirs.empty()) {
+      std::vector<LegacyGroupCrit> dir_crits(
+          1, LegacyGroupCrit(LG_NUMBER, 100000ull));
+      std::vector<LegacySlice> dir_slices;
+      legacy_split_by(dir_crits, &dirs[0], dirs.size(), dir_slices);
+      for (size_t di = 0; di < dir_slices.size(); di++) {
+        BlockTask dt;
+        dt.start = (int)new_files.size();
+        dt.count = (int)dir_slices[di].count;
+        dt.method = aNO_COMPRESSION;
+        new_files.insert(new_files.end(), dirs.begin() + dir_slices[di].start,
+                         dirs.begin() + dir_slices[di].start +
+                             dir_slices[di].count);
+        tasks.push_back(dt);
       }
     }
-    tasks.swap(expanded);
+
+    if (use_auto && !normal.empty()) {
+      int detect_level =
+          (g_opt_autodetect >= 0) ? g_opt_autodetect : auto_method_level(method);
+      std::vector<LegacyStageMethodGroup> merged;
+      legacy_split_file_types_and_merge(normal, legacy_groups, auto_groups,
+                                        detect_level, merged);
+      for (size_t gi = 0; gi < merged.size(); gi++) {
+        legacy_split_one_type(merged[gi].method, merged[gi].files, solid_crits,
+                              new_files, tasks);
+      }
+    } else if (!normal.empty()) {
+      legacy_split_one_type(default_method, normal, solid_crits, new_files,
+                            tasks);
+    }
+    files.swap(new_files);
   }
 
   struct MdlHelper {
@@ -5103,7 +6675,9 @@ static bool write_archive(
   } else if (use_auto && threads > 1 && tasks.size() > 1) {
     compress_groups_parallel(out, tasks, default_method, password, algorithm,
                              files_ptr, threads, limit_comp_mem, data_blocks);
-  } else if (threads <= 1 || tasks.size() <= 1 || has_4x4 || use_auto) {
+  } else if (threads <= 1 || tasks.size() <= 1 || has_4x4 || use_auto ||
+             (!g_opt_nobitexact &&
+              method_has_global_stream_state(default_method))) {
     for (size_t i = 0; i < tasks.size(); i++) {
       DataBlockRec rec;
       rec.start = tasks[i].start;
@@ -5586,6 +7160,7 @@ struct LogFileGuard {
 
 int main(int argc, char **argv) {
   LogFileGuard log_guard;
+  g_self_argv0 = (argc > 0) ? argv[0] : NULL;
   char cmd = 'a';
   bool cmd_specified = false;
   int custom_threads = 0;
@@ -5757,20 +7332,28 @@ int main(int argc, char **argv) {
         solid = 1;
         solid_block_size = 0;
         solid_block_files = 0;
+        g_has_solid_raw = true;
+        g_opt_solid_raw = "";
       } else if (strequ(a, "--solid") || strequ(a, "-solid") ||
                  strequ(a, "-s+")) {
         solid = 1;
         solid_block_size = 0;
         solid_block_files = 0;
         g_opt_solid_continuous = true;
+        g_has_solid_raw = true;
+        g_opt_solid_raw = "";
       } else if (strequ(a, "-s-")) {
         solid = 0;
         solid_block_size = 0;
         solid_block_files = 0;
+        g_has_solid_raw = true;
+        g_opt_solid_raw = "-";
       } else if (start_with(a, "-s")) {
         const char *sp = a + 2;
         if (*sp == '=')
           sp++;
+        g_has_solid_raw = true;
+        g_opt_solid_raw = sp;
         size_t slen = strlen(sp);
         if (slen > 0 && (sp[slen - 1] == 'f' || sp[slen - 1] == 'F')) {
           solid = 2;
@@ -5873,6 +7456,22 @@ int main(int argc, char **argv) {
         g_opt_nobitexact = true;
       } else if (strequ(a, "-nobitexact-") || strequ(a, "--nobitexact-")) {
         g_opt_nobitexact = false;
+      } else if (strequ(a, "--groups-")) {
+        g_opt_groups_file = "";
+      } else if (strncasecmp(a, "--groups=", 9) == 0) {
+        g_opt_groups_file = a + 9;
+      } else if (strequ(a, "--groups") && argi + 1 < argc) {
+        g_opt_groups_file = argv[++argi];
+      } else if (start_with(a, "-ma") || start_with(a, "--autodetect")) {
+        const char *aptr = start_with(a, "-ma") ? (a + 3) : (a + 12);
+        if (*aptr == '=')
+          aptr++;
+        if (*aptr == '\0' || strequ(aptr, "+") || strequ(aptr, "--"))
+          g_opt_autodetect = -1;
+        else if (strequ(aptr, "-"))
+          g_opt_autodetect = 0;
+        else if (aptr[0] >= '0' && aptr[0] <= '9' && aptr[1] == '\0')
+          g_opt_autodetect = aptr[0] - '0';
       } else if (start_with(a, "-mc=") || start_with(a, "--mc=") ||
                  start_with(a, "-mc") || start_with(a, "--mc")) {
         const char *val = NULL;
@@ -6212,10 +7811,8 @@ int main(int argc, char **argv) {
 
     std::vector<FileRec> disk_files;
     std::set<std::string> seen;
-    for (size_t i = 0; i < inputs.size(); i++) {
-      walk_input(disk_files, seen, inputs[i], diskpath, skip_arc, recurse, ep,
-                 excludes, includes, arcprefix, check_arc.c_str());
-    }
+    collect_inputs(disk_files, seen, inputs, diskpath, skip_arc, recurse, ep,
+                   excludes, includes, arcprefix, check_arc.c_str());
     std::map<std::string, ExistingFile> arc_map;
     for (size_t i = 0; i < existing_info.files.size(); i++) {
       arc_map[existing_info.files[i].fullname] = existing_info.files[i];
@@ -6313,10 +7910,8 @@ int main(int argc, char **argv) {
 
     std::vector<FileRec> disk_files;
     std::set<std::string> seen;
-    for (size_t i = 0; i < inputs.size(); i++) {
-      walk_input(disk_files, seen, inputs[i], diskpath, skip_arc, recurse, ep,
-                 excludes, includes, arcprefix, check_arc.c_str());
-    }
+    collect_inputs(disk_files, seen, inputs, diskpath, skip_arc, recurse, ep,
+                   excludes, includes, arcprefix, check_arc.c_str());
     std::map<std::string, ExistingFile> arc_map;
     for (size_t i = 0; i < existing_info.files.size(); i++) {
       arc_map[existing_info.files[i].fullname] = existing_info.files[i];
@@ -6420,10 +8015,8 @@ int main(int argc, char **argv) {
 
     std::vector<FileRec> disk_files;
     std::set<std::string> seen;
-    for (size_t i = 0; i < inputs.size(); i++) {
-      walk_input(disk_files, seen, inputs[i], diskpath, skip_arc, recurse, ep,
-                 excludes, includes, arcprefix, check_arc.c_str());
-    }
+    collect_inputs(disk_files, seen, inputs, diskpath, skip_arc, recurse, ep,
+                   excludes, includes, arcprefix, check_arc.c_str());
     std::set<std::string> disk_set;
     for (size_t i = 0; i < disk_files.size(); i++) {
       disk_set.insert(
@@ -6505,10 +8098,8 @@ int main(int argc, char **argv) {
 
   std::vector<FileRec> files;
   std::set<std::string> seen;
-  for (size_t i = 0; i < inputs.size(); i++) {
-    walk_input(files, seen, inputs[i], diskpath, skip_arc, recurse, ep,
-               excludes, includes, arcprefix, check_arc.c_str());
-  }
+  collect_inputs(files, seen, inputs, diskpath, skip_arc, recurse, ep,
+                 excludes, includes, arcprefix, check_arc.c_str());
   CHECK(!files.empty(), (s, "ERROR: no files to archive"));
 
   std::vector<std::string> out_vols;

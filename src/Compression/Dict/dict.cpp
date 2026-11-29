@@ -405,6 +405,128 @@ struct char_stats {
 // Функция сравнения для сортировки символов по возрастанию частот
 int char_count_asc_order (const char_stats *a, const char_stats *b)   { return a->count - b->count; }
 
+#ifndef FREEARC_DECOMPRESS_ONLY
+// Bit-Exact 0.67 compatibility helper (Wine/MSVCRT-equivalent iterative qsort):
+// Dict::phase1/2 can retain duplicate word strings (lexicographical_order == 0)
+// and equal-frequency ties in phase3/4. Because glibc's qsort() orders ties
+// differently from Windows/Wine MSVCRT qsort(), phase6 picks a different alias
+// byte code and slightly shifts downstream PPMd statistics. Isolated strictly
+// to !nobitexact_speed_mode; -nobitexact stays 100% on host qsort().
+// Algorithm adapted from Wine dlls/msvcrt/misc.c (LGPL-2.1, GPLv2-compatible).
+static inline void dict_swap_bytes (char *l, char *r, size_t size)
+{
+    char tmp;
+    while (size--) {
+        tmp = *l;
+        *l++ = *r;
+        *r++ = tmp;
+    }
+}
+
+static void dict_small_sort (void *base, size_t nmemb, size_t size,
+                             int (__cdecl *compar)(const void *, const void *))
+{
+    size_t e, i;
+    char *max, *p = (char *)base;
+    for (e = nmemb; e > 1; e--) {
+        max = (char *)base;
+        for (i = 1; i < e; i++) {
+            p = (char *)base + i * size;
+            if (compar(p, max) > 0)
+                max = p;
+        }
+        if (p != max)
+            dict_swap_bytes(p, max, size);
+    }
+}
+
+static void bitexact_msvcrt_qsort (void *base, size_t nmemb, size_t size,
+                                   int (__cdecl *compar)(const void *, const void *))
+{
+    size_t stack_lo[8 * sizeof(size_t)], stack_hi[8 * sizeof(size_t)];
+    size_t beg, end, lo, hi, med;
+    int stack_pos;
+
+    if (!base || !size || !compar || nmemb < 2)
+        return;
+
+    stack_pos = 0;
+    stack_lo[stack_pos] = 0;
+    stack_hi[stack_pos] = nmemb - 1;
+
+#define DICT_QSORT_X(i) ((char *)base + size * (i))
+    while (stack_pos >= 0) {
+        beg = stack_lo[stack_pos];
+        end = stack_hi[stack_pos--];
+
+        if (end - beg < 8) {
+            dict_small_sort(DICT_QSORT_X(beg), end - beg + 1, size, compar);
+            continue;
+        }
+
+        lo = beg;
+        hi = end;
+        med = lo + (hi - lo + 1) / 2;
+        if (compar(DICT_QSORT_X(lo), DICT_QSORT_X(med)) > 0)
+            dict_swap_bytes(DICT_QSORT_X(lo), DICT_QSORT_X(med), size);
+        if (compar(DICT_QSORT_X(lo), DICT_QSORT_X(hi)) > 0)
+            dict_swap_bytes(DICT_QSORT_X(lo), DICT_QSORT_X(hi), size);
+        if (compar(DICT_QSORT_X(med), DICT_QSORT_X(hi)) > 0)
+            dict_swap_bytes(DICT_QSORT_X(med), DICT_QSORT_X(hi), size);
+
+        lo++;
+        hi--;
+        while (1) {
+            while (lo <= hi) {
+                if (lo != med && compar(DICT_QSORT_X(lo), DICT_QSORT_X(med)) > 0)
+                    break;
+                lo++;
+            }
+            while (med != hi) {
+                if (compar(DICT_QSORT_X(hi), DICT_QSORT_X(med)) <= 0)
+                    break;
+                hi--;
+            }
+            if (hi < lo)
+                break;
+            dict_swap_bytes(DICT_QSORT_X(lo), DICT_QSORT_X(hi), size);
+            if (hi == med)
+                med = lo;
+            lo++;
+            hi--;
+        }
+
+        while (hi > beg) {
+            if (hi != med && compar(DICT_QSORT_X(hi), DICT_QSORT_X(med)) != 0)
+                break;
+            hi--;
+        }
+
+        if (hi - beg >= end - lo) {
+            stack_lo[++stack_pos] = beg;
+            stack_hi[stack_pos] = hi;
+            stack_lo[++stack_pos] = lo;
+            stack_hi[stack_pos] = end;
+        } else {
+            stack_lo[++stack_pos] = lo;
+            stack_hi[stack_pos] = end;
+            stack_lo[++stack_pos] = beg;
+            stack_hi[stack_pos] = hi;
+        }
+    }
+#undef DICT_QSORT_X
+}
+
+static inline void dict_qsort (void *base, size_t nmemb, size_t size,
+                               int (__cdecl *compar)(const void *, const void *))
+{
+    if (!nobitexact_speed_mode)
+        bitexact_msvcrt_qsort(base, nmemb, size, compar);
+    else
+        qsort(base, nmemb, size, compar);
+}
+#endif
+
 
 
 // Пересчитать хеш слова с добавлением очередной буквы: hash("ab"),'c' -> hash("abc")
@@ -723,7 +845,7 @@ int phase2 (unsigned bufsize, int MinLargeCnt, int MinMediumCnt, int MinSmallCnt
 int phase3 (int MinWeakChars, int *nodes)
 {
     // Отсортируем выжившие слова в порядке убывания частоты употребления
-    qsort( FirstWord, LastWord-FirstWord, sizeof(Word),
+    dict_qsort( FirstWord, LastWord-FirstWord, sizeof(Word),
            (int (__cdecl *)(const void*, const void*)) count_desc_order);
 
     // Отсортируем символы в порядке возрастания частоты употребления
@@ -733,7 +855,7 @@ int phase3 (int MinWeakChars, int *nodes)
         chars[c].count = char_counts[c];
         debug (verbose>1 && printf( "Freq %02x: %d\n", c, char_counts[c]) );
     }
-    qsort( chars, UCHAR_MAX+1, sizeof(char_stats),
+    dict_qsort( chars, UCHAR_MAX+1, sizeof(char_stats),
            (int (__cdecl *)(const void*, const void*)) char_count_asc_order);
 
     // Определим, сколько слов можно закодировать однобайтовыми символами
@@ -775,9 +897,9 @@ int phase4 (int nodes)
 
     // Отсортируем отдельно одно- и двухбайтовые слова в лексикографическом порядке
     // для улучшения степени сжатия самого словаря
-    qsort( FirstWord, nodes, sizeof(Word),
+    dict_qsort( FirstWord, nodes, sizeof(Word),
            (int (__cdecl *)(const void*, const void*)) lexicographical_order);  // NB! Быстрее будет patricia-qsort
-    qsort( TwoByteWords, LastWord-FirstWord-nodes, sizeof(Word),
+    dict_qsort( TwoByteWords, LastWord-FirstWord-nodes, sizeof(Word),
            (int (__cdecl *)(const void*, const void*)) lexicographical_order);  // NB! Быстрее будет patricia-qsort
 
     // Первый цикл - назначить однобайтовые коды наиболее полезным словам
@@ -820,7 +942,7 @@ int phase4 (int nodes)
 
     // Избавимся от слов, так и не получивших коды:
     //   Для этого отсортируем слова в порядке убывания частоты
-    qsort( FirstWord, LastWord-FirstWord, sizeof(Word),
+    dict_qsort( FirstWord, LastWord-FirstWord, sizeof(Word),
            (int (__cdecl *)(const void*, const void*)) count_desc_order);
     //   И найдём последнее слово с ненулевой частотой
     for (p = FirstWord; p<LastWord && p->count; p++) {
@@ -993,7 +1115,7 @@ int phase6 ()
     // информацию для кодирования 5-пробельного слова. Таким образом, при входной строке, например,
     // из 7 пробелов и табуляции, мы в последней записи из нашей хеш-цепочки (соответствующей
     // 7 пробелам) будем иметь ссылку на представление 5-пробельного слова)
-    qsort( FirstWord, LastWord-FirstWord, sizeof(Word),
+    dict_qsort( FirstWord, LastWord-FirstWord, sizeof(Word),
            (int (__cdecl *)(const void*, const void*)) lexicographical_order);  // NB! Быстрее будет patricia-qsort
 
     // Статистика: напечатать список слов в лексикографическом порядке
@@ -1155,7 +1277,7 @@ int phase7 (byte *buf, unsigned bufsize, byte *outbuf, unsigned *outsize)
 
 #ifdef DEBUG
     // Отладочная статистика: частота использования слов при кодировании, в порядке её убывания
-    debug (qsort( FirstWord, LastWord-FirstWord, sizeof(Word),
+    debug (dict_qsort( FirstWord, LastWord-FirstWord, sizeof(Word),
                   (int (__cdecl *)(const void*, const void*)) use_count_desc_order));
     int short_count=0, long_count=0;
     for (Word *p = FirstWord; p<LastWord; p++) {
