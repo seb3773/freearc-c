@@ -543,6 +543,8 @@ sint32 GRZip_StrongBWT_Decode(uint8 * Input,sint32 Size,sint32 FBP)
     Result=BWT_UnLF4(Input,Size,T,Count,0,Size+1);
   else
     BWT_UnLF1(Input,Size,T,Count,0);
+  if (Result!=GRZ_NO_ERROR)             /* no room for the unrolled table: decode as before */
+    BWT_UnLF1(Input,Size,T,Count,0), Result=GRZ_NO_ERROR;
 
   BWT_FreeWork(T,TSize);
   return (Result);
@@ -1085,6 +1087,8 @@ sint32 GRZip_FastBWT_Decode(uint8 * Input,sint32 Size,sint32 FBP)
     Result=BWT_UnLF4(Input,Size,T,Count,FBP,Size);
   else
     BWT_UnLF1(Input,Size,T,Count,FBP);
+  if (Result!=GRZ_NO_ERROR)             /* no room for the unrolled table: decode as before */
+    BWT_UnLF1(Input,Size,T,Count,FBP), Result=GRZ_NO_ERROR;
 
   BWT_FreeWork(T,TSize);
   return (Result);
