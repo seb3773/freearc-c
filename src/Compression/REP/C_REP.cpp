@@ -67,9 +67,14 @@ void REP_METHOD::ShowCompressionMethod (char *buf)
 MemSize REP_METHOD::GetCompressionMem (void)
 {
   // ����������� �� rep_compress
+  return clamp_mem32 (GetCompressionMem64());
+}
+
+uint64 REP_METHOD::GetCompressionMem64 (void)
+{
   int L;
   int HashSize = CalcHashSize (HashSizeLog, BlockSize, SmallestLen, MinMatchLen, ChunkSize, Amplifier, &L);
-  return BlockSize + HashSize*sizeof(int);
+  return (uint64)BlockSize + (uint64)HashSize * (uint64)sizeof(int);
 }
 
 // ���������, ������� ������ ��������� ��� �������� �������� �������

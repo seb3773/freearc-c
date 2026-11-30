@@ -445,6 +445,9 @@ struct GRZipMTCompressor : MTCompressor<GRZipCompressionThread>
         this->auxdata   = auxdata;
     }
 
+    virtual int GetWorkerThreads()        {return compress_all_at_once ? 1 : GetCompressionThreads();}
+    virtual int GetNumExtraBuffers(int w) {return compress_all_at_once ? 1 : (w/2 + 1);}
+
     int main_cycle()
     {
         GRZipCompressionThread *job = FreeJobs.Get();   // Acquire first compression job
@@ -547,6 +550,9 @@ struct GRZipMTDecompressor : MTCompressor<GRZipDecompressionThread>
         this->callback  = callback;
         this->auxdata   = auxdata;
     }
+
+    virtual int GetWorkerThreads()        {return compress_all_at_once ? 1 : GetCompressionThreads();}
+    virtual int GetNumExtraBuffers(int w) {return compress_all_at_once ? 0 : (w/2 + 1);}
 
     int main_cycle()
     {

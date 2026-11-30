@@ -50,13 +50,14 @@ public:
 #ifndef FREEARC_DECOMPRESS_ONLY
   virtual int compress (CALLBACK_FUNC *callback, void *auxdata);
 
-  void CalcCompressionMemories (MemSize *pmem, MemSize *phashSize);
+  void CalcCompressionMemories (MemSize *pmem, MemSize *phashSize, uint64 *pmem64 = NULL);
 
   // �������� � buf[MAX_METHOD_STRLEN] ������, ����������� ����� ������ � ��� ��������� (�������, �������� � parse_LZMA)
   virtual void ShowCompressionMethod (char *buf);
 
   // ��������/���������� ����� ������, ������������ ��� ��������/����������, ������ ������� ��� ������ �����
   virtual MemSize GetCompressionMem     (void);
+  virtual uint64  GetCompressionMem64   (void);
   virtual MemSize GetDictionary         (void)         {return dictionarySize;}
   virtual MemSize GetBlockSize          (void)         {return 0;}
   virtual void    SetCompressionMem     (MemSize mem);

@@ -157,6 +157,8 @@ struct _4x4MTCompressor : MTCompressor<_4x4Job>
   int     in_buf_size;
   int     out_buf_size;
   double  MinOrder0Ratio;
+  int     num_workers;
+  int     extra_buffers;
   CALLBACK_FUNC *cb;
   void    *cbdata;
 
@@ -175,7 +177,12 @@ struct _4x4MTCompressor : MTCompressor<_4x4Job>
     if (out_buf_size < BlockSize + _4x4_HEADER_SIZE)
       out_buf_size = BlockSize + _4x4_HEADER_SIZE;
     MinOrder0Ratio = method->MinOrder0Percents / 100.0;
+    num_workers   = mymax (1, method->GetNumThreads());
+    extra_buffers = mymax (0, method->GetNumExtraBuffers());
   }
+
+  virtual int GetWorkerThreads()        {return num_workers;}
+  virtual int GetNumExtraBuffers(int)   {return extra_buffers;}
 
   ~_4x4MTCompressor()
   {
@@ -411,15 +418,23 @@ int _4x4_METHOD::compress (CALLBACK_FUNC *callback, void *auxdata)
   return rc;
 }
 
+uint64 _4x4_METHOD::GetCompressionMem64 (void)
+{
+  uint64 t = (uint64) mymax (1, GetNumThreads());
+  uint64 i = (uint64) mymax (0, GetNumExtraBuffers());
+  uint64 slots = t + i;
+  uint64 bs = (uint64) _4x4_effective_block (this);
+  int save_once = compress_all_at_once;
+  compress_all_at_once = 1;
+  uint64 tmem = ::GetCompressionMem64 (Method);
+  compress_all_at_once = save_once;
+  uint64 imem = 2ull * (_4x4_HEADER_SIZE + _4x4_max_out ((MemSize)bs));
+  return slots * (tmem + imem);
+}
+
 MemSize _4x4_METHOD::GetCompressionMem (void)
 {
-  int t = GetNumThreads();
-  int i = GetNumExtraBuffers();
-  MemSize bs = _4x4_effective_block (this);
-  MemSize tmem = ::GetCompressionMem (Method);
-  MemSize imem = 2 * (_4x4_HEADER_SIZE + _4x4_max_out (bs));
-  tmem += imem;
-  return t * tmem + i * imem;
+  return clamp_mem32 (GetCompressionMem64());
 }
 
 MemSize _4x4_METHOD::GetDictionary (void)
@@ -430,20 +445,46 @@ MemSize _4x4_METHOD::GetDictionary (void)
 void _4x4_METHOD::SetCompressionMem (MemSize mem)
 {
   if (mem == 0) return;
-  MemSize need = GetCompressionMem();
-  if (mem >= need) return;
-  int t = GetNumThreads();
-  MemSize per = t > 0 ? GetCompressionMem() / t : GetCompressionMem();
+  uint64 need = GetCompressionMem64();
+  if ((uint64)mem >= need) return;
+  int t = mymax (1, GetNumThreads());
+  uint64 bs = (uint64) _4x4_effective_block (this);
+  int save_once = compress_all_at_once;
+  compress_all_at_once = 1;
+  uint64 per = ::GetCompressionMem64 (Method);
+  compress_all_at_once = save_once;
+  uint64 imem = 2ull * (_4x4_HEADER_SIZE + _4x4_max_out ((MemSize)bs));
+  per += imem;
   if (per == 0) per = 1;
-  int nt = (int) (mem / per);
-  if (nt < 1) nt = 1;
+  int max_nt = (int) ((uint64)mem / per);
+  int nt = mymin (t, mymax (1, max_nt));
   NumThreads = nt;
   NumExtraBuffers = 0;
 }
 
 void _4x4_METHOD::SetDecompressionMem (MemSize mem)
 {
-  SetCompressionMem (mem);
+  if (mem == 0) return;
+  uint64 need = GetDecompressionMem64();
+  if ((uint64)mem >= need) return;
+  int t = mymax (1, GetNumThreads());
+  uint64 bs = (uint64) _4x4_effective_block (this);
+  int save_once = compress_all_at_once;
+  compress_all_at_once = 1;
+  uint64 inner_decomp = ::GetDecompressionMem64 (Method);
+  compress_all_at_once = save_once;
+  uint64 imem = 2ull * (_4x4_HEADER_SIZE + _4x4_max_out ((MemSize)bs));
+  uint64 per = inner_decomp + imem;
+  if (per == 0) per = 1;
+  int max_nt = (int) ((uint64)mem / per);
+  int nt = mymin (t, mymax (1, max_nt));
+  if (nt < t) NumThreads = nt;
+  int cur_extra = mymax (0, GetNumExtraBuffers());
+  uint64 used = (uint64)nt * per;
+  uint64 rem = ((uint64)mem > used) ? ((uint64)mem - used) : 0;
+  uint64 avail_extra = imem > 0 ? (rem / imem) : (uint64)cur_extra;
+  int ni = (avail_extra < (uint64)cur_extra) ? (int)avail_extra : cur_extra;
+  if (ni != cur_extra || NumExtraBuffers >= 0) NumExtraBuffers = ni;
 }
 
 void _4x4_METHOD::SetDictionary (MemSize dict)
@@ -456,6 +497,9 @@ void _4x4_METHOD::ShowCompressionMethod (char *buf)
 {
   _4x4_METHOD defaults;
   char ThreadsStr[100], ExtraBuffersStr[100], BlockSizeStr[100], PercentsStr[100];
+  char MethodBuf[MAX_METHOD_STRLEN];
+  if (::CanonizeCompressionMethod (Method, MethodBuf) != FREEARC_OK)
+    strncopy (MethodBuf, Method, sizeof (MethodBuf));
   sprintf (ThreadsStr, ":t%d", NumThreads);
   sprintf (ExtraBuffersStr, ":i%d", NumExtraBuffers);
   sprintf (PercentsStr, ":r%lg", MinOrder0Percents);
@@ -466,20 +510,30 @@ void _4x4_METHOD::ShowCompressionMethod (char *buf)
            BlockSize ? ":b" : "",
            BlockSize ? BlockSizeStr : "",
            MinOrder0Percents != defaults.MinOrder0Percents ? PercentsStr : "",
-           Method);
+           MethodBuf);
 }
 
 #endif
 
+uint64 _4x4_METHOD::GetDecompressionMem64 (void)
+{
+  uint64 t = (uint64) mymax (1, GetNumThreads());
+  uint64 i = (uint64) mymax (0, GetNumExtraBuffers());
+  uint64 bs = BlockSize ? (uint64)BlockSize : 8ull * mb;
+  int save_once = compress_all_at_once;
+  compress_all_at_once = 1;
+#ifndef FREEARC_DECOMPRESS_ONLY
+  if (!BlockSize) bs = (uint64) _4x4_effective_block (this);
+#endif
+  uint64 tmem = ::GetDecompressionMem64 (Method);
+  compress_all_at_once = save_once;
+  uint64 imem = 2ull * (_4x4_HEADER_SIZE + _4x4_max_out ((MemSize)bs));
+  return t * (tmem + imem) + i * imem;
+}
+
 MemSize _4x4_METHOD::GetDecompressionMem (void)
 {
-  int t = GetNumThreads();
-  int i = GetNumExtraBuffers();
-  MemSize bs = BlockSize ? BlockSize : 8*mb;
-  MemSize tmem = ::GetDecompressionMem (Method);
-  MemSize imem = 2 * (_4x4_HEADER_SIZE + _4x4_max_out (bs));
-  tmem += imem;
-  return t * tmem + i * imem;
+  return clamp_mem32 (GetDecompressionMem64());
 }
 
 COMPRESSION_METHOD* parse_4x4 (char** parameters)
