@@ -144,26 +144,34 @@ filter_compress (fltst *fs, int32 *in) {
     *in = out;
 }
 
+// Modulo-2^32 dot product of the adaptive predictor (a) and the sample history (b).
+// Four partial accumulators break the serial add chain, and the restrict qualifiers
+// tell the compiler that the two buffers never overlap.
+static __inline int32
+filter_dot (const int32 * __restrict a, const int32 * __restrict b, int32 order, int32 round) {
+    const int32 *pE = a + order;
+    uint32 s0 = (uint32)round, s1 = 0, s2 = 0, s3 = 0;
+
+    for (; a < pE; a += 8, b += 8) {
+        s0 = s0 + (uint32)a[0] * (uint32)b[0];
+        s1 = s1 + (uint32)a[1] * (uint32)b[1];
+        s2 = s2 + (uint32)a[2] * (uint32)b[2];
+        s3 = s3 + (uint32)a[3] * (uint32)b[3];
+        s0 = s0 + (uint32)a[4] * (uint32)b[4];
+        s1 = s1 + (uint32)a[5] * (uint32)b[5];
+        s2 = s2 + (uint32)a[6] * (uint32)b[6];
+        s3 = s3 + (uint32)a[7] * (uint32)b[7];
+    }
+
+    return (int32)(s0 + s1 + s2 + s3);
+}
+
 __inline void
 filter_decompress (fltst *fs, int32 *in) {
     int32 *pA, *pB, *pE;
     int32 out, sum;
 
-    pA = fs->pl;
-    pB = fs->qm;
-    pE = pA + fs->order;
-
-    for (sum = fs->round;
-        pA < pE; pA += 8, pB += 8) {
-        sum = (int32)((uint32)sum + (uint32)pA[0] * (uint32)pB[0]);
-        sum = (int32)((uint32)sum + (uint32)pA[1] * (uint32)pB[1]);
-        sum = (int32)((uint32)sum + (uint32)pA[2] * (uint32)pB[2]);
-        sum = (int32)((uint32)sum + (uint32)pA[3] * (uint32)pB[3]);
-        sum = (int32)((uint32)sum + (uint32)pA[4] * (uint32)pB[4]);
-        sum = (int32)((uint32)sum + (uint32)pA[5] * (uint32)pB[5]);
-        sum = (int32)((uint32)sum + (uint32)pA[6] * (uint32)pB[6]);
-        sum = (int32)((uint32)sum + (uint32)pA[7] * (uint32)pB[7]);
-    }
+    sum = filter_dot (fs->pl, fs->qm, fs->order, fs->round);
 
     out = *in + (sum >> fs->shift);
 
