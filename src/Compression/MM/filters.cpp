@@ -43,6 +43,7 @@ typedef struct {
     int32 dl[BUF_SIZE];
     int32 *px;
     int32 *pl;
+    int32 *pl_end;      // last position before the history window wraps
 } fltst;
 
 ///////// Filters Settings /////////
@@ -223,15 +224,16 @@ filter_decompress (fltst *fs, int32 *in) {
     *(pA-2) = ((*(pB-2) >> 29) & 4) - 2;
     *(pA-3) = ((*(pB-3) >> 30) & 2) - 1;
 
-    if (fs->px + fs->order == fs->dx + (BUF_SIZE - 1)) {
+    // px and pl advance in lockstep, so one test covers both windows.
+    if (fs->pl == fs->pl_end) {
         memcpy(fs->dx, fs->px + 1, fs->order *
             sizeof(int32)); fs->px = fs->dx;
-    } else  fs->px++;
-
-    if (fs->pl + fs->order ==  fs->dl + (BUF_SIZE - 1)) {
         memcpy(fs->dl, fs->pl + 1, fs->order *
             sizeof(int32)); fs->pl = fs->dl;
-    } else fs->pl++;
+    } else {
+        fs->px++;
+        fs->pl++;
+    }
 
     *in = out;
 }
@@ -290,6 +292,10 @@ filters_decompress (int32 *data, unsigned long len, long level, long byte_size) 
     filter_init (&fst1, f1[0], f1[1], f1[2]);
     filter_init (&fst2, f2[0], f2[1], f2[2]);
     filter_init (&fst3, f3[0], f3[1], f3[2]);
+
+    fst1.pl_end = fst1.dl + (BUF_SIZE - 1) - fst1.order;
+    fst2.pl_end = fst2.dl + (BUF_SIZE - 1) - fst2.order;
+    fst3.pl_end = fst3.dl + (BUF_SIZE - 1) - fst3.order;
 
     for (last = 0; p < data + len; p++) {
         if (fst3.order) filter_decompress (&fst3, p);
