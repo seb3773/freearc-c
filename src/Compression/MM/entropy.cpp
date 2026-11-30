@@ -31,6 +31,7 @@
 #include <stdlib.h>
 #include <limits.h>
 #include <malloc.h>
+#include <string.h>
 #include "entropy.h"
 #include "ttaenc.h"
 
@@ -79,8 +80,18 @@ init_bit_array_write (unsigned long size) {
 void
 init_bit_array_read (unsigned long size) {
     bit_array_read_size = size;
-    bit_array_read = (unsigned char *) malloc1d (bit_array_read_size, sizeof(char));
+    // Eight extra zeroed bytes let the 64-bit reader peek past the last word.
+    bit_array_read = (unsigned char *) malloc1d (bit_array_read_size + 8, sizeof(char));
+    memset (bit_array_read + bit_array_read_size, 0, 8);
     bit_array_read_bits = 0;
+}
+
+// 64-bit window over the stream of 32-bit words: bit 0 of the stream is bit 0
+// of word 0, so the two words at the current position hold the next 64 bits.
+static __inline uint64
+peek_bits64 (unsigned long bitpos) {
+    const uint32 *s = ((const uint32 *) bit_array_read) + (bitpos >> 5);
+    return (((uint64) s[1] << 32) | (uint64) s[0]) >> (bitpos & 31);
 }
 
 long
@@ -133,44 +144,39 @@ put_unary (uint32 value) {
 
 __inline void
 get_binary (uint32 *value, uint32 bits) {
-    uint32 fbit = bit_array_read_bits & 0x1FUL;
-    uint32 rbit = 32 - fbit;
-    uint32 pos = bit_array_read_bits >> 5;
-    uint32 *s = ((uint32 *) bit_array_read) + pos;
+    uint64 w = peek_bits64 (bit_array_read_bits);
 
-    *value = 0;
-
-    if (pos > bit_array_read_size) return;
-
-    if (bits <= rbit)
-        *value = (*s >> fbit) & bit_mask32[bits];
-    else {
-        *value = (*s++ >> fbit) & bit_mask32[rbit];
-        *value |= (*s & bit_mask32[bits - rbit]) << rbit;
-    }
+    *value = (uint32) w & bit_mask32[bits];
 
     bit_array_read_bits += bits;
 }
 
 __inline void
 get_unary (uint32 *value) {
-    uint32 fbit = bit_array_read_bits & 0x1FUL;
-    uint32 rbit = 32 - fbit;
-    uint32 pos = bit_array_read_bits >> 5;
-    uint32 *s = ((uint32 *) bit_array_read) + pos;
-    uint32 mask = 1;
+    unsigned long b = bit_array_read_bits;
+    uint64 w = peek_bits64 (b);
+    uint32 avail = 64 - (uint32) (b & 31);
+    uint64 inv = ~w;
+    uint32 ones = inv ? (uint32) __builtin_ctzll (inv) : 64;
 
-    *value = 0;
+    if (ones >= avail) {
+        // The whole window is set: count the following aligned words as well.
+        unsigned long bitpos = b + avail;
 
-    if (pos > bit_array_read_size) return;
-
-    if ((*s >> fbit) == bit_mask32[rbit]) {
-        *value += rbit; fbit = 0;
-        while (*(++s) == bit_mask32[32]) *value += 32;
+        ones = avail;
+        for (;;) {
+            uint64 w2 = peek_bits64 (bitpos);
+            if (w2 != (uint64) -1) {
+                ones += (uint32) __builtin_ctzll (~w2);
+                break;
+            }
+            ones += 64;
+            bitpos += 64;
+        }
     }
-    for (mask <<= fbit; *s & mask; mask <<= 1) (*value)++;
 
-    bit_array_read_bits += (*value + 1);
+    *value = ones;
+    bit_array_read_bits = b + ones + 1;
 }
 
 void
