@@ -308,12 +308,6 @@ $(DEC_OBJDIR)/C_TTA.o: Compression/MM/C_TTA.cpp Compression/MM/C_TTA.h Compressi
 $(DEC_OBJDIR)/C_Tornado.o: Compression/Tornado/C_Tornado.cpp Compression/Tornado/C_Tornado.h Compression/Tornado/Tornado.cpp Compression/Tornado/MatchFinder.cpp Compression/Tornado/EntropyCoder.cpp Compression/Tornado/LZ77_Coder.cpp Compression/Tornado/DataTables.cpp $(HEADERS) | $(DEC_OBJDIR)
 	$(CXX) -c $(CFLAGS) -o $@ $<
 
-# GCC's profile-guided layout makes the Tornado decoder slower: about 2.2x the
-# branch misses for 14% fewer instructions, a net loss on real archives.  Keep
-# this translation unit out of PGO even when the rest of the extractor is
-# profiled (the flag is a no-op without -fprofile-use).
-$(DEC_OBJDIR)/C_Tornado.o: CFLAGS += -fno-profile-use
-
 $(DEC_OBJDIR)/C_GRZip.o: Compression/GRZip/C_GRZip.cpp Compression/GRZip/C_GRZip.h $(GRZIP_DEPS) $(HEADERS) | $(DEC_OBJDIR)
 	$(CXX) -c $(CFLAGS) -o $@ $<
 
