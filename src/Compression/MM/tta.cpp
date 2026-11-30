@@ -166,27 +166,30 @@ static long write_wave (int32 **data, long byte_size, long num_chan, unsigned lo
     switch (byte_size) {
     case 1: {
                 unsigned char *sbuffer = (unsigned char *)buffer;
-                for (i = 0; i < (len * num_chan); i+= num_chan)
-                for (n = 0; n < num_chan; n++) sbuffer[i+n] = (unsigned char) (data[n][i/num_chan] + 0x80);
+                for (i = 0; i < (long)len; i++)
+                for (n = 0; n < num_chan; n++)
+                    *sbuffer++ = (unsigned char) (data[n][i] + 0x80);
                 break;
             }
     case 2: {
                 short *sbuffer = (short*)buffer;
-                for (i = 0; i < (len * num_chan); i+= num_chan)
-                for (n = 0; n < num_chan; n++) sbuffer[i+n] = (short) data[n][i/num_chan];
+                for (i = 0; i < (long)len; i++)
+                for (n = 0; n < num_chan; n++)
+                    *sbuffer++ = (short) data[n][i];
                 break;
             }
     case 3: {
                 unsigned char *sbuffer = (unsigned char *)buffer;
-                for (i = 0; i < (len * num_chan); i+= num_chan)
-                for (n = 0; n < num_chan; n++)
-                    *((int32 *)(sbuffer + (i+n) * byte_size)) = data[n][i/num_chan];
+                for (i = 0; i < (long)len; i++)
+                for (n = 0; n < num_chan; n++, sbuffer += byte_size)
+                    *((int32 *)sbuffer) = data[n][i];
                 break;
             }
     case 4: {
                 int32 *sbuffer = (int32*)buffer;
-                for (i = 0; i < (len * num_chan); i+= num_chan)
-                for (n = 0; n < num_chan; n++) sbuffer[i+n] = data[n][i/num_chan];
+                for (i = 0; i < (long)len; i++)
+                for (n = 0; n < num_chan; n++)
+                    *sbuffer++ = data[n][i];
                 break;
             }
     }
@@ -219,11 +222,24 @@ void combine_int (long frame_len, long num_chan, int32 **buffer)
 {
     long    i, j, n;
 
-    if (num_chan > 1)
-    for (i = 0, n = (num_chan - 1); i < frame_len; i++) {
-        buffer[n][i] = buffer[n][i] + (buffer[n-1][i] / 2);
-        for (j = n; j > 0; j--)
-            buffer[j-1][i] = buffer[j][i] - buffer[j-1][i];
+    if (num_chan == 2) {
+        int32 *left = buffer[0], *right = buffer[1];
+        for (i = 0; i < frame_len; i++) {
+            int32 l = left[i];
+            int32 r = right[i] + (l / 2);
+            right[i] = r;
+            left[i] = r - l;
+        }
+    } else if (num_chan > 1) {
+        for (i = 0, n = (num_chan - 1); i < frame_len; i++) {
+            int32 prev = buffer[n][i] + (buffer[n-1][i] / 2);
+            buffer[n][i] = prev;
+            for (j = n; j > 0; j--) {
+                int32 cur = buffer[j-1][i];
+                prev -= cur;
+                buffer[j-1][i] = prev;
+            }
+        }
     }
 }
 
