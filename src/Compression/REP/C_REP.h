@@ -33,6 +33,7 @@ public:
 
   // ��������/���������� ����� ������, ������������ ��� ��������/����������, ������ ������� ��� ������ �����
   virtual MemSize GetCompressionMem     (void);
+  virtual uint64  GetCompressionMem64   (void);
   virtual MemSize GetDictionary         (void)         {return BlockSize;}
   virtual MemSize GetBlockSize          (void)         {return 0;}
   virtual void    SetCompressionMem     (MemSize mem);

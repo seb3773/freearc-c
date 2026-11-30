@@ -232,6 +232,8 @@ struct MTCompressor : BaseTask
 
     virtual int  run();               // Main function performing m/t work
     virtual int  main_cycle() = 0;    // Main user cycle
+    virtual int  GetWorkerThreads()          {return GetCompressionThreads();}
+    virtual int  GetNumExtraBuffers(int w)   {return w/2 + 1;}
     virtual void WriterThread();      // Thread that saves compressed data to disk
     virtual void WaitJobsFinished();  // Wait until all data are written and compression resources are freed
     virtual void CreateJobs();        // Create all required threads
@@ -311,12 +313,13 @@ void MTCompressor<Job>::WaitJobsFinished()
 template <class Job>
 void MTCompressor<Job>::CreateJobs ()
 {
-    int CompressionThreads = GetCompressionThreads();
+    int CompressionThreads = mymax (1, GetWorkerThreads());
+    int ExtraBuffers       = mymax (0, GetNumExtraBuffers (CompressionThreads));
     // Semaphore limiting amount of threads doing (de)compression
     LimitThreads.Create (CompressionThreads, CompressionThreads);
 
     // Total amount of threads, including extra threads for I/O buffering
-    NumThreads = CompressionThreads + CompressionThreads/2 + 1;
+    NumThreads = CompressionThreads + ExtraBuffers;
     WriterJobs.SetSize(NumThreads+1);      // +1 for NULL job at EOF
     FreeJobs.  SetSize(NumThreads+1);
     jobs = new Job[NumThreads];

@@ -150,6 +150,7 @@ static std::string g_opt_solid_raw;
 static bool g_has_solid_raw = false;
 static const char *g_self_argv0 = NULL;
 static uint64 default_parallel_mem_budget(uint64 limit_comp_mem);
+static uint64 concurrent_block_mem(const std::string &chain);
 int g_opt_mc = 0;
 int g_opt_fb = 0;
 
@@ -644,6 +645,43 @@ static std::string purify_stored_method(const std::string &method_str) {
           continue;
         }
         cleaned += part[i++];
+      }
+      part.swap(cleaned);
+    } else if (part.size() > 4 && part.compare(0, 4, "4x4:") == 0) {
+      std::string cleaned = "4x4";
+      size_t q = 4;
+      while (q < part.size()) {
+        size_t colon = part.find(':', q);
+        std::string tok = (colon == std::string::npos)
+                              ? part.substr(q)
+                              : part.substr(q, colon - q);
+        bool is_4x4_opt =
+            !tok.empty() &&
+            (isdigit((unsigned char)tok[0]) ||
+             (tok.size() >= 2 && isdigit((unsigned char)tok[1])));
+        if (!is_4x4_opt) {
+          cleaned += ':';
+          cleaned += part.substr(q);
+          break;
+        }
+        bool all_digits = true;
+        for (size_t k = 0; k < tok.size(); k++) {
+          if (!isdigit((unsigned char)tok[k])) {
+            all_digits = false;
+            break;
+          }
+        }
+        bool is_t_opt =
+            all_digits ||
+            (tok.size() >= 2 && (tok[0] == 't' || tok[0] == 'i') &&
+             isdigit((unsigned char)tok[1]));
+        if (!is_t_opt) {
+          cleaned += ':';
+          cleaned += tok;
+        }
+        if (colon == std::string::npos)
+          break;
+        q = colon + 1;
       }
       part.swap(cleaned);
     }
@@ -1239,8 +1277,131 @@ static void split_path(const char *path, std::string &dir, std::string &name) {
   name = slash + 1;
 }
 
-static std::string map_one_method(const char *m) {
-  if (!m || !*m || strequ(m, "0") || strequ(m, "storing"))
+static std::string str_lower_copy(const char *s) {
+  std::string r = s ? s : "";
+  for (size_t i = 0; i < r.size(); i++)
+    r[i] = (char)tolower((unsigned char)r[i]);
+  return r;
+}
+
+static const char *arc067_rep(int lvl) {
+  static const char *const kRep[9] = {
+      "rep:96m:256:c256", "rep:96m:256:c256", "rep:96m",  "rep:96m", "rep:96m",
+      "rep:256m",         "rep:512m",         "rep:1024m","rep:2040m"};
+  return (lvl >= 1 && lvl <= 9) ? kRep[lvl - 1] : "rep:96m";
+}
+
+static std::string arc067_ex_binary(int lvl) {
+  static const char *const kExBin[9] = {
+      "4x4:tor:3:8mb",
+      "4x4:tor:5",
+      "4x4:lzma:96mb:fast:32:mc4",
+      "4x4:lzma:96mb:normal:16:mc8",
+      "4x4:lzma:96mb:normal:32:mc32",
+      "4x4:i0:lzma:8mb:max",
+      "4x4:i0:lzma:16mb:max",
+      "4x4:i0:lzma:32mb:max",
+      "4x4:i0:lzma:64mb:max"};
+  return (lvl >= 1 && lvl <= 9) ? kExBin[lvl - 1] : kExBin[3];
+}
+
+static std::string arc067_binary(int lvl, int cpus) {
+  bool mt = cpus >= 2;
+  bool mt3 = cpus >= 3;
+  switch (lvl) {
+  case 1:
+    return mt ? "4x4:tor:3:8mb" : "tor:4";
+  case 2:
+    return mt ? "4x4:tor:5" : "tor:6";
+  case 3:
+    return mt ? "4x4:lzma:96mb:fast:32:mc4" : "lzma:96m:fast:32:mc4";
+  case 4:
+    return mt3 ? "4x4:lzma:96mb:normal:16:mc8" : "lzma:96m:normal:16:mc8";
+  case 5:
+    return mt3 ? "4x4:lzma:96mb:normal:32:mc32" : "lzma:96m:normal:32:mc32";
+  case 6:
+    return "lzma:32m:max";
+  case 7:
+    return "lzma:64m:max";
+  case 8:
+    return "lzma:128m:max";
+  case 9:
+    return "lzma:254m:max";
+  default:
+    return "lzma:96m:normal:16:mc8";
+  }
+}
+
+static std::string arc067_xb(int lvl, int cpus) {
+  std::string bin = arc067_binary(lvl, cpus);
+  return (lvl <= 2) ? bin : ("delta+" + bin);
+}
+
+static std::string arc067_ex_b(int lvl) {
+  std::string bin = arc067_ex_binary(lvl);
+  return (lvl <= 2) ? bin : ("delta+" + bin);
+}
+
+static std::string arc067_b(int lvl, int cpus) {
+  return std::string(arc067_rep(lvl)) + "+" + arc067_xb(lvl, cpus);
+}
+
+static std::string arc067_ex_t(int lvl) {
+  switch (lvl) {
+  case 1:
+    return arc067_ex_b(1);
+  case 2:
+    return "grzip:m4";
+  case 3:
+    return "grzip:m2";
+  case 4:
+    return "grzip:m1";
+  case 5:
+    return "dict:p:64m:80%+lzp:64m:65:d1m:s32:h22:90%+4x4:b7mb:ppmd:8:96m";
+  case 6:
+    return "dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+4x4:b7mb:ppmd:12:192m";
+  default:
+    return "dict:p:128m:80%+lzp:160m:145:d1m:s32:h23:92%+4x4:b7mb:ppmd:16:384m";
+  }
+}
+
+static std::string arc067_t(int lvl, int cpus) {
+  bool mt = cpus >= 2;
+  switch (lvl) {
+  case 1:
+    return arc067_b(1, cpus);
+  case 2:
+    return mt ? "grzip:m4" : "grzip:m4:8m:32:h15";
+  case 3:
+    return mt ? "grzip:m2"
+              : "dict:p:64m:85%+lzp:64m:24:h20:92%+grzip:m3:8m:l";
+  case 4:
+    return mt ? "grzip:m1"
+              : "dict:p:64m:80%+lzp:64m:65:d1m:s16:h20:90%+ppmd:8:96m";
+  case 5:
+    return mt ? "dict:p:64m:80%+lzp:64m:65:d1m:s32:h22:90%+4x4:b7mb:ppmd:8:96mb"
+              : "dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+ppmd:12:192m";
+  default:
+    return "dict:p:128m:80%+lzp:160m:145:d1m:s32:h23:92%+ppmd:16:384m";
+  }
+}
+
+static std::string arc067_xt(int lvl, int cpus) {
+  if (lvl == 1)
+    return arc067_xb(1, cpus);
+  if (lvl == 2)
+    return arc067_xb(2, cpus);
+  if (lvl == 3)
+    return "dict:64m:80%+tor:7:96m:h64m";
+  if (lvl == 4)
+    return "dict:64m:75%+" + arc067_binary(4, cpus);
+  return "dict:128m:75%+" + arc067_binary(lvl, cpus);
+}
+
+static std::string map_one_method(const char *m,
+                                  int cpus = GetCompressionThreads()) {
+  if (!m || !*m || strequ(m, "0") || strequ(m, "storing") ||
+      strequ(m, "copy"))
     return "storing";
   if (strequ(m, "1"))
     return "tor:4";
@@ -1279,6 +1440,67 @@ static std::string map_one_method(const char *m) {
     return "grzip";
   if (strequ(m, "tta"))
     return "tta";
+
+  // Split optional ":params" suffix so family aliases preserve trailing options
+  std::string raw(m);
+  size_t colon = raw.find(':');
+  std::string head =
+      str_lower_copy(colon == std::string::npos ? raw.c_str()
+                                                : raw.substr(0, colon).c_str());
+  std::string tail = (colon == std::string::npos) ? std::string() : raw.substr(colon);
+  bool mt = cpus >= 2;
+
+  if (head == "xtor")
+    return std::string("4x4:tor") + tail;
+  if (head == "xlzma")
+    return std::string("4x4:lzma") + tail;
+  if (head == "xppmd")
+    return std::string("4x4:b7mb:ppmd") + tail;
+  if (head == "etor")
+    return (mt ? "4x4:tor" : (tail.empty() ? "tor:3" : "tor")) + tail;
+  if (head == "elzma")
+    return (mt ? "4x4:lzma" : (tail.empty() ? "lzma:8m" : "lzma")) + tail;
+  if (head == "eppmd")
+    return (mt ? "4x4:b7mb:ppmd" : (tail.empty() ? "ppmd:8:1m" : "ppmd")) + tail;
+  if (head == "wav")
+    return std::string("tta") + tail;
+  if (head == "wavfast")
+    return std::string("tta:m1") + tail;
+  if (head == "bmp")
+    return std::string("mm+grzip:m1:l2048:a") + tail;
+  if (head == "bmpfast")
+    return std::string("mm+grzip:m4:l:a") + tail;
+  if (head == "bmpfastest")
+    return std::string("mm:d1+") + arc067_binary(1, cpus) + ":t0" + tail;
+
+  if (head.size() >= 2 && head[0] >= '1' && head[0] <= '9') {
+    int lvl = head[0] - '0';
+    std::string kind = head.substr(1);
+    if (kind == "rep")
+      return std::string(arc067_rep(lvl)) + tail;
+    if (kind == "binary")
+      return arc067_binary(lvl, cpus) + tail;
+    if (kind == "b")
+      return arc067_b(lvl, cpus) + tail;
+    if (kind == "xb" || kind == "bx")
+      return arc067_xb(lvl, cpus) + tail;
+    if (kind == "t")
+      return arc067_t(lvl, cpus) + tail;
+    if (kind == "xt" || kind == "tx")
+      return arc067_xt(lvl, cpus) + tail;
+  }
+  if (head.size() >= 3 && head.compare(0, 2, "ex") == 0 &&
+      head[2] >= '1' && head[2] <= '9') {
+    int lvl = head[2] - '0';
+    std::string kind = head.substr(3);
+    if (kind == "binary")
+      return arc067_ex_binary(lvl) + tail;
+    if (kind == "b")
+      return arc067_ex_b(lvl) + tail;
+    if (kind == "t")
+      return arc067_ex_t(lvl) + tail;
+  }
+
   return m;
 }
 
@@ -1342,26 +1564,69 @@ static std::string map_method(const char *m) {
   return out.empty() ? std::string("storing") : out;
 }
 
-static int auto_method_level(const char *name) {
+enum AutoVariant { AUTO_STD = 0, AUTO_X, AUTO_EX, AUTO_D };
+
+static bool parse_auto_method(const char *name, int &lvl, AutoVariant &var) {
   if (!name || !*name)
-    return 4;
-  if (name[0] >= '1' && name[0] <= '9')
-    return name[0] - '0';
-  if (strequ(name, "x") || strequ(name, "mx") || strequ(name, "max") ||
-      strequ(name, "ultra"))
-    return 9;
+    return false;
+  std::string s = str_lower_copy(name);
+  if (s == "x" || s == "mx" || s == "max" || s == "ultra") {
+    lvl = 9;
+    var = AUTO_STD;
+    return true;
+  }
+  if (s.size() == 1 && s[0] >= '1' && s[0] <= '9') {
+    lvl = s[0] - '0';
+    var = AUTO_STD;
+    return true;
+  }
+  if (s.size() == 2 && s[0] >= '1' && s[0] <= '9') {
+    if (s[1] == 'x') {
+      lvl = s[0] - '0';
+      var = AUTO_X;
+      return true;
+    }
+    if (s[1] == 'd') {
+      lvl = s[0] - '0';
+      var = AUTO_D;
+      return true;
+    }
+  }
+  if (s.size() == 2 && s[0] == 'x' && s[1] >= '1' && s[1] <= '9') {
+    lvl = s[1] - '0';
+    var = AUTO_X;
+    return true;
+  }
+  if (s.size() == 3 &&
+      ((s[0] == 'e' && s[1] == 'x' && s[2] >= '1' && s[2] <= '9') ||
+       (s[0] >= '1' && s[0] <= '9' && s[1] == 'e' && s[2] == 'x'))) {
+    lvl = (s[0] == 'e') ? (s[2] - '0') : (s[0] - '0');
+    var = AUTO_EX;
+    return true;
+  }
+  return false;
+}
+
+static int auto_method_level(const char *name) {
+  int lvl = 4;
+  AutoVariant var = AUTO_STD;
+  if (parse_auto_method(name, lvl, var))
+    return lvl;
   return 4;
 }
 
 static bool is_auto_method_name(const char *m) {
-  return m && (strequ(m, "1") || strequ(m, "2") || strequ(m, "3") ||
-               strequ(m, "1x") || strequ(m, "2x") || strequ(m, "3x") ||
-               strequ(m, "4") || strequ(m, "5") || strequ(m, "6") ||
-               strequ(m, "7") || strequ(m, "8") || strequ(m, "9") ||
-               strequ(m, "4x") || strequ(m, "5x") || strequ(m, "6x") ||
-               strequ(m, "7x") || strequ(m, "8x") || strequ(m, "9x") ||
-               strequ(m, "x") || strequ(m, "mx") || strequ(m, "max") ||
-               strequ(m, "ultra"));
+  int lvl = 0;
+  AutoVariant var = AUTO_STD;
+  return parse_auto_method(m, lvl, var);
+}
+
+static bool is_standard_or_x_auto(const char *m) {
+  int lvl = 0;
+  AutoVariant var = AUTO_STD;
+  if (!parse_auto_method(m, lvl, var))
+    return false;
+  return var == AUTO_STD || var == AUTO_X;
 }
 
 static bool method_is_nonsolid(const std::string &method_str) {
@@ -1437,76 +1702,261 @@ static std::string auto_method_for_type(
   return fallback ? *fallback : std::string("storing");
 }
 
+static std::string nbx_format_4x4_stage(int workers, int extra_bufs,
+                                        uint64 block_sz,
+                                        const std::string &extra_opts,
+                                        const std::string &inner) {
+  char pfx[96];
+  char bs_str[32];
+  bs_str[0] = '\0';
+  if (block_sz > 0) {
+    if (block_sz % mb == 0)
+      snprintf(bs_str, sizeof(bs_str), ":b%llum",
+               (unsigned long long)(block_sz / mb));
+    else
+      snprintf(bs_str, sizeof(bs_str), ":b%lluk",
+               (unsigned long long)(block_sz / kb));
+  }
+  if (extra_bufs >= 0) {
+    snprintf(pfx, sizeof(pfx), "4x4:t%d:i%d%s%s:", workers, extra_bufs, bs_str,
+             extra_opts.c_str());
+  } else {
+    snprintf(pfx, sizeof(pfx), "4x4:t%d%s%s:", workers, bs_str,
+             extra_opts.c_str());
+  }
+  return std::string(pfx) + inner;
+}
+
+static uint64 nbx_4x4_avail_budget(const std::string &prefix_stages,
+                                   uint64 comp_budget) {
+  uint64 budget = comp_budget ? comp_budget : default_parallel_mem_budget(0);
+  uint64 prefix_mem =
+      prefix_stages.empty() ? 0 : concurrent_block_mem(prefix_stages);
+  // Leave a 10% safety headroom under the parallel RAM budget so 4x4 slots +
+  // allocator/OS buffers never spill to swap or pagefile.
+  uint64 cap = (budget / 10) * 9;
+  return (cap > prefix_mem) ? (cap - prefix_mem) : (512ull * mb);
+}
+
+static uint64 nbx_probe_4x4_slot_mem(uint64 block_sz,
+                                     const std::string &extra_opts,
+                                     const std::string &inner) {
+  std::string probe = nbx_format_4x4_stage(1, 0, block_sz, extra_opts, inner);
+  char buf[MAX_METHOD_STRLEN];
+  strncopy(buf, (char *)probe.c_str(), MAX_METHOD_STRLEN);
+  return GetCompressionMem64(buf);
+}
+
+static std::string nbx_fit_4x4_workers(const std::string &prefix_stages,
+                                       const std::string &inner,
+                                       uint64 block_sz,
+                                       const std::string &extra_opts,
+                                       int target_w, bool prefer_i0,
+                                       uint64 comp_budget) {
+  target_w = std::max(1, target_w);
+  uint64 avail_4x4 = nbx_4x4_avail_budget(prefix_stages, comp_budget);
+  uint64 per_slot = nbx_probe_4x4_slot_mem(block_sz, extra_opts, inner);
+  int max_w = (per_slot > 0) ? (int)(avail_4x4 / per_slot) : target_w;
+  int w = std::max(1, std::min(target_w, max_w));
+  bool use_i0 = prefer_i0 || per_slot >= 192ull * mb ||
+                (per_slot > 0 && (uint64)(w + 2) * per_slot > avail_4x4);
+  return nbx_format_4x4_stage(w, use_i0 ? 0 : -1, block_sz, extra_opts, inner);
+}
+
+static std::string nbx_build_4x4_lzma(const std::string &prefix_stages,
+                                      const char *const *dicts, int n_dicts,
+                                      const char *alg_opts, int fb, int mc,
+                                      const char *extra_inner, int target_w,
+                                      uint64 comp_budget) {
+  target_w = std::max(1, target_w);
+  int min_acceptable = std::min(target_w, std::max(2, (target_w + 1) / 2));
+  uint64 avail_4x4 = nbx_4x4_avail_budget(prefix_stages, comp_budget);
+  for (int i = 0; i < n_dicts; i++) {
+    char inner[160];
+    snprintf(inner, sizeof(inner), "lzma:%s:%s:%d:mc%d%s", dicts[i], alg_opts,
+             fb, mc, extra_inner ? extra_inner : "");
+    uint64 per_slot = nbx_probe_4x4_slot_mem(0, "", inner);
+    int max_w = (per_slot > 0) ? (int)(avail_4x4 / per_slot) : target_w;
+    if (max_w >= min_acceptable || i == n_dicts - 1) {
+      int w = std::max(1, std::min(target_w, max_w));
+      return nbx_format_4x4_stage(w, 0, 0, "", inner);
+    }
+  }
+  return "4x4:lzma:64m:normal:bt4:32:mc32";
+}
+
 static std::vector<std::pair<std::string, std::string>>
-expand_auto_groups(const char *name, int cpus) {
+expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
   std::vector<std::pair<std::string, std::string>> out;
-  if (!name || !*name)
+  int lvl = 4;
+  AutoVariant var = AUTO_STD;
+  if (!parse_auto_method(name, lvl, var))
     return out;
   bool mt = cpus >= 2;
+  std::string etor_c3 = mt ? "4x4:tor:c3" : "tor:c3";
+  std::string bin1 = arc067_binary(1, cpus);
+  std::string bmp = "mm+grzip:m1:l2048:a";
+  std::string bmpfastest = std::string("mm:d1+") + bin1 + ":t0";
+
+  if (var == AUTO_EX) {
+    if (lvl == 1) {
+      std::string ex1b = arc067_ex_b(1);
+      out.push_back(std::make_pair(std::string(""), ex1b));
+      out.push_back(
+          std::make_pair(std::string("$wav"), std::string("mm:d1+") + ex1b + ":t0"));
+      out.push_back(
+          std::make_pair(std::string("$bmp"), std::string("mm:d1+") + ex1b + ":t0"));
+      out.push_back(std::make_pair(std::string("$compressed"),
+                                   mt ? std::string("rep:96m:256:c256")
+                                      : std::string("storing")));
+      return out;
+    }
+    std::string rw = arc067_rep(lvl);
+    std::string exb = arc067_ex_b(lvl);
+    out.push_back(std::make_pair(std::string(""), rw + "+exe+" + exb));
+    out.push_back(std::make_pair(std::string("$obj"), rw + "+" + exb));
+    out.push_back(std::make_pair(std::string("$text"), arc067_ex_t(lvl)));
+    out.push_back(std::make_pair(std::string("$wav"),
+                                 (lvl == 2) ? "tta:m1" : "tta"));
+    if (lvl == 2) {
+      out.push_back(
+          std::make_pair(std::string("$bmp"), mt ? "mm+grzip:m4:l:a" : bmpfastest));
+      out.push_back(std::make_pair(std::string("$compressed"),
+                                   std::string("rep:96m:256:c256+") + bin1));
+    } else if (lvl == 3) {
+      out.push_back(
+          std::make_pair(std::string("$bmp"), mt ? bmp : "mm+grzip:m4:l:a"));
+      out.push_back(std::make_pair(std::string("$compressed"),
+                                   std::string("rep:96m+") + bin1));
+    } else {
+      out.push_back(std::make_pair(std::string("$bmp"), bmp));
+      if (lvl == 4) {
+        out.push_back(std::make_pair(std::string("$compressed"),
+                                     std::string("rep:96m+") + etor_c3));
+      }
+    }
+    return out;
+  }
+
+  if (var == AUTO_D) {
+    std::string rw = arc067_rep(lvl);
+    std::string bind = arc067_binary(lvl, cpus);
+    std::string xbd = arc067_xb(lvl, cpus);
+    std::string bd = rw + "+" + xbd;
+    out.push_back(std::make_pair(std::string(""), rw + "+exe+" + xbd));
+    out.push_back(std::make_pair(std::string("$obj"), bd));
+    out.push_back(std::make_pair(std::string("$text"), std::string("dict+") + bd));
+    if (lvl == 1) {
+      out.push_back(std::make_pair(std::string("$compressed"),
+                                   mt ? std::string("rep:96m:256:c256")
+                                      : std::string("storing")));
+    } else if (lvl == 2) {
+      out.push_back(std::make_pair(std::string("$compressed"),
+                                   std::string("rep:96m:256:c256+") + bin1));
+    } else if (lvl == 3) {
+      out.push_back(std::make_pair(std::string("$compressed"),
+                                   std::string("rep:96m+") + bin1));
+    } else if (lvl == 4) {
+      out.push_back(std::make_pair(std::string("$compressed"),
+                                   std::string("rep:96m+") + etor_c3));
+    }
+    out.push_back(std::make_pair(std::string("$wav"), "tta:m1"));
+    out.push_back(std::make_pair(std::string("$bmp"),
+                                 (lvl <= 2) ? bmpfastest
+                                            : (std::string("mm+") + bind)));
+    return out;
+  }
+
   bool mt3 = cpus >= 3;
-  const char *bz96 = g_opt_nobitexact ? "96m" : "96mb";
-  std::string lzma4 =
-      mt3 ? (std::string("4x4:lzma:") + bz96 + ":normal:16:mc8")
-          : "lzma:96m:normal:16:mc8";
-  std::string lzma5 =
-      mt3 ? (std::string("4x4:lzma:") + bz96 + ":normal:32:mc32")
-          : "lzma:96m:normal:32:mc32";
-  std::string bin3 = mt ? (std::string("4x4:lzma:") + bz96 + ":fast:32:mc4")
-                        : "lzma:96m:fast:32:mc4";
+  std::string lzma4 = arc067_binary(4, cpus);
+  std::string lzma5 = arc067_binary(5, cpus);
+  std::string bin3 = arc067_binary(3, cpus);
   uint64 phys_nbx = g_opt_nobitexact ? GetPhysicalMemory() : 0;
   bool big_ram_nbx = (phys_nbx == 0 || phys_nbx >= 8ull * gb);
   bool huge_ram_nbx = (phys_nbx == 0 || phys_nbx >= 16ull * gb);
+  int target_lz_w = std::max(1, (cpus + 1) / 2);
   if (g_opt_nobitexact) {
     int fb4 = (g_opt_fb > 0) ? g_opt_fb : 32;
     int mc4 = (g_opt_mc > 0) ? g_opt_mc : 32;
-    char buf4[128];
-    snprintf(buf4, sizeof(buf4), "lzma:96m:normal:%d:mc%d", fb4, mc4);
     bool use_4x4_lzma = mt3 && !g_opt_solid_continuous;
-    lzma4 =
-        use_4x4_lzma ? (std::string("4x4:b128m:") + buf4) : std::string(buf4);
+    if (use_4x4_lzma) {
+      static const char *const kDicts4Big[2] = {"96m", "64m"};
+      static const char *const kDicts4Std[1] = {"64m"};
+      lzma4 = nbx_build_4x4_lzma(
+          "rep:96m+exe+delta", big_ram_nbx ? kDicts4Big : kDicts4Std,
+          big_ram_nbx ? 2 : 1, "normal", fb4, mc4, "", target_lz_w,
+          comp_budget);
+    } else {
+      char buf4[128];
+      snprintf(buf4, sizeof(buf4), "lzma:96m:normal:%d:mc%d", fb4, mc4);
+      lzma4 = buf4;
+    }
     bin3 = mt ? "4x4:lzma:96m:normal:32:mc16" : "lzma:96m:normal:32:mc16";
   }
-  std::string etor_c3 = mt ? "4x4:tor:c3" : "tor:c3";
-  std::string dna_ppmd_nbx = mt ? "4x4:b32m:ppmd:7:16m" : "ppmd:7:16m";
-  std::string bmp = "mm+grzip:m1:l2048:a";
-  std::string bin1 = mt ? "4x4:tor:3:8mb" : "tor:4";
-  std::string bin2 = mt ? "4x4:tor:5" : "tor:6";
-  std::string bmpfastest = std::string("mm:d1+") + bin1 + ":t0";
-  int nbx_lvl = g_opt_nobitexact ? auto_method_level(name) : 0;
-  if (g_opt_nobitexact && nbx_lvl == 5) {
-    // Preserve verified v3 -m5 / -m5x ratios and pipelines intact.
+  std::string dna_ppmd_nbx =
+      mt ? nbx_fit_4x4_workers("rep:96m", "ppmd:7:16m", 32 * mb, "", cpus, false,
+                               comp_budget)
+         : "ppmd:7:16m";
+  std::string bin2 = arc067_binary(2, cpus);
+  if (g_opt_nobitexact && lvl == 5) {
+    // Preserve verified v3 -m5 / -m5x ratios while bounding 4x4 RAM cleanly.
     int fb_5 = (g_opt_fb > 0) ? g_opt_fb : 273;
     int mc_5 = (g_opt_mc > 0) ? g_opt_mc : 512;
-    const char *lzma_5d = huge_ram_nbx ? "192m" : "96m";
-    char lz_buf5[128], lz_code5[128], pc_buf5[128];
-    snprintf(lz_buf5, sizeof(lz_buf5), "lzma:%s:max:%d:mc%d", lzma_5d, fb_5,
-             mc_5);
-    snprintf(lz_code5, sizeof(lz_code5), "lzma:%s:max:%d:mc%d:lc4:lp0:pb0",
-             lzma_5d, fb_5, mc_5);
-    snprintf(pc_buf5, sizeof(pc_buf5), "lzma:16m:max:%d:mc%d", fb_5, mc_5);
-
     std::string rep_pfx = "rep:256m+";
+    std::string dict_lzp_5 =
+        big_ram_nbx ? "dict:p:128m:80%+lzp:128m:105:d1m:s32:h23:92%+"
+                    : "dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+";
     std::string text_5 =
-        rep_pfx +
-        (big_ram_nbx ? "dict:p:128m:80%+lzp:128m:105:d1m:s32:h23:92%+"
-                     : "dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+") +
-        ((mt && !g_opt_solid_continuous) ? "4x4:b32m:ppmd:16:256m"
-                                         : "ppmd:16:256m");
+        rep_pfx + dict_lzp_5 +
+        ((mt && !g_opt_solid_continuous)
+             ? nbx_fit_4x4_workers(rep_pfx + dict_lzp_5, "ppmd:16:256m",
+                                   32 * mb, "", cpus, true, comp_budget)
+             : std::string("ppmd:16:256m"));
     std::string comp_5 =
         std::string("rep:256m:l24:s12+") + (mt ? "4x4:tor:8m:c3" : "tor:8m:c3");
-    std::string precomp_5 = (mt3 && !g_opt_solid_continuous)
-                                ? (rep_pfx + "4x4:b16m:" + pc_buf5)
-                                : (rep_pfx + pc_buf5);
+    char pc_buf5[128];
+    snprintf(pc_buf5, sizeof(pc_buf5), "lzma:16m:max:%d:mc%d", fb_5, mc_5);
+    std::string precomp_5 =
+        rep_pfx + ((mt3 && !g_opt_solid_continuous)
+                       ? nbx_fit_4x4_workers("rep:256m", pc_buf5, 16 * mb, "",
+                                             target_lz_w, false, comp_budget)
+                       : std::string(pc_buf5));
     std::string bmp_5 =
-        rep_pfx + (mt ? "mm+4x4:b64m:grzip:m1:l2048:a" : "mm+grzip:m1:l2048:a");
+        rep_pfx + (mt ? nbx_fit_4x4_workers("rep:256m+mm", "grzip:m1:l2048:a",
+                                            64 * mb, "", cpus, true, comp_budget)
+                      : std::string("mm+grzip:m1:l2048:a"));
+    if (mt) {
+      size_t g4 = bmp_5.find("4x4:");
+      if (g4 != std::string::npos)
+        bmp_5.insert(g4, "mm+");
+    }
     std::string dna_5 = std::string("rep:256m:l128:s64+") +
-                        (mt ? "4x4:b64m:ppmd:7:16m" : "ppmd:7:16m");
-    std::string lz_core5 = (mt3 && !g_opt_solid_continuous)
-                               ? (std::string("4x4:b192m:") + lz_buf5)
-                               : std::string(lz_buf5);
-    std::string lz_code_core5 = (mt3 && !g_opt_solid_continuous)
-                                    ? (std::string("4x4:b192m:") + lz_code5)
-                                    : std::string(lz_code5);
+                        (mt ? nbx_fit_4x4_workers("rep:256m", "ppmd:7:16m",
+                                                  64 * mb, "", cpus, false,
+                                                  comp_budget)
+                            : std::string("ppmd:7:16m"));
+
+    std::string lz_core5, lz_code_core5;
+    if (mt3 && !g_opt_solid_continuous) {
+      static const char *const kDicts5Huge[4] = {"192m", "128m", "96m", "64m"};
+      static const char *const kDicts5Big[2] = {"96m", "64m"};
+      static const char *const kDicts5Std[1] = {"64m"};
+      const char *const *d_list =
+          huge_ram_nbx ? kDicts5Huge : (big_ram_nbx ? kDicts5Big : kDicts5Std);
+      int d_cnt = huge_ram_nbx ? 4 : (big_ram_nbx ? 2 : 1);
+      lz_core5 = nbx_build_4x4_lzma("rep:256m+delta", d_list, d_cnt, "max",
+                                    fb_5, mc_5, "", target_lz_w, comp_budget);
+      lz_code_core5 = lz_core5 + ":lc4:lp0:pb0";
+    } else {
+      const char *lzma_5d = huge_ram_nbx ? "192m" : "96m";
+      char lz_buf5[128], lz_code5[128];
+      snprintf(lz_buf5, sizeof(lz_buf5), "lzma:%s:max:%d:mc%d", lzma_5d, fb_5,
+               mc_5);
+      snprintf(lz_code5, sizeof(lz_code5), "lzma:%s:max:%d:mc%d:lc4:lp0:pb0",
+               lzma_5d, fb_5, mc_5);
+      lz_core5 = lz_buf5;
+      lz_code_core5 = lz_code5;
+    }
 
     out.push_back(
         std::make_pair(std::string(""), rep_pfx + "delta+" + lz_core5));
@@ -1524,10 +1974,10 @@ expand_auto_groups(const char *name, int cpus) {
     out.push_back(std::make_pair(std::string("$dna"), dna_5));
     return out;
   }
-  if (g_opt_nobitexact && nbx_lvl >= 6 && nbx_lvl <= 9) {
+  if (g_opt_nobitexact && lvl >= 6 && lvl <= 9) {
     // High-ratio & high-speed -nobitexact levels 6..9 / -mx / -m6x..-m9x:
-    // Keep 32-bit unarc.exe 0.67 (4 GiB LAA) compatibility while independently tuning
-    // each level (-m6..-m9) to beat 0.67 -m6..-m9 in ratio AND encode/decode speed.
+    // Keep 32-bit unarc.exe 0.67 (4 GiB LAA) compatibility while scaling
+    // 4x4 workers dynamically to hardware threads and available RAM budget.
     static const struct {
       const char *rep_w;
       const char *lz_cont_huge;
@@ -1540,133 +1990,134 @@ expand_auto_groups(const char *name, int cpus) {
       const char *comp_spec_4x4;
       const char *comp_spec_seq;
       const char *img_lz;
-      const char *pc_spec;
-      const char *dna_spec;
-      const char *dna_x_spec;
+      const char *pc_lz;
+      uint64 pc_b_mb;
+      int dna_mc;
     } kNbx69[4] = {
         {"384m", "192m", "64m", 64, 32, 9, "384m", "256m",
          "4x4:tor:8m:c3", "tor:8m:c3",
-         "lzma:32m:normal:ht4:32:mc8", "b32m:r0:lzma:32m:normal:bt4:64:mc32",
-         "4x4:b64m:ppmd:7:64m",
-         "4x4:b64m:lzma:64m:normal:bt4:64:mc16:lc3:lp0:pb0"}, // 6 / 6x
+         "lzma:32m:normal:ht4:32:mc8", "lzma:32m:normal:bt4:64:mc32", 32, 16}, // 6 / 6x
         {"512m", "192m", "96m", 128, 64, 10, "384m", "256m",
          "4x4:tor:8m:c3", "tor:8m:c3",
-         "lzma:32m:normal:bt4:32:mc8", "b64m:r0:lzma:64m:normal:bt4:128:mc64",
-         "4x4:t2:b128m:lzma:128m:normal:bt4:64:mc32:lc3:lp0:pb0",
-         "4x4:t2:b128m:lzma:128m:normal:bt4:64:mc32:lc3:lp0:pb0"}, // 7 / 7x
+         "lzma:32m:normal:bt4:32:mc8", "lzma:64m:normal:bt4:128:mc64", 64, 32}, // 7 / 7x
         {"1024m", "192m", "128m", 273, 64, 12, "384m", "256m",
          "4x4:tor:8m:c3", "tor:8m:c3",
-         "lzma:64m:normal:bt4:64:mc16", "b64m:r0:lzma:64m:max:273:mc64",
-         "4x4:t2:b128m:lzma:128m:normal:bt4:64:mc48:lc3:lp0:pb0",
-         "4x4:t2:b128m:lzma:128m:normal:bt4:64:mc48:lc3:lp0:pb0"}, // 8 / 8x
+         "lzma:64m:normal:bt4:64:mc16", "lzma:64m:max:273:mc64", 64, 48}, // 8 / 8x
         {"2040m", "254m", "128m", 273, 128, 12, "384m", "256m",
          "4x4:tor:8m:c3", "tor:8m:c3",
-         "lzma:64m:max:64:mc32", "b64m:r0:lzma:64m:max:273:mc128",
-         "lzma:254m:normal:bt4:64:mc64:lc3:lp0:pb0",
-         "4x4:t2:b128m:lzma:128m:max:128:mc64:lc3:lp0:pb0"} // 9 / 9x / x
+         "lzma:64m:max:64:mc32", "lzma:64m:max:273:mc128", 64, 64} // 9 / 9x / x
     };
-    const int idx = nbx_lvl - 6;
+    const int idx = lvl - 6;
     const char *rep_w = kNbx69[idx].rep_w;
     const char *lzma_d =
         huge_ram_nbx ? kNbx69[idx].lz_cont_huge : kNbx69[idx].lz_cont_std;
     int fb_use = (g_opt_fb > 0) ? g_opt_fb : kNbx69[idx].fb_def;
     int mc_use = (g_opt_mc > 0) ? g_opt_mc : kNbx69[idx].mc_def;
     bool parallel_4x4 = mt && !g_opt_solid_continuous;
-    bool is_x_variant = (name[0] >= '6' && name[0] <= '9' &&
-                         (name[1] == 'x' || name[1] == 'X'));
+    bool is_x_variant = (var == AUTO_X);
+    std::string rep_pfx = std::string("rep:") + rep_w + "+";
 
-    char lz_buf[160], lz_exe_buf[160], lz_code_buf[160], lz_dna_buf[160],
-        pc_buf[160];
+    std::string lz_buf, lz_exe_buf, lz_code_buf, lz_dna_buf, pc_buf;
     if (parallel_4x4) {
-      const char *wrap_pfx = NULL;
-      const char *dict_sz = NULL;
-      if (nbx_lvl == 6 || !big_ram_nbx) {
-        wrap_pfx = "4x4:b64m:";
-        dict_sz = "64m";
-      } else if (nbx_lvl == 7 || !huge_ram_nbx) {
-        wrap_pfx = "4x4:t2:b96m:";
-        dict_sz = "96m";
+      static const char *const kDicts69Big[3] = {"128m", "96m", "64m"};
+      static const char *const kDicts69Med[2] = {"96m", "64m"};
+      static const char *const kDicts69Std[1] = {"64m"};
+      const char *const *d_list = kDicts69Std;
+      int d_cnt = 1;
+      if (lvl == 6 || !big_ram_nbx) {
+        d_list = kDicts69Std;
+        d_cnt = 1;
+      } else if (lvl == 7 || !huge_ram_nbx) {
+        d_list = kDicts69Med;
+        d_cnt = 2;
       } else {
-        wrap_pfx = "4x4:t2:b128m:";
-        dict_sz = "128m";
+        d_list = kDicts69Big;
+        d_cnt = 3;
       }
-      const char *alg = (nbx_lvl <= 7) ? "normal:bt4" : "max";
-      snprintf(lz_buf, sizeof(lz_buf), "%slzma:%s:%s:%d:mc%d", wrap_pfx,
-               dict_sz, alg, fb_use, mc_use);
-      snprintf(lz_code_buf, sizeof(lz_code_buf),
-               "%slzma:%s:%s:%d:mc%d:lc4:lp0:pb0", wrap_pfx, dict_sz, alg,
-               fb_use, mc_use);
+      const char *alg = (lvl <= 7) ? "normal:bt4" : "max";
+      std::string main_prefix = rep_pfx + "delta";
+      lz_buf = nbx_build_4x4_lzma(main_prefix, d_list, d_cnt, alg, fb_use,
+                                  mc_use, "", target_lz_w, comp_budget);
+      lz_exe_buf = lz_buf;
+      lz_code_buf = lz_buf + ":lc4:lp0:pb0";
 
-      if (nbx_lvl == 9 && huge_ram_nbx && !is_x_variant) {
-        // t1:b192m avoids uint32 GetCompressionMem() overflow while cutting
-        // decode overhead vs continuous and extending dictionary across >128m blocks
-        // with full 067 unarc.exe 4 GiB compatibility.
-        snprintf(lz_buf, sizeof(lz_buf),
-                 "4x4:t1:b192m:lzma:192m:max:%d:mc%d", fb_use, mc_use);
-        snprintf(lz_code_buf, sizeof(lz_code_buf),
-                 "4x4:t1:b192m:lzma:192m:max:%d:mc%d:lc4:lp0:pb0", fb_use,
-                 mc_use);
-        snprintf(lz_exe_buf, sizeof(lz_exe_buf), "%s", lz_buf);
+      std::string dna_prefix = std::string("rep:") + rep_w + ":l128:s64";
+      if (lvl == 6 && !is_x_variant) {
+        lz_dna_buf = nbx_fit_4x4_workers(dna_prefix, "ppmd:7:64m", 64 * mb, "",
+                                         cpus, false, comp_budget);
+      } else if (lvl == 6) {
+        lz_dna_buf = nbx_build_4x4_lzma(dna_prefix, kDicts69Std, 1, "normal:bt4",
+                                        64, 16, ":lc3:lp0:pb0", target_lz_w,
+                                        comp_budget);
       } else {
-        snprintf(lz_exe_buf, sizeof(lz_exe_buf), "%s", lz_buf);
+        lz_dna_buf = nbx_build_4x4_lzma(
+            dna_prefix, d_list, d_cnt, (lvl == 9) ? "max" : "normal:bt4",
+            (lvl == 9) ? 128 : 64, kNbx69[idx].dna_mc, ":lc3:lp0:pb0",
+            target_lz_w, comp_budget);
       }
-
-      const char *dna_sel =
-          (is_x_variant || (!huge_ram_nbx && nbx_lvl >= 8)) ? kNbx69[idx].dna_x_spec
-                                                            : kNbx69[idx].dna_spec;
-      snprintf(lz_dna_buf, sizeof(lz_dna_buf), "%s", dna_sel);
-      snprintf(pc_buf, sizeof(pc_buf), "4x4:%s", kNbx69[idx].pc_spec);
+      pc_buf = nbx_fit_4x4_workers(rep_pfx, kNbx69[idx].pc_lz,
+                                   kNbx69[idx].pc_b_mb * mb, ":r0",
+                                   target_lz_w, true, comp_budget);
     } else {
       int fb_hi = (g_opt_fb > 0) ? g_opt_fb : 273;
       int mc_hi = (g_opt_mc > 0) ? g_opt_mc : 512;
-      snprintf(lz_buf, sizeof(lz_buf), "lzma:%s:max:%d:mc%d", lzma_d, fb_hi,
-               mc_hi);
-      snprintf(lz_exe_buf, sizeof(lz_exe_buf), "%s", lz_buf);
-      snprintf(lz_code_buf, sizeof(lz_code_buf),
-               "lzma:%s:max:%d:mc%d:lc4:lp0:pb0", lzma_d, fb_hi, mc_hi);
-      if (nbx_lvl <= 7 && !is_x_variant) {
-        snprintf(lz_dna_buf, sizeof(lz_dna_buf), "ppmd:8:64m");
-      } else if (nbx_lvl <= 7) {
-        snprintf(lz_dna_buf, sizeof(lz_dna_buf),
-                 "lzma:%s:normal:bt4:64:mc32:lc3:lp0:pb0", lzma_d);
+      char lb[160], lcb[160], ldb[160], pcb[160];
+      snprintf(lb, sizeof(lb), "lzma:%s:max:%d:mc%d", lzma_d, fb_hi, mc_hi);
+      lz_buf = lb;
+      lz_exe_buf = lb;
+      snprintf(lcb, sizeof(lcb), "lzma:%s:max:%d:mc%d:lc4:lp0:pb0", lzma_d,
+               fb_hi, mc_hi);
+      lz_code_buf = lcb;
+      if (lvl <= 7 && !is_x_variant) {
+        snprintf(ldb, sizeof(ldb), "ppmd:8:64m");
+      } else if (lvl <= 7) {
+        snprintf(ldb, sizeof(ldb), "lzma:%s:normal:bt4:64:mc32:lc3:lp0:pb0",
+                 lzma_d);
       } else if (huge_ram_nbx) {
-        snprintf(lz_dna_buf, sizeof(lz_dna_buf),
-                 "lzma:%s:normal:bt4:64:mc64:lc3:lp0:pb0", lzma_d);
+        snprintf(ldb, sizeof(ldb), "lzma:%s:normal:bt4:64:mc64:lc3:lp0:pb0",
+                 lzma_d);
       } else {
-        snprintf(lz_dna_buf, sizeof(lz_dna_buf),
-                 "lzma:%s:normal:bt4:64:mc32:lc3:lp0:pb0", lzma_d);
+        snprintf(ldb, sizeof(ldb), "lzma:%s:normal:bt4:64:mc32:lc3:lp0:pb0",
+                 lzma_d);
       }
-      snprintf(pc_buf, sizeof(pc_buf), "lzma:64m:max:%d:mc%d", fb_use, mc_use);
+      lz_dna_buf = ldb;
+      snprintf(pcb, sizeof(pcb), "lzma:64m:max:%d:mc%d", fb_use, mc_use);
+      pc_buf = pcb;
     }
 
-    std::string rep_pfx = std::string("rep:") + rep_w + "+";
     const char *ppmd_mem =
         (huge_ram_nbx ? kNbx69[idx].ppmd_mem_huge
                       : (big_ram_nbx ? kNbx69[idx].ppmd_mem_std : "128m"));
     const char *ppmd_mr = !is_x_variant ? ":r" : "";
-    char text_ppmd[64];
-    snprintf(text_ppmd, sizeof(text_ppmd), "%sppmd:%d:%s%s",
-             parallel_4x4 ? "4x4:b32m:" : "", kNbx69[idx].ppmd_order,
-             ppmd_mem, ppmd_mr);
-    // Without lzp after rep+dict, 4x4:b32m:ppmd:9..12:384m:r beats lzp+ppmd:16 in ratio,
-    // encode speed, decode speed, and RAM.
+    char ppmd_inner[64];
+    snprintf(ppmd_inner, sizeof(ppmd_inner), "ppmd:%d:%s%s",
+             kNbx69[idx].ppmd_order, ppmd_mem, ppmd_mr);
+    std::string dict_nbx =
+        big_ram_nbx ? "dict:p:128m:80%+" : "dict:p:64m:80%+";
     std::string text_nbx =
-        rep_pfx + (big_ram_nbx ? "dict:p:128m:80%+" : "dict:p:64m:80%+") +
-        text_ppmd;
+        rep_pfx + dict_nbx +
+        (parallel_4x4 ? nbx_fit_4x4_workers(rep_pfx + dict_nbx, ppmd_inner,
+                                            32 * mb, "", cpus, true, comp_budget)
+                      : std::string(ppmd_inner));
     std::string rep_cmp_pfx = std::string("rep:") + rep_w + ":l24:s12+";
     std::string comp_nbx =
         rep_cmp_pfx + (parallel_4x4 ? kNbx69[idx].comp_spec_4x4
                                     : kNbx69[idx].comp_spec_seq);
     std::string comp_img_nbx =
-        rep_cmp_pfx + (parallel_4x4
-                           ? (std::string("4x4:b64m:r0:") + kNbx69[idx].img_lz)
-                           : std::string(kNbx69[idx].img_lz));
+        rep_cmp_pfx +
+        (parallel_4x4
+             ? nbx_fit_4x4_workers(std::string("rep:") + rep_w,
+                                   kNbx69[idx].img_lz, 64 * mb, ":r0",
+                                   target_lz_w, true, comp_budget)
+             : std::string(kNbx69[idx].img_lz));
     std::string precomp_nbx = rep_pfx + pc_buf;
     // Place mm before rep so cross-file rep tokens never break mm channel alignment.
     // Clamp mm rep window to 256m so 32-bit 0.67 unarc.exe stays well under 4 GiB.
     std::string bmp_nbx =
         std::string("mm+rep:256m+") +
-        (mt ? "4x4:b64m:grzip:m1:l2048:a" : "grzip:m1:l2048:a");
+        (mt ? nbx_fit_4x4_workers("mm+rep:256m", "grzip:m1:l2048:a", 64 * mb,
+                                  "", cpus, true, comp_budget)
+            : std::string("grzip:m1:l2048:a"));
     std::string dna_nbx =
         std::string("rep:") + rep_w + ":l128:s64+" + lz_dna_buf;
 
@@ -1686,7 +2137,8 @@ expand_auto_groups(const char *name, int cpus) {
     out.push_back(std::make_pair(std::string("$dna"), dna_nbx));
     return out;
   }
-  if (strequ(name, "1") || strequ(name, "1x")) {
+
+  if (lvl == 1) {
     out.push_back(std::make_pair(std::string(""),
                                  std::string("rep:96m:256:c256+") + bin1));
     out.push_back(std::make_pair(std::string("$compressed"),
@@ -1696,7 +2148,7 @@ expand_auto_groups(const char *name, int cpus) {
       out.push_back(std::make_pair(std::string("$wav"), "tta:m1"));
       out.push_back(std::make_pair(std::string("$bmp"), bmpfastest));
     }
-  } else if (strequ(name, "2")) {
+  } else if (lvl == 2 && var == AUTO_STD) {
     out.push_back(std::make_pair(std::string(""),
                                  std::string("rep:96m:256:c256+exe+") + bin2));
     out.push_back(std::make_pair(std::string("$obj"),
@@ -1708,7 +2160,7 @@ expand_auto_groups(const char *name, int cpus) {
     out.push_back(std::make_pair(std::string("$wav"), "tta:m1"));
     out.push_back(std::make_pair(std::string("$bmp"),
                                  mt ? "mm+grzip:m4:l:a" : bmpfastest));
-  } else if (strequ(name, "2x")) {
+  } else if (lvl == 2 && var == AUTO_X) {
     out.push_back(std::make_pair(std::string(""), std::string("exe+") + bin2));
     out.push_back(std::make_pair(std::string("$obj"), bin2));
     out.push_back(std::make_pair(std::string("$text"), bin2));
@@ -1716,7 +2168,7 @@ expand_auto_groups(const char *name, int cpus) {
     out.push_back(std::make_pair(std::string("$bmp"), bmpfastest));
     out.push_back(std::make_pair(std::string("$compressed"),
                                  std::string("rep:96m:256:c256:8m+") + bin1));
-  } else if (strequ(name, "3")) {
+  } else if (lvl == 3 && var == AUTO_STD) {
     out.push_back(std::make_pair(std::string(""),
                                  std::string("rep:96m+exe+delta+") + bin3));
     out.push_back(std::make_pair(std::string("$obj"),
@@ -1729,7 +2181,7 @@ expand_auto_groups(const char *name, int cpus) {
     out.push_back(std::make_pair(std::string("$wav"), "tta"));
     out.push_back(
         std::make_pair(std::string("$bmp"), mt ? bmp : "mm+grzip:m4:l:a"));
-  } else if (strequ(name, "3x")) {
+  } else if (lvl == 3 && var == AUTO_X) {
     out.push_back(
         std::make_pair(std::string(""), std::string("exe+delta+") + bin3));
     out.push_back(
@@ -1741,7 +2193,7 @@ expand_auto_groups(const char *name, int cpus) {
         std::make_pair(std::string("$bmp"), std::string("mm+") + bin3));
     out.push_back(std::make_pair(std::string("$compressed"),
                                  std::string("rep:96m:8m+") + bin1));
-  } else if (strequ(name, "4")) {
+  } else if (lvl == 4 && var == AUTO_STD) {
     out.push_back(std::make_pair(std::string(""),
                                  std::string("rep:96m+exe+delta+") + lzma4));
     out.push_back(std::make_pair(std::string("$obj"),
@@ -1757,7 +2209,7 @@ expand_auto_groups(const char *name, int cpus) {
     if (g_opt_nobitexact) {
       out.push_back(std::make_pair(std::string("$dna"), dna_ppmd_nbx));
     }
-  } else if (strequ(name, "4x")) {
+  } else if (lvl == 4 && var == AUTO_X) {
     out.push_back(
         std::make_pair(std::string(""), std::string("exe+delta+") + lzma4));
     out.push_back(
@@ -1772,7 +2224,7 @@ expand_auto_groups(const char *name, int cpus) {
     if (g_opt_nobitexact) {
       out.push_back(std::make_pair(std::string("$dna"), dna_ppmd_nbx));
     }
-  } else if (strequ(name, "5")) {
+  } else if (lvl == 5 && var == AUTO_STD) {
     out.push_back(std::make_pair(std::string(""),
                                  std::string("rep:96m+exe+delta+") + lzma5));
     out.push_back(std::make_pair(std::string("$obj"),
@@ -1783,7 +2235,7 @@ expand_auto_groups(const char *name, int cpus) {
            : "dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+ppmd:12:192m"));
     out.push_back(std::make_pair(std::string("$wav"), "tta"));
     out.push_back(std::make_pair(std::string("$bmp"), bmp));
-  } else if (strequ(name, "5x")) {
+  } else if (lvl == 5 && var == AUTO_X) {
     out.push_back(
         std::make_pair(std::string(""), std::string("exe+delta+") + lzma5));
     out.push_back(
@@ -1793,47 +2245,33 @@ expand_auto_groups(const char *name, int cpus) {
     out.push_back(std::make_pair(std::string("$wav"), "tta:m1"));
     out.push_back(
         std::make_pair(std::string("$bmp"), std::string("mm+") + lzma5));
-  } else {
+  } else if (lvl >= 6 && lvl <= 9) {
     // FreeArc 0.67 high compression levels -m6..-m9 (-mx = -m9) and fast-decomp
     // -m6x..-m9x: Always continuous streams (never 4x4-wrapped, even under -mt
     // >= 2).
-    static const struct {
-      const char *rep_w;
-      const char *lzma_d;
-    } kHighLevels[4] = {
-        {"256m", "32m"},   // 6 / 6x
-        {"512m", "64m"},   // 7 / 7x
-        {"1024m", "128m"}, // 8 / 8x
-        {"2040m", "254m"}, // 9 / 9x / x / mx / max / ultra
-    };
-    int lvl = auto_method_level(name);
-    if (lvl >= 6 && lvl <= 9) {
-      const char *rw = kHighLevels[lvl - 6].rep_w;
-      const char *ld = kHighLevels[lvl - 6].lzma_d;
-      bool is_x_variant = (name[1] == 'x' || name[1] == 'X');
-      std::string lzma_hi = std::string("lzma:") + ld + ":max";
-      if (is_x_variant) {
-        out.push_back(std::make_pair(std::string(""),
-                                     std::string("exe+delta+") + lzma_hi));
-        out.push_back(std::make_pair(std::string("$obj"),
-                                     std::string("delta+") + lzma_hi));
-        out.push_back(std::make_pair(std::string("$text"),
-                                     std::string("dict:128m:75%+") + lzma_hi));
-        out.push_back(std::make_pair(std::string("$wav"), "tta:m1"));
-        out.push_back(
-            std::make_pair(std::string("$bmp"), std::string("mm+") + lzma_hi));
-      } else {
-        std::string rep_pfx = std::string("rep:") + rw + "+";
-        out.push_back(
-            std::make_pair(std::string(""), rep_pfx + "exe+delta+" + lzma_hi));
-        out.push_back(
-            std::make_pair(std::string("$obj"), rep_pfx + "delta+" + lzma_hi));
-        out.push_back(std::make_pair(
-            std::string("$text"),
-            "dict:p:128m:80%+lzp:160m:145:d1m:s32:h23:92%+ppmd:16:384m"));
-        out.push_back(std::make_pair(std::string("$wav"), "tta"));
-        out.push_back(std::make_pair(std::string("$bmp"), bmp));
-      }
+    const char *rw = arc067_rep(lvl) + 4; // skip "rep:"
+    std::string lzma_hi = arc067_binary(lvl, cpus);
+    if (var == AUTO_X) {
+      out.push_back(
+          std::make_pair(std::string(""), std::string("exe+delta+") + lzma_hi));
+      out.push_back(
+          std::make_pair(std::string("$obj"), std::string("delta+") + lzma_hi));
+      out.push_back(std::make_pair(std::string("$text"),
+                                   std::string("dict:128m:75%+") + lzma_hi));
+      out.push_back(std::make_pair(std::string("$wav"), "tta:m1"));
+      out.push_back(
+          std::make_pair(std::string("$bmp"), std::string("mm+") + lzma_hi));
+    } else {
+      std::string rep_pfx = std::string("rep:") + rw + "+";
+      out.push_back(
+          std::make_pair(std::string(""), rep_pfx + "exe+delta+" + lzma_hi));
+      out.push_back(
+          std::make_pair(std::string("$obj"), rep_pfx + "delta+" + lzma_hi));
+      out.push_back(std::make_pair(
+          std::string("$text"),
+          "dict:p:128m:80%+lzp:160m:145:d1m:s32:h23:92%+ppmd:16:384m"));
+      out.push_back(std::make_pair(std::string("$wav"), "tta"));
+      out.push_back(std::make_pair(std::string("$bmp"), bmp));
     }
   }
   return out;
@@ -4144,6 +4582,7 @@ static bool legacy_is_very_fast_method(const std::string &mth) {
 }
 
 struct LegacyStageMethodGroup {
+  int method_idx;
   std::string method;
   std::vector<std::string> stages;
   std::vector<FileRec> files;
@@ -4152,8 +4591,10 @@ struct LegacyStageMethodGroup {
 struct LegacyStageMethodCmp {
   bool operator()(const LegacyStageMethodGroup &a,
                   const LegacyStageMethodGroup &b) const {
-    return std::lexicographical_compare(a.stages.begin(), a.stages.end(),
-                                        b.stages.begin(), b.stages.end());
+    if (a.stages != b.stages)
+      return std::lexicographical_compare(a.stages.begin(), a.stages.end(),
+                                          b.stages.begin(), b.stages.end());
+    return a.method_idx < b.method_idx;
   }
 };
 
@@ -4218,6 +4659,7 @@ static void legacy_split_file_types_and_merge(
     int mi = chunks[ci].method_idx;
     if (mi < 0 || mi >= (int)auto_groups.size())
       mi = 0;
+    raw[ci].method_idx = mi;
     raw[ci].method = auto_groups[(size_t)mi].second;
     raw[ci].stages = legacy_split_plus(raw[ci].method);
     raw[ci].files.assign(normal_files.begin() + chunks[ci].start,
@@ -4231,6 +4673,7 @@ static void legacy_split_file_types_and_merge(
                                      raw[i].files.begin(), raw[i].files.end());
     } else {
       out_merged.push_back(LegacyStageMethodGroup());
+      out_merged.back().method_idx = raw[i].method_idx;
       out_merged.back().method = raw[i].method;
       out_merged.back().stages = raw[i].stages;
       out_merged.back().files.swap(raw[i].files);
@@ -5469,9 +5912,9 @@ static uint64 estimate_chain_compression_mem(const std::string &mth,
     if (!stage.empty()) {
       char buf[MAX_METHOD_STRLEN];
       strncopy(buf, (char *)stage.c_str(), MAX_METHOD_STRLEN);
-      MemSize m = GetCompressionMem(buf);
+      uint64 m = GetCompressionMem64(buf);
       if (m > 0)
-        total += (uint64)m;
+        total += m;
     }
     if (plus == std::string::npos)
       break;
@@ -5643,7 +6086,7 @@ static void compress_groups_parallel(VolumeWriter &out,
  */
 static std::string nbx_balance_4x4_lzma(const std::string &chain, uint64 insize,
                                         int threads) {
-  if (threads < 8)
+  if (threads < 4)
     return chain;
   std::string out;
   size_t p = 0;
@@ -5656,6 +6099,7 @@ static std::string nbx_balance_4x4_lzma(const std::string &chain, uint64 insize,
       // non-numeric token
       size_t q = 4;
       bool explicit_block = false;
+      int parsed_t = 0;
       while (q < stage.size()) {
         size_t colon = stage.find(':', q);
         std::string tok = stage.substr(
@@ -5665,11 +6109,17 @@ static std::string nbx_balance_4x4_lzma(const std::string &chain, uint64 insize,
                       (tok.size() > 1 && isdigit((unsigned char)tok[1])));
         if (!param)
           break;
-        if (tok[0] == 'b' || isdigit((unsigned char)tok[0])) {
+        if (tok[0] == 't' && tok.size() > 1 && isdigit((unsigned char)tok[1])) {
+          parsed_t = atoi(tok.c_str() + 1);
+        } else if (isdigit((unsigned char)tok[0])) {
           char *end = NULL;
-          strtol(tok.c_str(), &end, 10);
-          if (tok[0] == 'b' || (end && *end != '\0'))
-            explicit_block = true; // b<size> or bare <size>
+          long v = strtol(tok.c_str(), &end, 10);
+          if (end && *end == '\0' && v > 0)
+            parsed_t = (int)v;
+          else
+            explicit_block = true; // bare <size>
+        } else if (tok[0] == 'b') {
+          explicit_block = true; // b<size>
         }
         if (colon == std::string::npos) {
           q = stage.size();
@@ -5684,10 +6134,12 @@ static std::string nbx_balance_4x4_lzma(const std::string &chain, uint64 insize,
         uint64 dict = (uint64)GetDictionary(buf);
         if (dict >= 4 * mb) {
           uint64 n0 = (insize + dict - 1) / dict;
-          uint64 slots = (uint64)std::max(1, threads / 2);
+          uint64 slots = (uint64)(parsed_t > 0 ? parsed_t
+                                               : std::max(1, threads / 2));
           uint64 n = n0;
           if (n0 < slots) {
-            uint64 extra = insize / (dict * 3 / 5);
+            uint64 min_chunk = std::max<uint64>(16 * mb, dict / 3);
+            uint64 extra = insize / min_chunk;
             n = std::max(n0, std::min(slots, extra));
           }
           if (n >= 2) {
@@ -5782,14 +6234,15 @@ static uint64 concurrent_block_mem(const std::string &chain) {
     if (!part.empty()) {
       char buf[MAX_METHOD_STRLEN];
       strncopy(buf, (char *)part.c_str(), MAX_METHOD_STRLEN);
-      MemSize m = GetCompressionMem(buf);
-      uint64 stage_mem = (uint64)m;
+      uint64 stage_mem = GetCompressionMem64(buf);
       // In -nobitexact, 4-way tagged REP hashing doubles the hash table up to
-      // +1 GB on huge windows
+      // +512 MiB on huge windows
       if (g_opt_nobitexact && part.compare(0, 4, "rep:") == 0) {
         MemSize dict = GetDictionary(buf);
         if (dict >= 512u * mb)
           stage_mem += 512ull * mb;
+        else if (dict >= 256u * mb)
+          stage_mem += 128ull * mb;
       }
       total += stage_mem;
     }
@@ -5969,6 +6422,7 @@ static bool write_archive(
   bool use_auto =
       method && (is_auto_method_name(method) || strchr(method, '/'));
   bool nbx_hi_auto = g_opt_nobitexact && use_auto && !strchr(method, '/') &&
+                     is_standard_or_x_auto(method) &&
                      auto_method_level(method) >= 6;
   // Keep file_sort_smart + SimHash LSH across all -nobitexact levels unless
   // explicit -ds is given: gerpn scattered C/docs across 4x4 chunks (+800 KB).
@@ -6010,7 +6464,9 @@ static bool write_archive(
       if (strchr(method, '/'))
         auto_groups = parse_slash_auto_groups(method);
       else
-        auto_groups = expand_auto_groups(method, GetCompressionThreads());
+        auto_groups = expand_auto_groups(
+            method, GetCompressionThreads(),
+            default_parallel_mem_budget(limit_comp_mem));
       if (!extra_filters.empty()) {
         for (size_t gi = 0; gi < auto_groups.size(); gi++)
           auto_groups[gi].second =
@@ -6440,8 +6896,10 @@ static bool write_archive(
   bool mdl_eligible = g_opt_nobitexact && use_auto && method &&
                       !strchr(method, '/') && extra_filters.empty() &&
                       limit_decomp_mem == 0 && limit_comp_mem == 0 &&
+                      is_standard_or_x_auto(method) &&
                       auto_method_level(method) >= 5;
   if (mdl_eligible && files_ptr) {
+    uint64 nbx_budget = default_parallel_mem_budget(limit_comp_mem);
     std::vector<BYTE> sample, sample2m;
     int cur_lvl = auto_method_level(method);
     for (size_t i = 0; i < tasks.size(); i++) {
@@ -6469,13 +6927,17 @@ static bool write_archive(
       std::string comp_fallback =
           rep_pfx + ":l24:s12+" +
           (threads >= 2 ? "4x4:tor:8m:c3" : "tor:8m:c3");
+      std::string ppmd_dict_pfx =
+          (cur_lvl >= 6) ? "dict:p:128m:80%+" : std::string();
+      const char *ppmd_inner =
+          (cur_lvl >= 6) ? ((cur_lvl >= 8) ? "ppmd:12:384m:r" : "ppmd:10:384m:r")
+                         : "ppmd:16:256m";
       std::string ppmd_fallback =
-          rep_pfx + "+" +
+          rep_pfx + "+" + ppmd_dict_pfx +
           ((threads >= 2 && !g_opt_solid_continuous)
-               ? (cur_lvl >= 6 ? (cur_lvl >= 8 ? "dict:p:128m:80%+4x4:b32m:ppmd:12:384m:r"
-                                               : "dict:p:128m:80%+4x4:b32m:ppmd:10:384m:r")
-                               : "4x4:b32m:ppmd:16:256m")
-               : (cur_lvl >= 6 ? "dict:p:128m:80%+ppmd:10:384m:r" : "ppmd:16:256m"));
+               ? nbx_fit_4x4_workers(rep_pfx + "+" + ppmd_dict_pfx, ppmd_inner,
+                                     32 * mb, "", threads, true, nbx_budget)
+               : std::string(ppmd_inner));
       size_t dpos = mth.find("+delta+");
       bool is_def_delta =
           (mth.compare(0, 4, "rep:") == 0 && dpos != std::string::npos &&
@@ -6647,7 +7109,7 @@ static bool write_archive(
     }
   }
 
-  if (g_opt_nobitexact && threads >= 8) {
+  if (g_opt_nobitexact && threads >= 4) {
     for (size_t i = 0; i < tasks.size(); i++) {
       uint64 insize = 0;
       for (int k = 0; k < tasks[i].count; k++)
@@ -7594,9 +8056,16 @@ int main(int argc, char **argv) {
   if (hp_password && !password)
     password = hp_password;
 
+  int num_threads =
+      (custom_threads > 0) ? custom_threads : GetProcessorsCount();
+  SetCompressionThreads(num_threads);
+  // Speed-oriented encoder paths in the compression library are enabled only in
+  // -nobitexact mode
+  nobitexact_speed_mode = g_opt_nobitexact ? 1 : 0;
+
   std::string resolved_method_storage;
   if (method) {
-    std::string resolved = g_ini.resolve_method(method);
+    std::string resolved = g_ini.resolve_method(method, num_threads);
     if (!resolved.empty()) {
       resolved_method_storage = resolved;
       method = resolved_method_storage.c_str();
@@ -7621,14 +8090,6 @@ int main(int argc, char **argv) {
         apply_mem_limits(final_method, limit_decomp_mem, limit_comp_mem);
   }
   std::string method_str = final_method;
-  method = method_str.c_str();
-
-  int num_threads =
-      (custom_threads > 0) ? custom_threads : GetProcessorsCount();
-  SetCompressionThreads(num_threads);
-  // Speed-oriented encoder paths in the compression library are enabled only in
-  // -nobitexact mode
-  nobitexact_speed_mode = g_opt_nobitexact ? 1 : 0;
   method = method_str.c_str();
 
   if (!g_quiet && (cmd == 'a' || cmd == 'u' || cmd == 'f' || cmd == 'm')) {

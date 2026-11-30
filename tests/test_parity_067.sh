@@ -85,15 +85,18 @@ echo "=================================================================="
 echo " FreeArc 0.67 Direct Bit-Exact Parity Test Suite"
 echo "=================================================================="
 
-# 1. --print-config includes -m0..-m9, x=9, -m1x..-m9x
+# 1. --print-config includes -m0..-m9, x=9, -m1x..-m9x, -mex1..-mex9, -m#d, xlzma/elzma
 CFG_OUT="$("$ARC" --print-config -cfg-)"
 if echo "$CFG_OUT" | grep -q "x  = 9" && \
    echo "$CFG_OUT" | grep -q "6  = rep:256m+exe+delta+lzma:32m:max" && \
    echo "$CFG_OUT" | grep -q "9  = rep:2040m+exe+delta+lzma:254m:max" && \
-   echo "$CFG_OUT" | grep -q "9x = exe+delta+lzma:254m:max"; then
-    pass "--print-config exposes 0.67 levels 6..9, x=9, 6x..9x"
+   echo "$CFG_OUT" | grep -q "9x = exe+delta+lzma:254m:max" && \
+   echo "$CFG_OUT" | grep -q "ex9binary = 4x4:i0:lzma:64mb:max" && \
+   echo "$CFG_OUT" | grep -q "xlzma = 4x4:lzma" && \
+   echo "$CFG_OUT" | grep -q "#d = "; then
+    pass "--print-config exposes 0.67 levels 6..9, x=9, 6x..9x, ex#, #d, xlzma/elzma"
 else
-    fail "--print-config missing 0.67 high compression level definitions"
+    fail "--print-config missing 0.67 compression method definitions"
 fi
 
 # Helper: extract normalized block summary via Arc.exe 0.67 lt -cfg-
@@ -216,6 +219,25 @@ check_mode_parity "-mt4 -m6x"
 check_mode_parity "-mt4 -m7x"
 check_mode_parity "-mt4 -m8x"
 check_mode_parity "-mt4 -m9x"
+check_mode_parity "-mt4 -mx4"
+check_mode_parity "-mt4 -mex1"
+check_mode_parity "-mt4 -mex2"
+check_mode_parity "-mt4 -mex3"
+check_mode_parity "-mt1 -mex4"
+check_mode_parity "-mt4 -mex4"
+check_mode_parity "-mt4 -mex5"
+check_mode_parity "-mt4 -mex6"
+check_mode_parity "-mt4 -mex9"
+check_mode_parity "-mt4 -m9ex"
+check_mode_parity "-mt1 -m1d"
+check_mode_parity "-mt4 -m1d"
+check_mode_parity "-mt4 -m5d"
+check_mode_parity "-mt4 -m9d"
+check_mode_parity "-mt1 -melzma:32m" d2/b.bin d1/c.obj
+check_mode_parity "-mt4 -melzma:32m" d2/b.bin d1/c.obj
+check_mode_parity "-mt4 -mxppmd:8:96m" d1/hello.txt
+check_mode_parity "-mt4 -m4x4:t2:tor:3" d2/b.bin
+check_mode_parity "-mt4 -m4x4:i0:tor:3" d2/b.bin
 check_mode_parity "-mt1 -mdict:128kb:75%" d1/hello.txt d1/c.obj d2/b.bin d2/d.bmp
 check_mode_parity "-mt4 -m4x4:lzma:256kb:normal:32:mc32" d1/hello.txt d1/c.obj d1/e.wav d2/b.bin d2/d.bmp
 

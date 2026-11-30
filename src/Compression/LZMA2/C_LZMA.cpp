@@ -546,9 +546,16 @@ MemSize LZMA_METHOD::GetCompressionMem (void)
   return mem;
 }
 
+uint64 LZMA_METHOD::GetCompressionMem64 (void)
+{
+  uint64 mem64 = 0;
+  CalcCompressionMemories (NULL, NULL, &mem64);
+  return mem64;
+}
+
 static MemSize mtbuf (int algo, int threads)  {return  (algo && (threads!=1)?  (compress_all_at_once? 4*mb : 6*mb) : 0);}
 
-void LZMA_METHOD::CalcCompressionMemories (MemSize *pmem, MemSize *phashSize)
+void LZMA_METHOD::CalcCompressionMemories (MemSize *pmem, MemSize *phashSize, uint64 *pmem64)
 {
   CLzmaEncProps props;
   LzmaEncProps_Init(&props);
@@ -568,7 +575,7 @@ void LZMA_METHOD::CalcCompressionMemories (MemSize *pmem, MemSize *phashSize)
     case kBT4:  props.btMode = MF_BinaryTree;  props.numHashBytes = 4; break;
     case kHT4:  props.btMode = MF_HashTable;   props.numHashBytes = 4; break;
   }
-  props.numThreads = GetCompressionThreads();
+  props.numThreads = (compress_all_at_once && nobitexact_speed_mode) ? (algorithm ? 2 : 1) : GetCompressionThreads();
   props.writeEndMark = 1;
   LzmaEncProps_Normalize(&props);
   if (lzma_use_fastenc (&props))   // the SDK 25.01 encoder sizes its hash tables itself
@@ -579,8 +586,10 @@ void LZMA_METHOD::CalcCompressionMemories (MemSize *pmem, MemSize *phashSize)
   uint64 sons  =  (matchFinder==kHT4? 0 : matchFinder==kHC4? 1 : 2);
   uint64 hash_memory  =  props.hashSize + sons*sizeof(CLzRef)*props.dictSize + RC_BUF_SIZE(props.dictSize) + 768*kb + mtbuf(props.algo,props.numThreads);
   uint64 buf_memory  =  uint64(props.dictSize) + sizeReserv + 1*mb;
+  uint64 total64 = hash_memory + (compress_all_at_once? 0 : buf_memory);
 
-  if (pmem)  *pmem  =  MemSize (mymin ((MemSize)-1, hash_memory + (compress_all_at_once? 0 : buf_memory)));
+  if (pmem)  *pmem  =  MemSize (mymin ((MemSize)-1, total64));
+  if (pmem64) *pmem64 = total64;
   if (phashSize)  *phashSize = props.hashSize;
 }
 

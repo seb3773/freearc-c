@@ -53,12 +53,13 @@ public:
   virtual void ShowCompressionMethod (char *buf);
 
   // Получить/установить объём памяти, используемой при упаковке/распаковке, размер словаря или размер блока
-  virtual MemSize GetCompressionMem     (void)         {return BlockSize*9*GetCompressionThreads();}
+  virtual uint64  GetCompressionMem64   (void)         {return (uint64)BlockSize*9ull*(uint64)(compress_all_at_once ? 1 : mymax(1, GetCompressionThreads()));}
+  virtual MemSize GetCompressionMem     (void)         {return clamp_mem32(GetCompressionMem64());}
   virtual MemSize GetDictionary         (void)         {return BlockSize;}
   virtual MemSize GetBlockSize          (void)         {return BlockSize;}
-  virtual void    SetCompressionMem     (MemSize mem)  {SetBlockSize (mem/9/GetCompressionThreads());}
+  virtual void    SetCompressionMem     (MemSize mem)  {SetBlockSize (mem/9/mymax(1, compress_all_at_once ? 1 : GetCompressionThreads()));}
   // Mirrors GetDecompressionMem: 15*BlockSize per thread (see the note there)
-  virtual void    SetDecompressionMem   (MemSize mem)  {MemSize PerThread = mem/GetCompressionThreads();
+  virtual void    SetDecompressionMem   (MemSize mem)  {MemSize PerThread = mem/mymax(1, compress_all_at_once ? 1 : GetCompressionThreads());
                                                         SetBlockSize (PerThread > GRZ_DEC_Slack? (PerThread-GRZ_DEC_Slack)/GRZ_DEC_Scale : 1);}
   virtual void    SetDictionary         (MemSize dict) {SetBlockSize (dict);}
   virtual void    SetBlockSize          (MemSize bs);
@@ -69,7 +70,8 @@ public:
   //                               both live at the same time while the unrolled
   //                               table is built; if it cannot be allocated the
   //                               decoder falls back to the one-step loop.
-  virtual MemSize GetDecompressionMem   (void)         {return (BlockSize*GRZ_DEC_Scale + GRZ_DEC_Slack)*GetCompressionThreads();}
+  virtual uint64  GetDecompressionMem64 (void)         {return ((uint64)BlockSize*GRZ_DEC_Scale + GRZ_DEC_Slack)*(uint64)(compress_all_at_once ? 1 : mymax(1, GetCompressionThreads()));}
+  virtual MemSize GetDecompressionMem   (void)         {return clamp_mem32(GetDecompressionMem64());}
 };
 
 // Разборщик строки метода сжатия GRZIP

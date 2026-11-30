@@ -21,6 +21,7 @@ public:
   virtual int compress   (CALLBACK_FUNC *callback, void *auxdata);
 
   virtual MemSize GetCompressionMem     (void);
+  virtual uint64  GetCompressionMem64   (void);
   virtual MemSize GetDictionary         (void);
   virtual MemSize GetBlockSize          (void)         {return BlockSize;}
   virtual void    SetCompressionMem     (MemSize mem);
@@ -30,6 +31,7 @@ public:
   virtual void    ShowCompressionMethod (char *buf);
 #endif
   virtual MemSize GetDecompressionMem   (void);
+  virtual uint64  GetDecompressionMem64 (void);
 };
 
 COMPRESSION_METHOD* parse_4x4 (char** parameters);

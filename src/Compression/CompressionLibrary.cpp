@@ -204,6 +204,17 @@ Generate_Getter(GetCompressionMem)
 Generate_Getter(GetDictionary)
 Generate_Getter(GetBlockSize)
 
+uint64 GetCompressionMem64 (char *method)
+{
+  COMPRESSION_METHOD *compressor = ParseCompressionMethod (method);
+  if (compressor){
+    uint64 bytes = compressor->GetCompressionMem64();
+    delete compressor;
+    return bytes;}
+  else
+    return 0;
+}
+
 // ���������� � out_method ����� ����� ������, ����������� �� �������������
 // ���������������� ���������� ������ ��� ��������/���������� ��� �������/������� �����
 Generate_Setter(SetCompressionMem)
@@ -231,6 +242,17 @@ MemSize GetDecompressionMem (char *method)
     return bytes;}
   else
     return (MemSize)FREEARC_ERRCODE_INVALID_COMPRESSOR;
+}
+
+uint64 GetDecompressionMem64 (char *method)
+{
+  COMPRESSION_METHOD *compressor = ParseCompressionMethod (method);
+  if (compressor){
+    uint64 bytes = compressor->GetDecompressionMem64();
+    delete compressor;
+    return bytes;}
+  else
+    return 0;
 }
 
 
