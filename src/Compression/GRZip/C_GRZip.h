@@ -44,15 +44,17 @@ public:
   virtual void ShowCompressionMethod (char *buf);
 
   // Получить/установить объём памяти, используемой при упаковке/распаковке, размер словаря или размер блока
-  virtual MemSize GetCompressionMem     (void)         {return BlockSize*9*GetCompressionThreads();}
+  virtual uint64  GetCompressionMem64   (void)         {return (uint64)BlockSize*9ull*(uint64)(compress_all_at_once ? 1 : mymax(1, GetCompressionThreads()));}
+  virtual MemSize GetCompressionMem     (void)         {return clamp_mem32(GetCompressionMem64());}
   virtual MemSize GetDictionary         (void)         {return BlockSize;}
   virtual MemSize GetBlockSize          (void)         {return BlockSize;}
-  virtual void    SetCompressionMem     (MemSize mem)  {SetBlockSize (mem/9/GetCompressionThreads());}
-  virtual void    SetDecompressionMem   (MemSize mem)  {SetBlockSize (mem/5/GetCompressionThreads());}
+  virtual void    SetCompressionMem     (MemSize mem)  {SetBlockSize (mem/9/mymax(1, compress_all_at_once ? 1 : GetCompressionThreads()));}
+  virtual void    SetDecompressionMem   (MemSize mem)  {SetBlockSize (mem/5/mymax(1, compress_all_at_once ? 1 : GetCompressionThreads()));}
   virtual void    SetDictionary         (MemSize dict) {SetBlockSize (dict);}
   virtual void    SetBlockSize          (MemSize bs);
 #endif
-  virtual MemSize GetDecompressionMem   (void)         {return BlockSize*5*GetCompressionThreads();}
+  virtual uint64  GetDecompressionMem64 (void)         {return (uint64)BlockSize*5ull*(uint64)(compress_all_at_once ? 1 : mymax(1, GetCompressionThreads()));}
+  virtual MemSize GetDecompressionMem   (void)         {return clamp_mem32(GetDecompressionMem64());}
 };
 
 // Разборщик строки метода сжатия GRZIP

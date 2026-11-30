@@ -428,8 +428,102 @@ public:
     return opts;
   }
 
-  std::string resolve_method(const std::string &m, int depth = 0) const {
-    if (m.empty() || depth > 16) return m;
+  static std::string select_cpu_branch(const std::vector<std::string> &branches,
+                                         int cpus, bool allow_empty_zero) {
+    if (branches.empty())
+      return "";
+    int n = (int)branches.size();
+    int idx = (cpus < 1) ? 0 : ((cpus >= n) ? (n - 1) : (cpus - 1));
+    std::string chosen = trim(branches[idx]);
+    if (chosen.empty() && (!allow_empty_zero || idx > 0)) {
+      int k = idx;
+      while (k > 0 && trim(branches[k]).empty())
+        k--;
+      chosen = trim(branches[k]);
+    }
+    return chosen;
+  }
+
+  static std::string expand_cpu_parens(const std::string &s, int cpus) {
+    std::string cur = s;
+    for (int pass = 0; pass < 16; pass++) {
+      bool changed = false;
+      std::string out;
+      for (size_t i = 0; i < cur.size();) {
+        if (cur[i] == '(') {
+          int depth = 1;
+          size_t j = i + 1;
+          bool has_pipe = false;
+          while (j < cur.size() && depth > 0) {
+            if (cur[j] == '(')
+              depth++;
+            else if (cur[j] == ')')
+              depth--;
+            else if (cur[j] == '|' && depth == 1)
+              has_pipe = true;
+            j++;
+          }
+          if (depth == 0 && has_pipe) {
+            std::string inside = cur.substr(i + 1, j - i - 2);
+            std::vector<std::string> branches;
+            size_t bstart = 0;
+            int bd = 0;
+            for (size_t k = 0; k <= inside.size(); k++) {
+              if (k == inside.size() || (inside[k] == '|' && bd == 0)) {
+                branches.push_back(inside.substr(bstart, k - bstart));
+                bstart = k + 1;
+              } else if (inside[k] == '(') {
+                bd++;
+              } else if (inside[k] == ')') {
+                bd--;
+              }
+            }
+            out += select_cpu_branch(branches, cpus, true);
+            i = j;
+            changed = true;
+            continue;
+          }
+        }
+        out += cur[i++];
+      }
+      cur.swap(out);
+      if (!changed)
+        break;
+    }
+    return cur;
+  }
+
+  static size_t find_top_level(const std::string &s, char ch, size_t start = 0) {
+    int depth = 0;
+    for (size_t i = start; i < s.size(); i++) {
+      if (s[i] == '(')
+        depth++;
+      else if (s[i] == ')' && depth > 0)
+        depth--;
+      else if (s[i] == ch && depth == 0)
+        return i;
+    }
+    return std::string::npos;
+  }
+
+  std::string resolve_method(const std::string &m_in, int cpus = 1, int depth = 0) const {
+    if (m_in.empty() || depth > 16) return m_in;
+
+    std::string m = expand_cpu_parens(m_in, cpus);
+
+    // Top-level '|' CPU count selector: a | b (| c ...)
+    if (find_top_level(m, '|') != std::string::npos) {
+      std::vector<std::string> branches;
+      size_t start = 0;
+      while (start <= m.size()) {
+        size_t pipe = find_top_level(m, '|', start);
+        branches.push_back(pipe == std::string::npos ? m.substr(start) : m.substr(start, pipe - start));
+        if (pipe == std::string::npos) break;
+        start = pipe + 1;
+      }
+      std::string chosen = select_cpu_branch(branches, cpus, false);
+      return chosen.empty() ? chosen : resolve_method(chosen, cpus, depth + 1);
+    }
 
     // If compound method with '/', resolve each branch
     if (m.find('/') != std::string::npos) {
@@ -438,8 +532,15 @@ public:
       while (start < m.size()) {
         size_t slash = m.find('/', start);
         std::string part = (slash == std::string::npos) ? m.substr(start) : m.substr(start, slash - start);
+        std::string tp = trim(part);
+        size_t eq = tp.find('=');
         if (!out.empty()) out += " / ";
-        out += resolve_method(trim(part), depth + 1);
+        if (eq != std::string::npos && !tp.empty() && tp[0] == '$') {
+          std::string rhs = trim(tp.substr(eq + 1));
+          out += trim(tp.substr(0, eq)) + "=" + (rhs.empty() ? std::string("") : resolve_method(rhs, cpus, depth + 1));
+        } else {
+          out += resolve_method(tp, cpus, depth + 1);
+        }
         if (slash == std::string::npos) break;
         start = slash + 1;
       }
@@ -454,7 +555,7 @@ public:
         size_t plus = m.find('+', start);
         std::string part = (plus == std::string::npos) ? m.substr(start) : m.substr(start, plus - start);
         if (!out.empty()) out += "+";
-        out += resolve_method(trim(part), depth + 1);
+        out += resolve_method(trim(part), cpus, depth + 1);
         if (plus == std::string::npos) break;
         start = plus + 1;
       }
@@ -463,8 +564,20 @@ public:
 
     // Direct lookup in compression_methods
     std::map<std::string, std::string>::const_iterator it = compression_methods.find(to_lower(m));
-    if (it != compression_methods.end()) {
-      return resolve_method(it->second, depth + 1);
+    if (it != compression_methods.end() && to_lower(it->second) != to_lower(m)) {
+      return resolve_method(it->second, cpus, depth + 1);
+    }
+
+    // Prefix alias lookup with ':params' suffix (e.g. mylzma:32m)
+    size_t colon = m.find(':');
+    if (colon != std::string::npos) {
+      std::string head = to_lower(m.substr(0, colon));
+      it = compression_methods.find(head);
+      if (it != compression_methods.end()) {
+        std::string expanded = resolve_method(it->second, cpus, depth + 1) + m.substr(colon);
+        if (to_lower(expanded) != to_lower(m))
+          return resolve_method(expanded, cpus, depth + 1);
+      }
     }
 
     return m;
@@ -473,12 +586,14 @@ public:
   void print_config(FILE *out = stdout) const {
     fprintf(out, "\n;You can insert these lines into ARC.INI\n");
     fprintf(out, "[Compression methods]\n");
-    fprintf(out, ";Built-in method definitions\n");
+    fprintf(out, ";High-level method definitions\n");
     fprintf(out, "x  = 9\n");
     fprintf(out, "0  = storing\n");
+    fprintf(out, "#  = #rep+exe+#xb / $obj=#b / $text=#t\n");
+    fprintf(out, "#x = #xb/#xt\n");
     fprintf(out, "1  = tor:4\n");
-    fprintf(out, "2  = tor:6\n");
-    fprintf(out, "3  = lzma:96m:fast:32:mc4\n");
+    fprintf(out, "2  = rep:96m:256:c256+exe+tor:6 / $obj=rep:96m:256:c256+tor:6 / $text=grzip:m4:8m:32:h15 | ex2t\n");
+    fprintf(out, "3  = rep:96m+exe+delta+3binary / $obj=rep:96m+delta+3binary / $text=dict:p:64m:85%%+lzp:64m:24:h20:92%%+grzip:m3:8m:l | ex3t\n");
     fprintf(out, "4  = 4x4:lzma:96m:normal:16:mc8\n");
     fprintf(out, "5  = 4x4:lzma:96m:normal:32:mc32\n");
     fprintf(out, "6  = rep:256m+exe+delta+lzma:32m:max\n");
@@ -494,10 +609,46 @@ public:
     fprintf(out, "7x = exe+delta+lzma:64m:max\n");
     fprintf(out, "8x = exe+delta+lzma:128m:max\n");
     fprintf(out, "9x = exe+delta+lzma:254m:max\n");
+    fprintf(out, "#d = #rep+exe+#xb / $obj=#b / $text=dict+#b / $compressed = #$compressed / $wav = #x$wav / $bmp = #x$bmp\n");
+    fprintf(out, "\n;Synonyms\n");
+    fprintf(out, "bcj = exe\n");
+    fprintf(out, "#bx = #xb\n");
+    fprintf(out, "#tx = #xt\n");
+    fprintf(out, "x#  = #x\n");
+    fprintf(out, "copy = storing\n");
+    fprintf(out, "\n;Multi-threading compression modes\n");
+    fprintf(out, "xtor  = 4x4:tor\n");
+    fprintf(out, "xlzma = 4x4:lzma\n");
+    fprintf(out, "xppmd = 4x4:b7mb:ppmd\n");
+    fprintf(out, "etor  = (|x)tor\n");
+    fprintf(out, "elzma = (|x)lzma\n");
+    fprintf(out, "eppmd = (|x)ppmd\n");
+    fprintf(out, "ex1 = ex1b / $wav=mm:d1+ex1b:t0 / $bmp=mm:d1+ex1b:t0 / $compressed = 1$compressed\n");
+    fprintf(out, "ex# = #rep+exe+ex#b / $obj=#rep+ex#b / $text=ex#t / $wav = #$wav / $bmp = #$bmp / $compressed = #$compressed\n");
+    fprintf(out, "#ex = ex#\n");
+    fprintf(out, "ex1b = ex1binary\n");
+    fprintf(out, "ex2b = ex2binary\n");
+    fprintf(out, "ex#b = delta + ex#binary\n");
+    fprintf(out, "ex1binary = xtor:3:8mb\n");
+    fprintf(out, "ex2binary = xtor:5\n");
+    fprintf(out, "ex3binary = xlzma:96mb:fast:32:mc4\n");
+    fprintf(out, "ex4binary = xlzma:96mb:normal:16:mc8\n");
+    fprintf(out, "ex5binary = xlzma:96mb:normal:32:mc32\n");
+    fprintf(out, "ex6binary = 4x4:i0:lzma:8mb:max\n");
+    fprintf(out, "ex7binary = 4x4:i0:lzma:16mb:max\n");
+    fprintf(out, "ex8binary = 4x4:i0:lzma:32mb:max\n");
+    fprintf(out, "ex9binary = 4x4:i0:lzma:64mb:max\n");
+    fprintf(out, "ex1t = ex1b\n");
+    fprintf(out, "ex2t = grzip:m4\n");
+    fprintf(out, "ex3t = grzip:m2\n");
+    fprintf(out, "ex4t = grzip:m1\n");
+    fprintf(out, "ex5t = dict:p:64m:80%%+lzp:64m:65:d1m:s32:h22:90%%+xppmd:8:96m\n");
+    fprintf(out, "ex6t = dict:p:64m:80%%+lzp:80m:105:d1m:s32:h22:92%%+xppmd:12:192m\n");
+    fprintf(out, "ex#t = dict:p:128m:80%%+lzp:160m:145:d1m:s32:h23:92%%+xppmd:16:384m\n");
+    fprintf(out, "\n;Primitive methods\n");
     fprintf(out, "lzma = lzma:8m\n");
     fprintf(out, "tor  = tor:3\n");
     fprintf(out, "ppmd = ppmd:8:1m\n");
-    fprintf(out, "bcj  = exe\n");
     fprintf(out, "exe  = exe\n");
     fprintf(out, "rep  = rep:64m\n");
     fprintf(out, "delta = delta\n");

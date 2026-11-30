@@ -264,6 +264,7 @@ int CompressMemWithHeader (char *method, void *input, int inputSize, void *outpu
 int CanonizeCompressionMethod (char *in_method, char *out_method);
 // ���������� � ������, ����������� ��� ��������/����������, ������� ������� � ������� �����.
 MemSize GetCompressionMem   (char *method);
+uint64  GetCompressionMem64 (char *method);
 MemSize GetDictionary       (char *method);
 MemSize GetBlockSize        (char *method);
 // ���������� � out_method ����� ����� ������, ����������� �� �������������
@@ -279,7 +280,8 @@ int LimitDecompressionMem (char *in_method, MemSize mem,  char *out_method);
 int LimitDictionary       (char *in_method, MemSize dict, char *out_method);
 int LimitBlockSize        (char *in_method, MemSize bs,   char *out_method);
 #endif
-MemSize GetDecompressionMem (char *method);
+MemSize GetDecompressionMem   (char *method);
+uint64  GetDecompressionMem64 (char *method);
 
 // ������� "(���)�������", ���������� ������ ���� � ����
 int copy_data   (CALLBACK_FUNC *callback, void *auxdata);
@@ -290,6 +292,11 @@ int copy_data   (CALLBACK_FUNC *callback, void *auxdata);
 // ****************************************************************************************************************************
 
 #ifdef __cplusplus
+
+static inline MemSize clamp_mem32 (uint64 v) {
+  uint64 cap = (uint64)(MemSize)-1;
+  return (MemSize)(v > cap ? cap : v);
+}
 
 enum COMPRESSION { COMPRESS, DECOMPRESS };
 
@@ -326,6 +333,7 @@ public:
   // ������� ������� (�� ���� ��������� ������ ����������� �������� � ������ ������� ������ - ��� lz/bs ����),
   // � ������� ����� (�� ���� ������� �������� ������ ����� ����� �������� � ���� �����-���� - ��� bs ���� � lzp)
   virtual MemSize GetCompressionMem   (void)         = 0;
+  virtual uint64  GetCompressionMem64 (void)         {return (uint64)GetCompressionMem();}
   virtual MemSize GetDictionary       (void)         = 0;
   virtual MemSize GetBlockSize        (void)         = 0;
   // ��������� ����� ������ �� ������������� ��������� ���-�� ������, ������� ��� ������� �����
@@ -334,12 +342,13 @@ public:
   virtual void    SetDictionary       (MemSize dict) = 0;
   virtual void    SetBlockSize        (MemSize bs)   = 0;
   // ���������� ������������ ��� ��������/���������� ������, ��� ������� / ������ �����
-  void LimitCompressionMem   (MemSize mem)  {if (GetCompressionMem()   > mem)   SetCompressionMem(mem);}
-  void LimitDecompressionMem (MemSize mem)  {if (GetDecompressionMem() > mem)   SetDecompressionMem(mem);}
+  void LimitCompressionMem   (MemSize mem)  {if (GetCompressionMem64()   > (uint64)mem)   SetCompressionMem(mem);}
+  void LimitDecompressionMem (MemSize mem)  {if (GetDecompressionMem64() > (uint64)mem)   SetDecompressionMem(mem);}
   void LimitDictionary       (MemSize dict) {if (GetDictionary()       > dict)  SetDictionary(dict);}
   void LimitBlockSize        (MemSize bs)   {if (GetBlockSize()        > bs)    SetBlockSize(bs);}
 #endif
-  virtual MemSize GetDecompressionMem (void)         = 0;
+  virtual MemSize GetDecompressionMem   (void)         = 0;
+  virtual uint64  GetDecompressionMem64 (void)         {return (uint64)GetDecompressionMem();}
 
   // ������������� �����. ���������:
   //   what: "compress", "decompress", "setCompressionMem", "limitDictionary"...
