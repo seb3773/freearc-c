@@ -612,10 +612,10 @@ int tta_decompress (CALLBACK_FUNC *callback, void *auxdata)
         for (i = 0; i < (num_chan << is_float); i++) {
             if (raw_data) {
                 READ (buffer[i], frame_len*sizeof(int32));
+                filters_decompress (buffer[i], frame_len, level, byte_size);
             } else {
-                decode_frame (buffer[i], frame_len);
+                decode_filters_frame (buffer[i], frame_len, level, byte_size);
             }
-            filters_decompress (buffer[i], frame_len, level, byte_size);
         }
 
         if (is_float)   combine_float (frame_len, num_chan, buffer);

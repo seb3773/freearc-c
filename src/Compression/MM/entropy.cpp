@@ -235,54 +235,62 @@ encode_frame (int32 *data, unsigned long len) {
 }
 
 void
-decode_frame (int32 *data, unsigned long len) {
-    int32 *p, value;
-    uint32 unary, binary;
+rice_init (rice_state *rs) {
+    rs->k0 = rs->k1 = 10;
+    rs->sum0 = rs->sum1 = shift_16[10];
+}
 
+__inline int32
+rice_decode (rice_state *rs) {
+    int32 value;
+    uint32 unary, binary;
     uint32 k;
-    uint32 k0 = 10;
-    uint32 k1 = 10;
-    uint32 sum0 = shift_16[k0];
-    uint32 sum1 = shift_16[k1];
     int depth;
 
-    for (p = data; p < data + len; p++) {
-
-	// decode Rice unsigned
-        get_unary (&unary);
-        if (unary==50) {
-            get_binary (&unary, 32);
-        }
-
-        switch (unary) {
-        case 0:  depth = 0; k = k0; break;
-
-        default: depth = 1; k = k1;
-        	 unary--;
-        }
-
-        if (k) {
-            get_binary(&binary, k);
-            value = (unary << k) + binary;
-        } else {
-            value = unary;
-        }
-
-        switch (depth) {
-        case 1:
-        	sum1 += value - (sum1 >> 4);
-        	if (k1 > 0 && sum1 < shift_16[k1])   k1--;
-        	else if (sum1 > shift_16[k1 + 1])    k1++;
-        	value += bit_shift[k0];
-                // no break!
-        default:
-        	sum0 += value - (sum0 >> 4);
-        	if (k0 > 0 && sum0 < shift_16[k0])   k0--;
-        	else if (sum0 > shift_16[k0 + 1])    k0++;
-        }
-
-        *p = DEC(value);
+    // decode Rice unsigned
+    get_unary (&unary);
+    if (unary==50) {
+        get_binary (&unary, 32);
     }
+
+    switch (unary) {
+    case 0:  depth = 0; k = rs->k0; break;
+
+    default: depth = 1; k = rs->k1;
+             unary--;
+    }
+
+    if (k) {
+        get_binary(&binary, k);
+        value = (unary << k) + binary;
+    } else {
+        value = unary;
+    }
+
+    switch (depth) {
+    case 1:
+        rs->sum1 += value - (rs->sum1 >> 4);
+        if (rs->k1 > 0 && rs->sum1 < shift_16[rs->k1])   rs->k1--;
+        else if (rs->sum1 > shift_16[rs->k1 + 1])        rs->k1++;
+        value += bit_shift[rs->k0];
+        // no break!
+    default:
+        rs->sum0 += value - (rs->sum0 >> 4);
+        if (rs->k0 > 0 && rs->sum0 < shift_16[rs->k0])   rs->k0--;
+        else if (rs->sum0 > shift_16[rs->k0 + 1])        rs->k0++;
+    }
+
+    return DEC(value);
+}
+
+void
+decode_frame (int32 *data, unsigned long len) {
+    int32 *p;
+    rice_state rs;
+
+    rice_init (&rs);
+    for (p = data; p < data + len; p++)
+        *p = rice_decode (&rs);
 }
 
 /* eof */
