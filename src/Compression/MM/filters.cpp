@@ -167,14 +167,14 @@ filter_dot (const int32 * __restrict a, const int32 * __restrict b, int32 order,
     return (int32)(s0 + s1 + s2 + s3);
 }
 
-__inline void
-filter_decompress (fltst *fs, int32 *in) {
+__inline int32
+filter_decompress (fltst *fs, int32 in) {
     int32 *pA, *pB, *pE;
     int32 out, sum;
 
     sum = filter_dot (fs->pl, fs->qm, fs->order, fs->round);
 
-    out = *in + (sum >> fs->shift);
+    out = in + (sum >> fs->shift);
 
     pA = fs->pl + fs->order;
     *pA = out;
@@ -192,7 +192,7 @@ filter_decompress (fltst *fs, int32 *in) {
     pB = fs->px;
     pE = pA + fs->order;
 
-    if (*in < 0)
+    if (in < 0)
         for (; pA < pE;
         pA += 8, pB += 8) {
         *(pA+0) += *(pB+0);
@@ -203,7 +203,7 @@ filter_decompress (fltst *fs, int32 *in) {
         *(pA+5) += *(pB+5);
         *(pA+6) += *(pB+6);
         *(pA+7) += *(pB+7);
-    } else if (*in > 0)
+    } else if (in > 0)
         for (; pA < pE;
         pA += 8, pB += 8) {
         *(pA+0) -= *(pB+0);
@@ -235,7 +235,7 @@ filter_decompress (fltst *fs, int32 *in) {
         fs->pl++;
     }
 
-    *in = out;
+    return out;
 }
 
 static void
@@ -298,16 +298,20 @@ filters_decompress (int32 *data, unsigned long len, long level, long byte_size) 
     fst3.pl_end = fst3.dl + (BUF_SIZE - 1) - fst3.order;
 
     for (last = 0; p < data + len; p++) {
-        if (fst3.order) filter_decompress (&fst3, p);
-        if (fst2.order) filter_decompress (&fst2, p);
-        if (fst1.order) filter_decompress (&fst1, p);
+        int32 v = *p;
+
+        if (fst3.order) v = filter_decompress (&fst3, v);
+        if (fst2.order) v = filter_decompress (&fst2, v);
+        if (fst1.order) v = filter_decompress (&fst1, v);
 
         switch (byte_size) {
-        case 1: *p += PREDICTOR1(last, 4); break;
-        case 2: *p += PREDICTOR1(last, 5); break;
-        case 3: *p += PREDICTOR1(last, 5); break;
-        case 4: *p += last; break;
-        } last = *p;
+        case 1: v += PREDICTOR1(last, 4); break;
+        case 2: v += PREDICTOR1(last, 5); break;
+        case 3: v += PREDICTOR1(last, 5); break;
+        case 4: v += last; break;
+        }
+        *p = v;
+        last = v;
     }
 }
 
