@@ -42,5 +42,6 @@
 
 void filters_compress   (int32 *data, unsigned long len, long level, long byte_size);
 void filters_decompress (int32 *data, unsigned long len, long level, long byte_size);
+void decode_filters_frame (int32 *data, unsigned long len, long level, long byte_size);
 
 #endif  /* FILTERS_H */

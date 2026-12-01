@@ -32,6 +32,7 @@
 #include <memory.h>
 #include "../Compression.h"
 #include "filters.h"
+#include "entropy.h"
 
 typedef struct {
     int32 order;
@@ -278,38 +279,68 @@ filters_compress (int32 *data, unsigned long len, long level, long byte_size) {
     }
 }
 
-void
-filters_decompress (int32 *data, unsigned long len, long level, long byte_size) {
+typedef struct {
     fltst fst1, fst2, fst3;
+} fchain;
 
-    int32 *p = data;
-    int32 last;
-
+static void
+fchain_init (fchain *fc, long level, long byte_size) {
     int *f1 = flt_set[0][level-1][byte_size-1];
     int *f2 = flt_set[1][level-1][byte_size-1];
     int *f3 = flt_set[2][level-1][byte_size-1];
 
-    filter_init (&fst1, f1[0], f1[1], f1[2]);
-    filter_init (&fst2, f2[0], f2[1], f2[2]);
-    filter_init (&fst3, f3[0], f3[1], f3[2]);
+    filter_init (&fc->fst1, f1[0], f1[1], f1[2]);
+    filter_init (&fc->fst2, f2[0], f2[1], f2[2]);
+    filter_init (&fc->fst3, f3[0], f3[1], f3[2]);
 
-    fst1.pl_end = fst1.dl + (BUF_SIZE - 1) - fst1.order;
-    fst2.pl_end = fst2.dl + (BUF_SIZE - 1) - fst2.order;
-    fst3.pl_end = fst3.dl + (BUF_SIZE - 1) - fst3.order;
+    fc->fst1.pl_end = fc->fst1.dl + (BUF_SIZE - 1) - fc->fst1.order;
+    fc->fst2.pl_end = fc->fst2.dl + (BUF_SIZE - 1) - fc->fst2.order;
+    fc->fst3.pl_end = fc->fst3.dl + (BUF_SIZE - 1) - fc->fst3.order;
+}
+
+static __inline int32
+fchain_apply (fchain *fc, int32 v, long byte_size, int32 last) {
+    if (fc->fst3.order) v = filter_decompress (&fc->fst3, v);
+    if (fc->fst2.order) v = filter_decompress (&fc->fst2, v);
+    if (fc->fst1.order) v = filter_decompress (&fc->fst1, v);
+
+    switch (byte_size) {
+    case 1: v += PREDICTOR1(last, 4); break;
+    case 2: v += PREDICTOR1(last, 5); break;
+    case 3: v += PREDICTOR1(last, 5); break;
+    case 4: v += last; break;
+    }
+    return v;
+}
+
+void
+filters_decompress (int32 *data, unsigned long len, long level, long byte_size) {
+    fchain fc;
+    int32 *p = data;
+    int32 last;
+
+    fchain_init (&fc, level, byte_size);
 
     for (last = 0; p < data + len; p++) {
-        int32 v = *p;
+        int32 v = fchain_apply (&fc, *p, byte_size, last);
+        *p = v;
+        last = v;
+    }
+}
 
-        if (fst3.order) v = filter_decompress (&fst3, v);
-        if (fst2.order) v = filter_decompress (&fst2, v);
-        if (fst1.order) v = filter_decompress (&fst1, v);
+void
+decode_filters_frame (int32 *data, unsigned long len, long level, long byte_size) {
+    fchain fc;
+    rice_state rs;
+    int32 *p = data;
+    int32 last;
 
-        switch (byte_size) {
-        case 1: v += PREDICTOR1(last, 4); break;
-        case 2: v += PREDICTOR1(last, 5); break;
-        case 3: v += PREDICTOR1(last, 5); break;
-        case 4: v += last; break;
-        }
+    fchain_init (&fc, level, byte_size);
+    rice_init (&rs);
+
+    for (last = 0; p < data + len; p++) {
+        int32 v = rice_decode (&rs);
+        v = fchain_apply (&fc, v, byte_size, last);
         *p = v;
         last = v;
     }

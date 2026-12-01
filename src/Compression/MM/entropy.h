@@ -40,6 +40,14 @@
 extern unsigned char *bit_array_read;
 extern unsigned char *bit_array_write;
 
+typedef struct {
+    uint32 k0, k1;
+    uint32 sum0, sum1;
+} rice_state;
+
+void  rice_init   (rice_state *rs);
+int32 rice_decode (rice_state *rs);
+
 void init_bit_array_write (unsigned long size);
 void init_bit_array_read (unsigned long size);
 long get_len (void);
