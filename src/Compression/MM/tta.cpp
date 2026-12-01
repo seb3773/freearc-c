@@ -105,6 +105,45 @@ int32 **malloc2d (long num, unsigned long len)
     return (array);
 }
 
+// Same layout as malloc2d, but the sample area is left uninitialised:
+// every element is overwritten before it is read.
+static int32 **malloc2d_nz (long num, unsigned long len)
+{
+    long    i;
+    int32   **array, *tmp;
+    size_t bytes = num * sizeof(int32 *) + num * (size_t)len * sizeof(int32);
+
+    array = (int32 **) BigAlloc (bytes);
+    if (array == NULL)   tta_error (MEMORY_ERROR, NULL);
+
+    tmp = (int32 *)((char *) array + num * sizeof(int32 *));
+    for(i = 0; i < num; i++)
+        array[i] = tmp + i * len;
+
+    return (array);
+}
+
+// Keep the frame buffer across blocks.  It is only reallocated when the
+// channel count changes or a larger frame comes in; smaller frames just
+// get their row pointers recomputed.
+static int32 **frame_buffer (int32 **buffer, unsigned long *cap, unsigned long *chans, unsigned long num_chans, unsigned long frame_len)
+{
+    unsigned long i;
+
+    if (num_chans != *chans || frame_len > *cap) {
+        BigFreeAndNil (buffer);
+        buffer = malloc2d_nz (num_chans, frame_len);
+        *chans = num_chans;
+        *cap = frame_len;
+    } else if (frame_len != *cap) {
+        int32 *base = (int32 *)((char *) buffer + num_chans * sizeof(int32 *));
+        for (i = 0; i < num_chans; i++)
+            buffer[i] = base + i * frame_len;
+    }
+
+    return (buffer);
+}
+
 #ifndef FREEARC_DECOMPRESS_ONLY
 static long read_wave (int32 *data, void *rest, void **bufferptr, void *prevbuf, long prevsize, long byte_size, long num_chan, unsigned long len, CALLBACK_FUNC *callback, void *auxdata)
 {
@@ -195,6 +234,119 @@ static long write_wave (int32 **data, long byte_size, long num_chan, unsigned lo
     }
 
     res = callback ("write", buffer, byte_size * len * num_chan, auxdata);
+    BigFreeAndNil (buffer);
+    return res;
+}
+
+// Integer counterpart of write_wave: combine_int is folded into the sample
+// emission, so reconstructed channels never go back through the frame buffer.
+static long write_wave_int (int32 **data, long byte_size, long num_chan, unsigned long len, CALLBACK_FUNC *callback, void *auxdata)
+{
+    long    n, i, res;
+    long    last = num_chan - 1;
+    void    *buffer = malloc1d (len * num_chan + 2, byte_size);
+    int32   *mix = NULL;
+
+    if (byte_size == 2 && num_chan == 2) {
+        // Dominant case: 16-bit stereo.
+        short *sbuffer = (short*)buffer;
+        int32 *left = data[0], *right = data[1];
+        for (i = 0; i < (long)len; i++) {
+            int32 l = left[i];
+            int32 r = right[i] + (l / 2);
+            *sbuffer++ = (short)(r - l);
+            *sbuffer++ = (short)r;
+        }
+    } else {
+        if (num_chan > 2)
+            mix = (int32 *) malloc1d (num_chan, sizeof(int32));
+
+        switch (byte_size) {
+        case 1: {
+                    unsigned char *sbuffer = (unsigned char *)buffer;
+                    for (i = 0; i < (long)len; i++) {
+                        if (num_chan == 2) {
+                            int32 l = data[0][i];
+                            int32 r = data[1][i] + (l / 2);
+                            *sbuffer++ = (unsigned char)((r - l) + 0x80);
+                            *sbuffer++ = (unsigned char)(r + 0x80);
+                        } else if (num_chan == 1) {
+                            *sbuffer++ = (unsigned char)(data[0][i] + 0x80);
+                        } else {
+                            mix[last] = data[last][i] + (data[last-1][i] / 2);
+                            for (n = last; n > 0; n--)
+                                mix[n-1] = mix[n] - data[n-1][i];
+                            for (n = 0; n <= last; n++)
+                                *sbuffer++ = (unsigned char)(mix[n] + 0x80);
+                        }
+                    }
+                    break;
+                }
+        case 2: {
+                    short *sbuffer = (short*)buffer;
+                    for (i = 0; i < (long)len; i++) {
+                        if (num_chan == 2) {
+                            int32 l = data[0][i];
+                            int32 r = data[1][i] + (l / 2);
+                            *sbuffer++ = (short)(r - l);
+                            *sbuffer++ = (short)r;
+                        } else if (num_chan == 1) {
+                            *sbuffer++ = (short)data[0][i];
+                        } else {
+                            mix[last] = data[last][i] + (data[last-1][i] / 2);
+                            for (n = last; n > 0; n--)
+                                mix[n-1] = mix[n] - data[n-1][i];
+                            for (n = 0; n <= last; n++)
+                                *sbuffer++ = (short)mix[n];
+                        }
+                    }
+                    break;
+                }
+        case 3: {
+                    unsigned char *sbuffer = (unsigned char *)buffer;
+                    for (i = 0; i < (long)len; i++) {
+                        if (num_chan == 2) {
+                            int32 l = data[0][i];
+                            int32 r = data[1][i] + (l / 2);
+                            *((int32 *)sbuffer) = r - l; sbuffer += 3;
+                            *((int32 *)sbuffer) = r;     sbuffer += 3;
+                        } else if (num_chan == 1) {
+                            *((int32 *)sbuffer) = data[0][i]; sbuffer += 3;
+                        } else {
+                            mix[last] = data[last][i] + (data[last-1][i] / 2);
+                            for (n = last; n > 0; n--)
+                                mix[n-1] = mix[n] - data[n-1][i];
+                            for (n = 0; n <= last; n++, sbuffer += 3)
+                                *((int32 *)sbuffer) = mix[n];
+                        }
+                    }
+                    break;
+                }
+        case 4: {
+                    int32 *sbuffer = (int32*)buffer;
+                    for (i = 0; i < (long)len; i++) {
+                        if (num_chan == 2) {
+                            int32 l = data[0][i];
+                            int32 r = data[1][i] + (l / 2);
+                            *sbuffer++ = r - l;
+                            *sbuffer++ = r;
+                        } else if (num_chan == 1) {
+                            *sbuffer++ = data[0][i];
+                        } else {
+                            mix[last] = data[last][i] + (data[last-1][i] / 2);
+                            for (n = last; n > 0; n--)
+                                mix[n-1] = mix[n] - data[n-1][i];
+                            for (n = 0; n <= last; n++)
+                                *sbuffer++ = mix[n];
+                        }
+                    }
+                    break;
+                }
+        }
+    }
+
+    res = callback ("write", buffer, byte_size * len * num_chan, auxdata);
+    BigFreeAndNil (mix);
     BigFreeAndNil (buffer);
     return res;
 }
@@ -431,6 +583,7 @@ int tta_decompress (CALLBACK_FUNC *callback, void *auxdata)
     void    *rest=NULL;
     void    *prevbuf=NULL;
     unsigned long   i, level, raw_data, num_chan, word_size, byte_size, bytes_read, offset;
+    unsigned long   buffer_len=0, buffer_chans=0;
     unsigned long   is_float, frame_len, bit_array_size;
     unsigned char   header[4];
     int errcode;
@@ -499,7 +652,7 @@ int tta_decompress (CALLBACK_FUNC *callback, void *auxdata)
         }
 
         // grab some space for a buffer
-        buffer = malloc2d (num_chan << is_float, frame_len);
+        buffer = frame_buffer (buffer, &buffer_len, &buffer_chans, num_chan << is_float, frame_len);
 
         for (i = 0; i < (num_chan << is_float); i++) {
             if (raw_data) {
@@ -511,14 +664,15 @@ int tta_decompress (CALLBACK_FUNC *callback, void *auxdata)
         }
 
         if (is_float)   combine_float (frame_len, num_chan, buffer);
-        else            combine_int   (frame_len, num_chan, buffer);
 
         BigFreeAndNil (bit_array_read);
         if (frame_len) {
-            errcode = write_wave (buffer, byte_size, num_chan, frame_len, callback, auxdata);
+            if (is_float)
+                errcode = write_wave (buffer, byte_size, num_chan, frame_len, callback, auxdata);
+            else
+                errcode = write_wave_int (buffer, byte_size, num_chan, frame_len, callback, auxdata);
             if (errcode<0)  goto finished;
         }
-        BigFreeAndNil (buffer);
 
         // Copy bytes at end of block
         READ  (rest, bytes_read%(num_chan*byte_size));
