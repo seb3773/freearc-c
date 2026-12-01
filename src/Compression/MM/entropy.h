@@ -53,6 +53,5 @@ void init_bit_array_read (unsigned long size);
 long get_len (void);
 
 void encode_frame (int32 *data, unsigned long len);
-void decode_frame (int32 *data, unsigned long len);
 
 #endif  /* ENTROPY_H */

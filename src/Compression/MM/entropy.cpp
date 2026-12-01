@@ -283,15 +283,5 @@ rice_decode (rice_state *rs) {
     return DEC(value);
 }
 
-void
-decode_frame (int32 *data, unsigned long len) {
-    int32 *p;
-    rice_state rs;
-
-    rice_init (&rs);
-    for (p = data; p < data + len; p++)
-        *p = rice_decode (&rs);
-}
-
 /* eof */
 
