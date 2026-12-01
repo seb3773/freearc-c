@@ -279,8 +279,11 @@ filters_compress (int32 *data, unsigned long len, long level, long byte_size) {
     }
 }
 
+// One decode chain: the three adaptive filters plus the fixed delay predictor,
+// whose only variable part is the sample width.
 typedef struct {
     fltst fst1, fst2, fst3;
+    int32 pred_shift;   // PREDICTOR1 shift, 0 for the plain 32-bit delay
 } fchain;
 
 static void
@@ -296,36 +299,29 @@ fchain_init (fchain *fc, long level, long byte_size) {
     fc->fst1.pl_end = fc->fst1.dl + (BUF_SIZE - 1) - fc->fst1.order;
     fc->fst2.pl_end = fc->fst2.dl + (BUF_SIZE - 1) - fc->fst2.order;
     fc->fst3.pl_end = fc->fst3.dl + (BUF_SIZE - 1) - fc->fst3.order;
+
+    fc->pred_shift = (byte_size == 1)? 4 : (byte_size == 4)? 0 : 5;
 }
 
 static __inline int32
-fchain_apply (fchain *fc, int32 v, long byte_size, int32 last) {
+fchain_apply (fchain *fc, int32 v, int32 last) {
     if (fc->fst3.order) v = filter_decompress (&fc->fst3, v);
     if (fc->fst2.order) v = filter_decompress (&fc->fst2, v);
     if (fc->fst1.order) v = filter_decompress (&fc->fst1, v);
 
-    switch (byte_size) {
-    case 1: v += PREDICTOR1(last, 4); break;
-    case 2: v += PREDICTOR1(last, 5); break;
-    case 3: v += PREDICTOR1(last, 5); break;
-    case 4: v += last; break;
-    }
-    return v;
+    return v + (fc->pred_shift? PREDICTOR1 (last, fc->pred_shift) : last);
 }
 
 void
 filters_decompress (int32 *data, unsigned long len, long level, long byte_size) {
     fchain fc;
     int32 *p = data;
-    int32 last;
+    int32 last = 0;
 
     fchain_init (&fc, level, byte_size);
 
-    for (last = 0; p < data + len; p++) {
-        int32 v = fchain_apply (&fc, *p, byte_size, last);
-        *p = v;
-        last = v;
-    }
+    for (; p < data + len; p++)
+        last = *p = fchain_apply (&fc, *p, last);
 }
 
 void
@@ -333,17 +329,13 @@ decode_filters_frame (int32 *data, unsigned long len, long level, long byte_size
     fchain fc;
     rice_state rs;
     int32 *p = data;
-    int32 last;
+    int32 last = 0;
 
     fchain_init (&fc, level, byte_size);
     rice_init (&rs);
 
-    for (last = 0; p < data + len; p++) {
-        int32 v = rice_decode (&rs);
-        v = fchain_apply (&fc, v, byte_size, last);
-        *p = v;
-        last = v;
-    }
+    for (; p < data + len; p++)
+        last = *p = fchain_apply (&fc, rice_decode (&rs), last);
 }
 
 /* eof */
