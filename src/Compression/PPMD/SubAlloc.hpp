@@ -25,7 +25,12 @@ template<class T>
 struct P32 {
     DWORD o;
     T* get() const { return o ? (T*)(HeapStart + (o - 1)) : (T*)0; }
-    inline T* get_at(const BYTE *hs) const { return o ? (T*)(hs + (o - 1)) : (T*)0; }
+    /* Branchless null test: get_at() is inlined in the decode loops, where
+       "successor present?" is data-dependent and mispredicts. o==0 masks the
+       address to null, in integer arithmetic only. */
+    inline T* get_at(const BYTE *hs) const {
+        return (T*)(((uintptr_t)hs + o - 1) & -(uintptr_t)(o != 0));
+    }
     inline T* get_nn(const BYTE *hs) const { return (T*)(hs + (o - 1)); }
     T* operator->() const { return get(); }
     operator T*() const { return get(); }
