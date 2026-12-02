@@ -633,24 +633,21 @@ inline uint64_t PPM_CONTEXT::decodeSymbol2(const BYTE *hs, DWORD l_diff, DWORD l
     /* The summing pass also records the cumulative total after every eight
        states, so the scan below walks ~13 boundaries instead of ~40 states
        (the crossing state averages 40 states into the context on ppmd.arc).
-       Adding in another order is exact: the total stays below 65536. */
+       States are read sixteen at a time, two prefixes per block. Adding in
+       another order is exact: the total stays below 65536. */
     UINT blk[32], * bp=blk;
     UINT Tot=0;
     STATE* p=ps;
     /* Multiplying by the 0/1 mask is two uops cheaper per state than
        Freq & -(mask): no setne/neg pair to zero-extend and negate. */
     #define PPMD_MASKED_FREQ(q) ((UINT)(q)->Freq * (UINT)(CharMask[(q)->Symbol] != Esc))
+    /* Eight masked frequencies, summed as a balanced tree. */
+    #define PPMD_MASKED_SUM8(q) \
+        (((PPMD_MASKED_FREQ(q)     +PPMD_MASKED_FREQ((q)+1)) + (PPMD_MASKED_FREQ((q)+2)+PPMD_MASKED_FREQ((q)+3))) + \
+         ((PPMD_MASKED_FREQ((q)+4)+PPMD_MASKED_FREQ((q)+5)) + (PPMD_MASKED_FREQ((q)+6)+PPMD_MASKED_FREQ((q)+7))))
     for (; p+15 <= pe; p += 16) {
-        UINT a = PPMD_MASKED_FREQ(p)    + PPMD_MASKED_FREQ(p+1);
-        UINT b = PPMD_MASKED_FREQ(p+2)  + PPMD_MASKED_FREQ(p+3);
-        UINT c = PPMD_MASKED_FREQ(p+4)  + PPMD_MASKED_FREQ(p+5);
-        UINT d = PPMD_MASKED_FREQ(p+6)  + PPMD_MASKED_FREQ(p+7);
-        UINT e = PPMD_MASKED_FREQ(p+8)  + PPMD_MASKED_FREQ(p+9);
-        UINT f = PPMD_MASKED_FREQ(p+10) + PPMD_MASKED_FREQ(p+11);
-        UINT g = PPMD_MASKED_FREQ(p+12) + PPMD_MASKED_FREQ(p+13);
-        UINT h = PPMD_MASKED_FREQ(p+14) + PPMD_MASKED_FREQ(p+15);
-        Tot += (a+b)+(c+d);                 *bp++ = Tot;
-        Tot += (e+f)+(g+h);                 *bp++ = Tot;
+        Tot += PPMD_MASKED_SUM8(p);         *bp++ = Tot;
+        Tot += PPMD_MASKED_SUM8(p+8);       *bp++ = Tot;
     }
     for (; p <= pe; p++)  Tot += PPMD_MASKED_FREQ(p);
     sr.scale += Tot;
@@ -679,6 +676,7 @@ inline uint64_t PPM_CONTEXT::decodeSymbol2(const BYTE *hs, DWORD l_diff, DWORD l
         MaskStates(ps, pe, Esc);
         psee2c->Summ += sr.scale;
     }
+    #undef PPMD_MASKED_SUM8
     #undef PPMD_MASKED_FREQ
     return ((uint64_t)new_range << 32) | (uint64_t)low_add;
 }
