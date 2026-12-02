@@ -86,45 +86,45 @@ This project fills this 15-year gap by providing a **100% native C/C++ suite** t
 
 ## Generated Binaries
 
-Binaries are stripped production builds organized cleanly by target platform (`v1.4.6`):
+Binaries are stripped production builds organized cleanly by target platform (`v1.4.7`):
 
 ### Linux (x86_64) — `./build/linux/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/linux/arc` | 1.51 MiB (`1,582,200 B`) | Full archiver and archive manager (create, update, freshen, delete, move, SFX conversion) |
-| `build/linux/unarc` | 837 KiB (`857,240 B`) | Standalone unpacker, lister, and integrity tester |
-| `build/linux/arc.sfx` | 837 KiB (`857,240 B`) | Standalone Linux ELF stub for self-extracting packages (`.sfx` / `.run`) |
-| `build/linux/libunarc.so` | 877 KiB (`897,544 B`) | Shared C/C++ decoder library (`dlopen` / `-lunarc`) |
-| `build/linux/libunarc.a` | 1.36 MiB (`1,421,978 B`) | Static C/C++ decoder archive (link with `-lstdc++ -lpthread -lm`) |
+| `build/linux/arc` | 1.19 MiB (`1,247,384 B`) | Full archiver and archive manager (create, update, freshen, delete, move, SFX conversion) |
+| `build/linux/unarc` | 341 KiB (`349,560 B`) | Standalone unpacker, lister, and integrity tester |
+| `build/linux/arc.sfx` | 337 KiB (`345,464 B`) | Standalone Linux ELF stub for self-extracting packages (`.sfx` / `.run`) |
+| `build/linux/libunarc.so` | 377 KiB (`385,544 B`) | Shared C/C++ decoder library (`dlopen` / `-lunarc`) |
+| `build/linux/libunarc.a` | 904 KiB (`925,828 B`) | Static C/C++ decoder archive (link with `-lstdc++ -lpthread -lm`) |
 | `build/linux/unarc.h` | 6.1 KiB (`6,211 B`) | Public C header (legacy `FreeArcExtract` + modern `unarc_run` API) |
 
 ### Linux ARM64 (aarch64) — `./build/linux-arm64/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/linux-arm64/arc` | 1.58 MiB (`1,651,992 B`) | Full archiver and archive manager compiled natively for Linux ARM64 (AArch64) |
-| `build/linux-arm64/unarc` | 967 KiB (`990,632 B`) | Standalone unpacker, lister, and integrity tester for Linux ARM64 |
-| `build/linux-arm64/arc.sfx` | 967 KiB (`990,632 B`) | Standalone Linux ARM64 ELF stub for self-extracting packages (`.sfx` / `.run`) |
-| `build/linux-arm64/libunarc.so` | 1.07 MiB (`1,120,696 B`) | Shared C/C++ decoder library for Linux ARM64 |
-| `build/linux-arm64/libunarc.a` | 1.39 MiB (`1,461,838 B`) | Static C/C++ decoder archive for Linux ARM64 |
+| `build/linux-arm64/arc` | 1.26 MiB (`1,324,344 B`) | Full archiver and archive manager compiled natively for Linux ARM64 (AArch64) |
+| `build/linux-arm64/unarc` | 519 KiB (`531,896 B`) | Standalone unpacker, lister, and integrity tester for Linux ARM64 |
+| `build/linux-arm64/arc.sfx` | 519 KiB (`531,896 B`) | Standalone Linux ARM64 ELF stub for self-extracting packages (`.sfx` / `.run`) |
+| `build/linux-arm64/libunarc.so` | 582 KiB (`596,424 B`) | Shared C/C++ decoder library for Linux ARM64 |
+| `build/linux-arm64/libunarc.a` | 943 KiB (`966,104 B`) | Static C/C++ decoder archive for Linux ARM64 |
 | `build/linux-arm64/unarc.h` | 6.1 KiB (`6,211 B`) | Public C header |
 
 ### Windows (x86_64) — `./build/win64/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/win64/arc.exe` | 1.70 MiB (`1,779,200 B`) | Standalone Windows 64-bit archiver (static MinGW-w64, zero runtime DLL dependencies) |
-| `build/win64/unarc.exe` | 1.05 MiB (`1,096,704 B`) | Standalone Windows 64-bit unpacker and integrity tester |
-| `build/win64/unarc.dll` | 1.06 MiB (`1,111,552 B`) | Windows 64-bit decoder DLL (static C/C++ runtime, OS DLLs only) |
+| `build/win64/arc.exe` | 1.38 MiB (`1,451,008 B`) | Standalone Windows 64-bit archiver (static MinGW-w64, zero runtime DLL dependencies) |
+| `build/win64/unarc.exe` | 577 KiB (`590,848 B`) | Standalone Windows 64-bit unpacker and integrity tester |
+| `build/win64/unarc.dll` | 588 KiB (`601,600 B`) | Windows 64-bit decoder DLL (static C/C++ runtime, OS DLLs only) |
 | `build/win64/libunarc.dll.a` | 5.2 KiB (`5,298 B`) | MinGW-w64 import library for `unarc.dll` |
 | `build/win64/unarc.h` | 6.1 KiB (`6,211 B`) | Public C header |
 
 ### Linux RISC-V 64 (`riscv64`) — `./build/linux-riscv64/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/linux-riscv64/arc` | 1.30 MiB (`1,361,320 B`) | Full archiver and archive manager cross-compiled for Linux RISC-V 64 |
-| `build/linux-riscv64/unarc` | 824 KiB (`843,304 B`) | Standalone unpacker, lister, and integrity tester for Linux RISC-V 64 |
-| `build/linux-riscv64/arc.sfx` | 824 KiB (`843,304 B`) | Standalone Linux RISC-V 64 ELF stub for `.sfx` / `.run` self-extractors |
-| `build/linux-riscv64/libunarc.so` | 801 KiB (`820,296 B`) | Shared C/C++ decoder library for Linux RISC-V 64 |
-| `build/linux-riscv64/libunarc.a` | 1.99 MiB (`2,082,860 B`) | Static C/C++ decoder archive for Linux RISC-V 64 |
+| `build/linux-riscv64/arc` | 941 KiB (`964,056 B`) | Full archiver and archive manager cross-compiled for Linux RISC-V 64 |
+| `build/linux-riscv64/unarc` | 328 KiB (`335,416 B`) | Standalone unpacker, lister, and integrity tester for Linux RISC-V 64 |
+| `build/linux-riscv64/arc.sfx` | 324 KiB (`331,320 B`) | Standalone Linux RISC-V 64 ELF stub for `.sfx` / `.run` self-extractors |
+| `build/linux-riscv64/libunarc.so` | 301 KiB (`308,312 B`) | Shared C/C++ decoder library for Linux RISC-V 64 |
+| `build/linux-riscv64/libunarc.a` | 1.53 MiB (`1,603,414 B`) | Static C/C++ decoder archive for Linux RISC-V 64 |
 | `build/linux-riscv64/unarc.h` | 6.1 KiB (`6,211 B`) | Public C header |
 
 ---
@@ -473,11 +473,11 @@ Build a standard `.deb` package with a single command:
 ```bash
 ./build_deb.sh
 ```
-This automatically compiles the Linux x86_64 suite, runs the test suite, and packages stripped binaries, manpages, and documentation into a standalone Debian package (`freearc_1.4.6_amd64.deb`).
+This automatically compiles the Linux x86_64 suite, runs the test suite, and packages stripped binaries, manpages, and documentation into a standalone Debian package (`freearc_1.4.7_amd64.deb`).
 
 To install the generated package:
 ```bash
-sudo dpkg -i freearc_1.4.6_amd64.deb
+sudo dpkg -i freearc_1.4.7_amd64.deb
 ```
 
 ---
