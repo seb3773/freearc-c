@@ -613,33 +613,33 @@ inline uint64_t PPM_CONTEXT::decodeSymbol2(const BYTE *hs, DWORD l_diff, DWORD l
     SUBRANGE sr;
     PrefetchData(Suffix.get_at(hs));        /* null suffix: no-op */
     SEE2_CONTEXT* psee2c=makeEscFreq2(hs, sr);
-    STATE* p=Stats.get_nn(hs), * pe=p+NumStats;
+    STATE* const ps=Stats.get_nn(hs), * pe=ps+NumStats;
     const BYTE Esc=EscCount;
-    UINT Tot=0, Tot1=0, Tot2=0, Tot3=0, extra=0;
+    /* The summing pass also records the cumulative total after every eight
+       states, so the scan below walks ~13 boundaries instead of ~40 states
+       (the crossing state averages 40 states into the context on ppmd.arc).
+       Adding in another order is exact: the total stays below 65536. */
+    UINT blk[32], * bp=blk;
+    UINT Tot=0;
+    STATE* p=ps;
     #define PPMD_MASKED_FREQ(q) ((q)->Freq & (UINT)-(UINT)(CharMask[(q)->Symbol] != Esc))
-    if (__builtin_expect(pe - p >= 63, 0)) {
-        UINT Tot4=0, Tot5=0, Tot6=0, Tot7=0;
-        for (; p+7 <= pe; p += 8) {
-            Tot  += PPMD_MASKED_FREQ(p);    Tot1 += PPMD_MASKED_FREQ(p+1);
-            Tot2 += PPMD_MASKED_FREQ(p+2);  Tot3 += PPMD_MASKED_FREQ(p+3);
-            Tot4 += PPMD_MASKED_FREQ(p+4);  Tot5 += PPMD_MASKED_FREQ(p+5);
-            Tot6 += PPMD_MASKED_FREQ(p+6);  Tot7 += PPMD_MASKED_FREQ(p+7);
-        }
-        extra = (Tot4 + Tot5) + (Tot6 + Tot7);
-    }
-    for (; p+3 <= pe; p += 4) {
-        Tot  += PPMD_MASKED_FREQ(p);        Tot1 += PPMD_MASKED_FREQ(p+1);
-        Tot2 += PPMD_MASKED_FREQ(p+2);      Tot3 += PPMD_MASKED_FREQ(p+3);
+    for (; p+7 <= pe; p += 8) {
+        UINT a = PPMD_MASKED_FREQ(p)   + PPMD_MASKED_FREQ(p+1);
+        UINT b = PPMD_MASKED_FREQ(p+2) + PPMD_MASKED_FREQ(p+3);
+        UINT c = PPMD_MASKED_FREQ(p+4) + PPMD_MASKED_FREQ(p+5);
+        UINT d = PPMD_MASKED_FREQ(p+6) + PPMD_MASKED_FREQ(p+7);
+        Tot += (a+b) + (c+d);               *bp++ = Tot;
     }
     for (; p <= pe; p++)  Tot += PPMD_MASKED_FREQ(p);
-    Tot += Tot1 + Tot2 + Tot3 + extra;
     sr.scale += Tot;
     l_range /= sr.scale;
     DWORD low_add, new_range;
     UINT count = l_diff / l_range;
     if (count < Tot) {
-        UINT HiCnt=0;
-        p=Stats.get_nn(hs);
+        UINT nb=(UINT)(bp-blk), bi=0;
+        while (bi < nb && blk[bi] <= count) bi++;
+        p = ps + (bi << 3);
+        UINT HiCnt = bi ? blk[bi-1] : 0;
         for (;;) {
             HiCnt += PPMD_MASKED_FREQ(p);
             if (HiCnt > count) break;
@@ -654,7 +654,7 @@ inline uint64_t PPM_CONTEXT::decodeSymbol2(const BYTE *hs, DWORD l_diff, DWORD l
         low_add = l_range * Tot;
         new_range = l_range * (sr.scale - Tot);
         NumMasked = NumStats;
-        p=Stats.get_nn(hs);
+        p=ps;
         do { CharMask[p->Symbol]=Esc; } while (++p <= pe);
         psee2c->Summ += sr.scale;
     }
