@@ -532,7 +532,7 @@ inline void PPM_CONTEXT::decodeSymbol1(const BYTE *hs, DWORD &l_low, DWORD &l_co
        the escape path. */
     PrefetchData(Suffix.get_at(hs));
     sr.scale=SummFreq;
-    ariScaleRangeDownDec(l_range, sr.scale);
+    l_range /= sr.scale;
     UINT i, count, HiCnt=p->Freq;
     UINT n = l_code - l_low;
     if (__builtin_expect((uint64_t)n < (uint64_t)HiCnt * (uint64_t)l_range, 1)) {
@@ -634,7 +634,7 @@ inline uint64_t PPM_CONTEXT::decodeSymbol2(const BYTE *hs, DWORD l_diff, DWORD l
     for (; p <= pe; p++)  Tot += PPMD_MASKED_FREQ(p);
     Tot += Tot1 + Tot2 + Tot3 + extra;
     sr.scale += Tot;
-    ariScaleRangeDownDec(l_range, sr.scale);
+    l_range /= sr.scale;
     DWORD low_add, new_range;
     UINT count = l_diff / l_range;
     if (count < Tot) {
