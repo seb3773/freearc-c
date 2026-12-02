@@ -547,9 +547,17 @@ inline void PPM_CONTEXT::decodeSymbol1(const BYTE *hs, DWORD &l_low, DWORD &l_co
     i=NumStats;                             PrevSuccess=0;
     while ((HiCnt += (++p)->Freq) <= count)
         if (__builtin_expect(--i == 0, 0)) {
-            sr.LowCount=HiCnt;              CharMask[p->Symbol]=EscCount;
-            i=NumMasked=NumStats;           FoundState=NULL;
-            do { CharMask[(--p)->Symbol]=EscCount; } while ( --i );
+            /* Escape: mask the whole context. Four states per test, forward
+               over the array (the scan above already brought it in). */
+            sr.LowCount=HiCnt;              NumMasked=NumStats;
+            FoundState=NULL;
+            STATE* q=Stats.get_nn(hs), * qe=q+NumStats;
+            while (q+3 <= qe) {
+                CharMask[q[0].Symbol]=EscCount;     CharMask[q[1].Symbol]=EscCount;
+                CharMask[q[2].Symbol]=EscCount;     CharMask[q[3].Symbol]=EscCount;
+                q += 4;
+            }
+            while (q <= qe) { CharMask[q->Symbol]=EscCount;     q++; }
             sr.HighCount=sr.scale;
             return;
         }
@@ -657,7 +665,12 @@ inline uint64_t PPM_CONTEXT::decodeSymbol2(const BYTE *hs, DWORD l_diff, DWORD l
         new_range = l_range * (sr.scale - Tot);
         NumMasked = NumStats;
         p=ps;
-        do { CharMask[p->Symbol]=Esc; } while (++p <= pe);
+        while (p+3 <= pe) {
+            CharMask[p[0].Symbol]=Esc;      CharMask[p[1].Symbol]=Esc;
+            CharMask[p[2].Symbol]=Esc;      CharMask[p[3].Symbol]=Esc;
+            p += 4;
+        }
+        while (p <= pe) { CharMask[p->Symbol]=Esc;      p++; }
         psee2c->Summ += sr.scale;
     }
     #undef PPMD_MASKED_FREQ
