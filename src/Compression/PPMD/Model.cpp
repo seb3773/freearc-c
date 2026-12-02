@@ -67,6 +67,18 @@ static PPMD_TLS int  InitEsc, OrderFall, RunLength, InitRL, MaxOrder;
 static PPMD_TLS BYTE CharMask[256], NumMasked, PrevSuccess, EscCount, PrintCount;
 static PPMD_TLS WORD BinSumm[25][64];                // binary SEE-contexts
 static PPMD_TLS MR_METHOD MRMethod;
+/* Mark every state of one context in the current escape generation: CharMask is
+   what the lower-order contexts of the chain skip. Four states per loop test,
+   with a state-by-state tail so nothing past pe is written. */
+static inline void MaskStates(PPM_CONTEXT::STATE* p, PPM_CONTEXT::STATE* pe, BYTE esc)
+{
+    while (p+3 <= pe) {
+        CharMask[p[0].Symbol]=esc;          CharMask[p[1].Symbol]=esc;
+        CharMask[p[2].Symbol]=esc;          CharMask[p[3].Symbol]=esc;
+        p += 4;
+    }
+    while (p <= pe) { CharMask[p->Symbol]=esc;      p++; }
+}
 
 inline void SWAP(PPM_CONTEXT::STATE& s1,PPM_CONTEXT::STATE& s2)
 {
@@ -527,7 +539,8 @@ inline void PPM_CONTEXT::encodeSymbol1(int symbol)
 }
 inline void PPM_CONTEXT::decodeSymbol1(const BYTE *hs, DWORD &l_low, DWORD &l_code, DWORD &l_range, SUBRANGE &sr)
 {
-    STATE* p=Stats.get_nn(hs);
+    STATE* const ps=Stats.get_nn(hs);
+    STATE* p=ps;
     /* p is read immediately, so it is not prefetched; Suffix is only used on
        the escape path. */
     PrefetchData(Suffix.get_at(hs));
@@ -547,17 +560,11 @@ inline void PPM_CONTEXT::decodeSymbol1(const BYTE *hs, DWORD &l_low, DWORD &l_co
     i=NumStats;                             PrevSuccess=0;
     while ((HiCnt += (++p)->Freq) <= count)
         if (__builtin_expect(--i == 0, 0)) {
-            /* Escape: mask the whole context. Four states per test, forward
-               over the array (the scan above already brought it in). */
+            /* Escape: mask the whole context, which the scan above has just
+               brought into cache. */
             sr.LowCount=HiCnt;              NumMasked=NumStats;
             FoundState=NULL;
-            STATE* q=Stats.get_nn(hs), * qe=q+NumStats;
-            while (q+3 <= qe) {
-                CharMask[q[0].Symbol]=EscCount;     CharMask[q[1].Symbol]=EscCount;
-                CharMask[q[2].Symbol]=EscCount;     CharMask[q[3].Symbol]=EscCount;
-                q += 4;
-            }
-            while (q <= qe) { CharMask[q->Symbol]=EscCount;     q++; }
+            MaskStates(ps, ps+NumStats, EscCount);
             sr.HighCount=sr.scale;
             return;
         }
@@ -633,12 +640,17 @@ inline uint64_t PPM_CONTEXT::decodeSymbol2(const BYTE *hs, DWORD l_diff, DWORD l
     /* Multiplying by the 0/1 mask is two uops cheaper per state than
        Freq & -(mask): no setne/neg pair to zero-extend and negate. */
     #define PPMD_MASKED_FREQ(q) ((UINT)(q)->Freq * (UINT)(CharMask[(q)->Symbol] != Esc))
-    for (; p+7 <= pe; p += 8) {
-        UINT a = PPMD_MASKED_FREQ(p)   + PPMD_MASKED_FREQ(p+1);
-        UINT b = PPMD_MASKED_FREQ(p+2) + PPMD_MASKED_FREQ(p+3);
-        UINT c = PPMD_MASKED_FREQ(p+4) + PPMD_MASKED_FREQ(p+5);
-        UINT d = PPMD_MASKED_FREQ(p+6) + PPMD_MASKED_FREQ(p+7);
-        Tot += (a+b) + (c+d);               *bp++ = Tot;
+    for (; p+15 <= pe; p += 16) {
+        UINT a = PPMD_MASKED_FREQ(p)    + PPMD_MASKED_FREQ(p+1);
+        UINT b = PPMD_MASKED_FREQ(p+2)  + PPMD_MASKED_FREQ(p+3);
+        UINT c = PPMD_MASKED_FREQ(p+4)  + PPMD_MASKED_FREQ(p+5);
+        UINT d = PPMD_MASKED_FREQ(p+6)  + PPMD_MASKED_FREQ(p+7);
+        UINT e = PPMD_MASKED_FREQ(p+8)  + PPMD_MASKED_FREQ(p+9);
+        UINT f = PPMD_MASKED_FREQ(p+10) + PPMD_MASKED_FREQ(p+11);
+        UINT g = PPMD_MASKED_FREQ(p+12) + PPMD_MASKED_FREQ(p+13);
+        UINT h = PPMD_MASKED_FREQ(p+14) + PPMD_MASKED_FREQ(p+15);
+        Tot += (a+b)+(c+d);                 *bp++ = Tot;
+        Tot += (e+f)+(g+h);                 *bp++ = Tot;
     }
     for (; p <= pe; p++)  Tot += PPMD_MASKED_FREQ(p);
     sr.scale += Tot;
@@ -664,13 +676,7 @@ inline uint64_t PPM_CONTEXT::decodeSymbol2(const BYTE *hs, DWORD l_diff, DWORD l
         low_add = l_range * Tot;
         new_range = l_range * (sr.scale - Tot);
         NumMasked = NumStats;
-        p=ps;
-        while (p+3 <= pe) {
-            CharMask[p[0].Symbol]=Esc;      CharMask[p[1].Symbol]=Esc;
-            CharMask[p[2].Symbol]=Esc;      CharMask[p[3].Symbol]=Esc;
-            p += 4;
-        }
-        while (p <= pe) { CharMask[p->Symbol]=Esc;      p++; }
+        MaskStates(ps, pe, Esc);
         psee2c->Summ += sr.scale;
     }
     #undef PPMD_MASKED_FREQ
