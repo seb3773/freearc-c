@@ -293,6 +293,13 @@ Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit serv
   * `[Compression methods]`: Custom compression method aliases, multi-group pipelines with `/` (e.g. `$text:ppmd / $wav:tta / lzma`), and numeric wildcard `#` (e.g. `lzma# = lzma:#m`).
   * `[External compressor:NAME]`: Registration and piping rules for external archivers and preprocessors.
 
+### Optional Quick-Test GUI (`./gui/`)
+
+For users who want to quickly test `arc` / `unarc` without typing command-line flags, a lightweight standalone Rust GUI (`eframe` / `egui`) is included in [`gui/`](gui/). It is simply a small convenience wrapper around the CLI binaries (not intended as a full-featured archive manager) and is also available as optional standalone GUI packages on GitHub Releases — place `freearc-gui` / `freearc-gui.exe` alongside `arc` and `unarc` (or in your `PATH`), or build it locally with:
+```bash
+cd gui && cargo build --release
+```
+
 ---
 
 ## Performance & Multithreading Architecture
@@ -452,6 +459,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── ArcIni.h         # arc.ini discovery and configuration parser
 │   ├── WinCompat.h      # Windows 64-bit POSIX compatibility shims
 │   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, Filters, asm/)
+├── gui/                 # Optional lightweight Rust (eframe) CLI wrapper GUI for quick testing
 ├── bench/               # Decoder & encoder A/B benchmark harnesses and fuzzers
 ├── tests/
 │   ├── run_tests.sh        # Linux x86_64 automated test suite (26 tests)

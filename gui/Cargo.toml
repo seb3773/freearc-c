@@ -1,0 +1,24 @@
+[package]
+name = "freearc-gui"
+version = "0.1.0"
+edition = "2024"
+description = "Small cross-platform GUI for the FreeArc archiver (arc / unarc)"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+# glow (OpenGL) backend: much lighter to build than wgpu and fine on Linux/Windows/macOS.
+eframe = { version = "0.37", default-features = false, features = [
+    "glow",
+    "default_fonts",
+    "x11",
+    "wayland",
+] }
+# Native file dialogs (XDG portal on Linux, native pickers elsewhere).
+rfd = "0.18"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
