@@ -622,7 +622,9 @@ inline uint64_t PPM_CONTEXT::decodeSymbol2(const BYTE *hs, DWORD l_diff, DWORD l
     UINT blk[32], * bp=blk;
     UINT Tot=0;
     STATE* p=ps;
-    #define PPMD_MASKED_FREQ(q) ((q)->Freq & (UINT)-(UINT)(CharMask[(q)->Symbol] != Esc))
+    /* Multiplying by the 0/1 mask is two uops cheaper per state than
+       Freq & -(mask): no setne/neg pair to zero-extend and negate. */
+    #define PPMD_MASKED_FREQ(q) ((UINT)(q)->Freq * (UINT)(CharMask[(q)->Symbol] != Esc))
     for (; p+7 <= pe; p += 8) {
         UINT a = PPMD_MASKED_FREQ(p)   + PPMD_MASKED_FREQ(p+1);
         UINT b = PPMD_MASKED_FREQ(p+2) + PPMD_MASKED_FREQ(p+3);
