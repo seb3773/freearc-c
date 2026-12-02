@@ -528,8 +528,9 @@ inline void PPM_CONTEXT::encodeSymbol1(int symbol)
 inline void PPM_CONTEXT::decodeSymbol1(const BYTE *hs, DWORD &l_low, DWORD &l_code, DWORD &l_range, SUBRANGE &sr)
 {
     STATE* p=Stats.get_nn(hs);
-    PrefetchData(p);
-    if (Suffix.o) PrefetchData(Suffix.get_nn(hs));
+    /* p is read immediately, so it is not prefetched; Suffix is only used on
+       the escape path. */
+    PrefetchData(Suffix.get_at(hs));
     sr.scale=SummFreq;
     ariScaleRangeDownLocal(l_range, sr.scale);
     UINT i, count, HiCnt=p->Freq;
@@ -610,7 +611,7 @@ inline void PPM_CONTEXT::encodeSymbol2(int symbol)
 inline uint64_t PPM_CONTEXT::decodeSymbol2(const BYTE *hs, DWORD l_diff, DWORD l_range)
 {
     SUBRANGE sr;
-    if (Suffix.o) PrefetchData(Suffix.get_nn(hs));
+    PrefetchData(Suffix.get_at(hs));        /* null suffix: no-op */
     SEE2_CONTEXT* psee2c=makeEscFreq2(hs, sr);
     STATE* p=Stats.get_nn(hs), * pe=p+NumStats;
     const BYTE Esc=EscCount;
@@ -718,8 +719,8 @@ void _STDCALL DecodeFile(_PPMD_FILE* DecodedFile,_PPMD_FILE* EncodedFile,
             ariDecNormalizeLocal(l_low, l_code, l_range, EncodedFile);
             do {
                 OrderFall++;
-                if (MinContext->Suffix.o)   PrefetchData(MinContext->Suffix.get_nn(hs));
                 MinContext=MinContext->Suffix.get_at(hs);
+                PrefetchData(MinContext);   /* null when absent: no-op */
                 if ( !MinContext )          goto STOP_DECODING;
             } while (MinContext->NumStats == NumMasked);
             uint64_t r2 = MinContext->decodeSymbol2(hs, l_code - l_low, l_range);
