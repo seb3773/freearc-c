@@ -191,6 +191,9 @@ sudo make install PREFIX=/usr
 
 ## Command-Line Usage
 
+> [!TIP]
+> For a **Quick Decision Guide** (recommended profiles & why **`-nobitexact`** outperforms legacy Bit-Exact presets while staying 100% compatible with `unarc 0.67`), the complete list of commands, compression method chains, all `arc` / `unarc` / `arc.sfx` switches, and option compatibility rules, see [**`CLI_REFERENCE.md`**](CLI_REFERENCE.md).
+
 ### Creating Archives
 
 ```bash
@@ -434,6 +437,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 ├── arc.ini.example      # Annotated sample configuration file
 ├── Makefile             # Root Makefile (CLI, lib/dll, riscv64, test*, deb, install, clean targets)
 ├── README.md            # Project documentation
+├── CLI_REFERENCE.md     # Complete CLI reference, profiles, methods & option matrix
 ├── FORMAT.md            # FreeArc .arc container technical specification
 ├── LICENSE              # GPL-2.0 License
 ├── man/                 # Standard roff manual pages (arc.1, unarc.1)
