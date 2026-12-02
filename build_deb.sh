@@ -49,6 +49,9 @@ fi
 if [ -f "${SCRIPT_DIR}/README.md" ]; then
     cp "${SCRIPT_DIR}/README.md" "${PKG_DIR}/usr/share/doc/freearc/"
 fi
+if [ -f "${SCRIPT_DIR}/CLI_REFERENCE.md" ]; then
+    cp "${SCRIPT_DIR}/CLI_REFERENCE.md" "${PKG_DIR}/usr/share/doc/freearc/"
+fi
 if [ -f "${SCRIPT_DIR}/LICENSE" ]; then
     cp "${SCRIPT_DIR}/LICENSE" "${PKG_DIR}/usr/share/doc/freearc/copyright"
 fi
