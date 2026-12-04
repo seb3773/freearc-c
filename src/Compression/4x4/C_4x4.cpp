@@ -226,10 +226,13 @@ static int _4x4_process_job (_4x4Job *job);
 
 int _4x4Job::process()
 {
-  // compress_all_at_once is thread-local: enable it in this worker thread for the duration of the job
+  // compress_all_at_once & compress_4x4_workers are thread-local: enable in this worker for the duration of the job
   int save_once = compress_all_at_once;
+  int save_w = compress_4x4_workers;
   compress_all_at_once = 1;
+  compress_4x4_workers = compressor ? mymax(1, compressor->num_workers) : 1;
   int rc = _4x4_process_job (this);
+  compress_4x4_workers = save_w;
   compress_all_at_once = save_once;
   return rc;
 }
@@ -425,8 +428,11 @@ uint64 _4x4_METHOD::GetCompressionMem64 (void)
   uint64 slots = t + i;
   uint64 bs = (uint64) _4x4_effective_block (this);
   int save_once = compress_all_at_once;
+  int save_w = compress_4x4_workers;
   compress_all_at_once = 1;
+  compress_4x4_workers = (int)t;
   uint64 tmem = ::GetCompressionMem64 (Method);
+  compress_4x4_workers = save_w;
   compress_all_at_once = save_once;
   uint64 imem = 2ull * (_4x4_HEADER_SIZE + _4x4_max_out ((MemSize)bs));
   return slots * (tmem + imem);
@@ -450,8 +456,11 @@ void _4x4_METHOD::SetCompressionMem (MemSize mem)
   int t = mymax (1, GetNumThreads());
   uint64 bs = (uint64) _4x4_effective_block (this);
   int save_once = compress_all_at_once;
+  int save_w = compress_4x4_workers;
   compress_all_at_once = 1;
+  compress_4x4_workers = t;
   uint64 per = ::GetCompressionMem64 (Method);
+  compress_4x4_workers = save_w;
   compress_all_at_once = save_once;
   uint64 imem = 2ull * (_4x4_HEADER_SIZE + _4x4_max_out ((MemSize)bs));
   per += imem;

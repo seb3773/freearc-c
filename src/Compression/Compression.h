@@ -228,6 +228,10 @@ FARPROC LoadFromDLL (char *funcname);
 // Thread-local (see Common.cpp).
 extern FA_THREAD_LOCAL int compress_all_at_once;
 
+// Number of active 4x4 worker threads in the current 4x4 compression/probe context (0 outside 4x4).
+// Thread-local (see Common.cpp).
+extern FA_THREAD_LOCAL int compress_4x4_workers;
+
 // Non-zero in -nobitexact mode: speed-oriented encoder paths are allowed (see Common.cpp)
 extern int nobitexact_speed_mode;
 
