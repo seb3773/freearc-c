@@ -394,7 +394,7 @@ int tta_compress (int level, int skip_header, int is_float, int num_chan, int wo
     unsigned long   frame_size, frame_len, bit_array_size;
     unsigned char   header[4];
     int             errcode, byte_size;
-    bit_array_write = NULL;
+    TtaBitArray     bw = {NULL, 0, 0};
     level = mymin (level, 3);
 
     // Size of each chunk processed, in samples (num_chan*byte_size bytes each)
@@ -482,7 +482,7 @@ storing:
         else            split_int   (data, frame_len, num_chan, buffer);
         //printf ("Data split\n");
 
-        init_bit_array_write (num_chan*byte_size*(frame_size+100));
+        init_bit_array_write (&bw, num_chan*byte_size*(frame_size+100));
 
         // compress block
         for (i = 0; i < (num_chan << is_float); i++) {
@@ -490,7 +490,7 @@ storing:
             //printf ("Data filtered\n");
 
             if (!raw_data) {
-                encode_frame (buffer[i], frame_len);
+                encode_frame (&bw, buffer[i], frame_len);
             } else {
                 if (raw_data==2)
                     // Convert signed values to unsigned ones
@@ -504,24 +504,25 @@ storing:
         //printf ("Data encoded\n");
 
         if (!raw_data) {
-            bit_array_size = get_len ();
+            bit_array_size = get_len (&bw);
             if (bit_array_size >= bytes_read) {
+                BigFreeAndNil (bw.data);
                 WRITE4 (0);                           // incompressible - store original data instead
                 WRITE  (origdata, bytes_read);
                 goto skip_writing_rest;
             } else {
                 WRITE4 (bit_array_size);              // write compressed data
-                WRITE  (bit_array_write, bit_array_size);
+                WRITE  (bw.data, bit_array_size);
             }
         }
         WRITE (rest, bytes_read%(num_chan*byte_size));
 skip_writing_rest:
-        BigFreeAndNil (bit_array_write);
+        BigFreeAndNil (bw.data);
         BigFreeAndNil (origdata);
     }
 
 finished:
-    BigFreeAndNil (bit_array_write);
+    BigFreeAndNil (bw.data);
     BigFreeAndNil (origdata);
     BigFreeAndNil (buffer);
     BigFreeAndNil (rest);
@@ -542,7 +543,7 @@ int tta_decompress (CALLBACK_FUNC *callback, void *auxdata)
     unsigned long   is_float, frame_len, bit_array_size;
     unsigned char   header[4];
     int errcode;
-    bit_array_read = NULL;
+    TtaBitArray br = {NULL, 0, 0};
 
     // read TTA header
     READ (header, 4)
@@ -602,8 +603,8 @@ int tta_decompress (CALLBACK_FUNC *callback, void *auxdata)
                 BigFreeAndNil (prevbuf);             //
                 continue;                            //   and go to next block
             }
-            init_bit_array_read (bit_array_size);
-            READ (bit_array_read, bit_array_size);
+            init_bit_array_read (&br, bit_array_size);
+            READ (br.data, bit_array_size);
         }
 
         // grab some space for a buffer
@@ -614,13 +615,13 @@ int tta_decompress (CALLBACK_FUNC *callback, void *auxdata)
                 READ (buffer[i], frame_len*sizeof(int32));
                 filters_decompress (buffer[i], frame_len, level, byte_size);
             } else {
-                decode_filters_frame (buffer[i], frame_len, level, byte_size);
+                decode_filters_frame (&br, buffer[i], frame_len, level, byte_size);
             }
         }
 
         if (is_float)   combine_float (frame_len, num_chan, buffer);
 
-        BigFreeAndNil (bit_array_read);
+        BigFreeAndNil (br.data);
         if (frame_len) {
             if (is_float)
                 errcode = write_wave (buffer, byte_size, num_chan, frame_len, callback, auxdata);
@@ -635,7 +636,7 @@ int tta_decompress (CALLBACK_FUNC *callback, void *auxdata)
     }
 finished:
     BigFreeAndNil (prevbuf);
-    BigFreeAndNil (bit_array_read);
+    BigFreeAndNil (br.data);
     BigFreeAndNil (buffer);
     BigFreeAndNil (rest);
     return errcode;

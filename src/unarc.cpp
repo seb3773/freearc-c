@@ -25,12 +25,15 @@ FILE *g_logfile = NULL;
 int main (int argc, char *argv[])
 {
   COMMAND command (argc, argv);    // Parse command first
+  if (command.ok && !command.to_stdout)
+    setvbuf (stdout, NULL, _IOFBF, 65536);  // Avoid per-printf flush/write syscalls across thousands of files
   if (command.ok && !command.to_stdout && !command.silent)
     UI.DisplayHeader (HEADER1 NAME);
   if (command.ok)                  // If parsing succeeded
     PROCESS (&command, &UI);       // Execute command
   if (command.ok && !command.to_stdout && !command.silent)
     cui_printf ("\n");
+  fflush (stdout);
   if (g_logfile) {
     fclose(g_logfile);
     g_logfile = NULL;

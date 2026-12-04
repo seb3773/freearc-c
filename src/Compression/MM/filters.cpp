@@ -325,7 +325,7 @@ filters_decompress (int32 *data, unsigned long len, long level, long byte_size) 
 }
 
 void
-decode_filters_frame (int32 *data, unsigned long len, long level, long byte_size) {
+decode_filters_frame (TtaBitArray *br, int32 *data, unsigned long len, long level, long byte_size) {
     fchain fc;
     rice_state rs;
     int32 *p = data;
@@ -335,7 +335,7 @@ decode_filters_frame (int32 *data, unsigned long len, long level, long byte_size
     rice_init (&rs);
 
     for (; p < data + len; p++)
-        last = *p = fchain_apply (&fc, rice_decode (&rs), last);
+        last = *p = fchain_apply (&fc, rice_decode (br, &rs), last);
 }
 
 /* eof */

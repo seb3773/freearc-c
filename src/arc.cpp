@@ -145,6 +145,7 @@ static bool g_opt_solid_continuous = false;
 static std::string g_sort_order = "gerpn";
 static bool g_sort_explicit = false;
 static std::string g_opt_groups_file = "--";
+static std::string g_work_dir;
 static int g_opt_autodetect = -1;
 static std::string g_opt_solid_raw;
 static bool g_has_solid_raw = false;
@@ -1778,7 +1779,8 @@ static std::string nbx_build_4x4_lzma(const std::string &prefix_stages,
     int max_w = (per_slot > 0) ? (int)(avail_4x4 / per_slot) : target_w;
     if (max_w >= min_acceptable || i == n_dicts - 1) {
       int w = std::max(1, std::min(target_w, max_w));
-      return nbx_format_4x4_stage(w, 0, 0, "", inner);
+      bool use_extra = (per_slot > 0 && (uint64)(w + 2) * per_slot <= avail_4x4);
+      return nbx_format_4x4_stage(w, use_extra ? -1 : 0, 0, "", inner);
     }
   }
   return "4x4:lzma:64m:normal:bt4:32:mc32";
@@ -1794,8 +1796,8 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
   bool mt = cpus >= 2;
   bool mt3 = cpus >= 3;
   uint64 phys_nbx = g_opt_nobitexact ? GetPhysicalMemory() : 0;
-  bool big_ram_nbx = (phys_nbx == 0 || phys_nbx >= 8ull * gb);
-  bool huge_ram_nbx = (phys_nbx == 0 || phys_nbx >= 16ull * gb);
+  bool big_ram_nbx = (phys_nbx == 0 || phys_nbx >= 7ull * gb);
+  bool huge_ram_nbx = (phys_nbx == 0 || phys_nbx >= 14ull * gb);
   int target_lz_w = std::max(1, cpus);
   std::string etor_c3 = mt ? "4x4:tor:c3" : "tor:c3";
   std::string bin1 = arc067_binary(1, cpus);
@@ -2007,9 +2009,9 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
     bin3 = (mt && !g_opt_solid_continuous)
                ? nbx_build_4x4_lzma("rep:96m+exe+delta",
                                     big_ram_nbx ? kDicts4Big : kDicts4Std,
-                                    big_ram_nbx ? 3 : 2, "fast:hc4", 32, 4, "",
+                                    big_ram_nbx ? 3 : 2, "fast", 32, 4, "",
                                     target_lz_w, comp_budget)
-               : std::string("lzma:96m:fast:hc4:32:mc4");
+               : std::string("lzma:96m:fast:32:mc4");
   }
   std::string dna_ppmd_nbx =
       mt ? nbx_fit_4x4_workers("rep:96m", "ppmd:7:16m", 32 * mb, "", cpus,
@@ -2301,21 +2303,21 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
     std::string m2_rep = "rep:96m:256:c256+";
     std::string m2_bin =
         g_opt_nobitexact
-            ? std::string(mt ? "4x4:tor:5:16mb:l2:h4mb" : "tor:5:16mb:l2:h4mb")
+            ? std::string(mt ? "4x4:tor:5" : "tor:5")
             : bin2;
     out.push_back(std::make_pair(std::string(""), m2_rep + "exe+" + m2_bin));
     out.push_back(std::make_pair(std::string("$obj"), m2_rep + m2_bin));
-    out.push_back(std::make_pair(std::string("$text"),
-                                 mt ? "grzip:m4" : "grzip:m4:8m:32:h15"));
+    out.push_back(std::make_pair(
+        std::string("$text"),
+        mt ? (g_opt_nobitexact ? "rep:96m:256:c256+grzip:m4" : "grzip:m4")
+           : "grzip:m4:8m:32:h15"));
     out.push_back(std::make_pair(
         std::string("$compressed"),
-        g_opt_nobitexact ? std::string("rep:96m:256:c256")
-                         : (std::string("rep:96m:256:c256+") + bin1)));
+        std::string("rep:96m:256:c256+") + bin1));
     out.push_back(std::make_pair(std::string("$wav"), "tta:m1"));
     out.push_back(std::make_pair(
         std::string("$bmp"),
-        mt ? (g_opt_nobitexact ? "mm:d1+grzip:m4:l" : "mm+grzip:m4:l:a")
-           : bmpfastest));
+        mt ? "mm+grzip:m4:l:a" : bmpfastest));
   } else if (lvl == 2 && var == AUTO_X) {
     out.push_back(std::make_pair(std::string(""), std::string("exe+") + bin2));
     out.push_back(std::make_pair(std::string("$obj"), bin2));
@@ -2332,7 +2334,7 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
     out.push_back(std::make_pair(
         std::string("$text"),
         (g_opt_nobitexact && mt)
-            ? std::string("dict:p:64m:85%+lzp:64m:24:h20:92%+grzip:m4")
+            ? std::string("rep:96m+grzip:m2")
             : (mt ? std::string("grzip:m2")
                   : std::string(
                         "dict:p:64m:85%+lzp:64m:24:h20:92%+grzip:m3:8m:l"))));
@@ -5782,15 +5784,32 @@ public:
     if (!temp_file) {
 #ifdef _WIN32
       char tmp_dir[MAX_PATH];
-      GetTempPathA(MAX_PATH, tmp_dir);
+      if (!g_work_dir.empty()) {
+        snprintf(tmp_dir, MAX_PATH, "%s", g_work_dir.c_str());
+      } else {
+        GetTempPathA(MAX_PATH, tmp_dir);
+      }
       char tmp_file[MAX_PATH];
-      GetTempFileNameA(tmp_dir, "arc", 0, tmp_file);
+      if (GetTempFileNameA(tmp_dir, "arc", 0, tmp_file) == 0 &&
+          !g_work_dir.empty()) {
+        GetTempPathA(MAX_PATH, tmp_dir);
+        GetTempFileNameA(tmp_dir, "arc", 0, tmp_file);
+      }
       temp_path = tmp_file;
       temp_file = fopen(temp_path.c_str(), "w+b");
 #else
       char temp_template[MY_FILENAME_MAX];
-      snprintf(temp_template, sizeof(temp_template), "/tmp/arc_block_XXXXXX");
+      if (!g_work_dir.empty()) {
+        snprintf(temp_template, sizeof(temp_template), "%s/arc_block_XXXXXX",
+                 g_work_dir.c_str());
+      } else {
+        snprintf(temp_template, sizeof(temp_template), "/tmp/arc_block_XXXXXX");
+      }
       int fd = mkstemp(temp_template);
+      if (fd < 0 && !g_work_dir.empty()) {
+        snprintf(temp_template, sizeof(temp_template), "/tmp/arc_block_XXXXXX");
+        fd = mkstemp(temp_template);
+      }
       if (fd >= 0) {
         temp_path = temp_template;
         temp_file = fdopen(fd, "w+b");
@@ -6252,11 +6271,11 @@ static void compress_groups_parallel(VolumeWriter &out,
       rec.info.pos = block_start_pos;
     }
     data_blocks.push_back(rec);
-    delete job;
-    jobs[i] = NULL;
   }
   for (int w = 0; w < num_workers; w++)
     arc_wait_thread(workers[w]);
+  for (size_t i = 0; i < jobs.size(); i++)
+    delete jobs[i];
 }
 
 /* --- -nobitexact: balanced 4x4 chunking of LZMA streams ---
@@ -6516,6 +6535,8 @@ static int concurrent_block_threads(const std::string &chain,
       max_t = std::max(max_t, t);
     } else if (part.compare(0, 4, "lzma") == 0 && total_threads > 1) {
       max_t = std::max(max_t, 2);
+    } else if (part.compare(0, 5, "grzip") == 0 && total_threads > 1) {
+      max_t = std::max(max_t, total_threads);
     }
     if (plus == std::string::npos)
       break;
@@ -6829,7 +6850,7 @@ static bool write_archive(
       if (sort_files) {
         if (g_sort_explicit)
           sort_files_bitexact(files, g_sort_order);
-        else if (nbx_hi_sort || cur_auto_lvl <= 1)
+        else if (nbx_hi_sort || cur_auto_lvl <= 3)
           sort_files_bitexact(files, "gerpn", true);
         else
           std::sort(files.begin(), files.end(), file_sort_smart);
@@ -7595,16 +7616,30 @@ static bool write_archive(
 static std::string make_temp_dir() {
 #ifdef _WIN32
   char tmp_path[MAX_PATH];
-  GetTempPathA(MAX_PATH, tmp_path);
+  if (!g_work_dir.empty())
+    snprintf(tmp_path, MAX_PATH, "%s", g_work_dir.c_str());
+  else
+    GetTempPathA(MAX_PATH, tmp_path);
   char tmp_file[MAX_PATH];
-  GetTempFileNameA(tmp_path, "arc", 0, tmp_file);
+  if (GetTempFileNameA(tmp_path, "arc", 0, tmp_file) == 0 &&
+      !g_work_dir.empty()) {
+    GetTempPathA(MAX_PATH, tmp_path);
+    GetTempFileNameA(tmp_path, "arc", 0, tmp_file);
+  }
   DeleteFileA(tmp_file);
   CreateDirectoryA(tmp_file, NULL);
   return std::string(tmp_file);
 #else
   char tmpl[PATH_MAX];
-  snprintf(tmpl, sizeof(tmpl), "/tmp/arc_mod_XXXXXX");
+  if (!g_work_dir.empty())
+    snprintf(tmpl, sizeof(tmpl), "%s/arc_mod_XXXXXX", g_work_dir.c_str());
+  else
+    snprintf(tmpl, sizeof(tmpl), "/tmp/arc_mod_XXXXXX");
   char *d = mkdtemp(tmpl);
+  if (!d && !g_work_dir.empty()) {
+    snprintf(tmpl, sizeof(tmpl), "/tmp/arc_mod_XXXXXX");
+    d = mkdtemp(tmpl);
+  }
   CHECK(d, (s, "ERROR: can't create temporary directory %s", tmpl));
   return std::string(d);
 #endif
@@ -8234,8 +8269,11 @@ int main(int argc, char **argv) {
         open_logfile(logfile_path);
       } else if (strcasecmp(a, "-w") == 0 || strcasecmp(a, "--workdir") == 0) {
         if (argi + 1 < argc && argv[argi + 1][0] != '-')
-          argi++;
-      } else if (start_with(a, "-w") || strncasecmp(a, "--workdir=", 10) == 0) {
+          g_work_dir = clean_option_path(argv[++argi]);
+      } else if (start_with(a, "-w")) {
+        g_work_dir = clean_option_path(a + 2);
+      } else if (strncasecmp(a, "--workdir=", 10) == 0) {
+        g_work_dir = clean_option_path(a + 10);
       } else if (strcasecmp(a, "-ds-") == 0 || strcasecmp(a, "--sort=-") == 0) {
         sort_files = false;
         g_sort_explicit = true;

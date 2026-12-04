@@ -224,7 +224,7 @@ static inline off_t myfilelength (int h)
 #define file_read(file, buf, size)              fread  (buf, 1, size, file)
 #define file_write(file, buf, size)             fwrite (buf, 1, size, file)
 
-#if defined(FREEARC_DLL) && defined(__cplusplus)
+#if (defined(FREEARC_DLL) || defined(FREEARC_WIN)) && defined(__cplusplus)
 extern "C++" {
 template <typename T, size_t N>
 struct DllLocalArray {
@@ -244,36 +244,54 @@ struct DllLocalArray {
 
 #ifdef FREEARC_WIN
 
+// Stack buffer for short paths avoids 128 KiB heap allocation per Win32 path call
+struct WinUtf16Buf
+{
+  enum { SMALL_CAP = 512 };
+  WCHAR  small[SMALL_CAP];
+  WCHAR *heap;
+  WCHAR *ptr;
+  explicit WinUtf16Buf (const char *utf8) : heap(NULL) {
+    size_t len = utf8 ? strlen(utf8) : 0;
+    if (len + 4 <= SMALL_CAP) {
+      ptr = small;
+    } else {
+      heap = (WCHAR*) malloc ((len + 4) * sizeof(WCHAR));
+      ptr = heap ? heap : small;
+    }
+    if (utf8 && (heap || len + 4 <= SMALL_CAP))
+      utf8_to_utf16 (utf8, ptr);
+    else
+      ptr[0] = 0;
+  }
+  ~WinUtf16Buf() { free(heap); }
+  operator WCHAR*() { return ptr; }
+  operator const WCHAR*() const { return ptr; }
+};
+
 static inline int create_dir (CFILENAME name) {
-  DLL_LOCAL_ARRAY(WCHAR, wname, MY_FILENAME_MAX);
-  utf8_to_utf16(name, wname);
+  WinUtf16Buf wname(name);
   return _wmkdir(wname);
 }
 static inline int remove_dir (CFILENAME name) {
-  DLL_LOCAL_ARRAY(WCHAR, wname, MY_FILENAME_MAX);
-  utf8_to_utf16(name, wname);
+  WinUtf16Buf wname(name);
   return _wrmdir(wname);
 }
 static inline int remove_file (CFILENAME name) {
-  DLL_LOCAL_ARRAY(WCHAR, wname, MY_FILENAME_MAX);
-  utf8_to_utf16(name, wname);
+  WinUtf16Buf wname(name);
   return _wremove(wname);
 }
 static inline int file_exists (CFILENAME name) {
-  DLL_LOCAL_ARRAY(WCHAR, wname, MY_FILENAME_MAX);
-  utf8_to_utf16(name, wname);
+  WinUtf16Buf wname(name);
   return _waccess(wname, 0) == 0;
 }
 static inline int rename_file (CFILENAME oldname, CFILENAME newname) {
-  DLL_LOCAL_ARRAY(WCHAR, wold, MY_FILENAME_MAX);
-  DLL_LOCAL_ARRAY(WCHAR, wnew, MY_FILENAME_MAX);
-  utf8_to_utf16(oldname, wold);
-  utf8_to_utf16(newname, wnew);
+  WinUtf16Buf wold(oldname);
+  WinUtf16Buf wnew(newname);
   return _wrename(wold, wnew);
 }
 static inline int dir_exists (CFILENAME name) {
-  DLL_LOCAL_ARRAY(WCHAR, wname, MY_FILENAME_MAX);
-  utf8_to_utf16(name, wname);
+  WinUtf16Buf wname(name);
   struct _stat64 st;
   if (_wstat64(wname, &st) != 0) return 0;
   return (st.st_mode & S_IFDIR) != 0;
@@ -890,18 +908,22 @@ struct MYFILE
   virtual bool rename (MYFILE &other)     {return rename_file(filename, other.filename) == 0;}
   virtual int  remove ()                  {return remove_file(filename);}
 
+  bool tryOpenWriteDirect ()
+  {
+#ifdef FREEARC_WIN
+    WinUtf16Buf wfn (filename);
+    handle = ::_wopen (wfn, O_WRONLY|O_BINARY|O_CREAT|O_TRUNC, S_IREAD|S_IWRITE);
+#else
+    handle =   ::open (filename, O_WRONLY|O_CREAT|O_TRUNC, S_IREAD|S_IWRITE);
+#endif
+    return handle>=0;
+  }
+
   bool tryOpen (MODE mode)
   {
     if (mode==WRITE_MODE) {
       BuildPathTo (filename);
-#ifdef FREEARC_WIN
-      DLL_LOCAL_ARRAY(WCHAR, wfn, MY_FILENAME_MAX);
-      utf8_to_utf16 (filename, wfn);
-      handle = ::_wopen (wfn, O_WRONLY|O_BINARY|O_CREAT|O_TRUNC, S_IREAD|S_IWRITE);
-#else
-      handle =   ::open (filename, O_WRONLY|O_CREAT|O_TRUNC, S_IREAD|S_IWRITE);
-#endif
-      return handle>=0;
+      return tryOpenWriteDirect ();
     }
     // Multi-volume detection for READ_MODE
     DLL_LOCAL_ARRAY(char, pat_buf, MY_FILENAME_MAX * 4);
@@ -958,8 +980,7 @@ struct MYFILE
       }
     }
 #ifdef FREEARC_WIN
-    DLL_LOCAL_ARRAY(WCHAR, wfn, MY_FILENAME_MAX);
-    utf8_to_utf16 (filename, wfn);
+    WinUtf16Buf wfn (filename);
     handle = ::_wopen (wfn, O_RDONLY|O_BINARY, S_IREAD|S_IWRITE);
 #else
     handle =   ::open (filename, O_RDONLY, S_IREAD|S_IWRITE);
@@ -1090,7 +1111,7 @@ struct MYFILE
           cur_vol_idx = v + 1;
           if (handle >= 0) ::close(handle);
 #ifdef FREEARC_WIN
-          WCHAR wvol[MY_FILENAME_MAX];
+          DLL_LOCAL_ARRAY(WCHAR, wvol, MY_FILENAME_MAX);
           utf8_to_utf16 (vols[cur_vol_idx].name, wvol);
           handle = ::_wopen(wvol, O_RDONLY|O_BINARY);
 #else

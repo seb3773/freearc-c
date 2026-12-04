@@ -37,8 +37,11 @@
 #define ENC(x)  (((x)>0)?((x)<<1)-1:(-(x)<<1))
 #define DEC(x)  (((x)&1)?(++(x)>>1):(-(x)>>1))
 
-extern unsigned char *bit_array_read;
-extern unsigned char *bit_array_write;
+typedef struct {
+    unsigned char *data;
+    unsigned long  size;
+    unsigned long  bits;
+} TtaBitArray;
 
 typedef struct {
     uint32 k0, k1;
@@ -46,12 +49,12 @@ typedef struct {
 } rice_state;
 
 void  rice_init   (rice_state *rs);
-int32 rice_decode (rice_state *rs);
+int32 rice_decode (TtaBitArray *br, rice_state *rs);
 
-void init_bit_array_write (unsigned long size);
-void init_bit_array_read (unsigned long size);
-long get_len (void);
+void init_bit_array_write (TtaBitArray *bw, unsigned long size);
+void init_bit_array_read  (TtaBitArray *br, unsigned long size);
+long get_len (const TtaBitArray *bw);
 
-void encode_frame (int32 *data, unsigned long len);
+void encode_frame (TtaBitArray *bw, int32 *data, unsigned long len);
 
 #endif  /* ENTROPY_H */

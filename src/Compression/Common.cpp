@@ -378,8 +378,7 @@ bool SetFileDateTimeHandle (int fd, time_t mtime)
 
 void SetFileDateTime (const CFILENAME Filename, time_t mtime)
 {
-  DLL_LOCAL_ARRAY(WCHAR, wname, MY_FILENAME_MAX);
-  utf8_to_utf16 (Filename, wname);
+  WinUtf16Buf wname (Filename);
   struct _stat64 st;
   _wstat64 (wname, &st);
   struct _utimbuf times;
@@ -514,24 +513,74 @@ void RunFile (const CFILENAME filename, const CFILENAME curdir, int wait_finish)
 #endif // Windows/Unix
 
 
-// Создать каталоги на пути к name
+// Создать каталоги на пути к name (iteratively to stay O(1) stack on Windows worker threads)
+static inline bool is_dir_delim (char c)
+{
+  return strchr (DIRECTORY_DELIMITERS, c) != NULL;
+}
+
 void BuildPathTo (CFILENAME name)
 {
   if (!name || !*name) return;
-  DLL_LOCAL_ARRAY(char, buf, MY_FILENAME_MAX);
-  snprintf(buf, DLL_LOCAL_CAP(buf, char, MY_FILENAME_MAX), "%s", name);
+  size_t len = strlen (name);
+  char stack_buf[512];
+  char *buf = (len + 1 <= sizeof(stack_buf)) ? stack_buf : (char*) malloc_msg (len + 1);
+  memcpy (buf, name, len + 1);
+
   char *path_ptr = NULL;
-  for (char *p = _tcschr(buf,0); --p >= (char*)buf;)
-    if (_tcschr (_T(DIRECTORY_DELIMITERS), *p))
-      {path_ptr=p; break;}
-  if (path_ptr==NULL)  return;
+  for (char *p = buf + len; --p >= buf;) {
+    if (is_dir_delim (*p)) { path_ptr = p; break; }
+  }
+  if (path_ptr == NULL) {
+    if (buf != stack_buf) free (buf);
+    return;
+  }
 
   *path_ptr = 0;
-  if (! file_exists (buf))
+  if (buf[0] && !file_exists (buf))
   {
-    BuildPathTo (buf);
-    create_dir  (buf);
+    // Find the deepest existing ancestor so we only create missing subdirectories top-down
+    size_t start = 0;
+    for (char *p = path_ptr; --p >= buf;) {
+      if (!is_dir_delim (*p)) continue;
+      if (p > buf && is_dir_delim (p[-1])) continue;
+#ifdef FREEARC_WIN
+      if ((p == buf + 2 && buf[1] == ':' && isalpha ((unsigned char)buf[0])) || p == buf) {
+        start = (size_t)(p - buf) + 1;
+        break;
+      }
+#else
+      if (p == buf) {
+        start = 1;
+        break;
+      }
+#endif
+      *p = 0;
+      bool exists = file_exists (buf);
+      *p = name[p - buf];
+      if (exists) {
+        start = (size_t)(p - buf) + 1;
+        break;
+      }
+    }
+
+    for (size_t i = start; i <= (size_t)(path_ptr - buf); i++) {
+      if (buf[i] == 0 || is_dir_delim (buf[i])) {
+        if (i > 0 && is_dir_delim (name[i - 1])) continue;
+        char saved = buf[i];
+        buf[i] = 0;
+        if (buf[0]) {
+#ifdef FREEARC_WIN
+          if (!(i == 2 && buf[1] == ':' && isalpha ((unsigned char)buf[0])))
+#endif
+            create_dir (buf);
+        }
+        buf[i] = saved;
+      }
+    }
   }
+
+  if (buf != stack_buf) free (buf);
 }
 
 

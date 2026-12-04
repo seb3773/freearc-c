@@ -19,9 +19,9 @@ extern "C" {
 /* Ðåàëèçàöèÿ ppmd_compress                        */
 /*-------------------------------------------------*/
 
-// Encoder and decoder models both live in thread-local storage, so independent
-// PPMd jobs (4x4 workers, concurrently compressed solid blocks) never share state.
-#define PPMD_TLS FA_THREAD_LOCAL
+// Encoder and decoder models keep a single thread-local engine pointer (with
+// arena reuse across 4x4 blocks). All hot model/coder state lives inside PpmdEngine
+// so inner loops never touch TLS (especially avoiding __emutls_get_address on Win64).
 
 /* floor(n/d) for every n in 0..2^32-1 and every d in 1..65535.
    magic(d) = ceil(2^48 / d). The added error is strictly smaller than the gap
@@ -47,22 +47,50 @@ namespace PPMD_compression {
 
 #include "Model.cpp"
 
+struct PpmdArenaHolder {
+  PpmdEngine *eng;
+  PpmdArenaHolder() : eng(NULL) {}
+  ~PpmdArenaHolder() {
+    if (eng) {
+      eng->StopSubAllocator();
+      free(eng);
+      eng = NULL;
+    }
+  }
+  PpmdEngine *acquire(MemSize mem) {
+    if (!eng) {
+      eng = (PpmdEngine *)calloc(1, sizeof(PpmdEngine));
+      if (!eng) return NULL;
+    }
+    if (!eng->StartSubAllocator(mem)) return NULL;
+    return eng;
+  }
+  void release() {
+    if (eng) {
+      eng->StopSubAllocator();
+      free(eng);
+      eng = NULL;
+    }
+  }
+};
+static thread_local PpmdArenaHolder tl_arena;
+
 extern "C" {
 int ppmd_compress (int order, MemSize mem, int MRMethod, CALLBACK_FUNC *callback, void *auxdata)
 {
-  if ( !StartSubAllocator(mem) ) {
+  PpmdEngine *eng = tl_arena.acquire(mem);
+  if (!eng) {
     return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
   }
   _PPMD_FILE* fpIn  = new _PPMD_FILE (callback, auxdata);
   _PPMD_FILE* fpOut = new _PPMD_FILE (callback, auxdata);
-  EncodeFile (fpOut, fpIn, order, MR_METHOD(MRMethod));
+  eng->EncodeFile (fpOut, fpIn, order, MR_METHOD(MRMethod));
   fpOut->flush();
   int ErrCode = FREEARC_OK;
   if (_PPMD_ERROR_CODE(fpIn) <0)  ErrCode = _PPMD_ERROR_CODE (fpIn);
   if (_PPMD_ERROR_CODE(fpOut)<0)  ErrCode = _PPMD_ERROR_CODE (fpOut);
   delete fpOut;
   delete fpIn;
-  // Arena stays on this thread: the next block reuses it when it fits.
   return ErrCode;
 }
 } // extern "C"
@@ -85,22 +113,50 @@ namespace PPMD_decompression {
 
 #include "Model.cpp"
 
+struct PpmdArenaHolder {
+  PpmdEngine *eng;
+  PpmdArenaHolder() : eng(NULL) {}
+  ~PpmdArenaHolder() {
+    if (eng) {
+      eng->StopSubAllocator();
+      free(eng);
+      eng = NULL;
+    }
+  }
+  PpmdEngine *acquire(MemSize mem) {
+    if (!eng) {
+      eng = (PpmdEngine *)calloc(1, sizeof(PpmdEngine));
+      if (!eng) return NULL;
+    }
+    if (!eng->StartSubAllocator(mem)) return NULL;
+    return eng;
+  }
+  void release() {
+    if (eng) {
+      eng->StopSubAllocator();
+      free(eng);
+      eng = NULL;
+    }
+  }
+};
+static thread_local PpmdArenaHolder tl_arena;
+
 extern "C" {
 int ppmd_decompress (int order, MemSize mem, int MRMethod, CALLBACK_FUNC *callback, void *auxdata)
 {
-  if ( !StartSubAllocator(mem) ) {
+  PpmdEngine *eng = tl_arena.acquire(mem);
+  if (!eng) {
     return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
   }
   _PPMD_FILE* fpIn  = new _PPMD_FILE (callback, auxdata);
   _PPMD_FILE* fpOut = new _PPMD_FILE (callback, auxdata);
-  DecodeFile (fpOut, fpIn, order, MR_METHOD(MRMethod));
+  eng->DecodeFile (fpOut, fpIn, order, MR_METHOD(MRMethod));
   fpOut->flush();
   int ErrCode = FREEARC_OK;
   if (_PPMD_ERROR_CODE(fpIn) <0)  ErrCode = _PPMD_ERROR_CODE (fpIn);
   if (_PPMD_ERROR_CODE(fpOut)<0)  ErrCode = _PPMD_ERROR_CODE (fpOut);
   delete fpOut;
   delete fpIn;
-  // Arena stays on this thread: the next 4x4 block reuses it when it fits.
   return ErrCode;
 }
 } // extern "C"
@@ -111,14 +167,14 @@ void _STDCALL PrintInfo(_PPMD_FILE* DecodedFile,_PPMD_FILE* EncodedFile)
 
 } // namespace PPMD_decompression
 
-// Called when a worker finishes. Stop is idempotent, so the thread_local
+// Called when a worker finishes. release is idempotent, so the thread_local
 // destructor may run it again as the thread exits.
 void ppmd_release_thread_arenas(void)
 {
 #ifndef FREEARC_DECOMPRESS_ONLY
-  PPMD_compression::StopSubAllocator();
+  PPMD_compression::tl_arena.release();
 #endif
-  PPMD_decompression::StopSubAllocator();
+  PPMD_decompression::tl_arena.release();
 }
 
 
