@@ -80,3 +80,18 @@ Note: shared-library builds (`ab_build.sh`, `-fPIC`) can distort codecs that use
 variables in hot loops (DICT). Confirm such results with the production objects:
 `bench/kbench_build.sh` on two built trees, run alternately in fresh processes.
 The `f_*` cases of `enc_bench.py` time the preprocessors alone (no back-end compressor).
+
+## Windows 10 GB Full Matrix (`win_bench_10gb.ps1` / `win_bench_10gb.bat`)
+
+Runs the full 10 GB Matt Mahoney corpus matrix (`-m1..-m9`, `-mex1..-mex9`) across
+**FreeArc 0.67 legacy**, **FreeArc-c Bit-Exact**, and **FreeArc-c `-nobitexact`**,
+verifying each archive by full extraction with both `unarc.exe` (0.67) and modern
+`unarc.exe`, cleaning extracted trees and archives after every step to avoid filling disk.
+
+- **Auto / USB portable kit**: place `mm_10gb\` (or `10gb\` or `10gb.zpaq`), optional
+  `modern\` (`arc.exe`, `unarc.exe`), and `legacy\` (`Arc.exe`, `unarc.exe`, `arc.ini`,
+  `arc.groups`) next to `win_bench_10gb.ps1`, or let the script download `10gb.zpaq` +
+  `zpaq715.zip` automatically.
+- **Run (double-click or elevated cmd)**: `bench\win_bench_10gb.bat` (launches an interactive setup wizard for paths/options when run with no arguments, or accepts CLI flags such as `-WorkDir C:\arc_bench -Preset Quick -Resume -ReuseLegacy -ExcludeDefender`, plus `-NonInteractive` for unattended defaults).
+- **Outputs**: incremental `reports\bench_results_<MachineId>.json` (per-machine checkpoint + hardware/binary SHA-256/block telemetry, backward-compatible with `bench_results.json`)
+  and `reports\bench_report_<MachineId>.md`.

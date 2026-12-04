@@ -40,8 +40,10 @@
 
 #define PREDICTOR1(x, k)    ((int32)((((uint64)(x) << k) - (uint64)(x)) >> k))
 
-void filters_compress   (int32 *data, unsigned long len, long level, long byte_size);
-void filters_decompress (int32 *data, unsigned long len, long level, long byte_size);
-void decode_filters_frame (int32 *data, unsigned long len, long level, long byte_size);
+#include "entropy.h"
+
+void filters_compress     (int32 *data, unsigned long len, long level, long byte_size);
+void filters_decompress   (int32 *data, unsigned long len, long level, long byte_size);
+void decode_filters_frame (TtaBitArray *br, int32 *data, unsigned long len, long level, long byte_size);
 
 #endif  /* FILTERS_H */

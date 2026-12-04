@@ -64,71 +64,65 @@ const uint32 bit_shift[40] = {
 
 const uint32 *shift_16 = bit_shift + 4;
 
-unsigned char *bit_array_read;
-unsigned long bit_array_read_size, bit_array_read_bits;
-
-unsigned char *bit_array_write;
-unsigned long bit_array_write_size, bit_array_write_bits;
-
 void
-init_bit_array_write (unsigned long size) {
-    bit_array_write = (unsigned char *) malloc1d (size, sizeof(char));
-    bit_array_write_bits = 0;
-    bit_array_write_size = size;
+init_bit_array_write (TtaBitArray *bw, unsigned long size) {
+    bw->data = (unsigned char *) malloc1d (size, sizeof(char));
+    bw->bits = 0;
+    bw->size = size;
 }
 
 void
-init_bit_array_read (unsigned long size) {
-    bit_array_read_size = size;
+init_bit_array_read (TtaBitArray *br, unsigned long size) {
+    br->size = size;
     // Eight extra zeroed bytes let the 64-bit reader peek past the last word.
-    bit_array_read = (unsigned char *) malloc1d (bit_array_read_size + 8, sizeof(char));
-    memset (bit_array_read + bit_array_read_size, 0, 8);
-    bit_array_read_bits = 0;
+    br->data = (unsigned char *) malloc1d (br->size + 8, sizeof(char));
+    memset (br->data + br->size, 0, 8);
+    br->bits = 0;
 }
 
 // 64-bit window over the stream of 32-bit words: bit 0 of the stream is bit 0
 // of word 0, so the two words at the current position hold the next 64 bits.
 static __inline uint64
-peek_bits64 (unsigned long bitpos) {
-    const uint32 *s = ((const uint32 *) bit_array_read) + (bitpos >> 5);
+peek_bits64 (const TtaBitArray *br, unsigned long bitpos) {
+    const uint32 *s = ((const uint32 *) br->data) + (bitpos >> 5);
     return (((uint64) s[1] << 32) | (uint64) s[0]) >> (bitpos & 31);
 }
 
 long
-get_len (void) {
-    return (bit_array_write_bits >> 3) + ((bit_array_write_bits & 7UL)? 1:0);
+get_len (const TtaBitArray *bw) {
+    return (bw->bits >> 3) + ((bw->bits & 7UL)? 1:0);
 }
 
 __inline void
-put_binary (uint32 value, uint32 bits) {
-    uint32 fbit = bit_array_write_bits & 0x1FUL;
+put_binary (TtaBitArray *bw, uint32 value, uint32 bits) {
+    uint32 fbit = bw->bits & 0x1FUL;
     uint32 rbit = 32 - fbit;
-    uint32 pos = bit_array_write_bits >> 5;
+    uint32 pos = bw->bits >> 5;
 
-    if ((pos << 2) + 8 > bit_array_write_size) {
-        bit_array_write_bits = UINT_MAX;
+    if ((pos << 2) + 8 > bw->size) {
+        bw->bits = UINT_MAX;
         return;
     }
-    uint32 *s = ((uint32 *)bit_array_write) + pos;
+    uint32 *s = ((uint32 *)bw->data) + pos;
 
     *s &= bit_mask32[fbit];
     *s |= (value & bit_mask32[bits]) << fbit;
     if (bits > rbit) *(++s) = value >> rbit;
 
-    bit_array_write_bits += bits;
+    bw->bits += bits;
 }
 
 __inline void
-put_unary (uint32 value) {
-    uint32 fbit = bit_array_write_bits & 0x1FUL;
+put_unary (TtaBitArray *bw, uint32 value) {
+    uint32 fbit = bw->bits & 0x1FUL;
     uint32 rbit = 32 - fbit;
-    uint32 pos = bit_array_write_bits >> 5;
+    uint32 pos = bw->bits >> 5;
 
-    if ((pos << 2) + 8 + value/8 > bit_array_write_size) {
-        bit_array_write_bits = UINT_MAX;
+    if ((pos << 2) + 8 + value/8 > bw->size) {
+        bw->bits = UINT_MAX;
         return;
     }
-    uint32 *s = ((uint32 *)bit_array_write) + pos;
+    uint32 *s = ((uint32 *)bw->data) + pos;
 
     *s &= bit_mask32[fbit];
     if (value < rbit) *s |= (bit_mask32[value]) << fbit;
@@ -139,22 +133,22 @@ put_unary (uint32 value) {
         if (unary) *s = bit_mask32[unary];
     }
 
-    bit_array_write_bits += (value + 1);
+    bw->bits += (value + 1);
 }
 
 __inline void
-get_binary (uint32 *value, uint32 bits) {
-    uint64 w = peek_bits64 (bit_array_read_bits);
+get_binary (TtaBitArray *br, uint32 *value, uint32 bits) {
+    uint64 w = peek_bits64 (br, br->bits);
 
     *value = (uint32) w & bit_mask32[bits];
 
-    bit_array_read_bits += bits;
+    br->bits += bits;
 }
 
 __inline void
-get_unary (uint32 *value) {
-    unsigned long b = bit_array_read_bits;
-    uint64 w = peek_bits64 (b);
+get_unary (TtaBitArray *br, uint32 *value) {
+    unsigned long b = br->bits;
+    uint64 w = peek_bits64 (br, b);
     uint32 avail = 64 - (uint32) (b & 31);
     uint64 inv = ~w;
     uint32 ones = inv ? (uint32) __builtin_ctzll (inv) : 64;
@@ -165,7 +159,7 @@ get_unary (uint32 *value) {
 
         ones = avail;
         for (;;) {
-            uint64 w2 = peek_bits64 (bitpos);
+            uint64 w2 = peek_bits64 (br, bitpos);
             if (w2 != (uint64) -1) {
                 ones += (uint32) __builtin_ctzll (~w2);
                 break;
@@ -176,11 +170,11 @@ get_unary (uint32 *value) {
     }
 
     *value = ones;
-    bit_array_read_bits = b + ones + 1;
+    br->bits = b + ones + 1;
 }
 
 void
-encode_frame (int32 *data, unsigned long len) {
+encode_frame (TtaBitArray *bw, int32 *data, unsigned long len) {
     int32 *p;
     uint32 value;
     uint32 unary, binary;
@@ -222,14 +216,14 @@ encode_frame (int32 *data, unsigned long len) {
 
         // put Rice code
         if (unary>=50) {
-            put_unary (50);
-            put_binary (unary, 32);
+            put_unary (bw, 50);
+            put_binary (bw, unary, 32);
         } else {
-            put_unary (unary);
+            put_unary (bw, unary);
         }
         if (k) {
             binary = value & bit_mask32[k];
-            put_binary(binary, k);
+            put_binary(bw, binary, k);
         }
     }
 }
@@ -241,16 +235,16 @@ rice_init (rice_state *rs) {
 }
 
 __inline int32
-rice_decode (rice_state *rs) {
+rice_decode (TtaBitArray *br, rice_state *rs) {
     int32 value;
     uint32 unary, binary;
     uint32 k;
     int depth;
 
     // decode Rice unsigned
-    get_unary (&unary);
+    get_unary (br, &unary);
     if (unary==50) {
-        get_binary (&unary, 32);
+        get_binary (br, &unary, 32);
     }
 
     switch (unary) {
@@ -261,7 +255,7 @@ rice_decode (rice_state *rs) {
     }
 
     if (k) {
-        get_binary(&binary, k);
+        get_binary(br, &binary, k);
         value = (unary << k) + binary;
     } else {
         value = unary;

@@ -58,30 +58,13 @@ public:
 struct SUBRANGE {
     DWORD LowCount, HighCount, scale;
 };
-static PPMD_TLS SUBRANGE SubRange;
 enum { TOP=1 << 24, BOT=1 << 15 };
-static PPMD_TLS DWORD low, code, range;
-
-inline void ariInitEncoder()
-{
-    low=0;                                  range=DWORD(-1);
-}
 #define ARI_ENC_NORMALIZE(stream) {                                         \
     while ((low ^ (low+range)) < TOP || range < BOT &&                      \
             ((range= -low & (BOT-1)),1)) {                                  \
         _PPMD_E_PUTC(low >> 24,stream);                                     \
         range <<= 8;                        low <<= 8;                      \
     }                                                                       \
-}
-inline void ariEncodeSymbol()
-{
-    low += SubRange.LowCount*(range /= SubRange.scale);
-    range *= SubRange.HighCount-SubRange.LowCount;
-}
-inline void ariShiftEncodeSymbol(UINT SHIFT)
-{
-    low += SubRange.LowCount*(range >>= SHIFT);
-    range *= SubRange.HighCount-SubRange.LowCount;
 }
 #define ARI_FLUSH_ENCODER(stream) {                                         \
     for (UINT i=0;i < 4;i++) {                                              \
@@ -151,20 +134,34 @@ inline void ariRemoveSubrangeLocal(DWORD &l_low, DWORD &l_range, const SUBRANGE 
     l_low += l_range*sr.LowCount;
     l_range *= sr.HighCount-sr.LowCount;
 }
-inline void ariDecNormalize(_PPMD_FILE *stream) { ariDecNormalizeLocal(low, code, range, stream); }
+
+struct PpmdCoder {
+    SUBRANGE SubRange;
+    DWORD low, code, range;
+
+    inline void ariInitEncoder()
+    {
+        low=0;                                  range=DWORD(-1);
+    }
+    inline void ariEncodeSymbol()
+    {
+        low += SubRange.LowCount*(range /= SubRange.scale);
+        range *= SubRange.HighCount-SubRange.LowCount;
+    }
+    inline void ariShiftEncodeSymbol(UINT SHIFT)
+    {
+        low += SubRange.LowCount*(range >>= SHIFT);
+        range *= SubRange.HighCount-SubRange.LowCount;
+    }
+    inline void ariDecNormalize(_PPMD_FILE *stream) { ariDecNormalizeLocal(low, code, range, stream); }
+    inline void ariScaleRangeDown() { ariScaleRangeDownLocal(range, SubRange.scale); }
+    inline UINT ariGetCurrentCount() {
+        ariScaleRangeDown();
+        return (code-low)/range;
+    }
+    inline UINT ariGetCurrentShiftCount(UINT SHIFT) {
+        return (code-low)/(range >>= SHIFT);
+    }
+    inline void ariRemoveSubrange() { ariRemoveSubrangeLocal(low, range, SubRange); }
+};
 #define ARI_DEC_NORMALIZE(stream) ariDecNormalize(stream)
-/* range := floor(range / SubRange.scale), bit-identical to the hardware
-   division. scale is a frequency total; values above 65535 fall back to it.
-   ppmd_div_u32_small() is the reciprocal multiply defined in C_PPMD.cpp. */
-inline void ariScaleRangeDown() { ariScaleRangeDownLocal(range, SubRange.scale); }
-inline UINT ariGetCurrentCount() {
-    ariScaleRangeDown();
-    /* (code-low)/range stays a hardware division: after the scale step the
-       divisor is an arbitrary 32-bit range, and the quotient is needed in full.
-       decodeSymbol1 avoids it when the first symbol matches. */
-    return (code-low)/range;
-}
-inline UINT ariGetCurrentShiftCount(UINT SHIFT) {
-    return (code-low)/(range >>= SHIFT);
-}
-inline void ariRemoveSubrange() { ariRemoveSubrangeLocal(low, range, SubRange); }
