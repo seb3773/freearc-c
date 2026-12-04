@@ -145,6 +145,19 @@ size_t CallbackWrite(void *p, const void *buf, size_t size)
 
 
 
+static int nbx_lzma_num_threads (int algorithm)
+{
+  if (!algorithm || GetCompressionThreads() <= 1)
+    return 1;
+  // When 4x4 already runs enough worker threads to occupy most/all hardware
+  // threads (2 * workers > total_threads), keep each inner LZMA job single-
+  // threaded so we saturate cores 1:1 without MatchFinderMt sleep/sync/RAM overhead.
+  if (compress_all_at_once && compress_4x4_workers >= 2 &&
+      2 * compress_4x4_workers > GetCompressionThreads())
+    return 1;
+  return 2;
+}
+
 static void FillLzmaEncProps (CLzmaEncProps *props,
                               int dictionarySize, int hashSize, int algorithm, int numFastBytes,
                               int matchFinder, int matchFinderCycles,
@@ -167,7 +180,7 @@ static void FillLzmaEncProps (CLzmaEncProps *props,
     case kBT4:  props->btMode = MF_BinaryTree;  props->numHashBytes = 4; break;
     case kHT4:  props->btMode = MF_HashTable;   props->numHashBytes = 4; break;
   }
-  props->numThreads = (compress_all_at_once && nobitexact_speed_mode) ? (algorithm ? 2 : 1) : GetCompressionThreads();
+  props->numThreads = (compress_all_at_once && nobitexact_speed_mode) ? nbx_lzma_num_threads(algorithm) : GetCompressionThreads();
   props->writeEndMark = 1;
   LzmaEncProps_Normalize(props);
 }
@@ -301,11 +314,11 @@ int lzma_compress2  (int dictionarySize,
     FillLzmaEncProps (&props, dictionarySize, hashSize, algorithm, numFastBytes,
                       matchFinder, matchFinderCycles, posStateBits, litContextBits, litPosBits);
     if (input && output && outputSize)
-      // Memory-to-memory mode is used by 4x4. In -nobitexact mode keep the multithreaded match
-      // finder there too: the match search runs in its own threads, overlapping with the optimal
-      // parser, which roughly halves the wall time of each 4x4 job (the stream is a standard LZMA stream).
+      // Memory-to-memory mode is used by 4x4. In -nobitexact mode keep 1 thread per
+      // 4x4 worker when 4x4 already saturates most cores, and 2 threads when running
+      // fewer concurrent chunks (e.g. small blocks or -t1).
       // In bit-exact mode match legacy 0.67 GetCompressionThreads() behavior.
-      props.numThreads = nobitexact_speed_mode ? (algorithm ? 2 : 1) : GetCompressionThreads();
+      props.numThreads = nobitexact_speed_mode ? nbx_lzma_num_threads(algorithm) : GetCompressionThreads();
     if (lzma_use_fastenc (&props)) {
       st->fast = lzma_fastenc_create (&props, props.numThreads);
       if (st->fast == NULL)  return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
@@ -575,7 +588,7 @@ void LZMA_METHOD::CalcCompressionMemories (MemSize *pmem, MemSize *phashSize, ui
     case kBT4:  props.btMode = MF_BinaryTree;  props.numHashBytes = 4; break;
     case kHT4:  props.btMode = MF_HashTable;   props.numHashBytes = 4; break;
   }
-  props.numThreads = (compress_all_at_once && nobitexact_speed_mode) ? (algorithm ? 2 : 1) : GetCompressionThreads();
+  props.numThreads = (compress_all_at_once && nobitexact_speed_mode) ? nbx_lzma_num_threads(algorithm) : GetCompressionThreads();
   props.writeEndMark = 1;
   LzmaEncProps_Normalize(&props);
   if (lzma_use_fastenc (&props))   // the SDK 25.01 encoder sizes its hash tables itself

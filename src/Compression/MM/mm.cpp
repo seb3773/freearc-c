@@ -413,11 +413,12 @@ int mm_compress (int mode, int skip_header, int is_float, int num_chan, int word
         WRITE (ptr, bytes);
 
         // Move unprocessed rest of data into buffer beginning
-        memmove (buf, ptr+bytes, rest);  ptr=buf;
+        memmove (buf, ptr+bytes, rest);
 
         // Starting from second iteration, we will process data in 64k chunks
         chunk = N>1? roundDown(BUFFER_SIZE,N) : BUFFER_SIZE;
         buf   = (BYTE*) realloc (buf, chunk+1);       // +1 is for processing 24-bit chunks using 32-bit operations
+        ptr   = buf;
 
         // Read next data chunk. This time, bytes+rest should be exactly == chunk, unless we at the end of data
         errcode = bytes = callback ("read", buf+rest, chunk-rest, auxdata);
