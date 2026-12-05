@@ -118,26 +118,17 @@ static inline int parse_threads_val(const char *s) {
 
 static inline void create_dir_recursive(const std::string &path) {
   if (path.empty()) return;
-  char buf[PATH_MAX];
-  snprintf(buf, sizeof(buf), "%s", path.c_str());
-  for (char *p = buf + 1; *p; p++) {
-    if (*p == '/' || *p == '\\') {
-      if (p == buf + 2 && buf[1] == ':') continue;
-      char save = *p;
-      *p = '\0';
-#ifdef _WIN32
-      mkdir(buf);
-#else
-      mkdir(buf, 0777);
-#endif
-      *p = save;
+  std::string buf = path;
+  for (size_t i = 1; i < buf.size(); i++) {
+    if (buf[i] == '/' || buf[i] == '\\') {
+      if (i == 2 && buf[1] == ':') continue;
+      char save = buf[i];
+      buf[i] = '\0';
+      create_dir(&buf[0]);
+      buf[i] = save;
     }
   }
-#ifdef _WIN32
-  mkdir(buf);
-#else
-  mkdir(buf, 0777);
-#endif
+  create_dir(&buf[0]);
 }
 
 static inline void ensure_parent_dirs(const std::string &filepath) {
@@ -337,7 +328,11 @@ void RegisterExternalCompressors (char *progname)
 ** ������ ��������� ������ ****************************************************
 ******************************************************************************/
 static void read_patterns_file(const char *filename, std::vector<std::string> &list) {
+#ifdef _WIN32
+  FILE *f = win_fopen_utf8(filename, "r");
+#else
   FILE *f = fopen(filename, "r");
+#endif
   if (!f) return;
 #ifdef FREEARC_LIBRARY
   std::vector<char> line_buf(MY_FILENAME_MAX * 4);
@@ -374,16 +369,7 @@ void COMMAND::add_include(const char *pat) {
 COMMAND::COMMAND (int argc, char *argv[])
 {
 #if defined(FREEARC_WIN) && !defined(FREEARC_LIBRARY)
-  // Instead of those ANSI-codepage encoded argv[] strings provide true UTF-8 data!
-  WCHAR **argv_w = CommandLineToArgvW (GetCommandLineW(), &argc);
-  argv = (char**) malloc ((argc+1) * sizeof(*argv));
-  for (int i=0; i<argc; i++)
-  {
-    argv[i] = (char*) malloc (wcslen (argv_w[i]) * 4 + 1);
-    utf16_to_utf8 (argv_w[i], argv[i]);
-    argv[i] = (char*) realloc (argv[i], strlen(argv[i]) + 1);
-  }
-  argv[argc] = NULL;
+  win_init_utf8_argv(argc, argv);
 #endif
 // Register external compressors using arc.ini in the same dir as argv[0]
   // Scan for config options
@@ -588,11 +574,16 @@ COMMAND::COMMAND (int argc, char *argv[])
           if (!logfile_path.empty()) {
             ensure_parent_dirs(logfile_path);
             if (g_logfile) { fclose(g_logfile); g_logfile = NULL; }
+#ifdef _WIN32
+            g_logfile = win_fopen_utf8(logfile_path.c_str(), "a+");
+#else
             g_logfile = fopen(logfile_path.c_str(), "a+");
+#endif
           }
         }
         else if (strncasecmp(argv[0],"-di", 3) == 0 || strncasecmp(argv[0],"-ds", 3) == 0 ||
                  strncasecmp(argv[0],"-ed", 3) == 0 || strcasecmp(argv[0],"--nodir") == 0 ||
+                 strcasecmp(argv[0],"--dirs") == 0 || strcasecmp(argv[0],"--nodirs") == 0 ||
                  strcasecmp(argv[0],"--no-pause") == 0 || strcasecmp(argv[0],"-kb") == 0 ||
                  strcasecmp(argv[0],"-ka") == 0 || strcasecmp(argv[0],"-kc") == 0) {}
         else if (strequ(argv[0], "-cfg") || strequ(argv[0], "--config")) {
@@ -728,11 +719,16 @@ COMMAND::COMMAND (int argc, char *argv[])
           if (!logfile_path.empty()) {
             ensure_parent_dirs(logfile_path);
             if (g_logfile) { fclose(g_logfile); g_logfile = NULL; }
+#ifdef _WIN32
+            g_logfile = win_fopen_utf8(logfile_path.c_str(), "a+");
+#else
             g_logfile = fopen(logfile_path.c_str(), "a+");
+#endif
           }
         }
         else if (strncasecmp(argv[0],"-di", 3) == 0 || strncasecmp(argv[0],"-ds", 3) == 0 ||
                  strncasecmp(argv[0],"-ed", 3) == 0 || strcasecmp(argv[0],"--nodir") == 0 ||
+                 strcasecmp(argv[0],"--dirs") == 0 || strcasecmp(argv[0],"--nodirs") == 0 ||
                  strcasecmp(argv[0],"--no-pause") == 0 || strcasecmp(argv[0],"-kb") == 0 ||
                  strcasecmp(argv[0],"-ka") == 0 || strcasecmp(argv[0],"-kc") == 0) {}
         else if (strequ(argv[0], "-cfg") || strequ(argv[0], "--config")) {

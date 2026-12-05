@@ -352,6 +352,25 @@ test_legacy_cli_win64() {
         return 1
     fi
 
+    # 6. Verify Win64 UTF-8 Cyrillic paths/archive names and -ed/--dirs
+    local cyr_dir="$T/Новая_папка"
+    mkdir -p "$cyr_dir/пустая" "$cyr_dir/внутри"
+    printf "Привет Win64 UTF-8!\n" > "$cyr_dir/внутри/файл.txt"
+    local cyr_arc="$T/тест_архив.arc"
+    (cd "$T" && run_wine "$ARC_WIN" a "$cyr_arc" "Новая_папка") >/dev/null 2>&1 || return 1
+    [ -f "$cyr_arc" ] || return 1
+    run_wine "$UNARC_WIN" l "$cyr_arc" | grep -q "файл.txt" || return 1
+    "$ROOT_DIR/build/linux/unarc" l "$cyr_arc" | grep -q "файл.txt" || return 1
+    local cyr_out="$T/Выход_Win64"
+    run_wine "$UNARC_WIN" x -o+ -dp"$cyr_out" "$cyr_arc" >/dev/null 2>&1 || return 1
+    diff -q "$cyr_dir/внутри/файл.txt" "$cyr_out/Новая_папка/внутри/файл.txt" >/dev/null 2>&1 || return 1
+    [ -d "$cyr_out/Новая_папка/пустая" ] || return 1
+
+    local ed_arc_w="$T/ed_nodirs_w.arc"
+    (cd "$T" && run_wine "$ARC_WIN" a -ed "$ed_arc_w" "Новая_папка") >/dev/null 2>&1 || return 1
+    run_wine "$UNARC_WIN" l "$ed_arc_w" | grep -q -- "-dir-" && return 1
+    run_wine "$UNARC_WIN" l "$ed_arc_w" | grep -q "файл.txt" || return 1
+
     return 0
 }
 
