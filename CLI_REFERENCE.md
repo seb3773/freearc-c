@@ -218,8 +218,10 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
 | `-dp<DIR>`, `-dp <DIR>`, `-dp=<DIR>`, `--diskpath[=]<DIR>` | `arc`, `unarc` | Current dir | Base directory on disk (inputs in `arc`, extraction destination in `unarc`). Supports `{brace}`-wrapped paths. |
 | `-d<DIR>`, `-d <DIR>` | `unarc`, `arc.sfx` | Current dir | Alias for `-dp<DIR>` when extracting (Note: `d` as first positional word in `arc` is the `delete` command!). |
 | `-ap<PATH>` | `arc`, `unarc` | Empty | Stored archive prefix to prepend (`arc`) or match/strip (`unarc`). |
-| `-w<DIR>` | `unarc`, `arc.sfx` *(no-op in `arc`)* | System temp | Set temporary directory used during extraction (`arc` accepts and ignores `-w` / `--workdir` for 0.67 compatibility). |
+| `-w<DIR>`, `--workdir[=]<DIR>` | `arc`, `unarc`, `arc.sfx` | System temp | Set temporary working directory used during archiving/extraction. |
 | `-r` / `-r-` | `arc` | `-r` (On) | Recurse into subdirectories (`-r`) or match top-level entries only (`-r-`). |
+| `--dirs`, `-ed-` | `arc` | `--dirs` (On) | Store directory entries (including empty directories) in the archive. |
+| `-ed`, `-ed+`, `--nodirs` | `arc` | Off | Omit directory entries (don't store empty dirs; non-empty parent dirs are still created implicitly on extract). |
 | `-ep` | `arc` | Off (`ep=0`) | Store file basenames only (strips all directory paths). |
 | `-ep1` | `arc` | Off (`ep=0`) | Strip the first/topmost path component from stored paths (`ep=2` internally). |
 | `-x<PAT>`, `-x <PAT>` | `arc`, `unarc`, `arc.sfx` | *(none)* | Exclude matching files/wildcards (repeatable; `-x@listfile` loads patterns from file). |
@@ -265,8 +267,8 @@ When executing an SFX installer directly (`./setup.run [options] [filenames...]`
 
 For drop-in compatibility with legacy FreeArc `0.67` scripts and `arc.ini` presets:
 
-* **Accepted and ignored by `arc` (creation/update):** `-w<DIR>`, `--workdir[=]<DIR>`, `-o+`, `-o-`, `-y`, `-n`, `-di*`, `-ed*`, `-kb`, `-ka`, `-kc`, `--nodir`, `--no-pause`, `--display*`, `--language*`.
-* **Accepted and ignored by `unarc`:** `-nobitexact*`, `--nobitexact*`, `--max-ratio`, `-max-ratio`, `-mc*`, `--mc*`, `-fb*`, `--fb*`, `-di*`, `-ds*`, `-ed*`, `--nodir`, `--no-pause`, `-kb`, `-ka`, `-kc`, `--display*`, `--language*`.
+* **Accepted and ignored by `arc` (creation/update):** `-o+`, `-o-`, `-y`, `-n`, `-di*`, `-kb`, `-ka`, `-kc`, `--nodir`, `--no-pause`, `--display*`, `--language*`.
+* **Accepted and ignored by `unarc`:** `-nobitexact*`, `--nobitexact*`, `--max-ratio`, `-max-ratio`, `-mc*`, `--mc*`, `-fb*`, `--fb*`, `-di*`, `-ds*`, `-ed*`, `--dirs`, `--nodirs`, `--nodir`, `--no-pause`, `-kb`, `-ka`, `-kc`, `--display*`, `--language*`.
 
 ---
 

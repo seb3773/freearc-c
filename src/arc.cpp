@@ -15,13 +15,17 @@
 #include <unistd.h>
 #include <vector>
 
+#include <unistd.h>
+#include <vector>
+
 #include "Compression/Compression.h"
 #include "Environment.h"
 extern "C" {
 #include "Compression/MM/mmdet.h"
 }
-#include "ArcIni.h"
+#define FREEARC_WIN_POSIX_UTF8
 #include "WinCompat.h"
+#include "ArcIni.h"
 
 static ArcIni g_ini;
 #ifndef _WIN32
@@ -29,7 +33,25 @@ static ArcIni g_ini;
 #endif
 #ifdef _WIN32
 #include <process.h>
+static inline int run_win_utf8_spawn(const char *bin, int argc, char **argv) {
+  std::wstring wbin = win_utf8_to_wide(bin);
+  std::vector<std::wstring> wargs((size_t)argc);
+  std::vector<const wchar_t *> wargv((size_t)argc + 1);
+  for (int i = 0; i < argc; i++) {
+    wargs[(size_t)i] = win_utf8_to_wide(argv[i]);
+    wargv[(size_t)i] = wargs[(size_t)i].c_str();
+  }
+  wargv[(size_t)argc] = NULL;
+  return (int)_wspawnvp(_P_WAIT, wbin.c_str(), &wargv[0]);
+}
 #endif
+static inline int arc_rename(const char *oldp, const char *newp) {
+#ifdef _WIN32
+  return win_rename_utf8(oldp, newp);
+#else
+  return rename(oldp, newp);
+#endif
+}
 #ifdef stat
 #undef stat
 #endif
@@ -107,6 +129,8 @@ static const char *g_usage =
     "  -s<N>f             solid block by file count (e.g. -s10f)\n"
     "  -r                 recurse directories (default)\n"
     "  -r-                do not recurse\n"
+    "  --dirs             store directory entries including empty dirs (default)\n"
+    "  -ed, --nodirs      do not store directory entries / empty dirs\n"
     "  -ep                store basenames only\n"
     "  -ep1               strip the first path component\n"
     "  -sfx[=STUB]        create self-extracting executable (.sfx/.run)\n"
@@ -367,26 +391,25 @@ static bool is_diskpath_opt(const char *a, std::string &out_val,
 static void create_dir_recursive(const std::string &path) {
   if (path.empty())
     return;
-  char buf[PATH_MAX];
-  snprintf(buf, sizeof(buf), "%s", path.c_str());
-  for (char *p = buf + 1; *p; p++) {
-    if (*p == '/' || *p == '\\') {
-      if (p == buf + 2 && buf[1] == ':')
+  std::string buf = path;
+  for (size_t i = 1; i < buf.size(); i++) {
+    if (buf[i] == '/' || buf[i] == '\\') {
+      if (i == 2 && buf[1] == ':')
         continue; // Skip Windows drive root like "C:\"
-      char save = *p;
-      *p = '\0';
+      char save = buf[i];
+      buf[i] = '\0';
 #ifdef _WIN32
-      mkdir(buf);
+      mkdir(buf.c_str());
 #else
-      mkdir(buf, 0777);
+      mkdir(buf.c_str(), 0777);
 #endif
-      *p = save;
+      buf[i] = save;
     }
   }
 #ifdef _WIN32
-  mkdir(buf);
+  mkdir(buf.c_str());
 #else
-  mkdir(buf, 0777);
+  mkdir(buf.c_str(), 0777);
 #endif
 }
 
@@ -1264,9 +1287,12 @@ static int pipelined_solid_callback(const char *what, void *data, int size,
 }
 
 static void split_path(const char *path, std::string &dir, std::string &name) {
-  while (*path == '/')
+  while (*path == '/' || *path == '\\')
     path++;
   const char *slash = strrchr(path, '/');
+  const char *bslash = strrchr(path, '\\');
+  if (bslash && (!slash || bslash > slash))
+    slash = bslash;
   if (!slash) {
     dir.clear();
     name = path;
@@ -5106,12 +5132,12 @@ static std::string find_sfx_stub(const char *argv0, const std::string &custom) {
         "WARNING: specified SFX stub '%s' not found, searching defaults...\n",
         custom.c_str());
   }
-  char self_exe[PATH_MAX];
 #ifdef _WIN32
-  DWORD len = GetModuleFileNameA(NULL, self_exe, sizeof(self_exe) - 1);
-  if (len > 0) {
-    self_exe[len] = '\0';
-    std::string s = self_exe;
+  wchar_t self_exe[32768];
+  DWORD len = GetModuleFileNameW(NULL, self_exe, (DWORD)(sizeof(self_exe) / sizeof(self_exe[0])) - 1);
+  if (len > 0 && len < (DWORD)(sizeof(self_exe) / sizeof(self_exe[0]))) {
+    self_exe[len] = L'\0';
+    std::string s = win_wide_to_utf8(self_exe);
     size_t slash = s.find_last_of("\\/");
     if (slash != std::string::npos) {
       std::string path = s.substr(0, slash + 1) + "arc.sfx.exe";
@@ -5120,6 +5146,7 @@ static std::string find_sfx_stub(const char *argv0, const std::string &custom) {
     }
   }
 #else
+  char self_exe[PATH_MAX];
   ssize_t len = readlink("/proc/self/exe", self_exe, sizeof(self_exe) - 1);
   if (len > 0) {
     self_exe[len] = '\0';
@@ -5134,7 +5161,7 @@ static std::string find_sfx_stub(const char *argv0, const std::string &custom) {
 #endif
   if (argv0) {
     std::string s = argv0;
-    size_t slash = s.rfind('/');
+    size_t slash = s.find_last_of("\\/");
     if (slash != std::string::npos) {
       std::string path = s.substr(0, slash + 1) + "arc.sfx";
       if (access(path.c_str(), R_OK) == 0)
@@ -5219,14 +5246,17 @@ static bool is_same_file_path(const char *path1, const char *path2) {
   if (!path1 || !path2)
     return false;
 #ifdef _WIN32
-  char f1[MAX_PATH], f2[MAX_PATH];
-  if (GetFullPathNameA(path1, MAX_PATH, f1, NULL) &&
-      GetFullPathNameA(path2, MAX_PATH, f2, NULL))
-    return _stricmp(f1, f2) == 0;
-  return _stricmp(path1, path2) == 0;
+  wchar_t f1[32768], f2[32768];
+  std::wstring w1 = win_utf8_to_wide(path1);
+  std::wstring w2 = win_utf8_to_wide(path2);
+  if (!w1.empty() && !w2.empty() &&
+      GetFullPathNameW(w1.c_str(), (DWORD)(sizeof(f1) / sizeof(f1[0])), f1, NULL) &&
+      GetFullPathNameW(w2.c_str(), (DWORD)(sizeof(f2) / sizeof(f2[0])), f2, NULL))
+    return _wcsicmp(f1, f2) == 0;
+  return _wcsicmp(w1.c_str(), w2.c_str()) == 0;
 #else
   struct stat st1, st2;
-  if (stat(path1, &st1) == 0 && stat(path2, &st2) == 0)
+  if (lstat(path1, &st1) == 0 && lstat(path2, &st2) == 0)
     return same_file(st1, st2);
   return strcmp(path1, path2) == 0;
 #endif
@@ -5310,7 +5340,8 @@ legacy_walk_dir_children(std::vector<FileRec> &files,
                          const std::string &dir_st, const struct stat *skip_arc,
                          int ep, const std::vector<std::string> &ex,
                          const std::vector<std::string> &inc,
-                         const std::string &ap, const char *skip_arc_path) {
+                         const std::string &ap, const char *skip_arc_path,
+                         bool include_dirs = true) {
   DIR *d = opendir(dir_fs.c_str());
   if (!d) {
     msg("WARNING: skip directory %s (%s)\n", dir_fs.c_str(), strerror(errno));
@@ -5362,8 +5393,9 @@ legacy_walk_dir_children(std::vector<FileRec> &files,
         ep_st = join_stored(ap, ep_st.c_str());
       if (excluded(child_st, ex) || excluded(ep_st, ex))
         continue;
-      add_entry(files, seen, child_fs.c_str(), child_st, cst, 1, ep, ex, inc,
-                ap);
+      if (include_dirs)
+        add_entry(files, seen, child_fs.c_str(), child_st, cst, 1, ep, ex, inc,
+                  ap);
       LegacyWalkDirNode sub = {child_fs, child_st};
       subdirs.push_back(sub);
     } else {
@@ -5372,7 +5404,8 @@ legacy_walk_dir_children(std::vector<FileRec> &files,
   }
   for (size_t i = 0; i < subdirs.size(); i++) {
     legacy_walk_dir_children(files, seen, subdirs[i].fs, subdirs[i].st,
-                             skip_arc, ep, ex, inc, ap, skip_arc_path);
+                             skip_arc, ep, ex, inc, ap, skip_arc_path,
+                             include_dirs);
   }
 }
 
@@ -5381,7 +5414,8 @@ static void walk_path(std::vector<FileRec> &files, std::set<std::string> &seen,
                       const struct stat *skip_arc, int recurse, int ep,
                       const std::vector<std::string> &ex,
                       const std::vector<std::string> &inc,
-                      const std::string &ap, const char *skip_arc_path = NULL) {
+                      const std::string &ap, const char *skip_arc_path = NULL,
+                      bool include_dirs = true) {
   struct stat st;
   if (lstat(fspath, &st) != 0) {
     msg("WARNING: skip %s (%s)\n", fspath, strerror(errno));
@@ -5421,12 +5455,13 @@ static void walk_path(std::vector<FileRec> &files, std::set<std::string> &seen,
   if (excluded(stored, ex) || excluded(ep_stored, ex))
     return;
 
-  add_entry(files, seen, fspath, stored, st, 1, ep, ex, inc, ap);
+  if (include_dirs)
+    add_entry(files, seen, fspath, stored, st, 1, ep, ex, inc, ap);
   if (!recurse)
     return;
   if (!g_opt_nobitexact) {
     legacy_walk_dir_children(files, seen, fspath, stored, skip_arc, ep, ex, inc,
-                             ap, skip_arc_path);
+                             ap, skip_arc_path, include_dirs);
     return;
   }
   DIR *d = opendir(fspath);
@@ -5439,7 +5474,7 @@ static void walk_path(std::vector<FileRec> &files, std::set<std::string> &seen,
       continue;
     std::string child_fs = std::string(fspath) + "/" + e->d_name;
     walk_path(files, seen, child_fs.c_str(), join_stored(stored, e->d_name),
-              skip_arc, recurse, ep, ex, inc, ap, skip_arc_path);
+              skip_arc, recurse, ep, ex, inc, ap, skip_arc_path, include_dirs);
   }
   closedir(d);
 }
@@ -5449,7 +5484,8 @@ static void walk_input(std::vector<FileRec> &files, std::set<std::string> &seen,
                        const std::string &diskpath, const struct stat *skip_arc,
                        int recurse, int ep, const std::vector<std::string> &ex,
                        const std::vector<std::string> &inc,
-                       const std::string &ap, const char *skip_arc_path) {
+                       const std::string &ap, const char *skip_arc_path,
+                       bool include_dirs = true) {
   std::string fspath = is_absolute_path(raw_input)
                            ? raw_input
                            : join_fspath(diskpath, raw_input);
@@ -5492,7 +5528,7 @@ static void walk_input(std::vector<FileRec> &files, std::set<std::string> &seen,
           std::string child_fs = fs_dir + "/" + e->d_name;
           std::string child_stored = normalize_stored(child_raw.c_str());
           walk_path(files, seen, child_fs.c_str(), child_stored, skip_arc,
-                    recurse, ep, ex, inc, ap, skip_arc_path);
+                    recurse, ep, ex, inc, ap, skip_arc_path, include_dirs);
         }
       }
     }
@@ -5505,14 +5541,14 @@ static void walk_input(std::vector<FileRec> &files, std::set<std::string> &seen,
         std::string child_fs = fs_dir + "/" + matches[i];
         std::string child_stored = normalize_stored(child_raw.c_str());
         walk_path(files, seen, child_fs.c_str(), child_stored, skip_arc,
-                  recurse, ep, ex, inc, ap, skip_arc_path);
+                  recurse, ep, ex, inc, ap, skip_arc_path, include_dirs);
       }
     }
     return;
   }
 
   walk_path(files, seen, fspath.c_str(), stored, skip_arc, recurse, ep, ex, inc,
-            ap, skip_arc_path);
+            ap, skip_arc_path, include_dirs);
 }
 
 struct LegacyInputItem {
@@ -5547,11 +5583,12 @@ static void collect_inputs(std::vector<FileRec> &files,
                            const struct stat *skip_arc, int recurse, int ep,
                            const std::vector<std::string> &ex,
                            const std::vector<std::string> &inc,
-                           const std::string &ap, const char *skip_arc_path) {
+                           const std::string &ap, const char *skip_arc_path,
+                           bool include_dirs = true) {
   if (g_opt_nobitexact) {
     for (size_t i = 0; i < inputs.size(); i++) {
       walk_input(files, seen, inputs[i], diskpath, skip_arc, recurse, ep, ex,
-                 inc, ap, skip_arc_path);
+                 inc, ap, skip_arc_path, include_dirs);
     }
     return;
   }
@@ -5568,7 +5605,7 @@ static void collect_inputs(std::vector<FileRec> &files,
     if (!has_wild && !stored.empty() && lstat(fspath.c_str(), &st) == 0 &&
         S_ISDIR(st.st_mode)) {
       walk_path(files, seen, fspath.c_str(), stored, skip_arc, 0, ep, ex, inc,
-                ap, skip_arc_path);
+                ap, skip_arc_path, include_dirs);
       LegacyInputItem it;
       it.is_dir = true;
       it.key_dir = stored;
@@ -5601,12 +5638,12 @@ static void collect_inputs(std::vector<FileRec> &files,
         if (!excluded(items[i].stored, ex) && !excluded(ep_st, ex)) {
           legacy_walk_dir_children(files, seen, items[i].fspath,
                                    items[i].stored, skip_arc, ep, ex, inc, ap,
-                                   skip_arc_path);
+                                   skip_arc_path, include_dirs);
         }
       }
     } else {
       walk_input(files, seen, items[i].raw, diskpath, skip_arc, recurse, ep, ex,
-                 inc, ap, skip_arc_path);
+                 inc, ap, skip_arc_path, include_dirs);
     }
   }
 }
@@ -5765,7 +5802,7 @@ public:
       temp_file = NULL;
     }
     if (!temp_path.empty()) {
-      remove(temp_path.c_str());
+      unlink(temp_path.c_str());
       temp_path.clear();
     }
   }
@@ -5783,19 +5820,21 @@ public:
     }
     if (!temp_file) {
 #ifdef _WIN32
-      char tmp_dir[MAX_PATH];
+      wchar_t tmp_dir[MAX_PATH];
       if (!g_work_dir.empty()) {
-        snprintf(tmp_dir, MAX_PATH, "%s", g_work_dir.c_str());
+        std::wstring wwork = win_utf8_to_wide(g_work_dir.c_str());
+        wcsncpy(tmp_dir, wwork.c_str(), MAX_PATH - 1);
+        tmp_dir[MAX_PATH - 1] = L'\0';
       } else {
-        GetTempPathA(MAX_PATH, tmp_dir);
+        GetTempPathW(MAX_PATH, tmp_dir);
       }
-      char tmp_file[MAX_PATH];
-      if (GetTempFileNameA(tmp_dir, "arc", 0, tmp_file) == 0 &&
+      wchar_t tmp_file[MAX_PATH];
+      if (GetTempFileNameW(tmp_dir, L"arc", 0, tmp_file) == 0 &&
           !g_work_dir.empty()) {
-        GetTempPathA(MAX_PATH, tmp_dir);
-        GetTempFileNameA(tmp_dir, "arc", 0, tmp_file);
+        GetTempPathW(MAX_PATH, tmp_dir);
+        GetTempFileNameW(tmp_dir, L"arc", 0, tmp_file);
       }
-      temp_path = tmp_file;
+      temp_path = win_wide_to_utf8(tmp_file);
       temp_file = fopen(temp_path.c_str(), "w+b");
 #else
       char temp_template[MY_FILENAME_MAX];
@@ -5865,7 +5904,7 @@ public:
       fclose(temp_file);
       temp_file = NULL;
       if (!temp_path.empty()) {
-        remove(temp_path.c_str());
+        unlink(temp_path.c_str());
         temp_path.clear();
       }
     }
@@ -7615,20 +7654,23 @@ static bool write_archive(
 
 static std::string make_temp_dir() {
 #ifdef _WIN32
-  char tmp_path[MAX_PATH];
-  if (!g_work_dir.empty())
-    snprintf(tmp_path, MAX_PATH, "%s", g_work_dir.c_str());
-  else
-    GetTempPathA(MAX_PATH, tmp_path);
-  char tmp_file[MAX_PATH];
-  if (GetTempFileNameA(tmp_path, "arc", 0, tmp_file) == 0 &&
-      !g_work_dir.empty()) {
-    GetTempPathA(MAX_PATH, tmp_path);
-    GetTempFileNameA(tmp_path, "arc", 0, tmp_file);
+  wchar_t tmp_path[MAX_PATH];
+  if (!g_work_dir.empty()) {
+    std::wstring wwork = win_utf8_to_wide(g_work_dir.c_str());
+    wcsncpy(tmp_path, wwork.c_str(), MAX_PATH - 1);
+    tmp_path[MAX_PATH - 1] = L'\0';
+  } else {
+    GetTempPathW(MAX_PATH, tmp_path);
   }
-  DeleteFileA(tmp_file);
-  CreateDirectoryA(tmp_file, NULL);
-  return std::string(tmp_file);
+  wchar_t tmp_file[MAX_PATH];
+  if (GetTempFileNameW(tmp_path, L"arc", 0, tmp_file) == 0 &&
+      !g_work_dir.empty()) {
+    GetTempPathW(MAX_PATH, tmp_path);
+    GetTempFileNameW(tmp_path, L"arc", 0, tmp_file);
+  }
+  DeleteFileW(tmp_file);
+  CreateDirectoryW(tmp_file, NULL);
+  return win_wide_to_utf8(tmp_file);
 #else
   char tmpl[PATH_MAX];
   if (!g_work_dir.empty())
@@ -7678,7 +7720,7 @@ static void replace_archive_files(const std::string &arcname,
       break;
   }
   if (vol_size == 0) {
-    rename(tmp_arcname.c_str(), arcname.c_str());
+    arc_rename(tmp_arcname.c_str(), arcname.c_str());
     if (is_sfx)
       chmod(arcname.c_str(), 0755);
   } else {
@@ -7687,7 +7729,7 @@ static void replace_archive_files(const std::string &arcname,
       char new_vbuf[MY_FILENAME_MAX * 4];
       snprintf(tmp_vbuf, sizeof(tmp_vbuf), "%s.%03d", tmp_arcname.c_str(), i);
       snprintf(new_vbuf, sizeof(new_vbuf), "%s.%03d", arcname.c_str(), i);
-      if (rename(tmp_vbuf, new_vbuf) != 0)
+      if (arc_rename(tmp_vbuf, new_vbuf) != 0)
         break;
     }
     if (is_sfx) {
@@ -8013,6 +8055,9 @@ struct LogFileGuard {
 };
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+  WinUtf8CliGuard win_cli_guard(argc, argv);
+#endif
   LogFileGuard log_guard;
   g_self_argv0 = (argc > 0) ? argv[0] : NULL;
   char cmd = 'a';
@@ -8034,6 +8079,7 @@ int main(int argc, char **argv) {
   int ep = 0;
   int noarcext = 0;
   bool sort_files = true;
+  bool include_dirs = true;
   bool create_sfx = false;
   std::string sfx_stub_path;
   uint64 vol_size = 0;
@@ -8087,7 +8133,7 @@ int main(int argc, char **argv) {
     if (strequ(argv[i], "-so")) {
       std::string unarc_bin = find_unarc_binary(argv[0]);
 #ifdef _WIN32
-      int rc = _spawnvp(_P_WAIT, unarc_bin.c_str(), (const char *const *)argv);
+      int rc = run_win_utf8_spawn(unarc_bin.c_str(), argc, argv);
       if (rc < 0) {
         err_msg("ERROR: failed to execute unarc (%s): %s\n", unarc_bin.c_str(),
                 strerror(errno));
@@ -8105,8 +8151,7 @@ int main(int argc, char **argv) {
       if (is_unpacker_cmd(argv[i])) {
         std::string unarc_bin = find_unarc_binary(argv[0]);
 #ifdef _WIN32
-        int rc =
-            _spawnvp(_P_WAIT, unarc_bin.c_str(), (const char *const *)argv);
+        int rc = run_win_utf8_spawn(unarc_bin.c_str(), argc, argv);
         if (rc < 0) {
           err_msg("ERROR: failed to execute unarc (%s): %s\n",
                   unarc_bin.c_str(), strerror(errno));
@@ -8294,8 +8339,13 @@ int main(int argc, char **argv) {
           g_sort_order = "gerpn";
         else
           g_sort_order = spec;
+      } else if (strcasecmp(a, "-ed-") == 0 || strcasecmp(a, "--dirs") == 0) {
+        include_dirs = true;
+      } else if (strcasecmp(a, "-ed") == 0 || strcasecmp(a, "-ed+") == 0 ||
+                 strcasecmp(a, "--nodirs") == 0) {
+        include_dirs = false;
       } else if (strncasecmp(a, "-di", 3) == 0 ||
-                 strncasecmp(a, "-ed", 3) == 0 || strcasecmp(a, "-o+") == 0 ||
+                 strcasecmp(a, "-o+") == 0 ||
                  strcasecmp(a, "-o-") == 0 || strcasecmp(a, "-y") == 0 ||
                  strcasecmp(a, "-n") == 0 || strcasecmp(a, "--nodir") == 0 ||
                  strcasecmp(a, "--no-pause") == 0 ||
@@ -8556,7 +8606,7 @@ int main(int argc, char **argv) {
     fclose(fout);
 
     unlink(sfx_dest.c_str());
-    rename(tmp_dest.c_str(), sfx_dest.c_str());
+    arc_rename(tmp_dest.c_str(), sfx_dest.c_str());
     chmod(sfx_dest.c_str(), 0755);
     msg("Converted %s -> %s (%llu bytes)\nAll OK\n", arcname.c_str(),
         sfx_dest.c_str(), (unsigned long long)total_written);
@@ -8662,13 +8712,14 @@ int main(int argc, char **argv) {
     struct stat arc_st;
     const struct stat *skip_arc = NULL;
     std::string check_arc = (vol_size > 0) ? (arcname + ".001") : arcname;
-    if (stat(check_arc.c_str(), &arc_st) == 0 && S_ISREG(arc_st.st_mode))
+    if (lstat(check_arc.c_str(), &arc_st) == 0 && S_ISREG(arc_st.st_mode))
       skip_arc = &arc_st;
 
     std::vector<FileRec> disk_files;
     std::set<std::string> seen;
     collect_inputs(disk_files, seen, inputs, diskpath, skip_arc, recurse, ep,
-                   excludes, includes, arcprefix, check_arc.c_str());
+                   excludes, includes, arcprefix, check_arc.c_str(),
+                   include_dirs);
     std::map<std::string, ExistingFile> arc_map;
     for (size_t i = 0; i < existing_info.files.size(); i++) {
       arc_map[existing_info.files[i].fullname] = existing_info.files[i];
@@ -8761,13 +8812,14 @@ int main(int argc, char **argv) {
     struct stat arc_st;
     const struct stat *skip_arc = NULL;
     std::string check_arc = (vol_size > 0) ? (arcname + ".001") : arcname;
-    if (stat(check_arc.c_str(), &arc_st) == 0 && S_ISREG(arc_st.st_mode))
+    if (lstat(check_arc.c_str(), &arc_st) == 0 && S_ISREG(arc_st.st_mode))
       skip_arc = &arc_st;
 
     std::vector<FileRec> disk_files;
     std::set<std::string> seen;
     collect_inputs(disk_files, seen, inputs, diskpath, skip_arc, recurse, ep,
-                   excludes, includes, arcprefix, check_arc.c_str());
+                   excludes, includes, arcprefix, check_arc.c_str(),
+                   include_dirs);
     std::map<std::string, ExistingFile> arc_map;
     for (size_t i = 0; i < existing_info.files.size(); i++) {
       arc_map[existing_info.files[i].fullname] = existing_info.files[i];
@@ -8866,13 +8918,14 @@ int main(int argc, char **argv) {
     struct stat arc_st;
     const struct stat *skip_arc = NULL;
     std::string check_arc = (vol_size > 0) ? (arcname + ".001") : arcname;
-    if (stat(check_arc.c_str(), &arc_st) == 0 && S_ISREG(arc_st.st_mode))
+    if (lstat(check_arc.c_str(), &arc_st) == 0 && S_ISREG(arc_st.st_mode))
       skip_arc = &arc_st;
 
     std::vector<FileRec> disk_files;
     std::set<std::string> seen;
     collect_inputs(disk_files, seen, inputs, diskpath, skip_arc, recurse, ep,
-                   excludes, includes, arcprefix, check_arc.c_str());
+                   excludes, includes, arcprefix, check_arc.c_str(),
+                   include_dirs);
     std::set<std::string> disk_set;
     for (size_t i = 0; i < disk_files.size(); i++) {
       disk_set.insert(
@@ -8949,13 +9002,13 @@ int main(int argc, char **argv) {
   struct stat arc_st;
   const struct stat *skip_arc = NULL;
   std::string check_arc = (vol_size > 0) ? (arcname + ".001") : arcname;
-  if (stat(check_arc.c_str(), &arc_st) == 0 && S_ISREG(arc_st.st_mode))
+  if (lstat(check_arc.c_str(), &arc_st) == 0 && S_ISREG(arc_st.st_mode))
     skip_arc = &arc_st;
 
   std::vector<FileRec> files;
   std::set<std::string> seen;
   collect_inputs(files, seen, inputs, diskpath, skip_arc, recurse, ep, excludes,
-                 includes, arcprefix, check_arc.c_str());
+                 includes, arcprefix, check_arc.c_str(), include_dirs);
   CHECK(!files.empty(), (s, "ERROR: no files to archive"));
 
   std::vector<std::string> out_vols;

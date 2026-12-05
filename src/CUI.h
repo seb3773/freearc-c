@@ -105,12 +105,16 @@ bool CUI::AllowProcessing (char cmd, int silent, FILENAME arcname, char* comment
       if (cmtsize>0)
 #ifdef FREEARC_WIN
       {
-        char *oemname = (char*) malloc(cmtsize+1);
-        strncpy (oemname, comment, cmtsize);
-        oemname[cmtsize] = 0;
-        utf8_to_oem (oemname, oemname);
-        printf ("%s\n", oemname);
-        free (oemname);
+        if (GetConsoleOutputCP() == CP_UTF8) {
+          printf("%*.*s\n", cmtsize, cmtsize, comment);
+        } else {
+          char *oemname = (char*) malloc(cmtsize+1);
+          strncpy (oemname, comment, cmtsize);
+          oemname[cmtsize] = 0;
+          utf8_to_oem (oemname, oemname);
+          printf ("%s\n", oemname);
+          free (oemname);
+        }
       }
 #else
         printf("%*.*s\n", cmtsize, cmtsize, comment);

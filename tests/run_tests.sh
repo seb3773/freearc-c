@@ -361,6 +361,22 @@ test_legacy_cli() {
         return 1
     fi
 
+    # 6. Verify -ed / --nodirs / --dirs / -ed- empty directory handling
+    local ed_src="$T/ed_src"
+    mkdir -p "$ed_src/empty_dir" "$ed_src/with_file"
+    printf "ok\n" > "$ed_src/with_file/f.txt"
+    "$ARC" a -ed "$T/ed_nodirs.arc" -dp"$T" "ed_src" >/dev/null 2>&1 || return 1
+    "$UNARC" l "$T/ed_nodirs.arc" | grep -q -- "-dir-" && return 1
+    rm -rf "$T/out_ed_no"
+    "$UNARC" x -o+ -dp"$T/out_ed_no" "$T/ed_nodirs.arc" >/dev/null 2>&1 || return 1
+    [ ! -d "$T/out_ed_no/ed_src/empty_dir" ] || return 1
+    [ -f "$T/out_ed_no/ed_src/with_file/f.txt" ] || return 1
+    "$ARC" a -ed --dirs "$T/ed_dirs.arc" -dp"$T" "ed_src" >/dev/null 2>&1 || return 1
+    "$UNARC" l "$T/ed_dirs.arc" | grep -q -- "-dir-" || return 1
+    rm -rf "$T/out_ed_yes"
+    "$UNARC" x -o+ -dp"$T/out_ed_yes" "$T/ed_dirs.arc" >/dev/null 2>&1 || return 1
+    [ -d "$T/out_ed_yes/ed_src/empty_dir" ] || return 1
+
     return 0
 }
 

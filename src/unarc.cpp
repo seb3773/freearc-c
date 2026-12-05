@@ -9,6 +9,7 @@ void UnarcQuit();
 
 // Доступ к структуре архива, парсингу командной строки и выполнению операций над архивом
 #include "ArcStructure.h"
+#include "WinCompat.h"
 #include "ArcCommand.h"
 #include "ArcProcess.h"
 
@@ -24,6 +25,9 @@ FILE *g_logfile = NULL;
 
 int main (int argc, char *argv[])
 {
+#ifdef _WIN32
+  WinUtf8CliGuard win_cli_guard(argc, argv);
+#endif
   COMMAND command (argc, argv);    // Parse command first
   if (command.ok && !command.to_stdout)
     setvbuf (stdout, NULL, _IOFBF, 65536);  // Avoid per-printf flush/write syscalls across thousands of files
