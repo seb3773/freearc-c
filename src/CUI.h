@@ -105,7 +105,8 @@ bool CUI::AllowProcessing (char cmd, int silent, FILENAME arcname, char* comment
       if (cmtsize>0)
 #ifdef FREEARC_WIN
       {
-        if (GetConsoleOutputCP() == CP_UTF8) {
+        UINT cp = GetConsoleOutputCP();
+        if (cp == CP_UTF8 || cp == 0) {
           printf("%*.*s\n", cmtsize, cmtsize, comment);
         } else {
           char *oemname = (char*) malloc(cmtsize+1);
