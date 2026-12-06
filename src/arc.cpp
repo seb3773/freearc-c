@@ -32,17 +32,58 @@ static ArcIni g_ini;
 #include <pthread.h>
 #endif
 #ifdef _WIN32
-#include <process.h>
+static inline void append_quoted_win_arg(std::wstring &out, const std::wstring &arg) {
+  if (!arg.empty() && arg.find_first_of(L" \t\n\v\"") == std::wstring::npos) {
+    out += arg;
+    return;
+  }
+  out.push_back(L'"');
+  for (size_t i = 0; i < arg.size(); i++) {
+    size_t backslashes = 0;
+    while (i < arg.size() && arg[i] == L'\\') {
+      backslashes++;
+      i++;
+    }
+    if (i == arg.size()) {
+      out.append(backslashes * 2, L'\\');
+      break;
+    } else if (arg[i] == L'"') {
+      out.append(backslashes * 2 + 1, L'\\');
+      out.push_back(L'"');
+    } else {
+      out.append(backslashes, L'\\');
+      out.push_back(arg[i]);
+    }
+  }
+  out.push_back(L'"');
+}
+
 static inline int run_win_utf8_spawn(const char *bin, int argc, char **argv) {
   std::wstring wbin = win_utf8_to_wide(bin);
-  std::vector<std::wstring> wargs((size_t)argc);
-  std::vector<const wchar_t *> wargv((size_t)argc + 1);
-  for (int i = 0; i < argc; i++) {
-    wargs[(size_t)i] = win_utf8_to_wide(argv[i]);
-    wargv[(size_t)i] = wargs[(size_t)i].c_str();
+  std::wstring cmdline;
+  append_quoted_win_arg(cmdline, wbin);
+  for (int i = 1; i < argc; i++) {
+    cmdline.push_back(L' ');
+    append_quoted_win_arg(cmdline, win_utf8_to_wide(argv[i]));
   }
-  wargv[(size_t)argc] = NULL;
-  return (int)_wspawnvp(_P_WAIT, wbin.c_str(), &wargv[0]);
+  std::vector<wchar_t> mutable_cmd(cmdline.begin(), cmdline.end());
+  mutable_cmd.push_back(L'\0');
+
+  STARTUPINFOW si;
+  PROCESS_INFORMATION pi;
+  ZeroMemory(&si, sizeof(si));
+  si.cb = sizeof(si);
+  ZeroMemory(&pi, sizeof(pi));
+  if (!CreateProcessW(NULL, &mutable_cmd[0], NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+    errno = ENOENT;
+    return -1;
+  }
+  WaitForSingleObject(pi.hProcess, INFINITE);
+  DWORD code = 1;
+  GetExitCodeProcess(pi.hProcess, &code);
+  CloseHandle(pi.hProcess);
+  CloseHandle(pi.hThread);
+  return (int)code;
 }
 #endif
 static inline int arc_rename(const char *oldp, const char *newp) {
