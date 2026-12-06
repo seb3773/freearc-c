@@ -631,14 +631,18 @@ static std::string apply_mem_limits(const std::string &method_str,
     strncopy(buf, (char *)part.c_str(), sizeof(buf));
     if (limit_decomp > 0) {
       char limited[MAX_METHOD_STRLEN];
-      int rc = LimitDecompressionMem(buf, (MemSize)limit_decomp, limited);
+      MemSize ld = (limit_decomp > (uint64)(MemSize)-1) ? (MemSize)-1
+                                                         : (MemSize)limit_decomp;
+      int rc = LimitDecompressionMem(buf, ld, limited);
       if (rc == FREEARC_OK) {
         strncopy(buf, limited, sizeof(buf));
       }
     }
     if (limit_comp > 0) {
       char limited[MAX_METHOD_STRLEN];
-      int rc = LimitCompressionMem(buf, (MemSize)limit_comp, limited);
+      MemSize lc = (limit_comp > (uint64)(MemSize)-1) ? (MemSize)-1
+                                                       : (MemSize)limit_comp;
+      int rc = LimitCompressionMem(buf, lc, limited);
       if (rc == FREEARC_OK) {
         strncopy(buf, limited, sizeof(buf));
       }
@@ -1826,6 +1830,32 @@ nbx_fit_4x4_workers(const std::string &prefix_stages, const std::string &inner,
   return nbx_format_4x4_stage(w, use_i0 ? 0 : -1, block_sz, extra_opts, inner);
 }
 
+static std::string nbx_scaled_rep_window(int lvl, uint64 eff_budget) {
+  static const char *const kDefaultRep[4] = {"384m", "512m", "1024m", "2040m"};
+  if (lvl < 6 || lvl > 9)
+    return arc067_rep(lvl);
+  if (eff_budget == 0)
+    return kDefaultRep[lvl - 6];
+  if (lvl == 6)
+    return (eff_budget < 5ull * gb) ? "256m" : "384m";
+  if (lvl == 7)
+    return (eff_budget < 5ull * gb) ? "384m" : "512m";
+  if (lvl == 8) {
+    if (eff_budget >= 13ull * gb)
+      return "1024m";
+    if (eff_budget >= 7ull * gb)
+      return "640m";
+    return (eff_budget >= 5ull * gb) ? "576m" : "448m";
+  }
+  if (eff_budget >= 20ull * gb)
+    return "2040m";
+  if (eff_budget >= 11ull * gb)
+    return "1280m";
+  if (eff_budget >= 7ull * gb)
+    return "768m";
+  return (eff_budget >= 5ull * gb) ? "640m" : "512m";
+}
+
 static std::string nbx_build_4x4_lzma(const std::string &prefix_stages,
                                       const char *const *dicts, int n_dicts,
                                       const char *alg_opts, int fb, int mc,
@@ -1837,6 +1867,9 @@ static std::string nbx_build_4x4_lzma(const std::string &prefix_stages,
   int min_acceptable =
       (target_w <= 8) ? target_w
                       : std::min(target_w, (target_w * 7 + 7) / 8);
+  bool can_2t_lzma =
+      (alg_opts && strncmp(alg_opts, "fast", 4) != 0 && target_w >= 4);
+  int half_w = can_2t_lzma ? std::max(2, target_w / 2) : target_w;
   uint64 avail_4x4 = nbx_4x4_avail_budget(prefix_stages, comp_budget);
   for (int i = 0; i < n_dicts; i++) {
     char inner[160];
@@ -1844,10 +1877,31 @@ static std::string nbx_build_4x4_lzma(const std::string &prefix_stages,
              fb, mc, extra_inner ? extra_inner : "");
     uint64 per_slot = nbx_probe_4x4_slot_mem(0, "", inner);
     int max_w = (per_slot > 0) ? (int)(avail_4x4 / per_slot) : target_w;
-    if (max_w >= min_acceptable || i == n_dicts - 1) {
+    if (max_w >= min_acceptable) {
       int w = std::max(1, std::min(target_w, max_w));
-      bool use_extra = (per_slot > 0 && (uint64)(w + 2) * per_slot <= avail_4x4);
-      return nbx_format_4x4_stage(w, use_extra ? -1 : 0, 0, "", inner);
+      int extra_bufs = 0;
+      if (per_slot > 0) {
+        if (per_slot < 512ull * mb && (uint64)(w + 2) * per_slot <= avail_4x4)
+          extra_bufs = -1;
+        else if ((uint64)(w + 1) * per_slot <= avail_4x4)
+          extra_bufs = 1;
+      }
+      return nbx_format_4x4_stage(w, extra_bufs, 0, "", inner);
+    }
+    // When full 1T workers don't fit the RAM budget for a large dictionary,
+    // use half workers * 2-thread LZMA (nbx_lzma_num_threads == 2) so all
+    // hardware threads stay saturated at half the memory footprint.
+    if (can_2t_lzma && max_w >= half_w) {
+      int w = half_w;
+      int extra_bufs =
+          (per_slot > 0 && (uint64)(w + 1) * per_slot <= avail_4x4) ? 1 : 0;
+      return nbx_format_4x4_stage(w, extra_bufs, 0, "", inner);
+    }
+    if (i == n_dicts - 1) {
+      int w = std::max(1, std::min(target_w, max_w));
+      int extra_bufs =
+          (per_slot > 0 && (uint64)(w + 1) * per_slot <= avail_4x4) ? 1 : 0;
+      return nbx_format_4x4_stage(w, extra_bufs, 0, "", inner);
     }
   }
   return "4x4:lzma:64m:normal:bt4:32:mc32";
@@ -1890,7 +1944,12 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
                                       : std::string("storing")));
       return out;
     }
-    std::string rw = arc067_rep(lvl);
+    std::string rw =
+        g_opt_nobitexact && lvl >= 6
+            ? std::string("rep:") + nbx_scaled_rep_window(
+                  lvl, comp_budget ? comp_budget
+                                   : default_parallel_mem_budget(0))
+            : std::string(arc067_rep(lvl));
     std::string exb = arc067_ex_b(lvl);
     if (g_opt_nobitexact && mt && !g_opt_solid_continuous) {
       if (lvl == 2) {
@@ -2014,7 +2073,12 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
   }
 
   if (var == AUTO_D) {
-    std::string rw = arc067_rep(lvl);
+    std::string rw =
+        g_opt_nobitexact && lvl >= 6
+            ? std::string("rep:") + nbx_scaled_rep_window(
+                  lvl, comp_budget ? comp_budget
+                                   : default_parallel_mem_budget(0))
+            : std::string(arc067_rep(lvl));
     std::string bind = arc067_binary(lvl, cpus);
     std::string xbd = arc067_xb(lvl, cpus);
     if (g_opt_nobitexact && mt && !g_opt_solid_continuous && lvl >= 3) {
@@ -2198,7 +2262,10 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
         // 9 / 9x / x
     };
     const int idx = lvl - 6;
-    const char *rep_w = kNbx69[idx].rep_w;
+    uint64 eff_budget =
+        comp_budget ? comp_budget : default_parallel_mem_budget(0);
+    std::string rep_w_str = nbx_scaled_rep_window(lvl, eff_budget);
+    const char *rep_w = rep_w_str.c_str();
     const char *lzma_d =
         huge_ram_nbx ? kNbx69[idx].lz_cont_huge : kNbx69[idx].lz_cont_std;
     int fb_use = (g_opt_fb > 0) ? g_opt_fb : kNbx69[idx].fb_def;
@@ -2217,10 +2284,10 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
       static const char *const kDicts69Std[3] = {"64m", "48m", "32m"};
       const char *const *d_list = kDicts69Std;
       int d_cnt = 3;
-      if (lvl == 6 || !big_ram_nbx) {
+      if (lvl == 6) {
         d_list = kDicts69Std;
         d_cnt = 3;
-      } else if (lvl == 7 || !huge_ram_nbx) {
+      } else if (lvl == 7 || !big_ram_nbx) {
         d_list = kDicts69Med;
         d_cnt = 4;
       } else if (lvl == 8 || is_x_variant) {
@@ -2238,7 +2305,7 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
       lz_code_buf = lz_buf + ":lc4:lp0:pb0";
 
       const char *dna_rep_opts =
-          (lvl == 9 && !is_x_variant && huge_ram_nbx) ? ":l64:s16" : ":l128:s64";
+          (lvl == 9 && !is_x_variant && big_ram_nbx) ? ":l64:s16" : ":l128:s64";
       std::string dna_prefix = std::string("rep:") + rep_w + dna_rep_opts;
       if (lvl == 6 && !is_x_variant) {
         lz_dna_buf = nbx_fit_4x4_workers(dna_prefix, "ppmd:7:64m", 64 * mb, "",
@@ -2251,10 +2318,10 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
         const char *const *dna_list =
             (lvl == 9 && !is_x_variant && huge_ram_nbx)
                 ? kDicts69Max
-                : ((lvl >= 8 && huge_ram_nbx) ? kDicts69Big : d_list);
+                : ((lvl >= 8 && big_ram_nbx) ? kDicts69Big : d_list);
         int dna_cnt = (lvl == 9 && !is_x_variant && huge_ram_nbx)
                           ? 6
-                          : ((lvl >= 8 && huge_ram_nbx) ? 5 : d_cnt);
+                          : ((lvl >= 8 && big_ram_nbx) ? 5 : d_cnt);
         lz_dna_buf = nbx_build_4x4_lzma(
             dna_prefix, dna_list, dna_cnt, "normal:bt4",
             (lvl == 9 && is_x_variant) ? 128 : 64, kNbx69[idx].dna_mc,
@@ -2298,8 +2365,7 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
     snprintf(ppmd_inner, sizeof(ppmd_inner), "ppmd:%d:%s%s",
              kNbx69[idx].ppmd_order, ppmd_mem, ppmd_mr);
     std::string dict_nbx = big_ram_nbx ? "dict:p:128m:80%+" : "dict:p:64m:80%+";
-    uint64 ppmd_b =
-        (lvl == 9 && !is_x_variant && huge_ram_nbx) ? (64 * mb) : (32 * mb);
+    uint64 ppmd_b = 32 * mb;
     std::string text_nbx =
         rep_pfx + dict_nbx +
         (parallel_4x4
@@ -2327,7 +2393,7 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
             : std::string("grzip:m1:l2048:a"));
     std::string dna_nbx =
         std::string("rep:") + rep_w +
-        ((lvl == 9 && !is_x_variant && huge_ram_nbx) ? ":l64:s16+" : ":l128:s64+") +
+        ((lvl == 9 && !is_x_variant && big_ram_nbx) ? ":l64:s16+" : ":l128:s64+") +
         lz_dna_buf;
 
     out.push_back(std::make_pair(std::string(""), rep_pfx + "delta+" + lz_buf));
@@ -2355,10 +2421,7 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
                                     : std::string("storing")));
     if (cpus >= 4) {
       out.push_back(std::make_pair(std::string("$wav"), "tta:m1"));
-      out.push_back(std::make_pair(std::string("$bmp"),
-                                   g_opt_nobitexact
-                                       ? std::string("mm:d1+tor:3:t0")
-                                       : bmpfastest));
+      out.push_back(std::make_pair(std::string("$bmp"), bmpfastest));
     }
     if (g_opt_nobitexact) {
       out.push_back(std::make_pair(
@@ -6445,9 +6508,10 @@ static std::string nbx_balance_4x4_lzma(const std::string &chain, uint64 insize,
           uint64 n0 = (est_in + dict - 1) / dict;
           uint64 slots =
               (uint64)(parsed_t > 0 ? parsed_t : std::max(1, threads));
+          uint64 min_dict = std::max<uint64>(32 * mb, (dict * 3 + 4) / 5);
           uint64 chunk = 0;
-          if (est_in <= dict && est_in < slots * 12 * mb) {
-            // Very small block (< 12 MiB/thread): drop 4x4 worker cap to :t1
+          if (est_in <= dict && est_in < 24 * mb) {
+            // Truly tiny block (< 24 MiB): drop 4x4 worker cap to :t1
             // so C_LZMA uses its 2-thread match finder + parser instead.
             if (parsed_t > 1) {
               char old_t[32];
@@ -6457,13 +6521,30 @@ static std::string nbx_balance_4x4_lzma(const std::string &chain, uint64 insize,
                 stage.replace(tpos, strlen(old_t), ":t1");
             }
           } else if (n0 < slots) {
-            // Only split blocks that produce fewer than `slots` chunks at
-            // full dictionary so all worker threads run concurrently without
-            // sacrificing dictionary size on larger multi-wave blocks.
+            // Only split blocks that produce fewer than `slots` chunks while
+            // preserving at least 3/5 of the dictionary (>= 32 MiB). If that
+            // still produces fewer than `slots` chunks, reduce :tN to the exact
+            // active chunk count so concurrent_block_threads schedules sibling
+            // blocks on the remaining cores.
             uint64 cand = (est_in + slots - 1) / slots;
             cand = ((cand + mb - 1) / mb) * mb;
-            if (cand >= 16 * mb && cand < dict)
+            if (cand < min_dict)
+              cand = min_dict;
+            if (cand < dict)
               chunk = cand;
+            uint64 eff_sz = (chunk > 0) ? chunk : dict;
+            int active_w = (int)std::max<uint64>(
+                1, std::min<uint64>(slots, (est_in + eff_sz - 1) / eff_sz));
+            if (parsed_t > active_w) {
+              char old_t[32], new_t[32];
+              snprintf(old_t, sizeof(old_t), ":t%d", parsed_t);
+              snprintf(new_t, sizeof(new_t), ":t%d", active_w);
+              size_t tpos = stage.find(old_t);
+              if (tpos != std::string::npos) {
+                stage.replace(tpos, strlen(old_t), new_t);
+                q += strlen(new_t) - strlen(old_t);
+              }
+            }
           }
           if (chunk > 0 && chunk < dict) {
             char lim_inner[MAX_METHOD_STRLEN];
@@ -6511,19 +6592,18 @@ static std::string nbx_balance_4x4_lzma(const std::string &chain, uint64 insize,
  *    char_counts accumulation) never run in two blocks at once.
  */
 enum {
-  CB_TAG_MM = 1,  // MM / TTA keep per-stream state in globals
   CB_TAG_DICT = 2 // Bit-exact DICT accumulates char_counts across chunks/blocks
 };
 
 static unsigned concurrent_block_tags(const std::string &chain) {
+  if (g_opt_nobitexact)
+    return 0; // MM, TTA, and -nobitexact DICT are all reentrant/stateless
   unsigned tags = 0;
   std::string tok;
   for (size_t i = 0; i <= chain.size(); i++) {
     char c = i < chain.size() ? chain[i] : '+';
     if (c == '+' || c == ':') {
-      if (tok == "mm" || tok == "tta")
-        tags |= CB_TAG_MM;
-      else if (!g_opt_nobitexact && tok == "dict")
+      if (tok == "dict")
         tags |= CB_TAG_DICT;
       tok.clear();
     } else {
@@ -6559,14 +6639,12 @@ static uint64 concurrent_block_mem(const std::string &chain) {
       char buf[MAX_METHOD_STRLEN];
       strncopy(buf, (char *)part.c_str(), MAX_METHOD_STRLEN);
       uint64 stage_mem = GetCompressionMem64(buf);
-      // In -nobitexact, 4-way tagged REP hashing doubles the hash table up to
-      // +512 MiB on huge windows
+      // In -nobitexact, 4-way tagged REP hashing doubles the hash table (+1x
+      // hash memory over GetCompressionMem64, capped at +512 MiB).
       if (g_opt_nobitexact && part.compare(0, 4, "rep:") == 0) {
         MemSize dict = GetDictionary(buf);
-        if (dict >= 512u * mb)
-          stage_mem += 512ull * mb;
-        else if (dict >= 256u * mb)
-          stage_mem += 128ull * mb;
+        if (dict >= 256u * mb && stage_mem > dict)
+          stage_mem += std::min<uint64>(stage_mem - dict, 512ull * mb);
       }
       total += stage_mem;
     }
@@ -6578,15 +6656,24 @@ static uint64 concurrent_block_mem(const std::string &chain) {
 }
 
 static int concurrent_block_threads(const std::string &chain,
-                                    int total_threads) {
+                                    int total_threads, uint64 weight = 0) {
   int max_t = 1;
+  bool has_serial_feeder = false;
+  bool is_light_inner = false;
+  bool has_slow_lzma = false;
   size_t p = 0;
   while (p <= chain.size()) {
     size_t plus = chain.find('+', p);
     std::string part = chain.substr(
         p, plus == std::string::npos ? std::string::npos : plus - p);
-    if (part.compare(0, 4, "4x4:") == 0) {
+    if (part.compare(0, 4, "rep:") == 0 || part == "rep" ||
+        part.compare(0, 5, "dict:") == 0 || part == "dict" ||
+        part.compare(0, 4, "lzp:") == 0 || part == "lzp") {
+      has_serial_feeder = true;
+    } else if (part.compare(0, 4, "4x4:") == 0) {
       int t = total_threads;
+      int parsed_t = 0;
+      uint64 block_sz = 0;
       size_t q = 4;
       while (q < part.size()) {
         size_t colon = part.find(':', q);
@@ -6600,17 +6687,59 @@ static int concurrent_block_threads(const std::string &chain,
           break;
         if (tok[0] == 't' && tok.size() > 1 && isdigit((unsigned char)tok[1])) {
           int v = atoi(tok.c_str() + 1);
-          if (v > 0)
-            t = std::min(total_threads, v);
+          if (v > 0) {
+            parsed_t = std::min(total_threads, v);
+            t = parsed_t;
+          }
+        } else if (tok[0] == 'b' && tok.size() > 1 &&
+                   isdigit((unsigned char)tok[1])) {
+          char bbuf[64];
+          snprintf(bbuf, sizeof(bbuf), "%s", tok.c_str() + 1);
+          int err = 0;
+          MemSize bs = parseMem(bbuf, &err);
+          if (!err && bs > 0)
+            block_sz = bs;
         } else if (isdigit((unsigned char)tok[0])) {
           char *end = NULL;
           long v = strtol(tok.c_str(), &end, 10);
-          if (end && *end == '\0' && v > 0)
-            t = std::min(total_threads, (int)v);
+          if (end && *end == '\0' && v > 0) {
+            parsed_t = std::min(total_threads, (int)v);
+            t = parsed_t;
+          } else {
+            char bbuf[64];
+            snprintf(bbuf, sizeof(bbuf), "%s", tok.c_str());
+            int err = 0;
+            MemSize bs = parseMem(bbuf, &err);
+            if (!err && bs > 0)
+              block_sz = bs;
+          }
         }
         if (colon == std::string::npos)
           break;
         q = colon + 1;
+      }
+      std::string inner = (q < part.size()) ? part.substr(q) : std::string();
+      if (block_sz == 0 && !inner.empty()) {
+        char ibuf[MAX_METHOD_STRLEN];
+        strncopy(ibuf, (char *)inner.c_str(), MAX_METHOD_STRLEN);
+        block_sz = (uint64)GetDictionary(ibuf);
+      }
+      if (weight > 0 && block_sz > 0) {
+        uint64 chunks = (weight + block_sz - 1) / block_sz;
+        if (chunks < (uint64)t)
+          t = std::max(1, (int)chunks);
+      }
+      if (inner.compare(0, 4, "tor:") == 0 || inner == "tor") {
+        is_light_inner = true;
+      } else if (inner.compare(0, 4, "lzma") == 0) {
+        bool fast_lzma = (inner.find(":fast") != std::string::npos);
+        if (!fast_lzma) {
+          has_slow_lzma = true;
+          if (total_threads > 1 &&
+              (parsed_t > 0 ? parsed_t : total_threads) * 2 <= total_threads) {
+            t = std::min(total_threads, t * 2);
+          }
+        }
       }
       max_t = std::max(max_t, t);
     } else if (part.compare(0, 4, "lzma") == 0 && total_threads > 1) {
@@ -6621,6 +6750,15 @@ static int concurrent_block_threads(const std::string &chain,
     if (plus == std::string::npos)
       break;
     p = plus + 1;
+  }
+  if (has_serial_feeder && is_light_inner) {
+    // e.g. rep:256m:l24:s12+4x4:tor:8m:c3 or rep+4x4:tor:3:8mb:
+    // throughput is feeder-bound (~1-2 cores), so allow concurrent heavy blocks.
+    max_t = std::min(max_t, std::max(2, total_threads / 3));
+  } else if (has_serial_feeder && !has_slow_lzma && max_t >= total_threads) {
+    // e.g. rep+grzip, rep+dict+lzp+4x4:ppmd, or rep+4x4:lzma:fast:
+    // overlap up to two streams while staying CPU-saturated.
+    max_t = std::max(2, (total_threads * 2) / 3);
   }
   return std::max(1, max_t);
 }
@@ -6729,7 +6867,8 @@ static void compress_blocks_concurrently(
                                     haskell_dict_limit((FILESIZE)job->weight))
             : job->method;
     job->mem = concurrent_block_mem(est_method);
-    job->cpu_threads = concurrent_block_threads(job->method, threads);
+    job->cpu_threads =
+        concurrent_block_threads(job->method, threads, job->weight);
     job->tags = concurrent_block_tags(job->method);
     job->writer =
         (i == 0) ? (IArchiveWriter *)out : (IArchiveWriter *)&job->temp;
@@ -6744,7 +6883,7 @@ static void compress_blocks_concurrently(
   std::stable_sort(ctx.order.begin(), ctx.order.end(), concurrent_job_heavier);
   ctx.mem_budget = default_parallel_mem_budget(limit_comp_mem);
   ctx.mem_in_use = 0;
-  ctx.thread_budget = std::max(threads + std::max(2, threads / 2), 4);
+  ctx.thread_budget = std::max(threads + std::max(4, threads / 2), 4);
   ctx.threads_in_use = 0;
   ctx.tags_in_use = 0;
   ctx.running = 0;
@@ -7355,215 +7494,259 @@ static bool write_archive(
       is_standard_or_x_auto(method) && auto_method_level(method) >= 5;
   if (mdl_eligible && files_ptr) {
     uint64 nbx_budget = default_parallel_mem_budget(limit_comp_mem);
-    std::vector<BYTE> sample, sample2m;
     int cur_lvl = auto_method_level(method);
-    for (size_t i = 0; i < tasks.size(); i++) {
-      uint64 insize = 0;
-      for (int k = 0; k < tasks[i].count; k++)
-        insize += files[tasks[i].start + k].size;
-      bool is_bmp_cfg = (tasks[i].method.compare(0, 3, "mm+") == 0 ||
-                         tasks[i].method.find("+mm+") != std::string::npos);
-      if (insize < (is_bmp_cfg ? 2ull * mb : 12ull * mb))
-        continue;
-      std::string &mth = tasks[i].method;
-      if (mth.find(":l128:s64+") != std::string::npos ||
-          mth.find(":l64:s16+") != std::string::npos)
-        continue; // Keep calibrated $dna chain intact
-      std::string rep_pfx = "rep:256m";
-      size_t rpos = (mth.compare(0, 4, "rep:") == 0) ? 0 : mth.find("+rep:");
-      if (rpos != std::string::npos) {
-        size_t start_r = (mth[rpos] == '+') ? rpos + 1 : rpos;
-        size_t plus = mth.find('+', start_r);
-        std::string head = (plus == std::string::npos)
-                               ? mth.substr(start_r)
-                               : mth.substr(start_r, plus - start_r);
-        size_t colon = head.find(':', 4);
-        rep_pfx = (colon == std::string::npos) ? head : head.substr(0, colon);
-      }
-      std::string comp_fallback =
-          rep_pfx + ":l24:s12+" +
-          (threads >= 2 ? "4x4:tor:8m:c3" : "tor:8m:c3");
-      std::string ppmd_dict_pfx =
-          (cur_lvl >= 6) ? "dict:p:128m:80%+" : std::string();
-      const char *ppmd_inner =
-          (cur_lvl >= 6)
-              ? ((cur_lvl >= 8) ? "ppmd:12:384m:r" : "ppmd:10:384m:r")
-              : "ppmd:16:256m";
-      std::string ppmd_fallback =
-          rep_pfx + "+" + ppmd_dict_pfx +
-          ((threads >= 2 && !g_opt_solid_continuous)
-               ? nbx_fit_4x4_workers(rep_pfx + "+" + ppmd_dict_pfx, ppmd_inner,
-                                     32 * mb, "", threads, true, nbx_budget)
-               : std::string(ppmd_inner));
-      size_t dpos = mth.find("+delta+");
-      bool is_def_delta =
-          (mth.compare(0, 4, "rep:") == 0 && dpos != std::string::npos &&
-           mth.find("+exe") == std::string::npos);
-      bool is_bmp_mm = (mth.compare(0, 3, "mm+") == 0 ||
-                        mth.find("+mm+") != std::string::npos);
-      bool probe_lclppb = (mth.find("lzma:") != std::string::npos &&
-                           mth.find("+exe") == std::string::npos);
-      if (!is_def_delta && !is_bmp_mm && !probe_lclppb)
-        continue;
-
-      MdlHelper::sample_block(files_ptr, tasks[i].start, tasks[i].count, insize,
-                              sample);
-      if (sample.size() < 512u * 1024u)
-        continue;
-
-      if (is_bmp_mm) {
-        uint64 s_tor = MdlHelper::probe(sample, "tor:8m:c3");
-        if (mth.compare(0, 3, "mm+") == 0) {
-          static const struct {
-            const char *mm_hdr;
-            const char *probe_spec;
-            bool m2;
-          } kMmCands[] = {
-              {"mm:3*8+", "mm:3*8+grzip:m1:l2048:a", false},
-              {"mm:1*8+", "mm:1*8+grzip:m1:l2048:a", false},
-              {"mm:4*8+", "mm:4*8+grzip:m1:l2048:a", false},
-              {"mm+", "mm+grzip:m1:l2048:a", false},
-              {"mm:3*8+", "mm:3*8+grzip:m2:l2048:a", true},
-          };
-          uint64 base_sz = MdlHelper::probe(sample, kMmCands[0].probe_spec);
-          uint64 best_sz = base_sz;
-          int best_idx = 0;
-          for (int c = 1; c < 5; c++) {
-            uint64 sz = MdlHelper::probe(sample, kMmCands[c].probe_spec);
-            if (sz != (uint64)-1 &&
-                (best_sz == (uint64)-1 || sz * 1000ull < best_sz * 997ull)) {
-              best_sz = sz;
-              best_idx = c;
-            }
-          }
-          if (s_tor != (uint64)-1 && best_sz != (uint64)-1 &&
-              s_tor * 1000ull < best_sz * 995ull) {
-            mth = comp_fallback;
-          } else {
-            if (strcmp(kMmCands[best_idx].mm_hdr, "mm+") != 0)
-              mth.replace(0, 3, kMmCands[best_idx].mm_hdr);
-            if (kMmCands[best_idx].m2) {
-              size_t gpos = mth.find(":grzip:m1:");
-              if (gpos != std::string::npos)
-                mth.replace(gpos, 10, ":grzip:m2:");
-            }
-          }
-          continue;
+    struct MdlRunCtx {
+      std::vector<BlockTask> *tasks;
+      const FileRec *files_ptr;
+      int threads;
+      int cur_lvl;
+      uint64 nbx_budget;
+      volatile long next_idx;
+    };
+    struct MdlRunner {
+      static void process_one(MdlRunCtx *rc, size_t i,
+                              std::vector<BYTE> &sample,
+                              std::vector<BYTE> &sample2m) {
+        std::vector<BlockTask> &tasks = *rc->tasks;
+        const FileRec *files = rc->files_ptr;
+        int threads = rc->threads;
+        int cur_lvl = rc->cur_lvl;
+        uint64 nbx_budget = rc->nbx_budget;
+        uint64 insize = 0;
+        for (int k = 0; k < tasks[i].count; k++)
+          insize += files[tasks[i].start + k].size;
+        bool is_bmp_cfg = (tasks[i].method.compare(0, 3, "mm+") == 0 ||
+                           tasks[i].method.find("+mm+") != std::string::npos);
+        if (insize < (is_bmp_cfg ? 2ull * mb : 12ull * mb))
+          return;
+        std::string &mth = tasks[i].method;
+        if (mth.find(":l128:s64+") != std::string::npos ||
+            mth.find(":l64:s16+") != std::string::npos)
+          return; // Keep calibrated $dna chain intact
+        std::string rep_pfx = "rep:256m";
+        size_t rpos = (mth.compare(0, 4, "rep:") == 0) ? 0 : mth.find("+rep:");
+        if (rpos != std::string::npos) {
+          size_t start_r = (mth[rpos] == '+') ? rpos + 1 : rpos;
+          size_t plus = mth.find('+', start_r);
+          std::string head = (plus == std::string::npos)
+                                 ? mth.substr(start_r)
+                                 : mth.substr(start_r, plus - start_r);
+          size_t colon = head.find(':', 4);
+          rep_pfx = (colon == std::string::npos) ? head : head.substr(0, colon);
         }
-        uint64 s_gr1 = MdlHelper::probe(sample, "mm+grzip:m1:l2048:a");
-        uint64 s_gr2 = MdlHelper::probe(sample, "mm+grzip:m2:l2048:a");
-        uint64 best_gr = s_gr1;
-        if (s_gr2 != (uint64)-1 &&
-            (best_gr == (uint64)-1 || s_gr2 * 1000ull < best_gr * 997ull)) {
-          best_gr = s_gr2;
-          size_t gpos = mth.find(":grzip:m1:");
-          if (gpos != std::string::npos)
-            mth.replace(gpos, 10, ":grzip:m2:");
-          else {
-            gpos = mth.find("+grzip:m1:");
+        std::string comp_fallback =
+            rep_pfx + ":l24:s12+" +
+            (threads >= 2 ? "4x4:tor:8m:c3" : "tor:8m:c3");
+        std::string ppmd_dict_pfx =
+            (cur_lvl >= 6) ? "dict:p:128m:80%+" : std::string();
+        const char *ppmd_inner =
+            (cur_lvl >= 6)
+                ? ((cur_lvl >= 8) ? "ppmd:12:384m:r" : "ppmd:10:384m:r")
+                : "ppmd:16:256m";
+        std::string ppmd_fallback =
+            rep_pfx + "+" + ppmd_dict_pfx +
+            ((threads >= 2 && !g_opt_solid_continuous)
+                 ? nbx_fit_4x4_workers(rep_pfx + "+" + ppmd_dict_pfx, ppmd_inner,
+                                       32 * mb, "", threads, true, nbx_budget)
+                 : std::string(ppmd_inner));
+        size_t dpos = mth.find("+delta+");
+        bool is_def_delta =
+            (mth.compare(0, 4, "rep:") == 0 && dpos != std::string::npos &&
+             mth.find("+exe") == std::string::npos);
+        bool is_bmp_mm = (mth.compare(0, 3, "mm+") == 0 ||
+                          mth.find("+mm+") != std::string::npos);
+        bool probe_lclppb = (mth.find("lzma:") != std::string::npos &&
+                             mth.find("+exe") == std::string::npos);
+        if (!is_def_delta && !is_bmp_mm && !probe_lclppb)
+          return;
+
+        MdlHelper::sample_block(files, tasks[i].start, tasks[i].count, insize,
+                                sample);
+        if (sample.size() < 512u * 1024u)
+          return;
+
+        if (is_bmp_mm) {
+          uint64 s_tor = MdlHelper::probe(sample, "tor:8m:c3");
+          if (mth.compare(0, 3, "mm+") == 0) {
+            static const struct {
+              const char *mm_hdr;
+              const char *probe_spec;
+              bool m2;
+            } kMmCands[] = {
+                {"mm:3*8+", "mm:3*8+grzip:m1:l2048:a", false},
+                {"mm:1*8+", "mm:1*8+grzip:m1:l2048:a", false},
+                {"mm:4*8+", "mm:4*8+grzip:m1:l2048:a", false},
+                {"mm+", "mm+grzip:m1:l2048:a", false},
+                {"mm:3*8+", "mm:3*8+grzip:m2:l2048:a", true},
+            };
+            uint64 base_sz = MdlHelper::probe(sample, kMmCands[0].probe_spec);
+            uint64 best_sz = base_sz;
+            int best_idx = 0;
+            for (int c = 1; c < 5; c++) {
+              uint64 sz = MdlHelper::probe(sample, kMmCands[c].probe_spec);
+              if (sz != (uint64)-1 &&
+                  (best_sz == (uint64)-1 || sz * 1000ull < best_sz * 997ull)) {
+                best_sz = sz;
+                best_idx = c;
+              }
+            }
+            if (s_tor != (uint64)-1 && best_sz != (uint64)-1 &&
+                s_tor * 1000ull < best_sz * 995ull) {
+              mth = comp_fallback;
+            } else {
+              if (strcmp(kMmCands[best_idx].mm_hdr, "mm+") != 0)
+                mth.replace(0, 3, kMmCands[best_idx].mm_hdr);
+              if (kMmCands[best_idx].m2) {
+                size_t gpos = mth.find(":grzip:m1:");
+                if (gpos != std::string::npos)
+                  mth.replace(gpos, 10, ":grzip:m2:");
+              }
+            }
+            return;
+          }
+          uint64 s_gr1 = MdlHelper::probe(sample, "mm+grzip:m1:l2048:a");
+          uint64 s_gr2 = MdlHelper::probe(sample, "mm+grzip:m2:l2048:a");
+          uint64 best_gr = s_gr1;
+          if (s_gr2 != (uint64)-1 &&
+              (best_gr == (uint64)-1 || s_gr2 * 1000ull < best_gr * 997ull)) {
+            best_gr = s_gr2;
+            size_t gpos = mth.find(":grzip:m1:");
             if (gpos != std::string::npos)
-              mth.replace(gpos, 10, "+grzip:m2:");
-          }
-        }
-        if (s_tor != (uint64)-1 && best_gr != (uint64)-1 &&
-            s_tor * 1000ull < best_gr * 995ull)
-          mth = comp_fallback;
-        continue;
-      }
-
-      MdlHelper::make_sub2m(sample, sample2m);
-      std::string lzma_probe_prefix;
-      uint64 def_base_sz = (uint64)-1;
-      if (is_def_delta) {
-        uint64 s_tor = MdlHelper::probe(sample, "tor:8m:c3");
-        if (s_tor == (uint64)-1)
-          continue;
-        double r_tor = (double)s_tor / (double)sample.size();
-        if (r_tor >= 0.98) {
-          mth = comp_fallback;
-          continue;
-        }
-        uint64 s_del = MdlHelper::probe(
-            sample2m, "delta+lzma:4m:fast:32:mc16:lc3:lp0:pb2");
-        uint64 s_nod =
-            MdlHelper::probe(sample2m, "lzma:4m:fast:32:mc16:lc3:lp0:pb2");
-        if (s_del == (uint64)-1 && s_nod == (uint64)-1)
-          continue;
-        uint64 s_lz_best = s_del;
-        bool use_delta = true;
-        if (s_nod != (uint64)-1 &&
-            (s_del == (uint64)-1 || s_nod * 1000ull < s_del * 997ull)) {
-          s_lz_best = s_nod;
-          use_delta = false;
-        }
-        double r_lz = (double)s_lz_best / (double)sample2m.size();
-        if (r_tor >= 0.85 && r_tor * 0.985 < r_lz) {
-          mth = comp_fallback;
-          continue;
-        }
-        if (!use_delta)
-          mth.replace(dpos, 7, "+");
-        else
-          lzma_probe_prefix = "delta+";
-        def_base_sz = s_lz_best;
-
-        bool allow_ppmd_fb =
-            (tasks[i].dtype != "$obj" && tasks[i].dtype != "$tar");
-        if (r_tor < 0.85 && allow_ppmd_fb) {
-          if (cur_lvl >= 6) {
-            uint64 s_lz_strong = MdlHelper::probe(
-                sample2m,
-                (lzma_probe_prefix + "lzma:4m:normal:bt4:32:mc32").c_str());
-            uint64 s_ppmd = MdlHelper::probe(sample2m, "ppmd:10:64m");
-            if (s_ppmd != (uint64)-1 && s_lz_strong != (uint64)-1 &&
-                s_ppmd * 1000ull < s_lz_strong * 900ull) {
-              mth = ppmd_fallback;
-              continue;
-            }
-          } else {
-            uint64 s_ppmd = MdlHelper::probe(sample2m, "ppmd:12:64m");
-            if (s_ppmd != (uint64)-1 && s_ppmd * 1000ull < s_lz_best * 980ull) {
-              mth = ppmd_fallback;
-              continue;
+              mth.replace(gpos, 10, ":grzip:m2:");
+            else {
+              gpos = mth.find("+grzip:m1:");
+              if (gpos != std::string::npos)
+                mth.replace(gpos, 10, "+grzip:m2:");
             }
           }
+          if (s_tor != (uint64)-1 && best_gr != (uint64)-1 &&
+              s_tor * 1000ull < best_gr * 995ull)
+            mth = comp_fallback;
+          return;
         }
-      }
 
-      // Arbitrate LZMA (lc, lp, pb) on non-exe blocks using distributed 2 MiB
-      // slice (>= 1.0% win)
-      if (probe_lclppb && mth.find("lzma:") != std::string::npos) {
-        bool is_code = (mth.find(":lc4:lp0:pb0") != std::string::npos);
-        const int cands[4][3] = {{is_code ? 4 : 3, 0, is_code ? 0 : 2},
-                                 {is_code ? 3 : 4, 0, is_code ? 2 : 0},
-                                 {2, 1, 1},
-                                 {2, 2, 2}};
-        const uint64 thresh = 990ull;
-        uint64 best_sz = (!is_code && is_def_delta) ? def_base_sz : (uint64)-1;
-        int start_c = (best_sz != (uint64)-1) ? 1 : 0;
-        int best_idx = 0;
-        for (int c = start_c; c < 4; c++) {
-          char pbuf[128];
-          snprintf(pbuf, sizeof(pbuf), "%slzma:4m:fast:32:mc16:lc%d:lp%d:pb%d",
-                   lzma_probe_prefix.c_str(), cands[c][0], cands[c][1],
-                   cands[c][2]);
-          uint64 sz = MdlHelper::probe(sample2m, pbuf);
-          if (sz != (uint64)-1) {
-            if (c == 0) {
-              best_sz = sz;
-              best_idx = 0;
-            } else if (best_sz == (uint64)-1 ||
-                       sz * 1000ull < best_sz * thresh) {
-              best_sz = sz;
-              best_idx = c;
+        MdlHelper::make_sub2m(sample, sample2m);
+        std::string lzma_probe_prefix;
+        uint64 def_base_sz = (uint64)-1;
+        if (is_def_delta) {
+          uint64 s_tor = MdlHelper::probe(sample, "tor:8m:c3");
+          if (s_tor == (uint64)-1)
+            return;
+          double r_tor = (double)s_tor / (double)sample.size();
+          if (r_tor >= 0.98) {
+            mth = comp_fallback;
+            return;
+          }
+          uint64 s_del = MdlHelper::probe(
+              sample2m, "delta+lzma:4m:fast:32:mc16:lc3:lp0:pb2");
+          uint64 s_nod =
+              MdlHelper::probe(sample2m, "lzma:4m:fast:32:mc16:lc3:lp0:pb2");
+          if (s_del == (uint64)-1 && s_nod == (uint64)-1)
+            return;
+          uint64 s_lz_best = s_del;
+          bool use_delta = true;
+          if (s_nod != (uint64)-1 &&
+              (s_del == (uint64)-1 || s_nod * 1000ull < s_del * 997ull)) {
+            s_lz_best = s_nod;
+            use_delta = false;
+          }
+          double r_lz = (double)s_lz_best / (double)sample2m.size();
+          if (r_tor >= 0.85 && r_tor * 0.985 < r_lz) {
+            mth = comp_fallback;
+            return;
+          }
+          if (!use_delta)
+            mth.replace(dpos, 7, "+");
+          else
+            lzma_probe_prefix = "delta+";
+          def_base_sz = s_lz_best;
+
+          bool allow_ppmd_fb =
+              (tasks[i].dtype != "$obj" && tasks[i].dtype != "$tar");
+          if (r_tor < 0.85 && allow_ppmd_fb) {
+            if (cur_lvl >= 6) {
+              uint64 s_lz_strong = MdlHelper::probe(
+                  sample2m,
+                  (lzma_probe_prefix + "lzma:4m:normal:bt4:32:mc32").c_str());
+              uint64 s_ppmd = MdlHelper::probe(sample2m, "ppmd:10:64m");
+              if (s_ppmd != (uint64)-1 && s_lz_strong != (uint64)-1 &&
+                  s_ppmd * 1000ull < s_lz_strong * 900ull) {
+                mth = ppmd_fallback;
+                return;
+              }
+            } else {
+              uint64 s_ppmd = MdlHelper::probe(sample2m, "ppmd:12:64m");
+              if (s_ppmd != (uint64)-1 &&
+                  s_ppmd * 1000ull < s_lz_best * 980ull) {
+                mth = ppmd_fallback;
+                return;
+              }
             }
           }
         }
-        if (best_idx > 0) {
-          MdlHelper::set_lzma_props(mth, cands[best_idx][0], cands[best_idx][1],
-                                    cands[best_idx][2]);
+
+        // Arbitrate LZMA (lc, lp, pb) on non-exe blocks using distributed 2 MiB
+        // slice (>= 1.0% win)
+        if (probe_lclppb && mth.find("lzma:") != std::string::npos) {
+          bool is_code = (mth.find(":lc4:lp0:pb0") != std::string::npos);
+          const int cands[4][3] = {{is_code ? 4 : 3, 0, is_code ? 0 : 2},
+                                   {is_code ? 3 : 4, 0, is_code ? 2 : 0},
+                                   {2, 1, 1},
+                                   {2, 2, 2}};
+          const uint64 thresh = 990ull;
+          uint64 best_sz = (!is_code && is_def_delta) ? def_base_sz : (uint64)-1;
+          int start_c = (best_sz != (uint64)-1) ? 1 : 0;
+          int best_idx = 0;
+          for (int c = start_c; c < 4; c++) {
+            char pbuf[128];
+            snprintf(pbuf, sizeof(pbuf),
+                     "%slzma:4m:fast:32:mc16:lc%d:lp%d:pb%d",
+                     lzma_probe_prefix.c_str(), cands[c][0], cands[c][1],
+                     cands[c][2]);
+            uint64 sz = MdlHelper::probe(sample2m, pbuf);
+            if (sz != (uint64)-1) {
+              if (c == 0) {
+                best_sz = sz;
+                best_idx = 0;
+              } else if (best_sz == (uint64)-1 ||
+                         sz * 1000ull < best_sz * thresh) {
+                best_sz = sz;
+                best_idx = c;
+              }
+            }
+          }
+          if (best_idx > 0) {
+            MdlHelper::set_lzma_props(mth, cands[best_idx][0],
+                                      cands[best_idx][1], cands[best_idx][2]);
+          }
         }
       }
+      static ARC_THREAD_CALL worker(void *arg) {
+        MdlRunCtx *rc = (MdlRunCtx *)arg;
+        std::vector<BYTE> sample, sample2m;
+        for (;;) {
+          long idx = __sync_fetch_and_add(&rc->next_idx, 1);
+          if (idx >= (long)rc->tasks->size())
+            break;
+          process_one(rc, (size_t)idx, sample, sample2m);
+        }
+        return ARC_THREAD_RET_VAL;
+      }
+    };
+    MdlRunCtx mctx = {&tasks, files_ptr, threads, cur_lvl, nbx_budget, 0};
+    int nw = std::min(std::min(threads, 4), (int)tasks.size());
+    if (nw > 1) {
+      std::vector<ArcThread> mthreads;
+      for (int w = 1; w < nw; w++)
+        mthreads.push_back(
+            arc_spawn_thread((ArcThreadFunc)MdlRunner::worker, &mctx));
+      MdlRunner::worker(&mctx);
+      for (size_t w = 0; w < mthreads.size(); w++)
+        arc_wait_thread(mthreads[w]);
+    } else {
+      std::vector<BYTE> sample, sample2m;
+      for (size_t i = 0; i < tasks.size(); i++)
+        MdlRunner::process_one(&mctx, i, sample, sample2m);
     }
   }
 
