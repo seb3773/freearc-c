@@ -232,6 +232,10 @@ extern FA_THREAD_LOCAL int compress_all_at_once;
 // Thread-local (see Common.cpp).
 extern FA_THREAD_LOCAL int compress_4x4_workers;
 
+// Per-block worker thread budget assigned by ExtractDirBlockParallel (0 = default GetCompressionThreads()).
+// Thread-local (see Common.cpp).
+extern FA_THREAD_LOCAL int decompress_block_threads;
+
 // Non-zero in -nobitexact mode: speed-oriented encoder paths are allowed (see Common.cpp)
 extern int nobitexact_speed_mode;
 

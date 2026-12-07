@@ -177,8 +177,20 @@ struct _4x4MTCompressor : MTCompressor<_4x4Job>
     if (out_buf_size < BlockSize + _4x4_HEADER_SIZE)
       out_buf_size = BlockSize + _4x4_HEADER_SIZE;
     MinOrder0Ratio = method->MinOrder0Percents / 100.0;
-    num_workers   = mymax (1, method->GetNumThreads());
-    extra_buffers = mymax (0, method->GetNumExtraBuffers());
+    if (direction == 1) {
+      if (decompress_block_threads > 0) {
+        num_workers   = (method->NumThreads == 1) ? 1 : decompress_block_threads;
+        extra_buffers = mymax (0, mymin (method->GetNumExtraBuffers(), num_workers));
+      } else {
+        int hw = mymax (1, GetCompressionThreads());
+        num_workers   = (method->NumThreads == 1) ? 1
+                      : (method->NumThreads > 0) ? mymin (method->NumThreads, hw) : hw;
+        extra_buffers = mymax (0, method->GetNumExtraBuffers());
+      }
+    } else {
+      num_workers   = mymax (1, method->GetNumThreads());
+      extra_buffers = mymax (0, method->GetNumExtraBuffers());
+    }
   }
 
   virtual int GetWorkerThreads()        {return num_workers;}
@@ -395,7 +407,20 @@ _4x4_METHOD::_4x4_METHOD()
 
 int _4x4_METHOD::doit (char *what, int param, void *data, CALLBACK_FUNC *callback)
 {
-  if (strequ (what, "has_progress?")) return 1;
+  if (strequ (what, "has_progress?"))  return 1;
+  if (strequ (what, "get_threads"))    return NumThreads;
+  if (strequ (what, "get_block_size")) {
+    if (BlockSize) return (int) mymin ((uint64)BlockSize, (uint64)(1024*mb - 1));
+#ifndef FREEARC_DECOMPRESS_ONLY
+    return (int) mymin ((uint64)_4x4_effective_block (this), (uint64)(1024*mb - 1));
+#else
+    int save_once = compress_all_at_once;
+    compress_all_at_once = 1;
+    uint64 tmem = ::GetDecompressionMem64 (Method);
+    compress_all_at_once = save_once;
+    return (int) mymin ((uint64)(1024*mb - 1), mymax (8ull * mb, tmem));
+#endif
+  }
   return COMPRESSION_METHOD::doit (what, param, data, callback);
 }
 
@@ -526,15 +551,21 @@ void _4x4_METHOD::ShowCompressionMethod (char *buf)
 
 uint64 _4x4_METHOD::GetDecompressionMem64 (void)
 {
-  uint64 t = (uint64) mymax (1, GetNumThreads());
-  uint64 i = (uint64) mymax (0, GetNumExtraBuffers());
+  uint64 t = (uint64) ((decompress_block_threads > 0)
+                        ? ((NumThreads == 1) ? 1 : decompress_block_threads)
+                        : mymax (1, GetNumThreads()));
+  uint64 i = (uint64) mymax (0, (decompress_block_threads > 0)
+                        ? mymin (GetNumExtraBuffers(), (int)t)
+                        : GetNumExtraBuffers());
   uint64 bs = BlockSize ? (uint64)BlockSize : 8ull * mb;
   int save_once = compress_all_at_once;
   compress_all_at_once = 1;
+  uint64 tmem = ::GetDecompressionMem64 (Method);
 #ifndef FREEARC_DECOMPRESS_ONLY
   if (!BlockSize) bs = (uint64) _4x4_effective_block (this);
+#else
+  if (!BlockSize) bs = mymin ((uint64)(1024ull * mb - 1), mymax (8ull * mb, tmem));
 #endif
-  uint64 tmem = ::GetDecompressionMem64 (Method);
   compress_all_at_once = save_once;
   uint64 imem = 2ull * (_4x4_HEADER_SIZE + _4x4_max_out ((MemSize)bs));
   return t * (tmem + imem) + i * imem;

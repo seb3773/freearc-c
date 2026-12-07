@@ -48,6 +48,120 @@ extern "C" {
 }
 #include "../MultiThreading.h"
 #include "libGRZip.h"
+
+#if defined(__linux__)
+#include <sys/mman.h>
+#define GRZ_HAVE_MMAP 1
+#endif
+
+struct GRZipWorkSlot {
+  void   *ptr;
+  size_t  cap;
+  bool    mmap_huge;
+  bool    in_use;
+};
+
+struct GRZipDecScratch {
+  GRZipWorkSlot bwt_T;
+  GRZipWorkSlot bwt_E;
+  GRZipWorkSlot lzp_buf;
+  GRZipWorkSlot rec_buf;
+  GRZipWorkSlot wfc_buf;
+  GRZipWorkSlot rle1_buf;
+  GRZipWorkSlot lzp_ht;
+  GRZipWorkSlot st4_ctx2;
+  GRZipWorkSlot st4_flag;
+  GRZipWorkSlot st4_table;
+};
+
+static thread_local GRZipDecScratch *tl_grz_scratch = NULL;
+
+static inline void * grz_alloc_raw(size_t bytes, bool prefer_huge)
+{
+#ifdef GRZ_HAVE_MMAP
+  if (prefer_huge) {
+    size_t page = (size_t)4096, map_sz = (bytes + page - 1) & ~(page - 1);
+    void *p = mmap(NULL, map_sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (p == MAP_FAILED) return NULL;
+#ifdef MADV_HUGEPAGE
+    madvise(p, map_sz, MADV_HUGEPAGE);
+#endif
+    return p;
+  }
+#else
+  (void)prefer_huge;
+#endif
+  return BigAlloc((UINT)bytes);
+}
+
+static inline void grz_free_raw(void *p, size_t bytes, bool prefer_huge)
+{
+  if (!p) return;
+#ifdef GRZ_HAVE_MMAP
+  if (prefer_huge) {
+    size_t page = (size_t)4096, map_sz = (bytes + page - 1) & ~(page - 1);
+    munmap(p, map_sz);
+    return;
+  }
+#else
+  (void)prefer_huge;
+  (void)bytes;
+#endif
+  BigFree(p);
+}
+
+static inline void * grz_slot_acquire(GRZipWorkSlot *slot, size_t bytes, bool prefer_huge)
+{
+  if (!slot || slot->in_use)
+    return grz_alloc_raw(bytes, prefer_huge);
+  if (slot->ptr && slot->cap >= bytes && slot->mmap_huge == prefer_huge) {
+    slot->in_use = true;
+    return slot->ptr;
+  }
+  if (slot->ptr) {
+    grz_free_raw(slot->ptr, slot->cap, slot->mmap_huge);
+    slot->ptr = NULL;
+    slot->cap = 0;
+  }
+  void *p = grz_alloc_raw(bytes, prefer_huge);
+  if (!p) return NULL;
+  slot->ptr = p;
+  slot->cap = bytes;
+  slot->mmap_huge = prefer_huge;
+  slot->in_use = true;
+  return p;
+}
+
+static inline void grz_slot_release(GRZipWorkSlot *slot, void *p, size_t bytes, bool prefer_huge)
+{
+  if (!p) return;
+  if (slot && p == slot->ptr) {
+    slot->in_use = false;
+    return;
+  }
+  grz_free_raw(p, bytes, prefer_huge);
+}
+
+static void grz_scratch_free_all(GRZipDecScratch *s)
+{
+  if (!s) return;
+  GRZipWorkSlot *slots[] = {
+    &s->bwt_T, &s->bwt_E, &s->lzp_buf, &s->rec_buf,
+    &s->wfc_buf, &s->rle1_buf, &s->lzp_ht,
+    &s->st4_ctx2, &s->st4_flag, &s->st4_table
+  };
+  for (size_t i = 0; i < sizeof(slots) / sizeof(slots[0]); i++) {
+    if (slots[i]->ptr) {
+      grz_free_raw(slots[i]->ptr, slots[i]->cap, slots[i]->mmap_huge);
+      slots[i]->ptr = NULL;
+      slots[i]->cap = 0;
+      slots[i]->in_use = false;
+    }
+  }
+}
+
+#define GRZ_SLOT_PTR(name) (tl_grz_scratch ? &tl_grz_scratch->name : NULL)
+
 #include "LZP.c"
 #include "BWT.c"
 #include "ST4.c"
@@ -257,7 +371,9 @@ sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
     sint32 RecMode=*(sint32 *)(Input+8);
               Size=*(sint32 *)(Input);
 
-    uint8 * Buffer=(uint8 *)BigAlloc(Size+LZP_MaxMatchLen);
+    size_t RecBufSize = (size_t)Size + LZP_MaxMatchLen;
+    GRZipWorkSlot *rec_slot = GRZ_SLOT_PTR(rec_buf);
+    uint8 * Buffer=(uint8 *)grz_slot_acquire(rec_slot, RecBufSize, false);
     if (Buffer==NULL) return(GRZ_NOT_ENOUGH_MEMORY);
 
     uint8 * Tmp=(Input+28);
@@ -266,35 +382,37 @@ sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
     if ((RecMode&1)==1)
     {
       Result=GRZip_DecompressBlock(Tmp,(*(sint32 *)(Tmp+16))+28,Buffer+OutputPos);
-      if (Result<0) {BigFree(Buffer);return Result;};
+      if (Result<0) {grz_slot_release(rec_slot, Buffer, RecBufSize, false);return Result;};
       OutputPos+=Result;
       Tmp=Tmp+(*(sint32 *)(Tmp+16))+28;
       Result=GRZip_DecompressBlock(Tmp,(*(sint32 *)(Tmp+16))+28,Buffer+OutputPos);
-      if (Result<0) {BigFree(Buffer);return Result;};
+      if (Result<0) {grz_slot_release(rec_slot, Buffer, RecBufSize, false);return Result;};
     }
     if ((RecMode&1)==0)
     {
       Result=GRZip_DecompressBlock(Tmp,(*(sint32 *)(Tmp+16))+28,Buffer+OutputPos);
-      if (Result<0) {BigFree(Buffer);return Result;};
+      if (Result<0) {grz_slot_release(rec_slot, Buffer, RecBufSize, false);return Result;};
       OutputPos+=Result;
       Tmp=Tmp+(*(sint32 *)(Tmp+16))+28;
       Result=GRZip_DecompressBlock(Tmp,(*(sint32 *)(Tmp+16))+28,Buffer+OutputPos);
-      if (Result<0) {BigFree(Buffer);return Result;};
+      if (Result<0) {grz_slot_release(rec_slot, Buffer, RecBufSize, false);return Result;};
       OutputPos+=Result;
       Tmp=Tmp+(*(sint32 *)(Tmp+16))+28;
       Result=GRZip_DecompressBlock(Tmp,(*(sint32 *)(Tmp+16))+28,Buffer+OutputPos);
-      if (Result<0) {BigFree(Buffer);return Result;};
+      if (Result<0) {grz_slot_release(rec_slot, Buffer, RecBufSize, false);return Result;};
       OutputPos+=Result;
       Tmp=Tmp+(*(sint32 *)(Tmp+16))+28;
       Result=GRZip_DecompressBlock(Tmp,(*(sint32 *)(Tmp+16))+28,Buffer+OutputPos);
-      if (Result<0) {BigFree(Buffer);return Result;};
+      if (Result<0) {grz_slot_release(rec_slot, Buffer, RecBufSize, false);return Result;};
     }
     GRZip_Rec_Decode(Buffer,Size,Output,RecMode);
-    BigFree(Buffer);
+    grz_slot_release(rec_slot, Buffer, RecBufSize, false);
     return (Size);
   }
 
-  uint8 * LZPBuffer=(uint8 *)BigAlloc(*(sint32 *)(Input+8)+LZP_MaxMatchLen);
+  size_t LZPBufferSize = (size_t)(*(sint32 *)(Input+8)) + LZP_MaxMatchLen;
+  GRZipWorkSlot *lzp_slot = GRZ_SLOT_PTR(lzp_buf);
+  uint8 * LZPBuffer=(uint8 *)grz_slot_acquire(lzp_slot, LZPBufferSize, false);
   if (LZPBuffer==NULL) return(GRZ_NOT_ENOUGH_MEMORY);
 
   sint32 TSize;
@@ -304,9 +422,9 @@ sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
   else
     TSize=GRZip_WFC_Ari_Decode(Input+28,(*(sint32 *)(Input+8)),LZPBuffer);
 
-  if (Result==GRZ_NOT_ENOUGH_MEMORY)
+  if (TSize==GRZ_NOT_ENOUGH_MEMORY)
   {
-    BigFree(LZPBuffer);
+    grz_slot_release(lzp_slot, LZPBuffer, LZPBufferSize, false);
     return(GRZ_NOT_ENOUGH_MEMORY);
   };
 
@@ -319,7 +437,7 @@ sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
 
   if (Result==GRZ_NOT_ENOUGH_MEMORY)
   {
-    BigFree(LZPBuffer);
+    grz_slot_release(lzp_slot, LZPBuffer, LZPBufferSize, false);
     return(GRZ_NOT_ENOUGH_MEMORY);
   };
 
@@ -330,14 +448,14 @@ sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
     sint32 Result=GRZip_LZP_Decode(LZPBuffer,TSize,Output,Get_LZP_MinMatchLen(Mode),Get_LZP_HT_Size(Mode));
     if (Result==GRZ_NOT_ENOUGH_MEMORY)
     {
-      BigFree(LZPBuffer);
+      grz_slot_release(lzp_slot, LZPBuffer, LZPBufferSize, false);
       return(GRZ_NOT_ENOUGH_MEMORY);
     };
   }
   else
     memcpy(Output,LZPBuffer,TSize);
 
-  BigFree(LZPBuffer);
+  grz_slot_release(lzp_slot, LZPBuffer, LZPBufferSize, false);
   return (*(sint32 *)Input);
 }
 
@@ -445,7 +563,7 @@ struct GRZipMTCompressor : MTCompressor<GRZipCompressionThread>
         this->auxdata   = auxdata;
     }
 
-    virtual int GetWorkerThreads()        {return compress_all_at_once ? 1 : GetCompressionThreads();}
+    virtual int GetWorkerThreads()        {return compress_all_at_once ? 1 : (decompress_block_threads > 0 ? decompress_block_threads : mymax(1, GetCompressionThreads()));}
     virtual int GetNumExtraBuffers(int w) {return compress_all_at_once ? 1 : (w/2 + 1);}
 
     int main_cycle()
@@ -524,11 +642,81 @@ int __cdecl grzip_compress (int Method,
 #endif  // !defined (FREEARC_DECOMPRESS_ONLY)
 
 
+struct GRZipScratchPool {
+  Mutex mutex;
+  GRZipDecScratch *items;
+  bool *busy;
+  int count;
+
+  GRZipScratchPool() : items(NULL), busy(NULL), count(0) {}
+  ~GRZipScratchPool() { destroy(); }
+
+  void init(int n) {
+    destroy();
+    if (n <= 0) return;
+    items = new GRZipDecScratch[n];
+    busy  = new bool[n];
+    count = n;
+    memset(items, 0, (size_t)n * sizeof(GRZipDecScratch));
+    memset(busy,  0, (size_t)n * sizeof(bool));
+  }
+
+  GRZipDecScratch *acquire() {
+    Lock _(mutex);
+    for (int i = 0; i < count; i++) {
+      if (!busy[i]) {
+        busy[i] = true;
+        return &items[i];
+      }
+    }
+    return NULL;
+  }
+
+  void release(GRZipDecScratch *s) {
+    if (!s) return;
+    Lock _(mutex);
+    for (int i = 0; i < count; i++) {
+      if (&items[i] == s) {
+        busy[i] = false;
+        return;
+      }
+    }
+  }
+
+  void destroy() {
+    if (items) {
+      for (int i = 0; i < count; i++)
+        grz_scratch_free_all(&items[i]);
+      delete[] items;
+      items = NULL;
+    }
+    delete[] busy;
+    busy = NULL;
+    count = 0;
+  }
+};
+
 // Single GRZip decompression thread
 struct GRZipDecompressionThread : WorkerThread
 {
+    GRZipScratchPool *scratch_pool;
+
+    GRZipDecompressionThread() : scratch_pool(NULL) {}
+
     int process()
     {
+        struct ScratchGuard {
+            GRZipScratchPool *pool;
+            GRZipDecScratch  *held;
+            GRZipDecScratch  *prev;
+            ScratchGuard(GRZipScratchPool *p) : pool(p), held(p ? p->acquire() : NULL), prev(tl_grz_scratch) {
+                tl_grz_scratch = held;
+            }
+            ~ScratchGuard() {
+                tl_grz_scratch = prev;
+                if (pool && held) pool->release(held);
+            }
+        } guard(scratch_pool);
         int res = GRZip_DecompressBlock ((uint8*)InBuf, InSize+28, (uint8*)OutBuf);
         return (res == GRZ_NOT_ENOUGH_MEMORY? FREEARC_ERRCODE_NOT_ENOUGH_MEMORY :
                 res <  0?                     FREEARC_ERRCODE_GENERAL :
@@ -545,17 +733,20 @@ struct GRZipDecompressionThread : WorkerThread
 // Multi-threaded GRZip decompressor
 struct GRZipMTDecompressor : MTCompressor<GRZipDecompressionThread>
 {
+    GRZipScratchPool scratch_pool;
+
     GRZipMTDecompressor (CALLBACK_FUNC *callback, void *auxdata)
     {
         this->callback  = callback;
         this->auxdata   = auxdata;
     }
 
-    virtual int GetWorkerThreads()        {return compress_all_at_once ? 1 : GetCompressionThreads();}
+    virtual int GetWorkerThreads()        {return compress_all_at_once ? 1 : (decompress_block_threads > 0 ? decompress_block_threads : mymax(1, GetCompressionThreads()));}
     virtual int GetNumExtraBuffers(int w) {return compress_all_at_once ? 0 : (w/2 + 1);}
 
     int main_cycle()
     {
+        scratch_pool.init(mymax(1, GetWorkerThreads()));
         uint8 BlockSign[28];
         while (1)
         {
@@ -565,6 +756,7 @@ struct GRZipMTDecompressor : MTCompressor<GRZipDecompressionThread>
             if (GRZip_CheckBlockSign(BlockSign,28)!=GRZ_NO_ERROR)    return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
 
             GRZipDecompressionThread *job = FreeJobs.Get();            // Acquire next compression job
+            job->scratch_pool = &scratch_pool;
             job->InBuf = (char*) BigAlloc (*(sint32*)(BlockSign+16) + LZP_MaxMatchLen);
             if (job->InBuf==NULL)                                    return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
             memcpy(job->InBuf,BlockSign,28);
@@ -600,6 +792,15 @@ GRZIP_METHOD::GRZIP_METHOD()
   AlternativeBWTSort  = 0;
   AdaptiveBlockSize   = 0;
   DeltaFilter         = 0;
+}
+
+int GRZIP_METHOD::doit (char *what, int param, void *data, CALLBACK_FUNC *callback)
+{
+  if (strequ (what, "get_block_size")) {
+    MemSize eff = AdaptiveBlockSize ? mymax ((MemSize)(1*mb), BlockSize / 2) : BlockSize;
+    return (int) mymin ((uint64)eff, (uint64)(1024*mb - 1));
+  }
+  return COMPRESSION_METHOD::doit (what, param, data, callback);
 }
 
 // Функция распаковки

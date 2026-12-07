@@ -134,7 +134,9 @@
                                                     \
   uint32* Model_Log2RLE_1;                          \
                                                     \
-  Model_Log2RLE_1=(uint32*)BigAlloc(ARI_MaxByte*(GRZ_Log2MaxBlockSize+1)*sizeof(uint32));\
+  GRZipWorkSlot * rle1_slot=GRZ_SLOT_PTR(rle1_buf); \
+  size_t rle1_bytes=(size_t)ARI_MaxByte*(GRZ_Log2MaxBlockSize+1)*sizeof(uint32);\
+  Model_Log2RLE_1=(uint32*)grz_slot_acquire(rle1_slot,rle1_bytes,false);\
   if (Model_Log2RLE_1==NULL) return (GRZ_NOT_ENOUGH_MEMORY);\
                                                     \
   sint32 i,j,CtxRLE=0,CtxL0=0,CtxL1=0,CtxL2;        \
@@ -250,7 +252,7 @@ sint32 GRZip_MTF_Ari_Encode(uint8* Input,sint32 Size,uint8* Output)
 
     if (Output>=OutputEnd)
     {
-      BigFree(Model_Log2RLE_1);
+      grz_slot_release(rle1_slot,Model_Log2RLE_1,rle1_bytes,false);
       return (GRZ_NOT_COMPRESSIBLE);
     }
 
@@ -414,7 +416,7 @@ sint32 GRZip_MTF_Ari_Encode(uint8* Input,sint32 Size,uint8* Output)
     CtxL2=(CtxL2<<1)|1;
   }
 
-  BigFree(Model_Log2RLE_1);
+  grz_slot_release(rle1_slot,Model_Log2RLE_1,rle1_bytes,false);
   Low+=(Range>>=1); ARI_ShiftLow(); ARI_ShiftLow();
   ARI_ShiftLow(); ARI_ShiftLow(); ARI_ShiftLow();
   return (Output+Size-OutputEnd-24);
@@ -478,18 +480,7 @@ sint32 GRZip_MTF_Ari_Decode(uint8* Input,uint8* Output)
   {
     PredChar=Char;
 
-    VCtx=&Model_L0_1[PredChar][0]; UCtx=&Model_L0_2[4*CtxL0+(CtxRLE&3)][0];
-    uint32 Cum=0,Frq=ARI_GetFreq(Model_L0_0[4]+UCtx[4]+VCtx[4]);
-
-    WFCMTF_Rank=0;while (Frq>=Cum) {Cum+=(Model_L0_0[WFCMTF_Rank]+UCtx[WFCMTF_Rank]+VCtx[WFCMTF_Rank]);WFCMTF_Rank++;}
-    WFCMTF_Rank--; Cum-=(Model_L0_0[WFCMTF_Rank]+UCtx[WFCMTF_Rank]+VCtx[WFCMTF_Rank]);
-
-    ARI_Decode(Model_L0_0[WFCMTF_Rank]+UCtx[WFCMTF_Rank]+VCtx[WFCMTF_Rank],Cum,
-               Model_L0_0[4]+UCtx[4]+VCtx[4]);
-
-    Model_L0_0[WFCMTF_Rank]+=2;UCtx[WFCMTF_Rank]+=2;VCtx[WFCMTF_Rank]+=2;
-    Model_L0_0[4]+=2;UCtx[4]+=2;VCtx[4]+=2;
-    Update_Model_L0();
+    GRZ_ARI_DECODE_L0();
 
     if (WFCMTF_Rank==3)
     {
@@ -502,14 +493,11 @@ sint32 GRZip_MTF_Ari_Decode(uint8* Input,uint8* Output)
 
       while (GrNum!=6)
       {
-        if (ARI_GetFreq(Model_MaxFreq)<((VCtx[0]+UCtx[0])>>1))
-         {
-           ARI_Decode_0((VCtx[0]+UCtx[0])>>1);
-           UpdateVCtx_0(0,M_L1_Shift_0); UpdateUCtx_0(0,M_L1_Shift_1);
-           break;
-         }
-        ARI_Decode_1((VCtx[0]+UCtx[0])>>1);
-        UpdateVCtx_1(0,M_L1_Shift_0); UpdateUCtx_1(0,M_L1_Shift_1);
+        sint32 l1_hit = 0;
+        GRZ_ARI_DECODE_BIT((VCtx[0]+UCtx[0])>>1,
+          { UpdateVCtx_0(0,M_L1_Shift_0); UpdateUCtx_0(0,M_L1_Shift_1); l1_hit = 1; },
+          { UpdateVCtx_1(0,M_L1_Shift_0); UpdateUCtx_1(0,M_L1_Shift_1); });
+        if (l1_hit) break;
         VCtx++;UCtx++;
         GrNum++;
       }
@@ -519,18 +507,9 @@ sint32 GRZip_MTF_Ari_Decode(uint8* Input,uint8* Output)
       VCtx=&Model_L2_0[GrNum][0];
 
       for (CtxL2=1,i=0;i<=GrNum;i++)
-        if (ARI_GetFreq(Model_MaxFreq)<VCtx[CtxL2])
-         {
-           ARI_Decode_0(VCtx[CtxL2]);
-           UpdateVCtx_0(CtxL2,M_L2_Shift);
-           CtxL2<<=1;GrPos<<=1;
-         }
-        else
-         {
-           ARI_Decode_1(VCtx[CtxL2]);
-           UpdateVCtx_1(CtxL2,M_L2_Shift);
-           CtxL2=(CtxL2<<1)|1;GrPos=(GrPos<<1)|1;
-         }
+        GRZ_ARI_DECODE_BIT(VCtx[CtxL2],
+          { UpdateVCtx_0(CtxL2,M_L2_Shift); CtxL2<<=1; GrPos<<=1; },
+          { UpdateVCtx_1(CtxL2,M_L2_Shift); CtxL2=(CtxL2<<1)|1; GrPos=(GrPos<<1)|1; });
       if ((GrNum==6)&&(GrPos==127)) break;
 
       WFCMTF_Rank=WFCMTF_GrNum2GrBegin[GrNum]+GrPos;
@@ -559,14 +538,11 @@ sint32 GRZip_MTF_Ari_Decode(uint8* Input,uint8* Output)
 
     while (1)
     {
-      if (ARI_GetFreq(Model_MaxFreq)<((VCtx[0]+UCtx[0])>>1))
-       {
-         ARI_Decode_0((VCtx[0]+UCtx[0])>>1);
-         UpdateVCtx_0(0,M_Log2RLE_Shift_0); UpdateUCtx_0(0,M_Log2RLE_Shift_1);
-         break;
-       }
-      ARI_Decode_1((VCtx[0]+UCtx[0])>>1);
-      UpdateVCtx_1(0,M_Log2RLE_Shift_0); UpdateUCtx_1(0,M_Log2RLE_Shift_1);
+      sint32 rle_hit = 0;
+      GRZ_ARI_DECODE_BIT((VCtx[0]+UCtx[0])>>1,
+        { UpdateVCtx_0(0,M_Log2RLE_Shift_0); UpdateUCtx_0(0,M_Log2RLE_Shift_1); rle_hit = 1; },
+        { UpdateVCtx_1(0,M_Log2RLE_Shift_0); UpdateUCtx_1(0,M_Log2RLE_Shift_1); });
+      if (rle_hit) break;
       VCtx++;UCtx++;
       Log2RunSize++;
     }
@@ -581,24 +557,15 @@ sint32 GRZip_MTF_Ari_Decode(uint8* Input,uint8* Output)
     RunSize=0;
 
     for (i=0;i<Log2RunSize;i++,VCtx++)
-      if (ARI_GetFreq(Model_MaxFreq)<VCtx[0])
-       {
-         ARI_Decode_0(VCtx[0]);
-         UpdateVCtx_0(0,M_Log2RLE_Shift_2);
-         RunSize<<=1;
-       }
-      else
-       {
-         ARI_Decode_1(VCtx[0]);
-         UpdateVCtx_1(0,M_Log2RLE_Shift_2);
-         RunSize=(RunSize<<1)|1;
-       }
+      GRZ_ARI_DECODE_BIT(VCtx[0],
+        { UpdateVCtx_0(0,M_Log2RLE_Shift_2); RunSize<<=1; },
+        { UpdateVCtx_1(0,M_Log2RLE_Shift_2); RunSize=(RunSize<<1)|1; });
     RunSize+=WFCMTF_Log2RLESize[Log2RunSize];
 
     while (RunSize--) *Output++=Char;
 
   }
-  BigFree(Model_Log2RLE_1);
+  grz_slot_release(rle1_slot,Model_Log2RLE_1,rle1_bytes,false);
   return (Output-SOutput);
 }
 

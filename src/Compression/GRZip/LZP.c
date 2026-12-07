@@ -119,7 +119,11 @@ sint32 GRZip_LZP_Encode(uint8 * Input,uint32 Size,uint8 * Output,uint32 LZP_MinM
 
 sint32 GRZip_LZP_Decode(uint8 * Input,uint32 Size,uint8 * Output,uint32 LZP_MinMatchLen,uint32 LZP_HT_Size)
 {
-  LZP_AllocHashTable();
+  size_t HTBytes=(size_t)(LZP_HT_Size+1)*sizeof(uint8*);
+  GRZipWorkSlot *ht_slot=GRZ_SLOT_PTR(lzp_ht);
+  uint8 ** Contexts=(uint8 **)grz_slot_acquire(ht_slot,HTBytes,false);
+  if (Contexts==NULL) return (GRZ_NOT_ENOUGH_MEMORY);
+  memset(Contexts,0,HTBytes);
   uint8  * InputEnd=Input+Size;
   uint8  * OutputBeg=Output;
 
@@ -156,7 +160,7 @@ sint32 GRZip_LZP_Decode(uint8 * Input,uint32 Size,uint8 * Output,uint32 LZP_MinM
     else
       Ctx=(Ctx<<8)|((*Output++)=(*Input++));
   }
-  LZP_FreeHashTable();
+  grz_slot_release(ht_slot,Contexts,HTBytes,false);
   return (Output-OutputBeg);
 }
 

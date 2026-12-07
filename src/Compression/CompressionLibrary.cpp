@@ -328,6 +328,7 @@ struct Params
   CSemaphore          read;
   CSemaphore          write;
   struct CoalesceBuffer *coalesce;    // -nobitexact write coalescing buffer of this compression stage (or NULL)
+  int                 block_threads;  // Caller TLS decompress_block_threads propagated to stage threads
 
   // Abort multi_decompress and set its exit code
   void SetExitCode (int code)
@@ -372,6 +373,7 @@ int MultiDecompress (char *_method, CALLBACK_FUNC *callback, void *auxdata)
     param[i].read .Create(0,1);
     param[i].write.Create(0,1);
   }
+  int cur_block_threads = decompress_block_threads;
   // Start N threads
   for (int i=0; i<N; i++)
   {
@@ -384,6 +386,7 @@ int MultiDecompress (char *_method, CALLBACK_FUNC *callback, void *auxdata)
     param[i].retcode       = &retcode;
     param[i].retcode_cs    = &retcode_cs;
     param[i].coalesce      = NULL;
+    param[i].block_threads = cur_block_threads;
     param[i].thread.Create (multi_decompress_thread, &param[i]);
   }
 
@@ -402,6 +405,7 @@ int MultiDecompress (char *_method, CALLBACK_FUNC *callback, void *auxdata)
 static DWORD WINAPI multi_decompress_thread (void *paramPtr)
 {
   Params *param = (Params*) paramPtr;
+  decompress_block_threads = param->block_threads;
   // �� ��������� ���� thread, ���� �� ������� ����� �� ����������� (��� �������� ������)
   if (param->thread_num > 0)
     param->read.Lock(),           // ������� ���������� �� ������ (��������� ������ � ������)
