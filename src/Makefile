@@ -41,7 +41,8 @@ FASTENC_DEPS = $(FASTENC_SRC) $(wildcard Compression/LZMA2/sdk25/*.h) Compressio
                Compression/LZMA2/sdk25/LzFind.c Compression/LZMA2/sdk25/LzFindMt.c Compression/LZMA2/sdk25/LzFindOpt.c \
                Compression/LZMA2/sdk25/Threads.c Compression/LZMA2/sdk25/CpuArch.c
 
-GRZIP_DEPS = Compression/GRZip/BWT.c Compression/GRZip/LZP.c Compression/GRZip/ST4.c \
+GRZIP_DEPS = Compression/GRZip/libGRZip.h Compression/GRZip/WFC_MTF.h \
+             Compression/GRZip/BWT.c Compression/GRZip/LZP.c Compression/GRZip/ST4.c \
              Compression/GRZip/MTF_Ari.c Compression/GRZip/WFC_Ari.c Compression/GRZip/Rec_Flt.c
 
 # Build mode configuration:
@@ -86,12 +87,15 @@ ENC_CFLAGS       = $(CODE_FLAGS) $(MODE_CFLAGS) $(DEFINES) -ICompression
 ENC_CFLAGS_NO_SA = $(CODE_FLAGS) $(MODE_CFLAGS) $(DEFINES) -ICompression -fno-strict-aliasing
 
 # --- Win64 configuration ---
-WIN64_DEFINES = -DFREEARC_WIN -DFREEARC_INTEL_BYTE_ORDER -DFREEARC_64BIT
-WIN64_CFLAGS           = $(CODE_FLAGS) -O3 $(WIN64_DEFINES) $(Extractor_DEFINES) -I. -ICompression
-WIN64_CFLAGS_NO_SA     = $(CODE_FLAGS) -O3 $(WIN64_DEFINES) $(Extractor_DEFINES) -I. -ICompression -fno-strict-aliasing
-WIN64_ENC_CFLAGS       = $(CODE_FLAGS) -O3 $(WIN64_DEFINES) -I. -ICompression
-WIN64_ENC_CFLAGS_NO_SA = $(CODE_FLAGS) -O3 $(WIN64_DEFINES) -I. -ICompression -fno-strict-aliasing
-WIN64_LINK_FLAGS       = -static -static-libgcc -static-libstdc++ -lkernel32 -luser32 -lshell32 -ladvapi32 -lole32 -s
+WIN64_DEFINES    = -DFREEARC_WIN -DFREEARC_INTEL_BYTE_ORDER -DFREEARC_64BIT
+WIN64_OPT_FLAGS  = -O3 -fstrict-aliasing -ffunction-sections -fdata-sections \
+                   -fomit-frame-pointer -fno-math-errno -fmerge-all-constants \
+                   -DNDEBUG -fno-threadsafe-statics
+WIN64_CFLAGS           = $(CODE_FLAGS) $(WIN64_OPT_FLAGS) $(WIN64_DEFINES) $(Extractor_DEFINES) -I. -ICompression
+WIN64_CFLAGS_NO_SA     = $(WIN64_CFLAGS) -fno-strict-aliasing
+WIN64_ENC_CFLAGS       = $(CODE_FLAGS) $(WIN64_OPT_FLAGS) $(WIN64_DEFINES) -I. -ICompression
+WIN64_ENC_CFLAGS_NO_SA = $(WIN64_ENC_CFLAGS) -fno-strict-aliasing
+WIN64_LINK_FLAGS       = -static -static-libgcc -static-libstdc++ -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -lkernel32 -luser32 -lshell32 -ladvapi32 -lole32 -s
 
 # --- ARM64 configuration ---
 ARM64_DEFINES = -DFREEARC_UNIX -DFREEARC_INTEL_BYTE_ORDER -DFREEARC_64BIT
@@ -705,7 +709,7 @@ LIB_DEFS = -DFREEARC_DECOMPRESS_ONLY -D_NO_EXCEPTIONS -DUNARC -DFREEARC_LIBRARY 
 
 LIB_UNIX_CFLAGS       = $(CODE_FLAGS) -O3 -fPIC -ffunction-sections -fdata-sections -fvisibility=hidden -fno-math-errno -DNDEBUG $(DEFINES) $(LIB_DEFS) -I. -ICompression
 LIB_UNIX_CFLAGS_NO_SA = $(LIB_UNIX_CFLAGS) -fno-strict-aliasing
-LIB_WIN64_CFLAGS      = $(CODE_FLAGS) -O3 $(WIN64_DEFINES) $(LIB_DEFS) -I. -ICompression
+LIB_WIN64_CFLAGS      = $(CODE_FLAGS) -O3 -fstrict-aliasing -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-math-errno -fmerge-all-constants -DNDEBUG $(WIN64_DEFINES) $(LIB_DEFS) -I. -ICompression
 LIB_WIN64_CFLAGS_NO_SA = $(LIB_WIN64_CFLAGS) -fno-strict-aliasing
 LIB_ARM64_CFLAGS      = $(CODE_FLAGS) -O3 -fPIC -ffunction-sections -fdata-sections -fvisibility=hidden $(ARM64_DEFINES) $(LIB_DEFS) -I. -ICompression
 LIB_ARM64_CFLAGS_NO_SA = $(LIB_ARM64_CFLAGS) -fno-strict-aliasing
@@ -720,7 +724,7 @@ LIB_RISCV64_CFLAGS_NO_SA = $(LIB_RISCV64_CFLAGS) -fno-strict-aliasing
 RISCV64_LINK_FLAGS   = -lstdc++ -lrt -lpthread -lm -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -s
 
 LIB_UNIX_SO_FLAGS    = -shared -lstdc++ -lrt -lpthread -lm -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -Wl,-soname,libunarc.so
-LIB_WIN64_DLL_FLAGS  = -shared -static -static-libgcc -static-libstdc++ -Wl,--out-implib,libunarc.dll.a -Wl,--exclude-libs,ALL -lkernel32 -luser32 -lshell32 -ladvapi32 -lole32 -s
+LIB_WIN64_DLL_FLAGS  = -shared -static -static-libgcc -static-libstdc++ -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--out-implib,libunarc.dll.a -Wl,--exclude-libs,ALL -lkernel32 -luser32 -lshell32 -ladvapi32 -lole32 -s
 
 define FREEARC_CODEC_RULES
 $(1):

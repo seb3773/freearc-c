@@ -16,6 +16,9 @@ FA_THREAD_LOCAL int compress_all_at_once = 0;
 // Number of worker threads used by the enclosing 4x4 instance (0 outside 4x4).
 FA_THREAD_LOCAL int compress_4x4_workers = 0;
 
+// Per-block worker thread budget assigned by ExtractDirBlockParallel (0 = auto/GetCompressionThreads()).
+FA_THREAD_LOCAL int decompress_block_threads = 0;
+
 // Set by the archiver in -nobitexact mode: codecs may then trade bit-exact parity with legacy
 // FreeArc for encoding speed (the produced streams stay decodable by any FreeArc unarc).
 int nobitexact_speed_mode = 0;

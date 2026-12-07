@@ -978,12 +978,92 @@ void PROCESS::ExtractFiles (DIRECTORY_BLOCK *dirblock, int block_num)
 struct ParallelBlockTask {
   int         block_num;
   uint64      decomp_mem;
+  uint64      mem_fixed;
+  uint64      mem_per_worker;
   uint64      priority;
-  int         weight;
+  int         max_w;
+  int         floor_w;
+  int         assigned_w;
   std::string resolved;
   bool        done;
   bool        started;
+
+  uint64 mem_for_w (int w) const {
+    return (mem_per_worker == 0) ? decomp_mem : (mem_fixed + (uint64)w * mem_per_worker);
+  }
 };
+
+static inline int codec_cost_factor (const char *resolved)
+{
+  if (!resolved) return 1;
+  if (strstr(resolved, "ppmd")  != NULL) return 16;
+  if (strstr(resolved, "grzip") != NULL) return 8;
+  if (strstr(resolved, "tta")   != NULL) return 4;
+  if (strstr(resolved, "lzma")  != NULL) return 2;
+  return 1;
+}
+
+static inline void compute_task_profile (ParallelBlockTask &task, const char *resolved,
+                                         uint64 origsize, uint64 compsize,
+                                         int max_threads, uint64 ram_budget)
+{
+  decompress_block_threads = 1;
+  uint64 m1 = EstimateMethodChainDecompMem64(resolved);
+  decompress_block_threads = 2;
+  uint64 m2 = EstimateMethodChainDecompMem64(resolved);
+  decompress_block_threads = 0;
+
+  task.mem_per_worker = (m2 > m1) ? (m2 - m1) : 0ULL;
+  task.mem_fixed      = (m1 > task.mem_per_worker) ? (m1 - task.mem_per_worker) : m1;
+
+  char tmp[MAX_METHOD_STRLEN];
+  strncopy(tmp, (char*)resolved, sizeof(tmp));
+  CMETHOD cm[MAX_METHODS_IN_COMPRESSOR];
+  int N = split(tmp, COMPRESSION_METHODS_DELIMITER, cm, MAX_METHODS_IN_COMPRESSOR);
+
+  bool has_4x4 = false;
+  int max_4x4 = 1;
+  int max_grz = 1;
+  for (int i = 0; i < N; i++) {
+    bool is_4x4 = (strncmp(cm[i], "4x4", 3) == 0 && (cm[i][3] == ':' || cm[i][3] == '\0'));
+    bool is_grz = (strncmp(cm[i], "grzip", 5) == 0 && (cm[i][5] == ':' || cm[i][5] == '\0'));
+    if (!is_4x4 && !is_grz) continue;
+
+    COMPRESSION_METHOD *pm = ParseCompressionMethod(cm[i]);
+    if (!pm) continue;
+    int bs_i = pm->doit((char*)"get_block_size", 0, NULL, NULL);
+    int nt_i = is_4x4 ? pm->doit((char*)"get_threads", 0, NULL, NULL) : 0;
+    delete pm;
+
+    uint64 bs = (bs_i > 0) ? (uint64)bs_i : (8ULL * mb);
+    uint64 chunks = (origsize <= bs) ? 1ULL : ((origsize + bs - 1ULL - bs / 4ULL) / bs);
+    int w = mymin(max_threads, (int)mymax(1ULL, chunks));
+    if (is_4x4) {
+      has_4x4 = true;
+      if (nt_i != 1 && w > max_4x4) max_4x4 = w;
+    } else if (is_grz) {
+      if (w > max_grz) max_grz = w;
+    }
+  }
+
+  task.max_w = mymax(1, has_4x4 ? max_4x4 : max_grz);
+  int ram_cap_w = 1;
+  for (int w = task.max_w; w >= 1; w--) {
+    if (task.mem_for_w(w) <= ram_budget) {
+      ram_cap_w = w;
+      break;
+    }
+  }
+  if (task.max_w >= 4) {
+    int want_floor = (max_threads >= 4) ? mymax(2, max_threads / 4) : 1;
+    task.floor_w = mymin(task.max_w, mymin(ram_cap_w, want_floor));
+  } else {
+    task.floor_w = 1;
+  }
+  task.assigned_w = 1;
+  uint64 tot = origsize + compsize;
+  task.priority = (tot > 0ULL ? tot : 1ULL) * (uint64)codec_cost_factor(resolved);
+}
 
 struct ParallelExecState {
   PROCESS          *proc;
@@ -1025,15 +1105,38 @@ static DWORD WINAPI parallel_block_worker (void *arg)
       break;
     }
 
+    int picked_w = 1;
     uint64 best_pri = 0;
+    int avail_threads = (st->active_blocks == 0) ? st->max_threads : (st->max_threads - st->active_weight);
     for (size_t i = 0; i < st->tasks.size(); i++) {
       ParallelBlockTask &t = st->tasks[i];
       if (t.started || t.done) continue;
-      bool fits_mem    = (st->active_mem + t.decomp_mem <= st->ram_budget) || (st->active_blocks == 0);
-      bool fits_thread = (st->active_weight + t.weight <= st->max_threads) || (st->active_blocks == 0);
-      if (fits_mem && fits_thread) {
+      if (st->active_blocks > 0 && avail_threads <= 0) break;
+
+      int cap_w = mymin(t.max_w, mymax(1, avail_threads));
+      int cand_w = 0;
+      if (st->active_blocks == 0) {
+        cand_w = 1;
+        for (int w = cap_w; w >= 1; w--) {
+          if (t.mem_for_w(w) <= st->ram_budget) {
+            cand_w = w;
+            break;
+          }
+        }
+      } else {
+        uint64 rem_mem = (st->ram_budget > st->active_mem) ? (st->ram_budget - st->active_mem) : 0ULL;
+        for (int w = cap_w; w >= t.floor_w; w--) {
+          if (t.mem_for_w(w) <= rem_mem) {
+            cand_w = w;
+            break;
+          }
+        }
+      }
+
+      if (cand_w >= 1) {
         if (picked < 0 || t.priority > best_pri) {
           picked = (int)i;
+          picked_w = cand_w;
           best_pri = t.priority;
         }
       }
@@ -1041,9 +1144,24 @@ static DWORD WINAPI parallel_block_worker (void *arg)
 
     if (picked >= 0) {
       ParallelBlockTask &t = st->tasks[picked];
-      t.started = true;
-      st->active_mem    += t.decomp_mem;
-      st->active_weight += t.weight;
+      if (t.max_w > 1 && picked_w > t.floor_w) {
+        int reserve = 0;
+        for (size_t j = 0; j < st->tasks.size(); j++) {
+          if ((int)j == picked) continue;
+          const ParallelBlockTask &u = st->tasks[j];
+          if (u.started || u.done) continue;
+          if (u.priority * 3ULL >= t.priority) {
+            int want = mymin(u.max_w, mymax(u.floor_w, avail_threads / 2));
+            if (want > reserve) reserve = want;
+          }
+        }
+        if (reserve > 0 && avail_threads - reserve >= t.floor_w)
+          picked_w = mymin(picked_w, avail_threads - reserve);
+      }
+      t.started    = true;
+      t.assigned_w = picked_w;
+      st->active_mem    += t.mem_for_w(picked_w);
+      st->active_weight += picked_w;
       st->active_blocks++;
       st->sched_cs.Leave();
     } else {
@@ -1068,12 +1186,14 @@ static DWORD WINAPI parallel_block_worker (void *arg)
     if (!st->base_dir.empty())
       ex.set_base_dir(st->base_dir.c_str());
 
+    decompress_block_threads = picked_w;
     ex.ExtractBlock(st->dirblock, t.block_num, t.resolved.c_str());
+    decompress_block_threads = 0;
 
     st->sched_cs.Enter();
     t.done = true;
-    st->active_mem    -= t.decomp_mem;
-    st->active_weight -= t.weight;
+    st->active_mem    -= t.mem_for_w(t.assigned_w);
+    st->active_weight -= t.assigned_w;
     st->active_blocks--;
     st->remaining_tasks--;
     if (ex.has_error) {
@@ -1114,13 +1234,13 @@ void PROCESS::ExtractDirBlockParallel (DIRECTORY_BLOCK *dirblock, bool use_async
   iterate_array(b, dirblock->data_block) {
     bool any_accepted = false;
     bool has_non_empty = false;
+    uint64 block_orig = 0;
     for (int f = dirblock->block_start(b); f < dirblock->block_end(b); f++) {
+      block_orig += (uint64)dirblock->size[f];
       if (cmd->accept_file(dirblock, f)) {
         any_accepted = true;
-        if (dirblock->size[f] > 0) {
+        if (dirblock->size[f] > 0)
           has_non_empty = true;
-          break;
-        }
       }
     }
     if (!any_accepted) continue;
@@ -1138,12 +1258,18 @@ void PROCESS::ExtractDirBlockParallel (DIRECTORY_BLOCK *dirblock, bool use_async
       CheckLimitDecompMem(resolved, cmd);
       task.resolved = resolved;
       task.decomp_mem = EstimateMethodChainDecompMem64(resolved);
-      task.weight = (strstr(resolved, "4x4:") != NULL) ? mymax(1, st.max_threads / 2) : 1;
-      task.priority = (uint64)dirblock->data_block[b].compsize + (uint64)dirblock->data_block[b].origsize;
+      compute_task_profile(task, resolved,
+                           block_orig,
+                           (uint64)dirblock->data_block[b].compsize,
+                           st.max_threads, st.ram_budget);
       non_empty_blocks++;
     } else {
       task.decomp_mem = 0;
-      task.weight = 1;
+      task.mem_fixed = 0;
+      task.mem_per_worker = 0;
+      task.max_w = 1;
+      task.floor_w = 1;
+      task.assigned_w = 1;
       task.priority = 1;
     }
     st.tasks.push_back(task);

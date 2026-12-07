@@ -93,17 +93,23 @@ sint32 GRZip_ST4_Decode(uint8 * Input, sint32 Size, sint32 FBP)
   sint32    LastSeen[ST_MaxByte],T[ST_MaxByte],S[ST_MaxByte];
   sint32    CStart,Sum,i,j;
 
-  sint32 *  Context2=(sint32 *)BigAlloc(ST_MaxWord*sizeof(sint32));
+  size_t Ctx2Bytes=(size_t)ST_MaxWord*sizeof(sint32);
+  GRZipWorkSlot *ctx2_slot=GRZ_SLOT_PTR(st4_ctx2);
+  sint32 *  Context2=(sint32 *)grz_slot_acquire(ctx2_slot,Ctx2Bytes,false);
   if (Context2==NULL) return (GRZ_NOT_ENOUGH_MEMORY);
 
-  uint8  *  Flag=(uint8 *)BigAlloc(((Size+8)>>3)*sizeof(uint8));
-  if (Flag==NULL) {BigFree(Context2);return (GRZ_NOT_ENOUGH_MEMORY);}
+  size_t FlagBytes=(size_t)((Size+8)>>3)*sizeof(uint8);
+  GRZipWorkSlot *flag_slot=GRZ_SLOT_PTR(st4_flag);
+  uint8  *  Flag=(uint8 *)grz_slot_acquire(flag_slot,FlagBytes,false);
+  if (Flag==NULL) {grz_slot_release(ctx2_slot,Context2,Ctx2Bytes,false);return (GRZ_NOT_ENOUGH_MEMORY);}
 
-  uint32 *  Table=(uint32 *)BigAlloc((Size+1)*sizeof(uint32));
-  if (Table==NULL) {BigFree(Flag);BigFree(Context2);return (GRZ_NOT_ENOUGH_MEMORY);}
+  size_t TableBytes=(size_t)(Size+1)*sizeof(uint32);
+  GRZipWorkSlot *table_slot=GRZ_SLOT_PTR(st4_table);
+  uint32 *  Table=(uint32 *)grz_slot_acquire(table_slot,TableBytes,true);
+  if (Table==NULL) {grz_slot_release(flag_slot,Flag,FlagBytes,false);grz_slot_release(ctx2_slot,Context2,Ctx2Bytes,false);return (GRZ_NOT_ENOUGH_MEMORY);}
 
-  memset    (Context2,0,ST_MaxWord*sizeof(sint32));
-  memset    (Flag,0,((Size+8)>>3)*sizeof(uint8));
+  memset    (Context2,0,Ctx2Bytes);
+  memset    (Flag,0,FlagBytes);
 
   memset    (T,0,ST_MaxByte*sizeof(sint32));
   memset    (LastSeen,0xFF,ST_MaxByte*sizeof(sint32));
@@ -146,8 +152,8 @@ sint32 GRZip_ST4_Decode(uint8 * Input, sint32 Size, sint32 FBP)
   }
   Table[Size]=ST_INDIRECT;
 
-  BigFree(Context2);
-  BigFree(Flag);
+  grz_slot_release(flag_slot,Flag,FlagBytes,false);
+  grz_slot_release(ctx2_slot,Context2,Ctx2Bytes,false);
 
   for (j=FBP,Sum=Table[FBP],i=0;i<Size;i++)
     if (Sum&ST_INDIRECT)
@@ -161,7 +167,7 @@ sint32 GRZip_ST4_Decode(uint8 * Input, sint32 Size, sint32 FBP)
       Table[j]++; Sum=Table[j=Sum&(ST_INDIRECT-1)];
       Input[i]=Sum>>24;
     }
-  BigFree(Table);
+  grz_slot_release(table_slot,Table,TableBytes,true);
   return GRZ_NO_ERROR;
 }
 

@@ -93,6 +93,67 @@ uint32 WFCMTF_Log2RLESize[GRZ_Log2MaxBlockSize+1]={1, 2,
        4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384,
        32768, 65536, 131072, 262144, 524288, 1048576, 2097152, 4194304};
 
+#define GRZ_ARI_RENORM()                                     \
+  while (Range < ARI_RangeTOP) {                             \
+    ARICode = (ARICode << 8) | ARI_InTgtByte(); Range <<= 8; \
+  }
+
+/* Bit-exact L0 rank decode: 1 division instead of 2 and lazy bucket loads (rank 0 is ~70%). */
+#define GRZ_ARI_DECODE_L0()                                                        \
+  do {                                                                             \
+    VCtx = &Model_L0_1[PredChar][0];                                               \
+    UCtx = &Model_L0_2[4 * CtxL0 + (CtxRLE & 3)][0];                               \
+    uint32 l0_tot = Model_L0_0[4] + UCtx[4] + VCtx[4];                             \
+    uint32 l0_r   = Range / l0_tot;                                                \
+    uint32 l0_f0  = Model_L0_0[0] + UCtx[0] + VCtx[0];                             \
+    uint32 l0_c0  = l0_f0 * l0_r;                                                  \
+    if (__builtin_expect(ARICode < l0_c0, 1)) {                                    \
+      WFCMTF_Rank = 0;                                                             \
+      Range = l0_c0;                                                               \
+    } else {                                                                       \
+      uint32 l0_f1 = Model_L0_0[1] + UCtx[1] + VCtx[1];                            \
+      uint32 l0_c1 = l0_c0 + l0_f1 * l0_r;                                         \
+      if (ARICode < l0_c1) {                                                       \
+        WFCMTF_Rank = 1;                                                           \
+        ARICode -= l0_c0;                                                          \
+        Range = l0_f1 * l0_r;                                                      \
+      } else {                                                                     \
+        uint32 l0_f2 = Model_L0_0[2] + UCtx[2] + VCtx[2];                          \
+        uint32 l0_c2 = l0_c1 + l0_f2 * l0_r;                                       \
+        if (ARICode < l0_c2) {                                                     \
+          WFCMTF_Rank = 2;                                                         \
+          ARICode -= l0_c1;                                                        \
+          Range = l0_f2 * l0_r;                                                    \
+        } else {                                                                   \
+          WFCMTF_Rank = 3;                                                         \
+          ARICode -= l0_c2;                                                        \
+          Range = (l0_tot - (l0_f0 + l0_f1 + l0_f2)) * l0_r;                       \
+        }                                                                          \
+      }                                                                            \
+    }                                                                              \
+    GRZ_ARI_RENORM();                                                              \
+    Model_L0_0[WFCMTF_Rank] += 2; UCtx[WFCMTF_Rank] += 2; VCtx[WFCMTF_Rank] += 2;  \
+    Model_L0_0[4] += 2; UCtx[4] += 2; VCtx[4] += 2;                                \
+    Update_Model_L0();                                                             \
+  } while (0)
+
+/* Bit-exact binary decode for Model_MaxFreq = 2^Model_NumBits: division-free. */
+#define GRZ_ARI_DECODE_BIT(prob_expr, on0, on1)                                    \
+  do {                                                                             \
+    uint32 ab_prob  = (uint32)(prob_expr);                                         \
+    uint32 ab_r     = Range >> Model_NumBits;                                      \
+    uint32 ab_bound = ab_prob * ab_r;                                              \
+    if (ARICode < ab_bound) {                                                      \
+      Range = ab_bound;                                                            \
+      on0;                                                                         \
+    } else {                                                                       \
+      ARICode -= ab_bound;                                                         \
+      Range = (Model_MaxFreq - ab_prob) * ab_r;                                    \
+      on1;                                                                         \
+    }                                                                              \
+    GRZ_ARI_RENORM();                                                              \
+  } while (0)
+
 #undef MaxByte
 
 #endif

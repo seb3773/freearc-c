@@ -70,7 +70,10 @@ public:
   //                               both live at the same time while the unrolled
   //                               table is built; if it cannot be allocated the
   //                               decoder falls back to the one-step loop.
-  virtual uint64  GetDecompressionMem64 (void)         {return ((uint64)BlockSize*GRZ_DEC_Scale + GRZ_DEC_Slack)*(uint64)(compress_all_at_once ? 1 : mymax(1, GetCompressionThreads()));}
+  virtual int     doit (char *what, int param, void *data, CALLBACK_FUNC *callback);
+  virtual uint64  GetDecompressionMem64 (void)         {int t = compress_all_at_once ? 1
+                                                                  : (decompress_block_threads > 0 ? decompress_block_threads : mymax(1, GetCompressionThreads()));
+                                                        return ((uint64)BlockSize*GRZ_DEC_Scale + GRZ_DEC_Slack)*(uint64)t;}
   virtual MemSize GetDecompressionMem   (void)         {return clamp_mem32(GetDecompressionMem64());}
 };
 

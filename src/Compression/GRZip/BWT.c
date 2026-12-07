@@ -42,38 +42,8 @@
 /* Work tables of the inverse BWT are read in a random order, one access per state.
    With 8 MB blocks the LF table is 32 MB, far beyond the last-level cache, so every
    step is a cache miss, and a good part of the remaining cost is a TLB miss on 4 KB
-   pages. Mapping the tables with MADV_HUGEPAGE turns those 8192 page walks into 16
-   huge-page lookups. */
-#if defined(__linux__)
-#include <sys/mman.h>
-#define BWT_HAVE_MMAP 1
-#endif
-
-static void * BWT_AllocWork(size_t Bytes)
-{
-#ifdef BWT_HAVE_MMAP
-  size_t Page=(size_t)4096, MapSize=(Bytes+Page-1) & ~(Page-1);
-  void * p=mmap(NULL,MapSize,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
-  if (p==MAP_FAILED) return (NULL);
-#ifdef MADV_HUGEPAGE
-  madvise(p,MapSize,MADV_HUGEPAGE);
-#endif
-  return (p);
-#else
-  return (BigAlloc((UINT)Bytes));
-#endif
-}
-
-static void BWT_FreeWork(void * p,size_t Bytes)
-{
-  if (p==NULL) return;
-#ifdef BWT_HAVE_MMAP
-  size_t Page=(size_t)4096, MapSize=(Bytes+Page-1) & ~(Page-1);
-  munmap(p,MapSize);
-#else
-  BigFree(p);
-#endif
-}
+   pages. Mapping the tables via grz_slot_acquire(..., true) turns those page walks
+   into huge-page lookups and reuses the allocation across blocks. */
 
 #define BWT_MaxByte                 256
 #define BWT_MaxWord                 65536
@@ -477,7 +447,8 @@ static sint32 BWT_UnLF4(uint8 * Input,sint32 Size,const uint32 * T,const uint32 
 {
   sint32 i;
   size_t ESize=(size_t)Entries*sizeof(uint64_t);
-  uint64_t * E=(uint64_t *)BWT_AllocWork(ESize);
+  GRZipWorkSlot *e_slot=NULL;
+  uint64_t * E=(uint64_t *)grz_slot_acquire(e_slot,ESize,true);
   if (E==NULL) return (GRZ_NOT_ENOUGH_MEMORY);
 
   for (i=0;i<Entries;i++)
@@ -492,6 +463,15 @@ static sint32 BWT_UnLF4(uint8 * Input,sint32 Size,const uint32 * T,const uint32 
   }
 
   uint32 p=(uint32)FBP;
+#if defined(FREEARC_INTEL_BYTE_ORDER) && (defined(__GNUC__) || defined(__clang__))
+  for (i=Size;i>=4;i-=4)
+  {
+    uint64_t e=E[p];
+    uint32 v4=__builtin_bswap32((uint32)e);
+    memcpy(Input+i-4,&v4,4);
+    p=(uint32)(e>>32);
+  }
+#else
   for (i=Size;i>=4;i-=4)
   {
     uint64_t e=E[p];
@@ -501,6 +481,7 @@ static sint32 BWT_UnLF4(uint8 * Input,sint32 Size,const uint32 * T,const uint32 
     Input[i-4]=(uint8)((e>>24) & 0xFF);
     p=(uint32)(e>>32);
   }
+#endif
   if (i)
   {
     uint64_t e=E[p];
@@ -508,7 +489,7 @@ static sint32 BWT_UnLF4(uint8 * Input,sint32 Size,const uint32 * T,const uint32 
     for (j=0;j<i;j++) Input[i-1-j]=(uint8)(e>>(8*j));
   }
 
-  BWT_FreeWork(E,ESize);
+  grz_slot_release(e_slot,E,ESize,true);
   return GRZ_NO_ERROR;
 }
 
@@ -519,7 +500,8 @@ sint32 GRZip_StrongBWT_Decode(uint8 * Input,sint32 Size,sint32 FBP)
   uint32 Sum;
 
   size_t TSize=((size_t)Size+1)*sizeof(uint32);
-  uint32 * T=(uint32 *)BWT_AllocWork(TSize);
+  GRZipWorkSlot *t_slot=NULL;
+  uint32 * T=(uint32 *)grz_slot_acquire(t_slot,TSize,true);
   if (T==NULL) return (GRZ_NOT_ENOUGH_MEMORY);
 
   memset(Count,0,BWT_MaxByte*sizeof(uint32));
@@ -546,7 +528,7 @@ sint32 GRZip_StrongBWT_Decode(uint8 * Input,sint32 Size,sint32 FBP)
   if (Result!=GRZ_NO_ERROR)             /* no room for the unrolled table: decode as before */
     BWT_UnLF1(Input,Size,T,Count,0), Result=GRZ_NO_ERROR;
 
-  BWT_FreeWork(T,TSize);
+  grz_slot_release(t_slot,T,TSize,true);
   return (Result);
 }
 
@@ -1069,7 +1051,8 @@ sint32 GRZip_FastBWT_Decode(uint8 * Input,sint32 Size,sint32 FBP)
   uint32 Sum;
 
   size_t TSize=(size_t)Size*sizeof(uint32);
-  uint32 * T=(uint32 *)BWT_AllocWork(TSize);
+  GRZipWorkSlot *t_slot=NULL;
+  uint32 * T=(uint32 *)grz_slot_acquire(t_slot,TSize,true);
   if (T==NULL) return (GRZ_NOT_ENOUGH_MEMORY);
 
   memset(Count,0,BWT_MaxByte*sizeof(uint32));
@@ -1090,7 +1073,7 @@ sint32 GRZip_FastBWT_Decode(uint8 * Input,sint32 Size,sint32 FBP)
   if (Result!=GRZ_NO_ERROR)             /* no room for the unrolled table: decode as before */
     BWT_UnLF1(Input,Size,T,Count,FBP), Result=GRZ_NO_ERROR;
 
-  BWT_FreeWork(T,TSize);
+  grz_slot_release(t_slot,T,TSize,true);
   return (Result);
 }
 
