@@ -21,6 +21,9 @@ mkdir -p "$TMP/src_tree" "$TMP/work_dyn" "$TMP/work_stat"
 cp -a "$ROOT_DIR/tests_files/corpus/." "$TMP/src_tree/"
 echo "hello library test payload" > "$TMP/src_tree/hello.txt"
 "$ARC_BIN" a -nobitexact -mx "$TMP/plain.arc" -dp"$TMP/src_tree" -r . >/dev/null
+"$ARC_BIN" a -m5 -s16k "$TMP/multi.arc" -dp"$TMP/src_tree" -r . >/dev/null
+cp "$TMP/multi.arc" "$TMP/multi_corrupt.arc"
+python3 -c 'import sys; p=sys.argv[1]; d=bytearray(open(p,"rb").read()); d[len(d)//3]^=0xFF; open(p,"wb").write(d)' "$TMP/multi_corrupt.arc"
 "$ARC_BIN" a -m3 -pLibSecret "$TMP/enc_p.arc" -dp"$TMP/src_tree" -r . >/dev/null
 "$ARC_BIN" a -m3 -hpLibSecret "$TMP/enc_hp.arc" -dp"$TMP/src_tree" -r . >/dev/null
 dd if=/dev/zero of="$TMP/corrupt.arc" bs=1024 count=4 status=none
@@ -64,6 +67,30 @@ lib.unarc_cleanup()
 PY
     diff -qr "$TMP/src_tree" "$TMP/work_dyn/out_py"
     pass_case "Linux x86_64 Python ctypes FFI test"
+
+    # Parallel multi-block + mid-stream corrupt error + callback abort via libunarc.so
+    python3 - "$LIB_DIR/libunarc.so" "$TMP/multi.arc" "$TMP/multi_corrupt.arc" "$TMP/work_dyn/out_multi" "$TMP/work_dyn/out_mcor" "$TMP/work_dyn/out_mab" << 'PY'
+import ctypes, sys
+lib = ctypes.CDLL(sys.argv[1])
+CB = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_char_p, ctypes.c_int64, ctypes.c_int64, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_void_p)
+cnt = [0]
+def ok_cb(what, p1, p2, s, cap, ud): return 0
+def ab_cb(what, p1, p2, s, cap, ud):
+    if what == b"filename":
+        cnt[0] += 1
+        if cnt[0] >= 2: return -44
+    return 0
+fn_ok, fn_ab = CB(ok_cb), CB(ab_cb)
+rc = lib.unarc_run(5, (ctypes.c_char_p * 5)(b"x", b"-o+", f"-dp{sys.argv[4]}".encode(), b"--", sys.argv[2].encode()), fn_ok, None)
+assert rc == 0, f"multi extract failed: {rc}"
+rc_cor = lib.unarc_run(5, (ctypes.c_char_p * 5)(b"x", b"-o+", f"-dp{sys.argv[5]}".encode(), b"--", sys.argv[3].encode()), fn_ok, None)
+assert rc_cor < 0, f"multi corrupt must fail cleanly: {rc_cor}"
+rc_ab = lib.unarc_run(5, (ctypes.c_char_p * 5)(b"x", b"-o+", f"-dp{sys.argv[6]}".encode(), b"--", sys.argv[2].encode()), fn_ab, None)
+assert rc_ab == -44, f"multi filename abort expected -44, got {rc_ab}"
+lib.unarc_cleanup()
+PY
+    diff -qr "$TMP/src_tree" "$TMP/work_dyn/out_multi"
+    pass_case "Linux x86_64 parallel multi-block libunarc.so extraction, worker error, and callback abort"
     ;;
 
   win64)
@@ -89,6 +116,15 @@ PY
     diff -qr "$TMP/src_tree" "$TMP/work_stat/out_hp"
     diff -qr "$TMP/src_tree" "$TMP/work_stat/out_t1"
     pass_case "Win64 extracted directory tree diff-verified"
+
+    mkdir -p "$TMP/work_multi"
+    WINEDEBUG=-all wine "$TMP/host_win64.exe" "unarc.dll" \
+      "$(winepath -w "$TMP/multi.arc")" "$(winepath -w "$TMP/enc_p.arc")" \
+      "$(winepath -w "$TMP/enc_hp.arc")" "$(winepath -w "$TMP/multi_corrupt.arc")" \
+      "$(winepath -w "$TMP/work_multi")" "LibSecret"
+    diff -qr "$TMP/src_tree" "$TMP/work_multi/out_mod"
+    diff -qr "$TMP/src_tree" "$TMP/work_multi/out_leg"
+    pass_case "Win64 parallel multi-block unarc.dll extraction & worker error suite under Wine"
     ;;
 
   arm64)
