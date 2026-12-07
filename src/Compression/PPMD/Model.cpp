@@ -182,7 +182,10 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
                 if ((BYTE*) p->Successor.get_at(HeapStart) < UnitsStart) {
                     p->Successor.set(NULL, HeapStart); SWAP(*p,st[i--]);
                 } else if (Order < MaxOrder) {
-                    PrefetchData(p->Successor.get_at(HeapStart));
+                    if (p > st) {
+                        BYTE *nx = (BYTE*)p[-1].Successor.get_at(HeapStart);
+                        if (nx >= UnitsStart) PrefetchData(nx);
+                    }
                     p->Successor.set(ctx_cutOff(p->Successor.get_nn(HeapStart), Order+1), HeapStart);
                 } else {
                     p->Successor.set(NULL, HeapStart);
@@ -273,7 +276,7 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
         BYTE tmp, sym=FoundState->Symbol;
         *pps++ = FoundState;                FoundState->Successor.set(UpBranch, hs);
         OrderFall++;
-        if ( p ) { pc=pc->Suffix.get_at(hs); goto LOOP_ENTRY; }
+        if ( p ) { pc=pc->Suffix.get_at(hs); PrefetchData(pc); goto LOOP_ENTRY; }
         for ( ; ; ) {
             if ( !pc->Suffix.o ) {
                 if (MRMethod > MRM_FREEZE) {
@@ -349,6 +352,31 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
         ctx->Flags |= 0x04;                 FoundState=st;
     }
 
+    static inline PPM_CONTEXT::STATE* FindStateRest(PPM_CONTEXT::STATE* p0, UINT ns, BYTE sym)
+    {
+        if (ns <= 1) return p0 + 1;
+        PPM_CONTEXT::STATE* pe = p0 + ns;
+        PPM_CONTEXT::STATE* p = p0 + 1;
+        while (p + 3 <= pe) {
+            UINT m = ((p[0].Symbol == sym) ? 1u : 0u)
+                   | ((p[1].Symbol == sym) ? 2u : 0u)
+                   | ((p[2].Symbol == sym) ? 4u : 0u)
+                   | ((p[3].Symbol == sym) ? 8u : 0u);
+            if (m) {
+                if (m & 1u) return p;
+                if (m & 2u) return p + 1;
+                if (m & 4u) return p + 2;
+                return p + 3;
+            }
+            p += 4;
+        }
+        if (p < pe && p->Symbol != sym) {
+            p++;
+            if (p < pe && p->Symbol != sym) p++;
+        }
+        return p;
+    }
+
     PPM_CONTEXT* _FASTCALL CreateSuccessors(BOOL Skip,PPM_CONTEXT::STATE* p,
             PPM_CONTEXT* pc,const BYTE *hs)
     {
@@ -361,13 +389,13 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
             *pps++ = FoundState;
             if ( !pc->Suffix.o )            goto NO_LOOP;
         }
-        if ( p ) { pc=pc->Suffix.get_at(hs); goto LOOP_ENTRY; }
+        if ( p ) { pc=pc->Suffix.get_at(hs); PrefetchData(pc); goto LOOP_ENTRY; }
         do {
             pc=pc->Suffix.get_nn(hs);
             if (pc->Suffix.o) PrefetchData(pc->Suffix.get_nn(hs));
             if ( pc->NumStats ) {
                 if ((p=pc->Stats.get_nn(hs))->Symbol != sym)
-                        do { tmp=p[1].Symbol; p++; } while (tmp != sym);
+                    p = FindStateRest(p, pc->NumStats, sym);
                 tmp=(p->Freq < MAX_FREQ-9);
                 p->Freq += tmp;             pc->SummFreq += tmp;
             } else {
@@ -391,7 +419,7 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
         ct.Flags |= 0x08*(sym >= 0x40);
         if ( pc->NumStats ) {
             if ((p=pc->Stats.get_nn(hs))->Symbol != sym)
-                    do { tmp=p[1].Symbol;   p++; } while (tmp != sym);
+                p = FindStateRest(p, pc->NumStats, sym);
             s0=pc->SummFreq-pc->NumStats-(cf=p->Freq-1);
             ct.oneState().Freq=1+((2*cf <= s0)?(5*cf > s0):((cf+2*s0-3)/s0));
         } else
@@ -416,7 +444,7 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
         if (FFreq < MAX_FREQ/4 && pc) {
             if ( pc->NumStats ) {
                 if ((p=pc->Stats.get_nn(hs))->Symbol != FSymbol) {
-                    do { sym=p[1].Symbol;   p++; } while (sym != FSymbol);
+                    p = FindStateRest(p, pc->NumStats, FSymbol);
                     if (p[0].Freq >= p[-1].Freq) {
                         SWAP(p[0],p[-1]);   p--;
                     }
@@ -439,6 +467,7 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
         } else
                     FSuccessor=ReduceOrder(p,MinContext,hs);
         if ( !FSuccessor )                  goto RESTART_MODEL;
+        PrefetchData(FSuccessor);
         if ( !--OrderFall ) {
             Successor=FSuccessor;           ppmd_note_ptext(); pText -= (MaxContext != MinContext);
         } else if (MRMethod > MRM_FREEZE) {
