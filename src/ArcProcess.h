@@ -56,7 +56,6 @@ public:
   }
 };
 
-#ifndef FREEARC_LIBRARY
 // Bounded multi-worker pool decoupling small-file create+write+mtime+close syscalls from decompressors.
 class AsyncWriterPool
 {
@@ -305,7 +304,6 @@ public:
     return has_error;
   }
 };
-#endif // !FREEARC_LIBRARY
 
 static inline uint64 EstimateMethodChainDecompMem64 (const char *method_chain)
 {
@@ -378,12 +376,11 @@ struct BLOCK_EXTRACTOR
   COMMAND *cmd;
   BASEUI  *UI;
   DirCreateCache *dir_cache;
-#ifndef FREEARC_LIBRARY
   AsyncWriterPool *writer_pool;
-#endif
   NWindows::NSynchronization::CCriticalSection *ui_cs;
   uint64 *shared_written_bytes;
   uint64 *shared_read_bytes;
+  volatile bool *shared_abort;
   bool    threaded_ui;
   bool    use_async_writer;
 
@@ -416,10 +413,8 @@ struct BLOCK_EXTRACTOR
 
   BLOCK_EXTRACTOR()
     : cmd(NULL), UI(NULL), dir_cache(NULL),
-#ifndef FREEARC_LIBRARY
       writer_pool(NULL),
-#endif
-      ui_cs(NULL), shared_written_bytes(NULL), shared_read_bytes(NULL),
+      ui_cs(NULL), shared_written_bytes(NULL), shared_read_bytes(NULL), shared_abort(NULL),
       threaded_ui(false), use_async_writer(false),
       infile(NULL), bytes_left(0), dir(NULL), curfile(0), included(FALSE),
       extractUntil(-1), outfile_p(&local_outfile), base_dir_len(0), bytes_to_write(0),
@@ -476,6 +471,10 @@ struct BLOCK_EXTRACTOR
 
   void flush_progress (bool is_read, bool is_write)
   {
+    if (shared_abort && *shared_abort) {
+      set_error(FREEARC_ERRCODE_OPERATION_TERMINATED, "ERROR: operation terminated by user");
+      return;
+    }
     if (!UI) return;
     if (threaded_ui) {
       if (ui_cs) ui_cs->Enter();
@@ -529,9 +528,7 @@ public:
   BASEUI  *UI;
   ARCHIVE arcinfo;
   DirCreateCache dir_cache;
-#ifndef FREEARC_LIBRARY
   AsyncWriterPool *writer_pool;
-#endif
   NWindows::NSynchronization::CCriticalSection ui_cs;
 
   DIRECTORY_BLOCK *dir;
@@ -541,19 +538,15 @@ public:
   uint64 totalReadBytes;
 
   void ExtractFiles (DIRECTORY_BLOCK *dirblock, int block_num);
-#ifndef FREEARC_LIBRARY
   void ExtractDirBlockParallel (DIRECTORY_BLOCK *dirblock, bool use_async_writer);
-#endif
 
   PROCESS (COMMAND* _cmd, BASEUI* _UI, uint64 &total_files, uint64 &origsize, uint64 &compsize);
   PROCESS (COMMAND* _cmd, BASEUI* _UI);
 
   ~PROCESS()
   {
-#ifndef FREEARC_LIBRARY
     delete writer_pool;
     writer_pool = NULL;
-#endif
   }
 
   void quit(int errcode);
@@ -611,14 +604,10 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
               case 'a': cmd->yes = TRUE;  break;
               case 's': cmd->no  = TRUE;  included = FALSE; break;
               case 'q':
-                if (in_callback) {
+                if (in_callback || threaded_ui) {
 #ifdef FREEARC_LIBRARY
-                  cmd->ok = FALSE;
+                  if (!threaded_ui) cmd->ok = FALSE;
 #endif
-                  set_error(FREEARC_ERRCODE_OPERATION_TERMINATED, "ERROR: operation terminated by user");
-                  return false;
-                }
-                if (threaded_ui) {
                   set_error(FREEARC_ERRCODE_OPERATION_TERMINATED, "ERROR: operation terminated by user");
                   return false;
                 }
@@ -627,7 +616,6 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
           }
         }
         if (included) {
-#ifndef FREEARC_LIBRARY
           if (use_async_writer && writer_pool && bytes_to_write <= AsyncWriterPool::MAX_ASYNC_FILE_SIZE) {
             if (bytes_to_write == 0) {
               staging_async = true;
@@ -640,7 +628,6 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
               }
             }
           }
-#endif
           if (!staging_async) {
             outfile_p->setname(xname);
             dir_cache->ensure_parent(outfile_p->filename);
@@ -655,14 +642,10 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
   if (pass == FIRST_PASS || dir->size[curfile] > 0)
     if (!(dir->isdir[curfile] && cmd->cmd != 'x'))
       if (!report_progress_file(dir->isdir[curfile], included ? (cmd->cmd == 't' ? "Testing" : "Extracting") : "Skipping", (FILENAME)xname, bytes_to_write)) {
-        if (in_callback) {
+        if (in_callback || threaded_ui) {
 #ifdef FREEARC_LIBRARY
-          cmd->ok = FALSE;
+          if (!threaded_ui) cmd->ok = FALSE;
 #endif
-          set_error(FREEARC_ERRCODE_OPERATION_TERMINATED, "ERROR: operation terminated by user");
-          return false;
-        }
-        if (threaded_ui) {
           set_error(FREEARC_ERRCODE_OPERATION_TERMINATED, "ERROR: operation terminated by user");
           return false;
         }
@@ -679,7 +662,7 @@ bool BLOCK_EXTRACTOR::outfile_write (void *buf, int size, bool in_callback)
       size_t written = fwrite(buf, 1, size, stdout);
       if (written != (size_t)size) {
 #ifdef FREEARC_LIBRARY
-        if (in_callback) { freearc_dll_set_errcode(FREEARC_ERRCODE_WRITE); return false; }
+        if (in_callback && !threaded_ui) { freearc_dll_set_errcode(FREEARC_ERRCODE_WRITE); return false; }
 #endif
         set_error(FREEARC_ERRCODE_WRITE, "ERROR: file write failed (stdout)");
         if (in_callback || threaded_ui) return false;
@@ -697,7 +680,7 @@ bool BLOCK_EXTRACTOR::outfile_write (void *buf, int size, bool in_callback)
     flush_progress(false, true);
     if (has_error) {
 #ifdef FREEARC_LIBRARY
-      if (in_callback) { cmd->ok = FALSE; return false; }
+      if (in_callback && !threaded_ui) { cmd->ok = FALSE; return false; }
 #endif
       if (in_callback || threaded_ui) return false;
       CurrentProcess->quit(error_code);
@@ -717,15 +700,18 @@ void BLOCK_EXTRACTOR::outfile_close (bool in_callback)
       if (!cmd->to_stdout && cmd->cmd != 't' && !dir->isdir[curfile] && !dir->issymlink[curfile]) {
         if (outfile_p->isopen()) { outfile_p->close(); outfile_p->remove(); }
       }
-#ifdef FREEARC_LIBRARY
-      freearc_dll_set_errcode(FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
-      CHECK(false, (s, "ERROR: file %s failed CRC check", fullpath));
-#endif
       if (threaded_ui) {
+#ifdef FREEARC_LIBRARY
+        freearc_dll_set_errcode(FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
+#endif
         set_error(FREEARC_ERRCODE_BAD_COMPRESSED_DATA, std::string("ERROR: file ") + fullpath + " failed CRC check");
         included = FALSE;
         return;
       }
+#ifdef FREEARC_LIBRARY
+      freearc_dll_set_errcode(FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
+      CHECK(false, (s, "ERROR: file %s failed CRC check", fullpath));
+#endif
       CHECK(false, (s, "ERROR: file %s failed CRC check", fullpath));
     }
 
@@ -740,7 +726,6 @@ void BLOCK_EXTRACTOR::outfile_close (bool in_callback)
         mode = dir->mode[curfile];
       }
 #endif
-#ifndef FREEARC_LIBRARY
       if (staging_async && writer_pool) {
         char *buf_to_send = async_buf;
         async_buf = NULL;
@@ -750,9 +735,7 @@ void BLOCK_EXTRACTOR::outfile_close (bool in_callback)
           writer_pool->check_error(&werr);
           set_error(FREEARC_ERRCODE_WRITE, werr.empty() ? std::string("ERROR: async file write failed") : werr);
         }
-      } else
-#endif
-      {
+      } else {
         outfile_p->closeWithMeta(dir->time[curfile], mode, apply_mode);
       }
     }
@@ -768,12 +751,12 @@ int BLOCK_EXTRACTOR::DecompressCallback (const char *what, void *buf, int size)
     if (read_bytes <= 0) return 0;
     if (!threaded_ui || local_read >= 262144) {
       flush_progress(true, false);
-      if (has_error) {
+      if (has_error || (shared_abort && *shared_abort)) {
+        if (threaded_ui) return FREEARC_ERRCODE_OPERATION_TERMINATED;
 #ifdef FREEARC_LIBRARY
         cmd->ok = FALSE;
         return FREEARC_ERRCODE_OPERATION_TERMINATED;
 #else
-        if (threaded_ui) return FREEARC_ERRCODE_OPERATION_TERMINATED;
         CurrentProcess->quit(error_code);
 #endif
       }
@@ -920,11 +903,20 @@ void BLOCK_EXTRACTOR::ExtractBlock (DIRECTORY_BLOCK *dirblock, int block_num, co
     }
 #ifdef FREEARC_LIBRARY
     if (result < 0 && result != FREEARC_ERRCODE_NO_MORE_DATA_REQUIRED) {
-      free(compressor);
-      if (outfile_p->isopen()) { outfile_p->close(); outfile_p->remove(); }
       freearc_dll_set_errcode(result);
     }
-    CHECK(result != FREEARC_ERRCODE_OPERATION_TERMINATED, (s, "ERROR: operation terminated by user"));
+    if (!threaded_ui) {
+      if (result < 0 && result != FREEARC_ERRCODE_NO_MORE_DATA_REQUIRED) {
+        free(compressor);
+        if (outfile_p->isopen()) { outfile_p->close(); outfile_p->remove(); }
+      }
+      CHECK(result != FREEARC_ERRCODE_OPERATION_TERMINATED, (s, "ERROR: operation terminated by user"));
+    } else if (result == FREEARC_ERRCODE_OPERATION_TERMINATED) {
+      free(compressor);
+      if (outfile_p->isopen()) { outfile_p->close(); outfile_p->remove(); }
+      set_error(result, "ERROR: operation terminated by user");
+      return;
+    }
 #endif
     if (result == FREEARC_ERRCODE_INVALID_COMPRESSOR) {
       std::string rcopy(resolved);
@@ -957,10 +949,8 @@ void PROCESS::ExtractFiles (DIRECTORY_BLOCK *dirblock, int block_num)
   ex.cmd = cmd;
   ex.UI  = UI;
   ex.dir_cache = &dir_cache;
-#ifndef FREEARC_LIBRARY
   ex.writer_pool = writer_pool;
   ex.use_async_writer = (writer_pool != NULL);
-#endif
   ex.ui_cs = &ui_cs;
   ex.shared_written_bytes = &writtenBytes;
   ex.shared_read_bytes    = &totalReadBytes;
@@ -974,7 +964,6 @@ void PROCESS::ExtractFiles (DIRECTORY_BLOCK *dirblock, int block_num)
     CHECK(false, (s, "%s", ex.error_msg.c_str()));
 }
 
-#ifndef FREEARC_LIBRARY
 struct ParallelBlockTask {
   int         block_num;
   uint64      decomp_mem;
@@ -1080,6 +1069,7 @@ struct ParallelExecState {
   bool   use_async_writer;
   bool   abort_flag;
   bool   has_error;
+  int    error_code;
   std::string error_msg;
   std::string base_dir;
 
@@ -1087,14 +1077,65 @@ struct ParallelExecState {
     : proc(NULL), dirblock(NULL), sched_ev(false),
       active_mem(0), active_weight(0), active_blocks(0), remaining_tasks(0),
       max_threads(1), ram_budget(0), use_async_writer(false),
-      abort_flag(false), has_error(false) {}
+      abort_flag(false), has_error(false), error_code(FREEARC_ERRCODE_GENERAL) {}
 };
+
+static bool open_worker_infile_guarded (MYFILE *f, FILENAME name)
+{
+#ifdef FREEARC_LIBRARY
+  if (setjmp(jumper) != 0) {
+    jmpready = FALSE;
+    return false;
+  }
+  jmpready = TRUE;
+  f->open(name, READ_MODE);
+  jmpready = FALSE;
+  return true;
+#else
+  f->open(name, READ_MODE);
+  return true;
+#endif
+}
+
+static void extract_block_guarded (BLOCK_EXTRACTOR *ex, DIRECTORY_BLOCK *dirblock, int block_num, const char *resolved, int picked_w)
+{
+#ifdef FREEARC_LIBRARY
+  if (setjmp(jumper) != 0) {
+    jmpready = FALSE;
+    decompress_block_threads = 0;
+    if (ex->outfile_p->isopen()) { ex->outfile_p->close(); ex->outfile_p->remove(); }
+    if (!ex->has_error) {
+      const char *msg = unarc_last_error();
+      ex->set_error(FREEARC_ERRCODE_GENERAL, (msg && msg[0]) ? std::string(msg) : std::string("ERROR: decompression failed"));
+    }
+    return;
+  }
+  jmpready = TRUE;
+#endif
+  decompress_block_threads = picked_w;
+  ex->ExtractBlock(dirblock, block_num, resolved);
+  decompress_block_threads = 0;
+#ifdef FREEARC_LIBRARY
+  jmpready = FALSE;
+#endif
+}
 
 static DWORD WINAPI parallel_block_worker (void *arg)
 {
   ParallelExecState *st = (ParallelExecState*)arg;
   MYFILE local_infile;
-  local_infile.open(st->proc->cmd->arcname, READ_MODE);
+  if (!open_worker_infile_guarded(&local_infile, st->proc->cmd->arcname)) {
+    st->sched_cs.Enter();
+    if (!st->has_error) {
+      st->has_error = true;
+      st->error_code = FREEARC_ERRCODE_READ;
+      st->error_msg = std::string("ERROR: can't open file ") + MYFILE(st->proc->cmd->arcname).displayname();
+    }
+    st->abort_flag = true;
+    st->sched_ev.Set();
+    st->sched_cs.Leave();
+    return 0;
+  }
 
   for (;;) {
     int picked = -1;
@@ -1181,14 +1222,13 @@ static DWORD WINAPI parallel_block_worker (void *arg)
     ex.ui_cs = &st->proc->ui_cs;
     ex.shared_written_bytes = &st->proc->writtenBytes;
     ex.shared_read_bytes    = &st->proc->totalReadBytes;
+    ex.shared_abort         = &st->abort_flag;
     ex.threaded_ui = true;
     ex.infile = &local_infile;
     if (!st->base_dir.empty())
       ex.set_base_dir(st->base_dir.c_str());
 
-    decompress_block_threads = picked_w;
-    ex.ExtractBlock(st->dirblock, t.block_num, t.resolved.c_str());
-    decompress_block_threads = 0;
+    extract_block_guarded(&ex, st->dirblock, t.block_num, t.resolved.c_str(), picked_w);
 
     st->sched_cs.Enter();
     t.done = true;
@@ -1199,6 +1239,7 @@ static DWORD WINAPI parallel_block_worker (void *arg)
     if (ex.has_error) {
       if (!st->has_error) {
         st->has_error = true;
+        st->error_code = ex.error_code;
         st->error_msg = ex.error_msg;
       }
       st->abort_flag = true;
@@ -1251,7 +1292,18 @@ void PROCESS::ExtractDirBlockParallel (DIRECTORY_BLOCK *dirblock, bool use_async
     task.started = false;
     if (has_non_empty) {
       char resolved[MAX_METHOD_STRLEN];
+#ifdef FREEARC_LIBRARY
+      int prc = ResolveArchiveBlockPassword(dirblock->data_block[b].compressor, resolved);
+      if (prc < 0) {
+        freearc_dll_set_errcode(prc == FREEARC_ERRCODE_BAD_COMPRESSED_DATA ? FREEARC_ERRCODE_BAD_COMPRESSED_DATA :
+                                prc == FREEARC_ERRCODE_OPERATION_TERMINATED ? FREEARC_ERRCODE_OPERATION_TERMINATED :
+                                prc == FREEARC_ERRCODE_GENERAL ? FREEARC_ERRCODE_GENERAL :
+                                FREEARC_ERRCODE_INVALID_COMPRESSOR);
+      }
+      CHECK(prc != FREEARC_ERRCODE_OPERATION_TERMINATED, (s, "ERROR: operation terminated by user"));
+#else
       int prc = ApplyPasswordToCompressor(dirblock->data_block[b].compressor, GetArchivePassword(), resolved);
+#endif
       CHECK(prc != FREEARC_ERRCODE_GENERAL, (s, "ERROR: archive is encrypted, use -pPassword"));
       CHECK(prc != FREEARC_ERRCODE_BAD_COMPRESSED_DATA, (s, "ERROR: wrong password"));
       CHECK(prc >= 0, (s, "ERROR: unsupported compression method %s", dirblock->data_block[b].compressor));
@@ -1301,19 +1353,22 @@ void PROCESS::ExtractDirBlockParallel (DIRECTORY_BLOCK *dirblock, bool use_async
     std::string werr;
     if (!writer_pool->wait_empty(&werr) && !st.has_error) {
       st.has_error = true;
+      st.error_code = FREEARC_ERRCODE_WRITE;
       st.error_msg = werr;
     }
   }
-  if (st.has_error)
+  if (st.has_error) {
+#ifdef FREEARC_LIBRARY
+    freearc_dll_set_errcode(st.error_code);
+    cmd->ok = FALSE;
+#endif
     CHECK(false, (s, "%s", st.error_msg.c_str()));
+  }
 }
-#endif // !FREEARC_LIBRARY
 
 PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI, uint64 &total_files, uint64 &origsize, uint64 &compsize)
   : cmd(_cmd), UI(_UI),
-#ifndef FREEARC_LIBRARY
     writer_pool(NULL),
-#endif
     dir(NULL), writtenBytes(0), totalReadBytes(0)
 {
   CurrentProcess = this;
@@ -1338,9 +1393,7 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI, uint64 &total_files, uint64 &origs
 
 PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
   : cmd(_cmd), UI(_UI),
-#ifndef FREEARC_LIBRARY
     writer_pool(NULL),
-#endif
     dir(NULL), writtenBytes(0), totalReadBytes(0)
 {
   CurrentProcess = this;
@@ -1360,13 +1413,11 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
   if (cmd->list_cmd())     UI->ListHeader (*cmd);
   else if (!cmd->to_stdout) UI->BeginProgress (arcinfo.arcfile.size());
 
-#ifndef FREEARC_LIBRARY
   if (!cmd->list_cmd() && cmd->cmd != 't' && !cmd->to_stdout && (cmd->yes || cmd->no)) {
     int nwriters = (threads >= 4) ? 4 : mymax(2, threads);
     writer_pool = new AsyncWriterPool(&dir_cache);
     writer_pool->start(nwriters);
   }
-#endif
 
   iterate_array (i, arcinfo.control_blocks_descriptors) {
     BLOCK& block_descriptor = arcinfo.control_blocks_descriptors[i];
@@ -1375,7 +1426,6 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
       if (cmd->list_cmd())
         UI->ListFiles (&dirblock, *cmd);
       else {
-#ifndef FREEARC_LIBRARY
         bool can_overwrite_non_interactive = (cmd->yes || cmd->no);
         bool has_dups = (cmd->cmd != 't' && !cmd->to_stdout) ? HasDuplicatePaths(&dirblock, cmd) : false;
         bool use_async_writer = (!cmd->to_stdout && cmd->cmd != 't' && can_overwrite_non_interactive && !has_dups);
@@ -1394,15 +1444,10 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
             ExtractFiles (&dirblock, b);
           writer_pool = saved_pool;
         }
-#else
-        iterate_array (b, dirblock.data_block)
-          ExtractFiles (&dirblock, b);
-#endif
       }
     }
   }
 
-#ifndef FREEARC_LIBRARY
   if (writer_pool) {
     std::string werr;
     bool ok = writer_pool->wait_empty(&werr);
@@ -1411,7 +1456,6 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
     writer_pool = NULL;
     CHECK(ok, (s, "%s", werr.empty() ? "ERROR: async write failed" : werr.c_str()));
   }
-#endif
 
   if (cmd->list_cmd())  UI->ListFooter (*cmd);
   else                  UI->EndProgress (cmd);
@@ -1420,13 +1464,11 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
 void PROCESS::quit(int errcode)
 {
   cmd->ok = FALSE;
-#ifndef FREEARC_LIBRARY
   if (writer_pool) {
     writer_pool->stop();
     delete writer_pool;
     writer_pool = NULL;
   }
-#endif
   if (outfile.isopen())  outfile.close(), outfile.remove();
   arcinfo.arcfile.tryClose();
   compressionLib_cleanup();
