@@ -1,5 +1,7 @@
 # Decoder benchmark & bit-exact harness
 
+> Looking for the **Windows / Linux portable benchmark kits** (`win_bench_10gb`, `linux_bench.py`, custom corpora, `unarc.dll` / `libunarc.so` testing)? See **[BENCHMARK_HOWTO.md](BENCHMARK_HOWTO.md)**.
+
 Every optimization of the decoder must (1) keep extraction bit-exact and
 (2) show a real, reproducible speed-up. This directory provides both checks.
 
@@ -99,3 +101,11 @@ extracted trees and archives after every step to avoid filling disk.
 - **Run (double-click or elevated cmd)**: `bench\win_bench_10gb.bat` (launches an interactive setup wizard for paths/options when run with no arguments, or accepts CLI flags such as `-WorkDir C:\arc_bench -Preset Quick -TestDll Both -CorpusDir D:\MySet -CorpusName MySet -Resume -ReuseLegacy -ExcludeDefender`, plus `-NonInteractive` for unattended defaults).
 - **Outputs**: incremental `reports\bench_results_<MachineId>[_<CorpusTag>].json` (per-machine and per-corpus checkpoint + hardware/binary SHA-256/block telemetry, backward-compatible with `bench_results.json`)
   and `reports\bench_report_<MachineId>[_<CorpusTag>].md` (including Section 3 `unarc.dll` comparison when `-TestDll` is enabled).
+
+## Linux Benchmark Kit (`linux_bench.py` / `make linux-bench-kit`)
+
+Portable native Linux counterpart to `win_bench_10gb.ps1`:
+
+- **Build portable kit**: run `make linux-bench-kit` (executes `bench/make_linux_bench_kit.sh`, assembling `bench_portable_linux/` with `modern/{arc,unarc,libunarc.so,unarc_lib_bench}`, optional `legacy/` Wine binaries if `research_bin/FreeArc/` exists, `linux_bench.py`, and `run_bench.sh`).
+- **Run**: `./bench_portable_linux/run_bench.sh` (interactive wizard) or `python3 bench/linux_bench.py --corpus-dir <path> --corpus-name <tag> --preset Quick --test-lib FreeArcExtract [--with-wine-legacy]`.
+- **Measures**: wall time, user/sys CPU, average cores, peak RSS (`wait4`/`/proc`), file/byte verification across `unarc` CLI and `libunarc.so` (`FreeArcExtract` / `unarc_run`), incremental JSON + Markdown reports.
