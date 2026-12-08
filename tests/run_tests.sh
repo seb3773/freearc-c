@@ -409,6 +409,20 @@ test_compat_modes_group() {
 check "Compatibility modes & notice banners (-nobitexact, --max-ratio, CLI attribution)" test_compat_modes_group
 
 # ------------------------------------------------------------------
+# Test Group 13: Adversarial Archive & Security Tests
+# ------------------------------------------------------------------
+echo ""
+echo "=== Test Group 13: Adversarial Archive & Security Tests ==="
+
+test_security_group() {
+    local lib_path="$ROOT_DIR/build/linux/libunarc.so"
+    "$SCRIPT_DIR/test_security.sh" "$ARC" "$UNARC" "$lib_path" || return 1
+    return 0
+}
+
+check "Hostile archive, traversal, symlink escape & malformed descriptor hardening" test_security_group
+
+# ------------------------------------------------------------------
 # Summary
 # ------------------------------------------------------------------
 echo ""

@@ -1,0 +1,36 @@
+name: FreeArc CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential g++ gcc make mingw-w64 python3
+
+      - name: Build Linux binaries and libraries
+        run: make -j"$(nproc)" all lib
+
+      - name: Run Linux CLI and security test suite
+        run: make test
+
+      - name: Run Linux decoder library tests
+        run: make test-lib
+
+      - name: Cross-compile Win64 binaries and DLL
+        run: make -j"$(nproc)" win64 lib-win64
+
+      - name: Run ASan + UBSan build and test suite
+        run: make -j"$(nproc)" test-asan
+

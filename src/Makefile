@@ -45,34 +45,61 @@ GRZIP_DEPS = Compression/GRZip/libGRZip.h Compression/GRZip/WFC_MTF.h \
              Compression/GRZip/BWT.c Compression/GRZip/LZP.c Compression/GRZip/ST4.c \
              Compression/GRZip/MTF_Ari.c Compression/GRZip/WFC_Ari.c Compression/GRZip/Rec_Flt.c
 
+TORNADO_DEPS = Compression/Tornado/C_Tornado.cpp Compression/Tornado/C_Tornado.h \
+               Compression/Tornado/Tornado.cpp Compression/Tornado/MatchFinder.cpp \
+               Compression/Tornado/EntropyCoder.cpp Compression/Tornado/LZ77_Coder.cpp \
+               Compression/Tornado/DataTables.cpp
+
 # Build mode configuration:
 #   make (or make DEBUG=0) -> Production build: aggressive optimization (-O3, LTO, gc-sections, sstrip)
 #   make DEBUG=1           -> Debug build: full debug symbols (-g), assertions, no LTO, no stripping
+#   make ASAN=1            -> Sanitizer build: AddressSanitizer + UBSan (-O1 -g, unstripped)
 #   make debug             -> Convenience alias for make DEBUG=1
 DEBUG ?= 0
+ASAN  ?= 0
 
 DEFINES = -DFREEARC_UNIX -DFREEARC_INTEL_BYTE_ORDER -DFREEARC_64BIT
 Extractor_DEFINES = -DFREEARC_DECOMPRESS_ONLY -D_NO_EXCEPTIONS -DUNARC
 
-CODE_FLAGS = -fno-exceptions -fno-rtti -w
+CODE_FLAGS_BASE  = -fno-exceptions -fno-rtti
+OWNED_WARN_FLAGS = -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-write-strings
+CODE_FLAGS       = $(CODE_FLAGS_BASE) -w
+AS_OWNED         = $(patsubst -w,$(OWNED_WARN_FLAGS),$(1))
 
-ifeq ($(DEBUG), 1)
-    MODE_DESC    = [DEBUG BUILD - Symbols enabled, no LTO, no strip]
-    MODE_CFLAGS  = -g -D_DEBUG -O1
-    MODE_LDFLAGS = -g
-    STRIP_CMD    = true
+ifeq ($(ASAN), 1)
+    MODE_DESC         = [ASAN+UBSAN BUILD - Address & Undefined Behavior Sanitizers]
+    MODE_CFLAGS       = -g -D_DEBUG -O1 -fsanitize=address -fsanitize=undefined -fno-omit-frame-pointer \
+                        -fstack-protector-strong -fno-common
+    MODE_LDFLAGS      = -g -fsanitize=address -fsanitize=undefined -Wl,-z,relro,-z,now
+    LIB_MODE_CFLAGS   = -O1 -g -D_DEBUG -fPIC -fsanitize=address -fsanitize=undefined -fno-omit-frame-pointer \
+                        -fstack-protector-strong -fno-common
+    LIB_MODE_SO_FLAGS = -fsanitize=address -fsanitize=undefined -Wl,-z,relro,-z,now
+    STRIP_CMD         = true
+    LIB_STRIP_CMD     = true
+else ifeq ($(DEBUG), 1)
+    MODE_DESC         = [DEBUG BUILD - Symbols enabled, no LTO, no strip]
+    MODE_CFLAGS       = -g -D_DEBUG -O1 -fstack-protector-strong
+    MODE_LDFLAGS      = -g -Wl,-z,relro,-z,now
+    LIB_MODE_CFLAGS   = -O1 -g -D_DEBUG -fPIC -fstack-protector-strong
+    LIB_MODE_SO_FLAGS = -Wl,-z,relro,-z,now
+    STRIP_CMD         = true
+    LIB_STRIP_CMD     = true
 else
-    MODE_DESC    = [PRODUCTION BUILD - Aggressive optimization (-O3) + LTO + gc-sections + sstrip]
-    MODE_CFLAGS  = -O3 -flto=auto -fstrict-aliasing \
-                   -ffunction-sections -fdata-sections \
-                   -fno-ident -fno-plt -fomit-frame-pointer \
-                   -fno-stack-protector -fno-math-errno \
-                   -fvisibility=hidden -fmerge-all-constants \
-                   -fno-asynchronous-unwind-tables -DNDEBUG \
-                   -fno-threadsafe-statics
-    MODE_LDFLAGS = -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed \
-                   -Wl,--build-id=none -Wl,-z,norelro -flto=auto -s
-    STRIP_CMD    = (command -v sstrip >/dev/null 2>&1 && sstrip $@) || strip --strip-all $@
+    MODE_DESC         = [PRODUCTION BUILD - Aggressive optimization (-O3) + LTO + gc-sections + sstrip]
+    MODE_CFLAGS       = -O3 -flto=auto -fstrict-aliasing \
+                        -ffunction-sections -fdata-sections \
+                        -fno-ident -fno-plt -fomit-frame-pointer \
+                        -fstack-protector-strong -fno-math-errno \
+                        -fvisibility=hidden -fmerge-all-constants \
+                        -fno-asynchronous-unwind-tables -DNDEBUG \
+                        -fno-threadsafe-statics
+    MODE_LDFLAGS      = -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed \
+                        -Wl,--build-id=none -Wl,-z,relro,-z,now -flto=auto -s
+    LIB_MODE_CFLAGS   = -O3 -fPIC -ffunction-sections -fdata-sections -fvisibility=hidden \
+                        -fstack-protector-strong -fno-math-errno -DNDEBUG
+    LIB_MODE_SO_FLAGS = -Wl,-z,relro,-z,now
+    STRIP_CMD         = (command -v sstrip >/dev/null 2>&1 && sstrip $@) || strip --strip-all $@
+    LIB_STRIP_CMD     = strip --strip-unneeded $@
 endif
 
 # Optional extra flags (used by the PGO build: PGO_FLAGS=-fprofile-generate / -fprofile-use ...)
@@ -262,13 +289,13 @@ $(DEC_OBJDIR):
 	mkdir -p $(DEC_OBJDIR)
 
 $(DEC_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_OBJDIR)
-	$(CXX) -c $(CFLAGS) -o $@ $<
+	$(CXX) -c $(call AS_OWNED,$(CFLAGS)) -o $@ $<
 
 $(DEC_OBJDIR)/unarc_sfx.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_OBJDIR)
-	$(CXX) -c $(CFLAGS) -DFREEARC_SFX -o $@ $<
+	$(CXX) -c $(call AS_OWNED,$(CFLAGS)) -DFREEARC_SFX -o $@ $<
 
 $(DEC_OBJDIR)/Environment.o: Environment.cpp Environment.h $(HEADERS) | $(DEC_OBJDIR)
-	$(CXX) -c $(CFLAGS) -o $@ $<
+	$(CXX) -c $(call AS_OWNED,$(CFLAGS)) -o $@ $<
 
 $(DEC_OBJDIR)/CompressionLibrary.o: Compression/CompressionLibrary.cpp $(HEADERS) | $(DEC_OBJDIR)
 	$(CXX) -c $(CFLAGS) -o $@ $<
@@ -306,7 +333,7 @@ $(DEC_OBJDIR)/C_MM.o: Compression/MM/C_MM.cpp Compression/MM/C_MM.h Compression/
 $(DEC_OBJDIR)/C_TTA.o: Compression/MM/C_TTA.cpp Compression/MM/C_TTA.h Compression/MM/tta.cpp Compression/MM/filters.cpp Compression/MM/filters.h Compression/MM/entropy.cpp Compression/MM/entropy.h Compression/MM/mmdet.h $(HEADERS) | $(DEC_OBJDIR)
 	$(CXX) -c $(CFLAGS_NO_SA) -fwrapv -fno-lto -o $@ $<
 
-$(DEC_OBJDIR)/C_Tornado.o: Compression/Tornado/C_Tornado.cpp Compression/Tornado/C_Tornado.h Compression/Tornado/Tornado.cpp Compression/Tornado/MatchFinder.cpp Compression/Tornado/EntropyCoder.cpp Compression/Tornado/LZ77_Coder.cpp Compression/Tornado/DataTables.cpp $(HEADERS) | $(DEC_OBJDIR)
+$(DEC_OBJDIR)/C_Tornado.o: $(TORNADO_DEPS) $(HEADERS) | $(DEC_OBJDIR)
 	$(CXX) -c $(CFLAGS) -o $@ $<
 
 $(DEC_OBJDIR)/C_GRZip.o: Compression/GRZip/C_GRZip.cpp Compression/GRZip/C_GRZip.h $(GRZIP_DEPS) $(HEADERS) | $(DEC_OBJDIR)
@@ -324,10 +351,10 @@ $(ENC_OBJDIR):
 	mkdir -p $(ENC_OBJDIR)
 
 $(ENC_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h $(HEADERS) | $(ENC_OBJDIR)
-	$(CXX) -c $(ENC_CFLAGS) -o $@ $<
+	$(CXX) -c $(call AS_OWNED,$(ENC_CFLAGS)) -o $@ $<
 
 $(ENC_OBJDIR)/Environment.o: Environment.cpp Environment.h $(HEADERS) | $(ENC_OBJDIR)
-	$(CXX) -c $(ENC_CFLAGS) -o $@ $<
+	$(CXX) -c $(call AS_OWNED,$(ENC_CFLAGS)) -o $@ $<
 
 $(ENC_OBJDIR)/CompressionLibrary.o: Compression/CompressionLibrary.cpp $(HEADERS) | $(ENC_OBJDIR)
 	$(CXX) -c $(ENC_CFLAGS) -o $@ $<
@@ -365,7 +392,7 @@ $(ENC_OBJDIR)/C_MM.o: Compression/MM/C_MM.cpp Compression/MM/C_MM.h Compression/
 $(ENC_OBJDIR)/C_TTA.o: Compression/MM/C_TTA.cpp Compression/MM/C_TTA.h Compression/MM/tta.cpp Compression/MM/filters.cpp Compression/MM/filters.h Compression/MM/entropy.cpp Compression/MM/entropy.h Compression/MM/mmdet.h $(HEADERS) | $(ENC_OBJDIR)
 	$(CXX) -c $(ENC_CFLAGS_NO_SA) -fwrapv -fno-lto -o $@ $<
 
-$(ENC_OBJDIR)/C_Tornado.o: Compression/Tornado/C_Tornado.cpp Compression/Tornado/C_Tornado.h Compression/Tornado/Tornado.cpp Compression/Tornado/MatchFinder.cpp Compression/Tornado/EntropyCoder.cpp Compression/Tornado/LZ77_Coder.cpp Compression/Tornado/DataTables.cpp $(HEADERS) | $(ENC_OBJDIR)
+$(ENC_OBJDIR)/C_Tornado.o: $(TORNADO_DEPS) $(HEADERS) | $(ENC_OBJDIR)
 	$(CXX) -c $(ENC_CFLAGS) $(MF_ASM_DEFS) -o $@ $<
 
 $(ENC_OBJDIR)/C_GRZip.o: Compression/GRZip/C_GRZip.cpp Compression/GRZip/C_GRZip.h $(GRZIP_DEPS) $(HEADERS) | $(ENC_OBJDIR)
@@ -393,10 +420,10 @@ $(DEC_WIN64_OBJDIR):
 	mkdir -p $(DEC_WIN64_OBJDIR)
 
 $(DEC_WIN64_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(WIN64_CFLAGS) -o $@ $<
+	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_CFLAGS)) -o $@ $<
 
 $(DEC_WIN64_OBJDIR)/Environment.o: Environment.cpp Environment.h $(HEADERS) | $(DEC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(WIN64_CFLAGS) -o $@ $<
+	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_CFLAGS)) -o $@ $<
 
 $(DEC_WIN64_OBJDIR)/CompressionLibrary.o: Compression/CompressionLibrary.cpp $(HEADERS) | $(DEC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(WIN64_CFLAGS) -o $@ $<
@@ -434,7 +461,7 @@ $(DEC_WIN64_OBJDIR)/C_MM.o: Compression/MM/C_MM.cpp Compression/MM/C_MM.h Compre
 $(DEC_WIN64_OBJDIR)/C_TTA.o: Compression/MM/C_TTA.cpp Compression/MM/C_TTA.h Compression/MM/tta.cpp Compression/MM/filters.cpp Compression/MM/filters.h Compression/MM/entropy.cpp Compression/MM/entropy.h Compression/MM/mmdet.h $(HEADERS) | $(DEC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(WIN64_CFLAGS_NO_SA) -fwrapv -fno-lto -o $@ $<
 
-$(DEC_WIN64_OBJDIR)/C_Tornado.o: Compression/Tornado/C_Tornado.cpp Compression/Tornado/C_Tornado.h Compression/Tornado/Tornado.cpp Compression/Tornado/MatchFinder.cpp $(HEADERS) | $(DEC_WIN64_OBJDIR)
+$(DEC_WIN64_OBJDIR)/C_Tornado.o: $(TORNADO_DEPS) $(HEADERS) | $(DEC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(WIN64_CFLAGS) -o $@ $<
 
 $(DEC_WIN64_OBJDIR)/C_GRZip.o: Compression/GRZip/C_GRZip.cpp Compression/GRZip/C_GRZip.h $(GRZIP_DEPS) $(HEADERS) | $(DEC_WIN64_OBJDIR)
@@ -452,10 +479,10 @@ $(ENC_WIN64_OBJDIR):
 	mkdir -p $(ENC_WIN64_OBJDIR)
 
 $(ENC_WIN64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h $(HEADERS) | $(ENC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) -o $@ $<
+	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_ENC_CFLAGS)) -o $@ $<
 
 $(ENC_WIN64_OBJDIR)/Environment.o: Environment.cpp Environment.h $(HEADERS) | $(ENC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) -o $@ $<
+	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_ENC_CFLAGS)) -o $@ $<
 
 $(ENC_WIN64_OBJDIR)/CompressionLibrary.o: Compression/CompressionLibrary.cpp $(HEADERS) | $(ENC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) -o $@ $<
@@ -493,7 +520,7 @@ $(ENC_WIN64_OBJDIR)/C_MM.o: Compression/MM/C_MM.cpp Compression/MM/C_MM.h Compre
 $(ENC_WIN64_OBJDIR)/C_TTA.o: Compression/MM/C_TTA.cpp Compression/MM/C_TTA.h Compression/MM/tta.cpp Compression/MM/filters.cpp Compression/MM/filters.h Compression/MM/entropy.cpp Compression/MM/entropy.h Compression/MM/mmdet.h $(HEADERS) | $(ENC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS_NO_SA) -fwrapv -fno-lto -o $@ $<
 
-$(ENC_WIN64_OBJDIR)/C_Tornado.o: Compression/Tornado/C_Tornado.cpp Compression/Tornado/C_Tornado.h Compression/Tornado/Tornado.cpp Compression/Tornado/MatchFinder.cpp $(HEADERS) | $(ENC_WIN64_OBJDIR)
+$(ENC_WIN64_OBJDIR)/C_Tornado.o: $(TORNADO_DEPS) $(HEADERS) | $(ENC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) $(MF_ASM_WIN64_DEFS) -o $@ $<
 
 $(ENC_WIN64_OBJDIR)/C_GRZip.o: Compression/GRZip/C_GRZip.cpp Compression/GRZip/C_GRZip.h $(GRZIP_DEPS) $(HEADERS) | $(ENC_WIN64_OBJDIR)
@@ -563,13 +590,13 @@ $(DEC_ARM64_OBJDIR):
 	mkdir -p $(DEC_ARM64_OBJDIR)
 
 $(DEC_ARM64_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(ARM64_CFLAGS) -o $@ $<
+	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_CFLAGS)) -o $@ $<
 
 $(DEC_ARM64_OBJDIR)/unarc_sfx.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(ARM64_CFLAGS) -DFREEARC_SFX -o $@ $<
+	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_CFLAGS)) -DFREEARC_SFX -o $@ $<
 
 $(DEC_ARM64_OBJDIR)/Environment.o: Environment.cpp Environment.h $(HEADERS) | $(DEC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(ARM64_CFLAGS) -o $@ $<
+	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_CFLAGS)) -o $@ $<
 
 $(DEC_ARM64_OBJDIR)/CompressionLibrary.o: Compression/CompressionLibrary.cpp $(HEADERS) | $(DEC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(ARM64_CFLAGS) -o $@ $<
@@ -607,7 +634,7 @@ $(DEC_ARM64_OBJDIR)/C_MM.o: Compression/MM/C_MM.cpp Compression/MM/C_MM.h Compre
 $(DEC_ARM64_OBJDIR)/C_TTA.o: Compression/MM/C_TTA.cpp Compression/MM/C_TTA.h Compression/MM/tta.cpp Compression/MM/filters.cpp Compression/MM/filters.h Compression/MM/entropy.cpp Compression/MM/entropy.h Compression/MM/mmdet.h $(HEADERS) | $(DEC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(ARM64_CFLAGS_NO_SA) -fwrapv -fno-lto -o $@ $<
 
-$(DEC_ARM64_OBJDIR)/C_Tornado.o: Compression/Tornado/C_Tornado.cpp Compression/Tornado/C_Tornado.h Compression/Tornado/Tornado.cpp Compression/Tornado/MatchFinder.cpp $(HEADERS) | $(DEC_ARM64_OBJDIR)
+$(DEC_ARM64_OBJDIR)/C_Tornado.o: $(TORNADO_DEPS) $(HEADERS) | $(DEC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(ARM64_CFLAGS) -o $@ $<
 
 $(DEC_ARM64_OBJDIR)/C_GRZip.o: Compression/GRZip/C_GRZip.cpp Compression/GRZip/C_GRZip.h $(GRZIP_DEPS) $(HEADERS) | $(DEC_ARM64_OBJDIR)
@@ -625,10 +652,10 @@ $(ENC_ARM64_OBJDIR):
 	mkdir -p $(ENC_ARM64_OBJDIR)
 
 $(ENC_ARM64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h $(HEADERS) | $(ENC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS) -o $@ $<
+	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_ENC_CFLAGS)) -o $@ $<
 
 $(ENC_ARM64_OBJDIR)/Environment.o: Environment.cpp Environment.h $(HEADERS) | $(ENC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS) -o $@ $<
+	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_ENC_CFLAGS)) -o $@ $<
 
 $(ENC_ARM64_OBJDIR)/CompressionLibrary.o: Compression/CompressionLibrary.cpp $(HEADERS) | $(ENC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS) -o $@ $<
@@ -666,7 +693,7 @@ $(ENC_ARM64_OBJDIR)/C_MM.o: Compression/MM/C_MM.cpp Compression/MM/C_MM.h Compre
 $(ENC_ARM64_OBJDIR)/C_TTA.o: Compression/MM/C_TTA.cpp Compression/MM/C_TTA.h Compression/MM/tta.cpp Compression/MM/filters.cpp Compression/MM/filters.h Compression/MM/entropy.cpp Compression/MM/entropy.h Compression/MM/mmdet.h $(HEADERS) | $(ENC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS_NO_SA) -fwrapv -fno-lto -o $@ $<
 
-$(ENC_ARM64_OBJDIR)/C_Tornado.o: Compression/Tornado/C_Tornado.cpp Compression/Tornado/C_Tornado.h Compression/Tornado/Tornado.cpp Compression/Tornado/MatchFinder.cpp $(HEADERS) | $(ENC_ARM64_OBJDIR)
+$(ENC_ARM64_OBJDIR)/C_Tornado.o: $(TORNADO_DEPS) $(HEADERS) | $(ENC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS) -o $@ $<
 
 $(ENC_ARM64_OBJDIR)/C_GRZip.o: Compression/GRZip/C_GRZip.cpp Compression/GRZip/C_GRZip.h $(GRZIP_DEPS) $(HEADERS) | $(ENC_ARM64_OBJDIR)
@@ -707,7 +734,7 @@ DEC_LIB_RISCV64_OBJDIR = dec_lib_riscv64
 
 LIB_DEFS = -DFREEARC_DECOMPRESS_ONLY -D_NO_EXCEPTIONS -DUNARC -DFREEARC_LIBRARY -DFREEARC_DLL -DFREEARC_DLL_EXPORTS
 
-LIB_UNIX_CFLAGS       = $(CODE_FLAGS) -O3 -fPIC -ffunction-sections -fdata-sections -fvisibility=hidden -fno-math-errno -DNDEBUG $(DEFINES) $(LIB_DEFS) -I. -ICompression
+LIB_UNIX_CFLAGS       = $(CODE_FLAGS) $(LIB_MODE_CFLAGS) $(DEFINES) $(LIB_DEFS) -I. -ICompression
 LIB_UNIX_CFLAGS_NO_SA = $(LIB_UNIX_CFLAGS) -fno-strict-aliasing
 LIB_WIN64_CFLAGS      = $(CODE_FLAGS) -O3 -fstrict-aliasing -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-math-errno -fmerge-all-constants -DNDEBUG $(WIN64_DEFINES) $(LIB_DEFS) -I. -ICompression
 LIB_WIN64_CFLAGS_NO_SA = $(LIB_WIN64_CFLAGS) -fno-strict-aliasing
@@ -723,14 +750,14 @@ LIB_RISCV64_CFLAGS   = $(CODE_FLAGS) -O3 -fPIC -ffunction-sections -fdata-sectio
 LIB_RISCV64_CFLAGS_NO_SA = $(LIB_RISCV64_CFLAGS) -fno-strict-aliasing
 RISCV64_LINK_FLAGS   = -lstdc++ -lrt -lpthread -lm -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -s
 
-LIB_UNIX_SO_FLAGS    = -shared -lstdc++ -lrt -lpthread -lm -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -Wl,-soname,libunarc.so
+LIB_UNIX_SO_FLAGS    = -shared -lstdc++ -lrt -lpthread -lm -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -Wl,-soname,libunarc.so $(LIB_MODE_SO_FLAGS)
 LIB_WIN64_DLL_FLAGS  = -shared -static -static-libgcc -static-libstdc++ -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--out-implib,libunarc.dll.a -Wl,--exclude-libs,ALL -lkernel32 -luser32 -lshell32 -ladvapi32 -lole32 -s
 
 define FREEARC_CODEC_RULES
 $(1):
 	mkdir -p $(1)
 $(1)/Environment.o: Environment.cpp Environment.h $(HEADERS) | $(1)
-	$(2) -c $(4) -o $$@ $$<
+	$(2) -c $$(call AS_OWNED,$(4)) -o $$@ $$<
 $(1)/CompressionLibrary.o: Compression/CompressionLibrary.cpp $(HEADERS) | $(1)
 	$(2) -c $(4) -o $$@ $$<
 $(1)/Common.o: Compression/Common.cpp $(HEADERS) | $(1)
@@ -755,7 +782,7 @@ $(1)/C_MM.o: Compression/MM/C_MM.cpp Compression/MM/C_MM.h Compression/MM/mm.cpp
 	$(2) -c $(4) -o $$@ $$<
 $(1)/C_TTA.o: Compression/MM/C_TTA.cpp Compression/MM/C_TTA.h Compression/MM/tta.cpp Compression/MM/filters.cpp Compression/MM/filters.h Compression/MM/entropy.cpp Compression/MM/entropy.h Compression/MM/mmdet.h $(HEADERS) | $(1)
 	$(2) -c $(5) -fwrapv -fno-lto -o $$@ $$<
-$(1)/C_Tornado.o: Compression/Tornado/C_Tornado.cpp Compression/Tornado/C_Tornado.h Compression/Tornado/Tornado.cpp Compression/Tornado/MatchFinder.cpp $(HEADERS) | $(1)
+$(1)/C_Tornado.o: $(TORNADO_DEPS) $(HEADERS) | $(1)
 	$(2) -c $(4) -o $$@ $$<
 $(1)/C_GRZip.o: Compression/GRZip/C_GRZip.cpp Compression/GRZip/C_GRZip.h $(GRZIP_DEPS) $(HEADERS) | $(1)
 	$(2) -c $(4) -o $$@ $$<
@@ -783,13 +810,13 @@ DEC_LIB_LINKOBJ = $(call LIB_DEC_OBJECTS,$(DEC_LIB_OBJDIR),$(LIB_X64_ASM_OBJ))
 
 $(eval $(call FREEARC_CODEC_RULES,$(DEC_LIB_OBJDIR),$(CXX),$(CC),$(LIB_UNIX_CFLAGS),$(LIB_UNIX_CFLAGS_NO_SA),-O3 -fPIC $(FASTDEC_DEFS)))
 $(DEC_LIB_OBJDIR)/unarc_dll.o: unarc_dll.cpp unarc.h $(UNARC_HEADERS) | $(DEC_LIB_OBJDIR)
-	$(CXX) -c $(LIB_UNIX_CFLAGS) -o $@ $<
+	$(CXX) -c $(call AS_OWNED,$(LIB_UNIX_CFLAGS)) -o $@ $<
 $(DEC_LIB_OBJDIR)/LzmaDecOpt.o: Compression/LZMA2/sdk25/asm/LzmaDecOpt.S | $(DEC_LIB_OBJDIR)
 	$(CC) -c -o $@ $<
 
 libunarc.so: $(DEC_LIB_LINKOBJ)
 	$(CXX) $(DEC_LIB_LINKOBJ) $(LIB_UNIX_SO_FLAGS) -o $@
-	strip --strip-unneeded $@
+	@$(LIB_STRIP_CMD)
 
 libunarc.a: $(DEC_LIB_LINKOBJ)
 	rm -f $@
@@ -808,7 +835,7 @@ DEC_LIB_WIN64_LINKOBJ = $(call LIB_DEC_OBJECTS,$(DEC_LIB_WIN64_OBJDIR),$(DEC_LIB
 
 $(eval $(call FREEARC_CODEC_RULES,$(DEC_LIB_WIN64_OBJDIR),$(CXX_WIN64),$(CC_WIN64),$(LIB_WIN64_CFLAGS),$(LIB_WIN64_CFLAGS_NO_SA),-O3 -DZ7_LZMA_DEC_OPT))
 $(DEC_LIB_WIN64_OBJDIR)/unarc_dll.o: unarc_dll.cpp unarc.h $(UNARC_HEADERS) | $(DEC_LIB_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(LIB_WIN64_CFLAGS) -o $@ $<
+	$(CXX_WIN64) -c $(call AS_OWNED,$(LIB_WIN64_CFLAGS)) -o $@ $<
 $(DEC_LIB_WIN64_OBJDIR)/LzmaDecOpt.o: Compression/LZMA2/sdk25/asm/LzmaDecOpt.S | $(DEC_LIB_WIN64_OBJDIR)
 	$(CC_WIN64) -c -o $@ $<
 
@@ -828,7 +855,7 @@ DEC_LIB_ARM64_LINKOBJ = $(call LIB_DEC_OBJECTS,$(DEC_LIB_ARM64_OBJDIR),)
 
 $(eval $(call FREEARC_CODEC_RULES,$(DEC_LIB_ARM64_OBJDIR),$(CXX_ARM64),$(CC_ARM64),$(LIB_ARM64_CFLAGS),$(LIB_ARM64_CFLAGS_NO_SA),-O3 -fPIC))
 $(DEC_LIB_ARM64_OBJDIR)/unarc_dll.o: unarc_dll.cpp unarc.h $(UNARC_HEADERS) | $(DEC_LIB_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(LIB_ARM64_CFLAGS) -o $@ $<
+	$(CXX_ARM64) -c $(call AS_OWNED,$(LIB_ARM64_CFLAGS)) -o $@ $<
 
 libunarc-arm64.so: $(DEC_LIB_ARM64_LINKOBJ)
 	$(CXX_ARM64) $(DEC_LIB_ARM64_LINKOBJ) $(LIB_UNIX_SO_FLAGS) -o $@
@@ -854,19 +881,19 @@ DEC_LIB_RISCV64_LINKOBJ = $(call LIB_DEC_OBJECTS,$(DEC_LIB_RISCV64_OBJDIR),)
 
 $(eval $(call FREEARC_CODEC_RULES,$(DEC_RISCV64_OBJDIR),$(CXX_RISCV64),$(CC_RISCV64),$(RISCV64_CFLAGS),$(RISCV64_CFLAGS_NO_SA),-O3))
 $(DEC_RISCV64_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_RISCV64_OBJDIR)
-	$(CXX_RISCV64) -c $(RISCV64_CFLAGS) -o $@ $<
+	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_CFLAGS)) -o $@ $<
 $(DEC_RISCV64_OBJDIR)/unarc_sfx.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_RISCV64_OBJDIR)
-	$(CXX_RISCV64) -c $(RISCV64_CFLAGS) -DFREEARC_SFX -o $@ $<
+	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_CFLAGS)) -DFREEARC_SFX -o $@ $<
 
 $(eval $(call FREEARC_CODEC_RULES,$(ENC_RISCV64_OBJDIR),$(CXX_RISCV64),$(CC_RISCV64),$(RISCV64_ENC_CFLAGS),$(RISCV64_ENC_CFLAGS_NO_SA),-O3))
 $(ENC_RISCV64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h $(HEADERS) | $(ENC_RISCV64_OBJDIR)
-	$(CXX_RISCV64) -c $(RISCV64_ENC_CFLAGS) -o $@ $<
+	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_ENC_CFLAGS)) -o $@ $<
 $(ENC_RISCV64_OBJDIR)/lzma_fastenc.o: $(FASTENC_DEPS) | $(ENC_RISCV64_OBJDIR)
 	$(CC_RISCV64) -c -w -O3 -o $@ $(FASTENC_SRC)
 
 $(eval $(call FREEARC_CODEC_RULES,$(DEC_LIB_RISCV64_OBJDIR),$(CXX_RISCV64),$(CC_RISCV64),$(LIB_RISCV64_CFLAGS),$(LIB_RISCV64_CFLAGS_NO_SA),-O3 -fPIC))
 $(DEC_LIB_RISCV64_OBJDIR)/unarc_dll.o: unarc_dll.cpp unarc.h $(UNARC_HEADERS) | $(DEC_LIB_RISCV64_OBJDIR)
-	$(CXX_RISCV64) -c $(LIB_RISCV64_CFLAGS) -o $@ $<
+	$(CXX_RISCV64) -c $(call AS_OWNED,$(LIB_RISCV64_CFLAGS)) -o $@ $<
 
 info_riscv64:
 	@echo "Building Linux RISC-V 64 targets (riscv64 cross-compilation)"

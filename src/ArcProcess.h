@@ -10,11 +10,77 @@
 
 void ppmd_release_thread_arenas(void);
 
+static inline bool is_path_sep (char c)
+{
+  return c == '/' || c == '\\';
+}
+
+static inline bool is_safe_archive_relpath (const char *p)
+{
+  if (!p || !*p) return false;
+  if (is_path_sep(p[0])) return false;
+  if (isalpha((unsigned char)p[0]) && p[1] == ':') return false;
+  const char *cur = p;
+  while (*cur) {
+    while (*cur && is_path_sep(*cur)) cur++;
+    if (!*cur) break;
+    const char *seg = cur;
+    while (*cur && !is_path_sep(*cur)) cur++;
+    if ((size_t)(cur - seg) == 2 && seg[0] == '.' && seg[1] == '.')
+      return false;
+  }
+  return true;
+}
+
+static inline bool is_link_path (const char *path)
+{
+#ifdef FREEARC_WIN
+  WinUtf16Buf wfn(path);
+  DWORD attr = GetFileAttributesW(wfn);
+  return (attr != INVALID_FILE_ATTRIBUTES) && ((attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0);
+#else
+  struct stat st;
+  if (lstat(path, &st) != 0) return false;
+  return S_ISLNK(st.st_mode);
+#endif
+}
+
+static inline bool path_has_symlink_component (const char *fullpath, size_t base_len, bool include_leaf)
+{
+  if (!fullpath || !*fullpath) return false;
+  size_t len = strlen(fullpath);
+  if (base_len > len) base_len = len;
+  char stack_buf[512];
+  char *buf = (len + 1 <= sizeof(stack_buf)) ? stack_buf : (char*)malloc(len + 1);
+  if (!buf) return true;
+  memcpy(buf, fullpath, len + 1);
+
+  bool found = false;
+  size_t pos = base_len;
+  while (pos < len) {
+    while (pos < len && is_path_sep(buf[pos])) pos++;
+    if (pos >= len) break;
+    while (pos < len && !is_path_sep(buf[pos])) pos++;
+    if (!include_leaf && pos >= len) break;
+    char saved = buf[pos];
+    buf[pos] = '\0';
+    if (is_link_path(buf)) {
+      found = true;
+      buf[pos] = saved;
+      break;
+    }
+    buf[pos] = saved;
+  }
+  if (buf != stack_buf) free(buf);
+  return found;
+}
+
 // Bounded thread-safe cache of directories whose parent chain is already created on disk.
 class DirCreateCache
 {
   NWindows::NSynchronization::CCriticalSection cs;
   std::unordered_set<std::string> dirs;
+  size_t base_dir_len;
 
   static std::string parent_dir (const char *path)
   {
@@ -29,10 +95,39 @@ class DirCreateCache
   }
 
 public:
+  DirCreateCache() : base_dir_len(0) {}
+
+  void set_base_dir (const char *bdir)
+  {
+    NWindows::NSynchronization::CCriticalSectionLock lock(cs);
+    dirs.clear();
+    if (!bdir || !bdir[0]) {
+      base_dir_len = 0;
+    } else {
+      size_t len = strlen(bdir);
+      if (!is_path_sep(bdir[len - 1])) len++;
+      base_dir_len = len;
+    }
+  }
+
   void clear()
   {
     NWindows::NSynchronization::CCriticalSectionLock lock(cs);
     dirs.clear();
+  }
+
+  void invalidate (const char *path)
+  {
+    if (!path || !path[0]) return;
+    NWindows::NSynchronization::CCriticalSectionLock lock(cs);
+    std::string target(path);
+    for (std::unordered_set<std::string>::iterator it = dirs.begin(); it != dirs.end(); ) {
+      if (*it == target ||
+          (it->size() > target.size() && it->compare(0, target.size(), target) == 0 && is_path_sep((*it)[target.size()])))
+        it = dirs.erase(it);
+      else
+        ++it;
+    }
   }
 
   void mark_created (const char *dirpath)
@@ -43,16 +138,24 @@ public:
       dirs.insert(std::string(dirpath));
   }
 
-  void ensure_parent (const char *filepath)
+  bool ensure_parent (const char *filepath)
   {
     std::string dir = parent_dir(filepath);
-    if (dir.empty()) return;
-    NWindows::NSynchronization::CCriticalSectionLock lock(cs);
-    if (dirs.find(dir) != dirs.end())
-      return;
+    if (dir.empty()) return true;
+    {
+      NWindows::NSynchronization::CCriticalSectionLock lock(cs);
+      if (dirs.find(dir) != dirs.end())
+        return true;
+    }
+    if (path_has_symlink_component(dir.c_str(), base_dir_len, true))
+      return false;
     BuildPathTo((FILENAME)filepath);
+    if (path_has_symlink_component(dir.c_str(), base_dir_len, true))
+      return false;
+    NWindows::NSynchronization::CCriticalSectionLock lock(cs);
     if (dirs.size() < 32768)
       dirs.insert(dir);
+    return true;
   }
 };
 
@@ -96,23 +199,28 @@ class AsyncWriterPool
 
   void execute_job (Job *job)
   {
-    dir_cache->ensure_parent(job->path.c_str());
     const char *p = job->path.c_str();
+    if (!dir_cache->ensure_parent(p)) {
+      record_error(std::string("ERROR: unsafe symlink path ") + job->path);
+      return;
+    }
+    if (is_link_path(p)) {
+      record_error(std::string("ERROR: refusing to overwrite symlink ") + job->path);
+      return;
+    }
     int fd = -1;
 #ifdef FREEARC_WIN
     {
       WinUtf16Buf wfn(p);
       fd = ::_wopen(wfn, O_WRONLY | O_BINARY | O_CREAT | O_TRUNC, S_IREAD | S_IWRITE);
-      if (fd < 0) {
-        BuildPathTo((FILENAME)p);
+      if (fd < 0 && dir_cache->ensure_parent(p)) {
         fd = ::_wopen(wfn, O_WRONLY | O_BINARY | O_CREAT | O_TRUNC, S_IREAD | S_IWRITE);
       }
     }
 #else
-    fd = ::open(p, O_WRONLY | O_CREAT | O_TRUNC, S_IREAD | S_IWRITE);
-    if (fd < 0) {
-      BuildPathTo((FILENAME)p);
-      fd = ::open(p, O_WRONLY | O_CREAT | O_TRUNC, S_IREAD | S_IWRITE);
+    fd = ::open(p, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, S_IREAD | S_IWRITE);
+    if (fd < 0 && errno != ELOOP && dir_cache->ensure_parent(p)) {
+      fd = ::open(p, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, S_IREAD | S_IWRITE);
     }
 #endif
     if (fd < 0) {
@@ -352,15 +460,19 @@ static inline std::string normalize_arc_path (const char *s)
   return out;
 }
 
-static inline bool HasDuplicatePaths (DIRECTORY_BLOCK *dirblock, COMMAND *cmd)
+static inline bool HasUnsafeOrDupAsyncPaths (DIRECTORY_BLOCK *dirblock, COMMAND *cmd)
 {
   std::unordered_set<std::string> seen;
   seen.reserve((size_t)dirblock->total_files + 1);
   char tmpbuf[MY_FILENAME_MAX * 4];
   iterate_var(i, dirblock->total_files) {
     if (!cmd->accept_file(dirblock, i)) continue;
+    if (dirblock->issymlink[i]) return true;
     if (dirblock->isdir[i]) continue;
-    const char *xname = (cmd->cmd == 'e') ? dirblock->name[i] : dirblock->fullname(i, tmpbuf);
+    const char *xname = (cmd->cmd == 'e') ? dirblock->name[i]
+                                          : (dirblock->copy_fullname(i, tmpbuf, sizeof(tmpbuf)) ? tmpbuf : NULL);
+    if (!xname || !is_safe_archive_relpath(xname))
+      return true;
     std::string norm = normalize_arc_path(xname);
     if (!seen.insert(norm).second)
       return true;
@@ -450,14 +562,23 @@ struct BLOCK_EXTRACTOR
     outfile_p->SetBaseDir((char*)base_dir);
   }
 
-  void build_fullpath (const char *xname)
+  bool build_fullpath (const char *xname, bool allow_empty = false)
   {
+    if (!xname) return false;
+    if (!xname[0]) {
+      if (!allow_empty) return false;
+      if (base_dir_len) memcpy(fullpath, base_dir, base_dir_len);
+      fullpath[base_dir_len] = '\0';
+      return true;
+    }
+    if (!is_safe_archive_relpath(xname))
+      return false;
     size_t xlen = strlen(xname);
-    if (base_dir_len + xlen >= sizeof(fullpath))
-      xlen = sizeof(fullpath) - 1 - base_dir_len;
+    if (xlen >= sizeof(fullpath) || base_dir_len >= sizeof(fullpath) - xlen)
+      return false;
     if (base_dir_len) memcpy(fullpath, base_dir, base_dir_len);
-    memcpy(fullpath + base_dir_len, xname, xlen);
-    fullpath[base_dir_len + xlen] = '\0';
+    memcpy(fullpath + base_dir_len, xname, xlen + 1);
+    return true;
   }
 
   void set_error (int code, const std::string &msg)
@@ -467,6 +588,19 @@ struct BLOCK_EXTRACTOR
       error_code = code;
       error_msg = msg;
     }
+  }
+
+  bool fail_open (int code, const std::string &msg)
+  {
+#ifdef FREEARC_LIBRARY
+    if (!threaded_ui) {
+      freearc_dll_set_errcode(code);
+      cmd->ok = FALSE;
+    }
+#endif
+    set_error(code, msg);
+    included = FALSE;
+    return false;
   }
 
   void flush_progress (bool is_read, bool is_write)
@@ -565,9 +699,14 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
   if (pass == SECOND_PASS && bytes_to_write == 0)
     return true;
   included = cmd->accept_file(dir, curfile);
-  char *xname = (cmd->cmd == 'e') ? dir->name[curfile]
-                                  : dir->fullname(curfile, fullname);
-  build_fullpath(xname);
+  bool have_name = (cmd->cmd == 'e')
+                       ? (dir->name[curfile] != NULL)
+                       : dir->copy_fullname(curfile, fullname, sizeof(fullname));
+  const char *xname = (cmd->cmd == 'e') ? dir->name[curfile] : fullname;
+  if (!have_name || !build_fullpath(xname, dir->isdir[curfile] != FALSE)) {
+    const char *bad = (have_name && xname) ? xname : "<oversized path>";
+    return fail_open(FREEARC_ERRCODE_GENERAL, std::string("ERROR: unsafe or invalid archive path: ") + bad);
+  }
 
   if (included && cmd->cmd != 't') {
     if (cmd->to_stdout) {
@@ -576,8 +715,11 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
       }
     } else {
       if (dir->isdir[curfile]) {
-        if (cmd->cmd != 'e') {
-          dir_cache->ensure_parent(fullpath);
+        if (cmd->cmd != 'e' && fullpath[0]) {
+          if (!dir_cache->ensure_parent(fullpath) ||
+              path_has_symlink_component(fullpath, base_dir_len, true)) {
+            return fail_open(FREEARC_ERRCODE_GENERAL, std::string("ERROR: unsafe symlink in directory path: ") + fullpath);
+          }
           create_dir(fullpath);
           dir_cache->mark_created(fullpath);
 #ifndef _WIN32
@@ -587,13 +729,22 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
         }
       } else if (dir->issymlink[curfile]) {
         if (cmd->cmd != 'e') {
-          dir_cache->ensure_parent(fullpath);
+          if (!dir_cache->ensure_parent(fullpath) ||
+              path_has_symlink_component(fullpath, base_dir_len, false)) {
+            return fail_open(FREEARC_ERRCODE_GENERAL, std::string("ERROR: unsafe symlink parent path: ") + fullpath);
+          }
 #ifndef _WIN32
-          unlink(fullpath);
-          symlink(dir->symlink_target[curfile], fullpath);
+          if (!dir_exists(fullpath)) {
+            dir_cache->invalidate(fullpath);
+            unlink(fullpath);
+            symlink(dir->symlink_target[curfile], fullpath);
+          }
 #endif
         }
       } else {
+        if (path_has_symlink_component(fullpath, base_dir_len, true)) {
+          return fail_open(FREEARC_ERRCODE_GENERAL, std::string("ERROR: refusing to extract through symlink: ") + fullpath);
+        }
         if (!cmd->yes && file_exists(fullpath)) {
           if (cmd->no) included = FALSE;
           else {
@@ -605,11 +756,7 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
               case 's': cmd->no  = TRUE;  included = FALSE; break;
               case 'q':
                 if (in_callback || threaded_ui) {
-#ifdef FREEARC_LIBRARY
-                  if (!threaded_ui) cmd->ok = FALSE;
-#endif
-                  set_error(FREEARC_ERRCODE_OPERATION_TERMINATED, "ERROR: operation terminated by user");
-                  return false;
+                  return fail_open(FREEARC_ERRCODE_OPERATION_TERMINATED, "ERROR: operation terminated by user");
                 }
                 CurrentProcess->quit(FREEARC_ERRCODE_OPERATION_TERMINATED);
             }
@@ -630,9 +777,11 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
           }
           if (!staging_async) {
             outfile_p->setname(xname);
-            dir_cache->ensure_parent(outfile_p->filename);
-            if (!outfile_p->tryOpenWriteDirect())
-              outfile_p->open(WRITE_MODE);
+            if (!dir_cache->ensure_parent(outfile_p->filename) ||
+                path_has_symlink_component(outfile_p->filename, base_dir_len, true) ||
+                !outfile_p->tryOpenWriteDirect(true)) {
+              return fail_open(FREEARC_ERRCODE_WRITE, std::string("ERROR: can't open file ") + outfile_p->filename);
+            }
           }
         }
       }
@@ -710,9 +859,9 @@ void BLOCK_EXTRACTOR::outfile_close (bool in_callback)
       }
 #ifdef FREEARC_LIBRARY
       freearc_dll_set_errcode(FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
-      CHECK(false, (s, "ERROR: file %s failed CRC check", fullpath));
+      CHECK(false, (s, "ERROR: file %.4096s failed CRC check", fullpath));
 #endif
-      CHECK(false, (s, "ERROR: file %s failed CRC check", fullpath));
+      CHECK(false, (s, "ERROR: file %.4096s failed CRC check", fullpath));
     }
 
     if (cmd->to_stdout) {
@@ -960,8 +1109,13 @@ void PROCESS::ExtractFiles (DIRECTORY_BLOCK *dirblock, int block_num)
   if (cmd->cmd != 't' && !cmd->to_stdout)
     ex.set_base_dir(UI->GetOutDir());
   ex.ExtractBlock(dirblock, block_num);
-  if (ex.has_error)
-    CHECK(false, (s, "%s", ex.error_msg.c_str()));
+  if (ex.has_error) {
+#ifdef FREEARC_LIBRARY
+    freearc_dll_set_errcode(ex.error_code);
+    cmd->ok = FALSE;
+#endif
+    CHECK(false, (s, "%.4096s", ex.error_msg.c_str()));
+  }
 }
 
 struct ParallelBlockTask {
@@ -1406,7 +1560,10 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
   if (!UI->AllowProcessing (cmd->cmd, cmd->to_stdout ? 2 : cmd->silent, MYFILE(cmd->arcname).displayname(), &arcinfo.arcComment[0], arcinfo.arcComment.size, cmd->outpath.utf8name)) {
     cmd->ok = FALSE;  return;
   }
-  if (cmd->cmd!='t' && !cmd->to_stdout)  outfile.SetBaseDir (UI->GetOutDir());
+  if (cmd->cmd!='t' && !cmd->to_stdout) {
+    outfile.SetBaseDir (UI->GetOutDir());
+    dir_cache.set_base_dir (UI->GetOutDir());
+  }
 
   writtenBytes = 0;
   totalReadBytes = 0;
@@ -1427,7 +1584,7 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
         UI->ListFiles (&dirblock, *cmd);
       else {
         bool can_overwrite_non_interactive = (cmd->yes || cmd->no);
-        bool has_dups = (cmd->cmd != 't' && !cmd->to_stdout) ? HasDuplicatePaths(&dirblock, cmd) : false;
+        bool has_dups = (cmd->cmd != 't' && !cmd->to_stdout) ? HasUnsafeOrDupAsyncPaths(&dirblock, cmd) : false;
         bool use_async_writer = (!cmd->to_stdout && cmd->cmd != 't' && can_overwrite_non_interactive && !has_dups);
         if (has_dups && writer_pool) {
           std::string werr;

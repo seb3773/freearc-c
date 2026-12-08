@@ -4,7 +4,7 @@
 PREFIX ?= /usr/local
 DESTDIR ?=
 
-.PHONY: all win64 arm64 riscv64 both all-platforms debug clean test test-win64 test-arm64 test-riscv64 test-all lib dll lib-win64 lib-arm64 lib-riscv64 lib-all test-lib test-lib-win64 test-lib-arm64 test-lib-riscv64 win-bench-kit linux-bench-kit install uninstall deb help
+.PHONY: all win64 arm64 riscv64 both all-platforms debug clean test test-win64 test-arm64 test-riscv64 test-security test-asan test-all lib dll lib-win64 lib-arm64 lib-riscv64 lib-all test-lib test-lib-win64 test-lib-arm64 test-lib-riscv64 win-bench-kit linux-bench-kit install uninstall deb help
 
 all:
 	$(MAKE) -C src all
@@ -83,6 +83,20 @@ test-lib-riscv64: lib-riscv64
 	@chmod +x tests/run_tests_lib.sh
 	./tests/run_tests_lib.sh riscv64
 
+test-security: all lib
+	@chmod +x tests/test_security.sh
+	./tests/test_security.sh
+
+test-asan:
+	$(MAKE) -C src clean
+	$(MAKE) -C src ASAN=1 all lib
+	@rc=0; \
+	ASAN_OPTIONS=detect_leaks=0 ./tests/test_security.sh || rc=$$?; \
+	if [ $$rc -eq 0 ]; then ASAN_OPTIONS=detect_leaks=0 ./tests/run_tests.sh || rc=$$?; fi; \
+	$(MAKE) -C src clean; \
+	$(MAKE) -C src all lib; \
+	exit $$rc
+
 test-all: test test-win64 test-arm64
 
 deb: all
@@ -118,6 +132,8 @@ help:
 	@echo "  make all-platforms - Build all targets (Linux x86_64, Windows Win64, Linux ARM64)"
 	@echo "  make debug       - Build Linux debug binaries with symbols enabled"
 	@echo "  make test        - Run Linux automated test suite"
+	@echo "  make test-security - Run hostile archive & security regression suite"
+	@echo "  make test-asan   - Run security & core test suite under ASan+UBSan, then restore release binaries"
 	@echo "  make test-win64  - Run Windows 64-bit automated test suite (bit-for-bit exact & cross-platform via Wine)"
 	@echo "  make test-arm64  - Run Linux ARM64 automated test suite (QEMU user-mode execution & cross-platform)"
 	@echo "  make test-lib    - Test Linux x86_64 libunarc.so and libunarc.a"

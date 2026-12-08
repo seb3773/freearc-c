@@ -1,0 +1,301 @@
+#!/usr/bin/env bash
+# Adversarial archive & security regression suite for FreeArc-c (unarc CLI & libunarc.so).
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+ARC="${1:-$ROOT_DIR/build/linux/arc}"
+UNARC="${2:-$ROOT_DIR/build/linux/unarc}"
+LIBUNARC="${3:-$ROOT_DIR/build/linux/libunarc.so}"
+
+T="$(mktemp -d /tmp/freearc_sec_test_XXXXXX)"
+trap 'rm -rf "$T"' EXIT
+
+PASS=0
+FAIL=0
+
+run_case() {
+  local label="$1"
+  shift
+  if "$@"; then
+    echo "  [PASS] $label"
+    PASS=$((PASS + 1))
+  else
+    echo "  [FAIL] $label"
+    FAIL=$((FAIL + 1))
+  fi
+}
+
+cat > "$T/craft_arc.py" <<'PY'
+import struct, sys, zlib
+
+SIG = b"ArC\x01"
+DATA_BLOCK, DIR_BLOCK, FOOTER_BLOCK = 2, 3, 4
+
+def enc_int(v: int) -> bytes:
+    if v < 0:
+        return b"\xff" + struct.pack("<q", v)
+    if v < (1 << 7):
+        return bytes([(v << 1)])
+    if v < (1 << 14):
+        return struct.pack("<H", (v << 2) | 1)
+    if v < (1 << 21):
+        return struct.pack("<I", (v << 3) | 3)[:3]
+    if v < (1 << 28):
+        return struct.pack("<I", (v << 4) | 7)
+    return b"\xff" + struct.pack("<Q", v)
+
+def enc_str(s: bytes) -> bytes:
+    return s + b"\x00"
+
+def write_arc(out_path: str, data_chunks: list, entries: list, footer_tamper=None, raw_dir_override=None):
+    # entries: list of (dir_bytes, name_bytes, payload_bytes, isdir, symlink_target_bytes)
+    buf = bytearray()
+    block_offsets = []
+    block_sizes = []
+    # 1 block per chunk or single solid block
+    cur_pos = 0
+    for chunk in data_chunks:
+        block_offsets.append(len(buf))
+        buf.extend(chunk)
+        block_sizes.append(len(chunk))
+
+    dir_pos = len(buf)
+    if raw_dir_override is not None:
+        dir_raw = raw_dir_override
+    else:
+        db = bytearray()
+        nblk = len(data_chunks)
+        db.extend(enc_int(nblk))
+        # files per block: put all files in block 0 unless split evenly
+        if nblk == 1:
+            db.extend(enc_int(len(entries)))
+        else:
+            for bi in range(nblk):
+                db.extend(enc_int(1 if bi < nblk - 1 else len(entries) - (nblk - 1)))
+        for _ in range(nblk):
+            db.extend(enc_str(b"storing"))
+        for off in block_offsets:
+            db.extend(enc_int(dir_pos - off))
+        for bsz in block_sizes:
+            db.extend(enc_int(bsz))
+
+        dirs_list = []
+        dir_map = {}
+        dir_nums = []
+        for d, _, _, _, _ in entries:
+            if d not in dir_map:
+                dir_map[d] = len(dirs_list)
+                dirs_list.append(d)
+            dir_nums.append(dir_map[d])
+
+        db.extend(enc_int(len(dirs_list)))
+        for d in dirs_list:
+            db.extend(enc_str(d))
+        for _, n, _, _, _ in entries:
+            db.extend(enc_str(n))
+        for dn in dir_nums:
+            db.extend(enc_int(dn))
+        for _, _, pay, _, _ in entries:
+            db.extend(enc_int(len(pay)))
+        for _ in entries:
+            db.extend(struct.pack("<I", 0))
+        for _, _, _, isdir, _ in entries:
+            db.extend(bytes([1 if isdir else 0]))
+        for _, _, pay, _, _ in entries:
+            db.extend(struct.pack("<I", zlib.crc32(pay) & 0xFFFFFFFF))
+
+        has_sym = any(sym is not None for _, _, _, _, sym in entries)
+        if has_sym:
+            db.extend(enc_int(2))  # TAG_SYMLINK
+            db.extend(enc_int(len(entries)))
+            for _, _, _, _, sym in entries:
+                db.extend(enc_str(sym or b""))
+        dir_raw = bytes(db)
+
+    dir_crc = zlib.crc32(dir_raw) & 0xFFFFFFFF
+    buf.extend(dir_raw)
+
+    footer_pos = len(buf)
+    fb = bytearray()
+    fb.extend(enc_int(1))  # 1 control block (DIR_BLOCK)
+    fb.extend(enc_int(DIR_BLOCK))
+    fb.extend(enc_str(b"storing"))
+    fb.extend(enc_int(footer_pos - dir_pos))
+    fb.extend(enc_int(len(dir_raw)))
+    fb.extend(enc_int(len(dir_raw)))
+    fb.extend(struct.pack("<I", dir_crc))
+    fb.append(0)  # arcLocked
+    fb.extend(enc_int(0) if footer_tamper != "neg_cmt" else enc_int(-5))
+    footer_raw = bytes(fb)
+    footer_crc = zlib.crc32(footer_raw) & 0xFFFFFFFF
+    buf.extend(footer_raw)
+
+    descr_pos = len(buf)
+    dl = bytearray()
+    dl.extend(SIG)
+    dl.extend(enc_int(FOOTER_BLOCK))
+    dl.extend(enc_str(b"storing"))
+    dl.extend(enc_int(len(footer_raw)))
+    dl.extend(enc_int(descr_pos - footer_pos))
+    dl.extend(struct.pack("<I", footer_crc))
+    dl_crc = zlib.crc32(dl) & 0xFFFFFFFF
+    buf.extend(dl)
+    buf.extend(struct.pack("<I", dl_crc))
+    with open(out_path, "wb") as f:
+        f.write(buf)
+
+mode = sys.argv[1]
+out_arc = sys.argv[2]
+if mode == "dotdot":
+    p = b"pwned\n"
+    write_arc(out_arc, [p], [(b"..", b"outside_dotdot.txt", p, False, None)])
+elif mode == "dotdot_name":
+    p = b"pwned\n"
+    write_arc(out_arc, [p], [(b"", b"../outside_name.txt", p, False, None)])
+elif mode == "abs":
+    p = b"pwned\n"
+    write_arc(out_arc, [p], [(b"/tmp", b"freearc_abs_evil.txt", p, False, None)])
+elif mode == "drive":
+    p = b"pwned\n"
+    write_arc(out_arc, [p], [(b"C:", b"evil.txt", p, False, None)])
+elif mode == "symlink_escape":
+    sym_target = sys.argv[3].encode()
+    p = b"pwned\n"
+    write_arc(
+        out_arc,
+        [p],
+        [
+            (b"", b"sub", b"", False, sym_target),
+            (b"sub", b"pwned.txt", p, False, None),
+        ],
+    )
+elif mode == "symlink_preexisting":
+    p = b"pwned\n"
+    write_arc(out_arc, [p], [(b"", b"trap.txt", p, False, None)])
+elif mode == "long_name":
+    p = b"ok\n"
+    write_arc(out_arc, [p], [(b"a" * 140000, b"b" * 140000, p, False, None)])
+elif mode == "huge_count":
+    db = enc_int(1) + enc_int(0x7fffffff) + enc_str(b"storing") + enc_int(10) + enc_int(1)
+    write_arc(out_arc, [b"x"], [], raw_dir_override=db)
+elif mode == "bad_dir_idx":
+    p = b"x"
+    db = (
+        enc_int(1) + enc_int(1) + enc_str(b"storing") + enc_int(50) + enc_int(1)
+        + enc_int(1) + enc_str(b"ok")
+        + enc_str(b"f.txt") + enc_int(99) + enc_int(1) + struct.pack("<I", 0) + b"\x00"
+        + struct.pack("<I", zlib.crc32(p) & 0xFFFFFFFF)
+    )
+    write_arc(out_arc, [p], [], raw_dir_override=db)
+elif mode == "neg_cmt":
+    p = b"ok\n"
+    write_arc(out_arc, [p], [(b"", b"ok.txt", p, False, None)], footer_tamper="neg_cmt")
+PY
+
+echo "=== Hostile Archive & Security Tests ==="
+
+# 1. Path traversal via '..' in dir and name (commands x and e)
+python3 "$T/craft_arc.py" dotdot "$T/dotdot.arc"
+mkdir -p "$T/case1/in"
+! "$UNARC" x -o+ -dp"$T/case1/in" "$T/dotdot.arc" >/dev/null 2>&1 || return 1
+run_case "Reject '../outside_dotdot.txt' traversal on x" test ! -e "$T/case1/outside_dotdot.txt"
+
+python3 "$T/craft_arc.py" dotdot_name "$T/dotdot_name.arc"
+mkdir -p "$T/case1e/in"
+! "$UNARC" e -o+ -dp"$T/case1e/in" "$T/dotdot_name.arc" >/dev/null 2>&1 || return 1
+run_case "Reject '../outside_name.txt' traversal on e" test ! -e "$T/case1e/outside_name.txt"
+
+# 2. Reject absolute paths (if not rewritten cleanly) & ensure no outside write
+python3 "$T/craft_arc.py" abs "$T/abs.arc"
+mkdir -p "$T/case2/in"
+rm -f /tmp/freearc_abs_evil.txt
+if "$UNARC" x -o+ -dp"$T/case2/in" "$T/abs.arc" >/dev/null 2>&1; then
+  false
+fi
+run_case "Reject '/tmp/freearc_abs_evil.txt' absolute entry" test ! -e /tmp/freearc_abs_evil.txt
+
+# 3. Symlink escape (archive lays symlink -> outside_dir, then writes inside symlink)
+mkdir -p "$T/outside_target" "$T/case3/in"
+python3 "$T/craft_arc.py" symlink_escape "$T/sym_escape.arc" "$T/outside_target"
+if "$UNARC" x -o+ -dp"$T/case3/in" "$T/sym_escape.arc" >/dev/null 2>&1; then
+  false
+fi
+run_case "Block symlink parent directory escape" test ! -e "$T/outside_target/pwned.txt"
+
+# 4. Pre-existing symlink overwrite target (O_NOFOLLOW + lstat guard)
+mkdir -p "$T/case4"
+echo "SAFE_ORIGINAL" > "$T/outside_victim.txt"
+ln -s "$T/outside_victim.txt" "$T/case4/trap.txt"
+python3 "$T/craft_arc.py" symlink_preexisting "$T/sym_pre.arc"
+if "$UNARC" x -o+ -dp"$T/case4" "$T/sym_pre.arc" >/dev/null 2>&1; then
+  false
+fi
+run_case "Refuse overwrite through pre-existing symlink" test "$(cat "$T/outside_victim.txt")" = "SAFE_ORIGINAL"
+
+# 5. Oversized entry path (> 256 KiB buffer) -> graceful non-zero error, no crash
+python3 "$T/craft_arc.py" long_name "$T/long_name.arc"
+mkdir -p "$T/case5"
+set +e
+"$UNARC" x -o+ -dp"$T/case5" "$T/long_name.arc" >/dev/null 2>&1
+rc_long=$?
+set -e
+run_case "Reject >256 KiB path cleanly without crash (rc=$rc_long)" test "$rc_long" -gt 0 -a "$rc_long" -lt 128
+
+# 6. Malformed containers (0/3-byte files, huge count, bad dir_index, negative cmtlen)
+: > "$T/empty.arc"
+printf "ArC" > "$T/tiny3.arc"
+python3 "$T/craft_arc.py" huge_count "$T/huge_count.arc"
+python3 "$T/craft_arc.py" bad_dir_idx "$T/bad_dir_idx.arc"
+python3 "$T/craft_arc.py" neg_cmt "$T/neg_cmt.arc"
+
+for mfile in empty.arc tiny3.arc huge_count.arc bad_dir_idx.arc neg_cmt.arc; do
+  set +e
+  "$UNARC" t "$T/$mfile" >/dev/null 2>&1
+  mrc=$?
+  set -e
+  run_case "Malformed container rejected cleanly ($mfile, rc=$mrc)" test "$mrc" -gt 0 -a "$mrc" -lt 128
+done
+
+# 7. Shared library (libunarc.so) rejects traversal & malformed containers without killing host
+if [ -f "$LIBUNARC" ]; then
+  PY_PRELOAD=""
+  ASAN_SO="$(ldd "$LIBUNARC" 2>/dev/null | awk '/libasan\.so/{print $3; exit}')"
+  if [ -z "$ASAN_SO" ] && command -v readelf >/dev/null 2>&1 && readelf -d "$LIBUNARC" 2>/dev/null | grep -q "libasan"; then
+    ASAN_SO="$("${CXX:-g++}" -print-file-name=libasan.so)"
+  fi
+  if [ -n "$ASAN_SO" ] && [ -e "$ASAN_SO" ]; then
+    PY_PRELOAD="$ASAN_SO"
+  fi
+  ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}" LD_PRELOAD="${PY_PRELOAD}${LD_PRELOAD:+:$LD_PRELOAD}" python3 - "$LIBUNARC" "$T/dotdot.arc" "$T/sym_escape.arc" "$T/long_name.arc" "$T/huge_count.arc" "$T/case_lib" <<'PY'
+import ctypes, os, sys
+lib = ctypes.CDLL(sys.argv[1])
+CB = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_char_p, ctypes.c_int64, ctypes.c_int64, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_void_p)
+def cb(what, p1, p2, s, cap, ud):
+    if what == b"overwrite?":
+        return ord("a")
+    return 0
+fn = CB(cb)
+out_dir = sys.argv[6]
+os.makedirs(out_dir, exist_ok=True)
+for arc_p in sys.argv[2:6]:
+    argv = (ctypes.c_char_p * 5)(b"x", b"-o+", f"-dp{out_dir}".encode(), b"--", arc_p.encode())
+    rc = lib.unarc_run(5, argv, fn, None)
+    assert rc < 0, f"Expected error for {arc_p}, got rc={rc}"
+print("LIBUNARC_SECURITY_OK")
+PY
+  run_case "libunarc.so rejects traversal, symlink escape, oversized path & huge count" true
+fi
+
+# 8. Legitimate relative symlink roundtrip still works
+mkdir -p "$T/legit_src" "$T/legit_out"
+echo "hello" > "$T/legit_src/target.txt"
+ln -s target.txt "$T/legit_src/rel_link.txt"
+"$ARC" a -r "$T/legit.arc" -dp"$T/legit_src" . >/dev/null 2>&1
+"$UNARC" x -o+ -dp"$T/legit_out" "$T/legit.arc" >/dev/null 2>&1
+run_case "Legitimate relative symlink extraction preserved" test -L "$T/legit_out/rel_link.txt" -a "$(readlink "$T/legit_out/rel_link.txt")" = "target.txt"
+
+echo "=================================================================="
+echo " Security Tests Summary: $PASS passed, $FAIL failed"
+echo "=================================================================="
+[ "$FAIL" -eq 0 ]
+
