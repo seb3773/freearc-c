@@ -32,5 +32,9 @@ src/arc.sfx-riscv64
 src/unarc-riscv64
 bench/work/
 bench/bin/
+bench/*.exe
+bench/__pycache__/
+bench_portable/
+_collected_benchs/
 historical_bin/
 /*.arc
