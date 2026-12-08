@@ -86,12 +86,16 @@ The `f_*` cases of `enc_bench.py` time the preprocessors alone (no back-end comp
 Runs the full 10 GB Matt Mahoney corpus matrix (`-m1..-m9`, `-mex1..-mex9`) across
 **FreeArc 0.67 legacy**, **FreeArc-c Bit-Exact**, and **FreeArc-c `-nobitexact`**,
 verifying each archive by full extraction with both `unarc.exe` (0.67) and modern
-`unarc.exe`, cleaning extracted trees and archives after every step to avoid filling disk.
+`unarc.exe`, and optionally head-to-head via `unarc.dll` (`FreeArcExtract` drop-in
+mode: 32-bit FreeArc 0.67 DLL via `unarc_dll_bench32.exe` vs 64-bit FreeArc-c DLL
+via `unarc_dll_bench.exe`, compiled from `bench/unarc_dll_bench.c`), cleaning
+extracted trees and archives after every step to avoid filling disk.
 
+- **Build portable kit**: run `make win-bench-kit` (executes `bench/make_win_bench_kit.sh`, assembling `bench_portable/` with `modern\arc.exe`, `unarc.exe`, `unarc.dll`, `unarc_dll_bench.exe`, `legacy\unarc_dll_bench32.exe` + FreeArc 0.67 binaries from `research_bin\FreeArc\` if present, `win_bench_10gb.{bat,ps1}`, and `LISEZMOI.txt`).
 - **Auto / USB portable kit**: place `mm_10gb\` (or `10gb\` or `10gb.zpaq`), optional
-  `modern\` (`arc.exe`, `unarc.exe`), and `legacy\` (`Arc.exe`, `unarc.exe`, `arc.ini`,
+  `modern\` (`arc.exe`, `unarc.exe`, `unarc.dll`, `unarc_dll_bench.exe`), and `legacy\` (`Arc.exe`, `unarc.exe`, `unarc.dll`, `unarc_dll_bench32.exe`, `arc.ini`,
   `arc.groups`) next to `win_bench_10gb.ps1`, or let the script download `10gb.zpaq` +
   `zpaq715.zip` automatically.
-- **Run (double-click or elevated cmd)**: `bench\win_bench_10gb.bat` (launches an interactive setup wizard for paths/options when run with no arguments, or accepts CLI flags such as `-WorkDir C:\arc_bench -Preset Quick -Resume -ReuseLegacy -ExcludeDefender`, plus `-NonInteractive` for unattended defaults).
+- **Run (double-click or elevated cmd)**: `bench\win_bench_10gb.bat` (launches an interactive setup wizard for paths/options when run with no arguments, or accepts CLI flags such as `-WorkDir C:\arc_bench -Preset Quick -TestDll Both -Resume -ReuseLegacy -ExcludeDefender`, plus `-NonInteractive` for unattended defaults).
 - **Outputs**: incremental `reports\bench_results_<MachineId>.json` (per-machine checkpoint + hardware/binary SHA-256/block telemetry, backward-compatible with `bench_results.json`)
-  and `reports\bench_report_<MachineId>.md`.
+  and `reports\bench_report_<MachineId>.md` (including Section 3 `unarc.dll` comparison when `-TestDll` is enabled).
