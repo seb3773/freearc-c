@@ -74,9 +74,10 @@ FreeArc / FreeArc-c — Kit Benchmark Windows 10 Go (Portable)
    - Etape 1 (Working directory) : choisir un chemin COURT sur le SSD local
      (ex. `C:\arc_bench` ou `D:\arc_bench`) — ne pas utiliser la clé USB pour
      les fichiers temporaires / extractions.
-   - Etape 2 (Corpus) : Entrée pour utiliser le corpus local détecté /
-     télécharger `10gb.zpaq`, ou indiquer le chemin d'un dossier `mm_10gb` déjà
-     copié sur le SSD du PC.
+   - Etape 2 (Corpus) : Entrée pour utiliser le corpus local détecté
+     (Matt Mahoney 10 Go ou un autre dossier local placé dans `corpus\`),
+     ou indiquer n'importe quel dossier personnalisé (+ tag pour isoler
+     les rapports/logs du 10 Go). En CLI : `-CorpusDir <chemin> -CorpusName <tag>`.
    - Etapes 3 & 4 : `modern\` et `legacy\` sont déjà détectés automatiquement
      à côté du script (il suffit d'appuyer sur Entrée).
    - Etapes 5..12 : choisir le preset (`Full`, `Core`, `Quick`), l'ordre,
@@ -87,8 +88,8 @@ FreeArc / FreeArc-c — Kit Benchmark Windows 10 Go (Portable)
    - En ligne de commande : `-TestDll None|Legacy|Modern|Both`.
 
 4. Rapports générés au fur et à mesure dans `<WorkDir>\reports\` :
-   - `bench_results_<MachineID>.json` (reprise `-Resume` + télémétrie CPU/RAM/ratios)
-   - `bench_report_<MachineID>.md` (tableaux comparatifs lisibles, dont section `unarc.dll` si activée)
+   - `bench_results_<MachineID>[_<CorpusTag>].json` (reprise `-Resume` + télémétrie)
+   - `bench_report_<MachineID>[_<CorpusTag>].md` (tableaux comparatifs lisibles)
 EOF
 
 echo "=== Portable Windows benchmark kit ready in $KIT_DIR ==="

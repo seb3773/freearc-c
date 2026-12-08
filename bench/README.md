@@ -96,6 +96,6 @@ extracted trees and archives after every step to avoid filling disk.
   `modern\` (`arc.exe`, `unarc.exe`, `unarc.dll`, `unarc_dll_bench.exe`), and `legacy\` (`Arc.exe`, `unarc.exe`, `unarc.dll`, `unarc_dll_bench32.exe`, `arc.ini`,
   `arc.groups`) next to `win_bench_10gb.ps1`, or let the script download `10gb.zpaq` +
   `zpaq715.zip` automatically.
-- **Run (double-click or elevated cmd)**: `bench\win_bench_10gb.bat` (launches an interactive setup wizard for paths/options when run with no arguments, or accepts CLI flags such as `-WorkDir C:\arc_bench -Preset Quick -TestDll Both -Resume -ReuseLegacy -ExcludeDefender`, plus `-NonInteractive` for unattended defaults).
-- **Outputs**: incremental `reports\bench_results_<MachineId>.json` (per-machine checkpoint + hardware/binary SHA-256/block telemetry, backward-compatible with `bench_results.json`)
-  and `reports\bench_report_<MachineId>.md` (including Section 3 `unarc.dll` comparison when `-TestDll` is enabled).
+- **Run (double-click or elevated cmd)**: `bench\win_bench_10gb.bat` (launches an interactive setup wizard for paths/options when run with no arguments, or accepts CLI flags such as `-WorkDir C:\arc_bench -Preset Quick -TestDll Both -CorpusDir D:\MySet -CorpusName MySet -Resume -ReuseLegacy -ExcludeDefender`, plus `-NonInteractive` for unattended defaults).
+- **Outputs**: incremental `reports\bench_results_<MachineId>[_<CorpusTag>].json` (per-machine and per-corpus checkpoint + hardware/binary SHA-256/block telemetry, backward-compatible with `bench_results.json`)
+  and `reports\bench_report_<MachineId>[_<CorpusTag>].md` (including Section 3 `unarc.dll` comparison when `-TestDll` is enabled).

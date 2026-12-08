@@ -26,6 +26,7 @@
 param(
     [string]$WorkDir = "",
     [string]$CorpusDir = "",
+    [string]$CorpusName = "",
     [string]$LegacyDir = "",
     [string]$ModernDir = "",
     [ValidateSet("Full", "Core", "Quick")]
@@ -52,7 +53,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$ScriptVersion = "1.2.0"
+$ScriptVersion = "1.3.0"
 $CorpusZpaqUrl = "https://mattmahoney.net/dc/10gb.zpaq"
 $CorpusZpaqExpectedBytes = [int64]3701584921
 $ZpaqZipUrl = "https://mattmahoney.net/dc/zpaq715.zip"
@@ -227,13 +228,41 @@ function Get-MachineIdentitySummary {
     }
 }
 
+function Get-SanitizedCorpusTag {
+    param([string]$RawName)
+    if ([string]::IsNullOrWhiteSpace($RawName)) { return "" }
+    $clean = ($RawName.Trim() -replace '[^A-Za-z0-9_-]+', '-' -replace '-{2,}', '-').Trim('-_')
+    if ($clean.Length -gt 40) { $clean = $clean.Substring(0, 40).Trim('-_') }
+    if ([string]::IsNullOrWhiteSpace($clean)) { return "custom" }
+    return $clean
+}
+
+function Resolve-EffectiveCorpusTag {
+    param(
+        [string]$ExplicitName,
+        [string]$DirPath
+    )
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitName)) {
+        $t = Get-SanitizedCorpusTag $ExplicitName
+        if ($t -match '^(?i)(?:10gb|mm_?10gb|default)$') { return "" }
+        return $t
+    }
+    if (-not [string]::IsNullOrWhiteSpace($DirPath)) {
+        $trimmed = $DirPath.Trim().TrimEnd('\', '/')
+        $leaf = Split-Path -Leaf $trimmed
+        if ($leaf -match '^(?i)(?:10gb|mm_?10gb)$') { return "" }
+        return (Get-SanitizedCorpusTag $leaf)
+    }
+    return ""
+}
+
 $MachineIdentity = Get-MachineIdentitySummary
 $MachineId = $MachineIdentity.machine_id
 $BackupOldCheckpoint = $false
 
 if (($PSBoundParameters.Count -eq 0) -and (-not $NonInteractive)) {
     Write-Host ("=" * 88) -ForegroundColor Cyan
-    Write-Host " FreeArc / FreeArc-c 10 GB Windows Benchmark - Interactive Setup (v$ScriptVersion)" -ForegroundColor Cyan
+    Write-Host " FreeArc / FreeArc-c Windows Benchmark - Interactive Setup (v$ScriptVersion)" -ForegroundColor Cyan
     Write-Host ("=" * 88) -ForegroundColor Cyan
     Write-Host " Tip: Press [Enter] at any prompt to keep the default value shown in brackets." -ForegroundColor DarkGray
     Write-Host ""
@@ -255,14 +284,56 @@ if (($PSBoundParameters.Count -eq 0) -and (-not $NonInteractive)) {
     $inWork = Read-Host "1) Working directory for temp/extract/reports (short path recommended) [$defWork]"
     $WorkDir = if ([string]::IsNullOrWhiteSpace($inWork)) { $defWork } else { $inWork.Trim().Trim('"') }
 
-    $detectedLocalCorpus = $null
+    $detected10Gb = $null
+    $detectedCustomLocal = $null
     foreach ($c in @((Join-Path $PSScriptRoot "mm_10gb"), (Join-Path $PSScriptRoot "10gb"), (Join-Path $PSScriptRoot "corpus"), (Join-Path $WorkDir "corpus"))) {
-        if (Test-Path -LiteralPath $c) { $detectedLocalCorpus = $c; break }
+        if (-not (Test-Path -LiteralPath $c)) { continue }
+        $sub10 = Join-Path $c "10gb"
+        $probeDir = if (Test-Path -LiteralPath $sub10) { $sub10 } else { $c }
+        $leaf = Split-Path -Leaf ($c.TrimEnd('\', '/'))
+        if ($leaf -match '^(?i)(?:mm_10gb|10gb)$' -or (Test-Path -LiteralPath $sub10)) {
+            $detected10Gb = $probeDir
+            break
+        }
+        $nFiles = 0
+        try {
+            $nFiles = @([System.IO.Directory]::EnumerateFiles($probeDir, "*", [System.IO.SearchOption]::AllDirectories) | Select-Object -First 79000).Count
+        } catch { }
+        if ($nFiles -ge 79000) {
+            $detected10Gb = $probeDir
+            break
+        } elseif ($null -eq $detectedCustomLocal -and $nFiles -gt 0) {
+            $detectedCustomLocal = $probeDir
+        }
     }
-    $cHint = if ($detectedLocalCorpus) { "auto: $detectedLocalCorpus" } else { "auto: download 10gb.zpaq ~3.45 GiB into WorkDir" }
-    $inCorpus = Read-Host "2) 10 GB corpus folder path [$cHint]"
-    if (-not [string]::IsNullOrWhiteSpace($inCorpus)) {
-        $CorpusDir = $inCorpus.Trim().Trim('"')
+
+    if ($detectedCustomLocal -and -not $detected10Gb) {
+        Write-Host ("   Corpus choices: [1] Detected local folder ({0})  [2] Matt Mahoney 10 GB (download/cache)  [3] Other folder" -f $detectedCustomLocal) -ForegroundColor DarkGray
+        $inCMode = Read-Host "2) Select corpus source [1]"
+        switch ($inCMode.Trim()) {
+            "2" { $CorpusDir = "" }
+            "3" {
+                $inCustom = Read-Host "   Enter custom corpus folder path"
+                if (-not [string]::IsNullOrWhiteSpace($inCustom)) { $CorpusDir = $inCustom.Trim().Trim('"') }
+            }
+            default { $CorpusDir = $detectedCustomLocal }
+        }
+    } else {
+        $cHint = if ($detected10Gb) { "auto: Matt Mahoney 10 GB ($detected10Gb)" } else { "auto: download 10gb.zpaq ~3.45 GiB into WorkDir" }
+        $inCorpus = Read-Host "2) Corpus folder path (Enter=$cHint, or custom folder)"
+        if (-not [string]::IsNullOrWhiteSpace($inCorpus)) {
+            $CorpusDir = $inCorpus.Trim().Trim('"')
+        }
+    }
+
+    $wizCorpusTag = Resolve-EffectiveCorpusTag -ExplicitName $CorpusName -DirPath $CorpusDir
+    if (-not [string]::IsNullOrWhiteSpace($CorpusDir)) {
+        $defTag = if ($wizCorpusTag) { $wizCorpusTag } else { "10gb" }
+        $inTag = Read-Host "   -> Corpus tag for reports/logs [$defTag]"
+        if (-not [string]::IsNullOrWhiteSpace($inTag)) {
+            $CorpusName = $inTag.Trim()
+            $wizCorpusTag = Resolve-EffectiveCorpusTag -ExplicitName $CorpusName -DirPath $CorpusDir
+        }
     }
 
     $detMod = Find-BinaryPair -ExplicitDir "" -CandidateDirs $DefaultModernCandidates -ArcExeName "arc.exe" -UnarcExeName "unarc.exe"
@@ -306,9 +377,14 @@ if (($PSBoundParameters.Count -eq 0) -and (-not $NonInteractive)) {
 
     $workFull = [System.IO.Path]::GetFullPath($WorkDir)
     $repDirTmp = Join-Path $workFull "reports"
-    $idJson = Join-Path $repDirTmp ("bench_results_{0}.json" -f $MachineId)
-    $legJson = Join-Path $repDirTmp "bench_results.json"
-    $prevJson = if (Test-Path -LiteralPath $idJson) { $idJson } elseif (Test-Path -LiteralPath $legJson) { $legJson } else { $null }
+    if (-not [string]::IsNullOrWhiteSpace($wizCorpusTag)) {
+        $idJson = Join-Path $repDirTmp ("bench_results_{0}_{1}.json" -f $MachineId, $wizCorpusTag)
+        $prevJson = if (Test-Path -LiteralPath $idJson) { $idJson } else { $null }
+    } else {
+        $idJson = Join-Path $repDirTmp ("bench_results_{0}.json" -f $MachineId)
+        $legJson = Join-Path $repDirTmp "bench_results.json"
+        $prevJson = if (Test-Path -LiteralPath $idJson) { $idJson } elseif (Test-Path -LiteralPath $legJson) { $legJson } else { $null }
+    }
     if ($prevJson) {
         $runCount = 0
         $legPassCount = 0
@@ -343,7 +419,7 @@ if (($PSBoundParameters.Count -eq 0) -and (-not $NonInteractive)) {
         } catch { }
     }
 
-    if ([string]::IsNullOrWhiteSpace($CorpusDir) -and (-not $detectedLocalCorpus)) {
+    if ([string]::IsNullOrWhiteSpace($CorpusDir) -and (-not $detected10Gb)) {
         $inDz = Read-Host "10) Delete downloaded 10gb.zpaq (~3.45 GiB) after corpus extraction? [y/N]"
         if ($inDz -match '^[yY]') { $DeleteZpaqAfterExtract = $true }
     }
@@ -400,23 +476,33 @@ if ([string]::IsNullOrWhiteSpace($WorkDir)) {
 }
 $WorkDir = [System.IO.Path]::GetFullPath($WorkDir)
 
+$CorpusTag  = Resolve-EffectiveCorpusTag -ExplicitName $CorpusName -DirPath $CorpusDir
+$CorpusLabel = if ($CorpusTag) { $CorpusTag } else { "Matt Mahoney 10 GB" }
+
 $DownloadDir = Join-Path $WorkDir "downloads"
 $ToolsDir    = Join-Path $WorkDir "tools"
 $ExtractDir  = Join-Path $WorkDir "extract"
 $ArcTmpDir   = Join-Path $WorkDir "tmp"
 $ArchivesDir = Join-Path $WorkDir "archives"
-$LogsDir     = Join-Path $WorkDir "logs"
+$LogsBaseDir = Join-Path $WorkDir "logs"
+$LogsDir     = if ($CorpusTag) { Join-Path $LogsBaseDir $CorpusTag } else { $LogsBaseDir }
 $ReportsDir  = Join-Path $WorkDir "reports"
 
-foreach ($d in @($WorkDir, $DownloadDir, $ToolsDir, $ExtractDir, $ArcTmpDir, $ArchivesDir, $LogsDir, $ReportsDir)) {
+foreach ($d in @($WorkDir, $DownloadDir, $ToolsDir, $ExtractDir, $ArcTmpDir, $ArchivesDir, $LogsBaseDir, $LogsDir, $ReportsDir)) {
     if (-not (Test-Path -LiteralPath $d)) {
         New-Item -ItemType Directory -Path $d -Force | Out-Null
     }
 }
 
-$JsonReportPath   = Join-Path $ReportsDir ("bench_results_{0}.json" -f $MachineId)
-$MdReportPath     = Join-Path $ReportsDir ("bench_report_{0}.md" -f $MachineId)
-$LegacyJsonPath   = Join-Path $ReportsDir "bench_results.json"
+if ($CorpusTag) {
+    $JsonReportPath = Join-Path $ReportsDir ("bench_results_{0}_{1}.json" -f $MachineId, $CorpusTag)
+    $MdReportPath   = Join-Path $ReportsDir ("bench_report_{0}_{1}.md" -f $MachineId, $CorpusTag)
+    $LegacyJsonPath = ""
+} else {
+    $JsonReportPath = Join-Path $ReportsDir ("bench_results_{0}.json" -f $MachineId)
+    $MdReportPath   = Join-Path $ReportsDir ("bench_report_{0}.md" -f $MachineId)
+    $LegacyJsonPath = Join-Path $ReportsDir "bench_results.json"
+}
 
 $ModernBins = Find-BinaryPair `
     -ExplicitDir $ModernDir `
@@ -886,9 +972,10 @@ $BinariesMeta = [ordered]@{
 }
 
 Write-Host ("=" * 88) -ForegroundColor Cyan
-Write-Host " FreeArc / FreeArc-c 10 GB Windows Exhaustive Benchmark Matrix v$ScriptVersion" -ForegroundColor Cyan
+Write-Host " FreeArc / FreeArc-c Windows Benchmark Matrix v$ScriptVersion" -ForegroundColor Cyan
 Write-Host ("=" * 88) -ForegroundColor Cyan
 Write-Host (" Host        : {0} | ID={1} | {2} (Build {3})" -f $Machine.hostname, $MachineId, $Machine.os_caption, $Machine.os_build)
+Write-Host (" Corpus      : {0} | Logs={1}" -f $CorpusLabel, $LogsDir)
 Write-Host (" CPU         : {0} ({1}C / {2}T @ {3} MHz, L3={4} KiB, AVX2={5})" -f $Machine.cpu_name, $Machine.cpu_physical_cores, $Machine.cpu_logical_threads, $Machine.cpu_max_clock_mhz, $Machine.cpu_l3_cache_kb, $Machine.avx2_supported)
 Write-Host (" RAM         : {0} GiB total ({1} GiB free, DIMMs={2}, PageFile={3:N0} MiB)" -f $Machine.ram_total_gib, $Machine.ram_free_start_gib, $Machine.ram_dimm_count, $(if ($Machine.pagefile_total_mib) { $Machine.pagefile_total_mib } else { 0 }))
 Write-Host (" Storage     : {0} ({1}, {2} GiB free) - {3}" -f $Machine.work_drive, $Machine.work_filesystem, $Machine.work_free_start_gib, $Machine.work_disk_model)
@@ -1029,7 +1116,7 @@ $CorpusBytes = [int64]$CorpusStats.TotalBytes
 if ($CorpusFiles -eq 0 -or $CorpusBytes -eq 0) {
     throw "Corpus directory '$CorpusDir' is empty!"
 }
-Write-Host ("[CORPUS] Active dataset: {0} | {1:N0} files | {2:N0} bytes ({3:N2} GiB)" -f $CorpusDir, $CorpusFiles, $CorpusBytes, ($CorpusBytes / 1GB)) -ForegroundColor Cyan
+Write-Host ("[CORPUS] Active dataset ({0}): {1} | {2:N0} files | {3:N0} bytes ({4})" -f $CorpusLabel, $CorpusDir, $CorpusFiles, $CorpusBytes, (Format-Bytes $CorpusBytes)) -ForegroundColor Cyan
 
 # ------------------------------------------------------------------------------
 # Build Benchmark Matrix
@@ -1207,7 +1294,7 @@ $ResultsMap = [ordered]@{}
 if ($BackupOldCheckpoint) {
     $stamp = [DateTime]::UtcNow.ToString("yyyyMMdd_HHmmss")
     foreach ($cand in @($JsonReportPath, $LegacyJsonPath)) {
-        if (Test-Path -LiteralPath $cand) {
+        if (-not [string]::IsNullOrWhiteSpace($cand) -and (Test-Path -LiteralPath $cand)) {
             $bakPath = "$cand.bak_$stamp"
             Move-Item -LiteralPath $cand -Destination $bakPath -Force
             Write-Host ("[FRESH] Backed up previous checkpoint to {0}" -f $bakPath) -ForegroundColor DarkGray
@@ -1217,7 +1304,7 @@ if ($BackupOldCheckpoint) {
 
 $CheckpointLoadPath = if (Test-Path -LiteralPath $JsonReportPath) {
     $JsonReportPath
-} elseif (Test-Path -LiteralPath $LegacyJsonPath) {
+} elseif ((-not [string]::IsNullOrWhiteSpace($LegacyJsonPath)) -and (Test-Path -LiteralPath $LegacyJsonPath)) {
     $LegacyJsonPath
 } else {
     $null
@@ -1269,6 +1356,8 @@ function Save-Reports {
         updated_utc    = [DateTime]::UtcNow.ToString("o")
         machine        = $Machine
         corpus         = [ordered]@{
+            name        = $CorpusLabel
+            tag         = if ($CorpusTag) { $CorpusTag } else { "10gb" }
             path        = $CorpusDir
             file_count  = $CorpusFiles
             total_bytes = $CorpusBytes
@@ -1299,8 +1388,9 @@ function Save-Reports {
     Move-Item -LiteralPath $jsonTmp -Destination $JsonReportPath -Force
 
     # Build Markdown comparison report
+    $corpusSizeStr = Format-Bytes $CorpusBytes
     $sb = New-Object System.Text.StringBuilder
-    [void]$sb.AppendLine("# FreeArc / FreeArc-c 10 GB Windows Benchmark Report")
+    [void]$sb.AppendLine("# FreeArc / FreeArc-c Windows Benchmark Report ($CorpusLabel -- $corpusSizeStr)")
     [void]$sb.AppendLine("")
     [void]$sb.AppendLine("- **Updated (UTC)**: $($payload.updated_utc)")
     [void]$sb.AppendLine("- **Machine ID**: ``$MachineId`` | **Progress**: $CompletedCount / $TotalCount runs")
@@ -1310,7 +1400,7 @@ function Save-Reports {
     [void]$sb.AppendLine("- **Storage**: $($Machine.work_drive) ($($Machine.work_filesystem)) -- $($Machine.work_disk_model)")
     [void]$sb.AppendLine("- **Binaries**: Modern arc sha=``$($BinariesMeta.modern_arc.sha256_short)`` unarc sha=``$($BinariesMeta.modern_unarc.sha256_short)``")
     [void]$sb.AppendLine("- **Environment**: Admin=$($Machine.is_admin) | Priority=$($Machine.process_priority) | DefenderRTP=$($Machine.defender_realtime) | Excluded=$($Machine.defender_workdir_excl) | $($Machine.power_plan)")
-    [void]$sb.AppendLine("- **Dataset**: ``$CorpusDir`` -- $CorpusFiles files, $CorpusBytes bytes ($([Math]::Round($CorpusBytes / 1GB, 3)) GiB)")
+    [void]$sb.AppendLine("- **Dataset ($CorpusLabel)**: ``$CorpusDir`` -- $CorpusFiles files, $CorpusBytes bytes ($corpusSizeStr)")
     [void]$sb.AppendLine("")
     $showDllLegacy = $RunDllLegacy -or (@($ResultsMap.Values | Where-Object { $null -ne (Get-PropValue $_ "decode_dll_legacy") }).Count -gt 0)
     $showDllModern = $RunDllModern -or (@($ResultsMap.Values | Where-Object { $null -ne (Get-PropValue $_ "decode_dll_modern") }).Count -gt 0)
