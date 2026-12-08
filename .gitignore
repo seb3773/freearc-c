@@ -33,8 +33,10 @@ src/unarc-riscv64
 bench/work/
 bench/bin/
 bench/*.exe
+bench/unarc_lib_bench
 bench/__pycache__/
 bench_portable/
+bench_portable_linux/
 _collected_benchs/
 historical_bin/
 /*.arc

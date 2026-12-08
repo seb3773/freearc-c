@@ -4,7 +4,7 @@
 PREFIX ?= /usr/local
 DESTDIR ?=
 
-.PHONY: all win64 arm64 riscv64 both all-platforms debug clean test test-win64 test-arm64 test-riscv64 test-all lib dll lib-win64 lib-arm64 lib-riscv64 lib-all test-lib test-lib-win64 test-lib-arm64 test-lib-riscv64 win-bench-kit install uninstall deb help
+.PHONY: all win64 arm64 riscv64 both all-platforms debug clean test test-win64 test-arm64 test-riscv64 test-all lib dll lib-win64 lib-arm64 lib-riscv64 lib-all test-lib test-lib-win64 test-lib-arm64 test-lib-riscv64 win-bench-kit linux-bench-kit install uninstall deb help
 
 all:
 	$(MAKE) -C src all
@@ -93,6 +93,10 @@ win-bench-kit: win64 lib-win64
 	@chmod +x bench/make_win_bench_kit.sh
 	./bench/make_win_bench_kit.sh
 
+linux-bench-kit: all lib
+	@chmod +x bench/make_linux_bench_kit.sh
+	./bench/make_linux_bench_kit.sh
+
 install: all
 	$(MAKE) -C src install PREFIX=$(PREFIX) DESTDIR=$(DESTDIR)
 
@@ -120,7 +124,8 @@ help:
 	@echo "  make test-lib-win64 - Test Windows 64-bit unarc.dll via Wine"
 	@echo "  make test-lib-arm64 - Test Linux ARM64 libunarc.so/.a via QEMU"
 	@echo "  make test-all    - Run all CLI test suites (Linux, Win64, ARM64)"
-	@echo "  make win-bench-kit - Build portable Windows 10 GB bench kit (./bench_portable/)"
+	@echo "  make win-bench-kit   - Build portable Windows 10 GB bench kit (./bench_portable/)"
+	@echo "  make linux-bench-kit - Build portable Linux bench kit (./bench_portable_linux/)"
 	@echo "  make deb         - Build and package standalone Debian .deb package"
 	@echo "  make install     - Install Linux binaries to PREFIX (default: /usr/local)"
 	@echo "  make clean       - Clean build artifacts"
