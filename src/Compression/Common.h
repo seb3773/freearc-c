@@ -791,14 +791,31 @@ struct MYFILE
 
   void SetBaseDir (char *utf8dir)    // Set base dir
   {
-    if (utf8dir != utf8name)
-      strcpy (utf8name, utf8dir);
-    if (utf8name[0] != '\0' && !is_path_char (last_char(utf8name)))
-      strcat (utf8name, STR_PATH_DELIMITER);
+    if (utf8dir != utf8name) {
+      size_t len = utf8dir ? strlen(utf8dir) : 0;
+      CHECK (len + 2 < MY_FILENAME_MAX * 4, (s, "ERROR: base directory path exceeds maximum length"));
+      if (len) memcpy (utf8name, utf8dir, len);
+      utf8name[len] = '\0';
+    }
+    if (utf8name[0] != '\0' && !is_path_char (last_char(utf8name))) {
+      size_t cur = strlen(utf8name);
+      CHECK (cur + 2 < MY_FILENAME_MAX * 4, (s, "ERROR: base directory path exceeds maximum length"));
+      utf8name[cur] = PATH_DELIMITER;
+      utf8name[cur + 1] = '\0';
+    }
     utf8lastname = str_end(utf8name);
   }
 
-  void setname (const FILENAME _filename)  {strcpy (utf8lastname, _filename);  filename = utf8name;}
+  void setname (const char *_filename)
+  {
+    const char *src = _filename ? _filename : "";
+    size_t len = strlen(src);
+    size_t used = (size_t)(utf8lastname - utf8name);
+    CHECK (used < MY_FILENAME_MAX * 4 && len < (MY_FILENAME_MAX * 4 - used),
+           (s, "ERROR: filename exceeds maximum path length"));
+    memcpy (utf8lastname, src, len + 1);
+    filename = utf8name;
+  }
   FILENAME displayname (void)        {return utf8name;}
 
   // Multi-volume support
@@ -908,13 +925,16 @@ struct MYFILE
   virtual bool rename (MYFILE &other)     {return rename_file(filename, other.filename) == 0;}
   virtual int  remove ()                  {return remove_file(filename);}
 
-  bool tryOpenWriteDirect ()
+  bool tryOpenWriteDirect (bool nofollow = false)
   {
 #ifdef FREEARC_WIN
+    (void)nofollow;
     WinUtf16Buf wfn (filename);
     handle = ::_wopen (wfn, O_WRONLY|O_BINARY|O_CREAT|O_TRUNC, S_IREAD|S_IWRITE);
 #else
-    handle =   ::open (filename, O_WRONLY|O_CREAT|O_TRUNC, S_IREAD|S_IWRITE);
+    int flags = O_WRONLY | O_CREAT | O_TRUNC;
+    if (nofollow) flags |= O_NOFOLLOW;
+    handle =   ::open (filename, flags, S_IREAD|S_IWRITE);
 #endif
     return handle>=0;
   }

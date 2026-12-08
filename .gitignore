@@ -39,4 +39,9 @@ bench_portable/
 bench_portable_linux/
 _collected_benchs/
 historical_bin/
+research_bin/
+_work/
+tmp/
+freearc-1.3.4-*.tar.gz
+freearc-1.3.4-*.zip
 /*.arc

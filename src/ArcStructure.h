@@ -48,7 +48,7 @@ public:
   bool autodelete;                  // ������������� ������� data ��� �������� ������ �������
 
   void setsize (int _size)          {size = _size; data = size? new T[size] : NULL; autodelete=TRUE;}
-  void resize (int _size)           {if(autodelete) delete data; setsize(_size);}   // �������� ����� ��� ������������� �������
+  void resize (int _size)           {if(autodelete) delete[] data; setsize(_size);}   // �������� ����� ��� ������������� �������
   void set (int _size, void* ptr)   {resize(0); size=_size, data=(T*)ptr, autodelete=FALSE;}  // ������������ � �������� ����������� ������� ��������� ����� � ������
   ARRAY (int _size=0)               {setsize (_size);}       // ������� ������ � ������ _size
   ~ARRAY()                          {resize(0);}
@@ -98,8 +98,12 @@ public:
     // ������������ ����� ��� ������ ������ �� ����� `file` � ������� `pos` ����� `len`
     MEMORY_BUFFER& open (MYFILE &file, FILESIZE pos, FILESIZE size)
     {
-      free (buf);                      // ��������� ���������� �������������� �����
-      buf = (char*) malloc (size+8);   // �� �������� 8 ������ ����, ����� ����� ���� ������ ������������ ����� �����, �� �������� ����� �� ������� ������
+      free (buf);
+      buf = NULL;
+      FILESIZE arc_sz = file.size();
+      CHECK (pos >= 0 && size >= 0 && pos <= arc_sz && size <= (arc_sz - pos) && size <= (FILESIZE)(256 * mb),
+             (s,"ERROR: archive structure corrupted (invalid block range)"));
+      buf = (char*) malloc ((size_t)size + 8);
       CHECK (buf, (s,"ERROR: can't alloc %lu memory bytes", (unsigned long)(size+8)));
       file.seek (pos);
       file.read (buf, size);
@@ -107,11 +111,13 @@ public:
       return *this;
     }
 
-    // ��������� ������ �� ����� � �����, ����������� �� � ��������� �� CRC
     MEMORY_BUFFER& openCompressedCheckCRC (COMPRESSOR compressor, FILESIZE origsize, MYFILE &file, FILESIZE pos, FILESIZE compsize, CRC right_crc)
     {
       open (file, pos, compsize);
-      char *origbuf = (char*) malloc (origsize+8);  // ������ 8 ���� ��� ������ ��� ���������� readInteger
+      CHECK (origsize >= 0 && origsize <= (FILESIZE)(256 * mb),
+             (s,"ERROR: archive structure corrupted (invalid uncompressed block size)"));
+      char *origbuf = (char*) malloc ((size_t)origsize + 8);
+      CHECK (origbuf, (s,"ERROR: can't alloc %lu memory bytes", (unsigned long)(origsize+8)));
       char resolved[MAX_METHOD_STRLEN];
 #ifdef FREEARC_LIBRARY
       int prc = ResolveArchiveBlockPassword (compressor, resolved);
@@ -151,6 +157,7 @@ public:
     MEMORY_BUFFER& openWithCRCAtEnd (MYFILE &file, FILESIZE pos, FILESIZE size)
     {
       open (file, pos, size);
+      CHECK (size >= (FILESIZE)sizeof(CRC), (s,"ERROR: archive structure corrupted (descriptor too small)"));
       bufend -= sizeof(CRC);
       CRC right_crc = *(CRC*)bufend;
       CRC crc = CalcCRC (buf, size-sizeof(CRC));
@@ -159,11 +166,8 @@ public:
     }
 
 
-    // ��������� ����� ������?
     bool eof ()         {return p>=bufend;}
-    // ���������� ��������� ������ �� n ������ ����� � ���������, ��� �� �� ����� �� ����� ������ :)
-    void skip (int n)   {p+=n; CHECK(p<=bufend, (s,"ERROR: archive structure corrupted (bad data)"));}
-
+    void skip (int n)   {CHECK(n>=0 && (size_t)n <= (size_t)(bufend - p), (s,"ERROR: archive structure corrupted (bad data)")); p+=n;}
     // ��������� ����� ����� � ������� � ���������� ������
     uint64 readInteger()
     {
@@ -188,25 +192,25 @@ public:
     // ��������� `n` �������� � ������� �� ��� ����������������� ������
     template <typename T> MEMORY_BUFFER &read (int n, ARRAY<T> *array)
     {
+      CHECK (n >= 0 && (size_t)n <= (size_t)(bufend - p), (s,"ERROR: archive structure corrupted (bad element count)"));
       array->resize(n);
       iterate (n, read( &((*array)[i]) ));
       return *this;
     }
-    // ���������� �����������, �� �������� ������������ ��������
     template <typename T> MEMORY_BUFFER &read1 (int n, ARRAY<T> *array)
     {
+      CHECK (n >= 0 && (size_t)n <= (size_t)(bufend - p), (s,"ERROR: archive structure corrupted (bad element count)"));
       array->resize(n);
       iterate (n, read1( &((*array)[i]) ));
       return *this;
     }
-    // ���������� �����������, �� �������� �������������� ��������
     template <typename T> MEMORY_BUFFER &read4 (int n, ARRAY<T> *array)
     {
+      CHECK (n >= 0 && (size_t)n <= (size_t)(bufend - p) / 4, (s,"ERROR: archive structure corrupted (bad element count)"));
       array->resize(n);
       iterate (n, read4( &((*array)[i]) ));
       return *this;
     }
-
     // ��������� �� ������ ���-�� ��������� � ������� � ����� ��� ����������
     template <typename T> MEMORY_BUFFER &read( ARRAY<T> *array)
     {
@@ -284,12 +288,13 @@ FILESIZE FindFooterDescriptor (MYFILE &arcfile)
 {
   char buf[MAX_FOOTER_DESCRIPTOR_SIZE];
   FILESIZE arcsize = arcfile.size();
-  FILESIZE size = mymin (arcsize, MAX_FOOTER_DESCRIPTOR_SIZE);  // �� ����� ������ ��������� � ��������� size ������ ������
+  FILESIZE size = mymin (arcsize, MAX_FOOTER_DESCRIPTOR_SIZE);
+  CHECK (size >= (FILESIZE)sizeof(uint32), (s,"ERROR: this is not FreeArc archive or this archive is corrupt"));
   arcfile.seek (arcsize-size);
   arcfile.read (buf, size);
   for (char *ptr=buf+size-sizeof(uint32); ; ptr--) {
-    if (*(uint32*)ptr == aSIGNATURE)    return (arcsize-size)+(ptr-buf);   // ������� � ����� ���������, � ������� ���������� ���������� FOOTER BLOCK
-    CHECK (ptr>buf, (s,"ERROR: this is not FreeArc archive or this archive is corrupt"));   // ��������� �� ������� � ��������� MAX_FOOTER_DESCRIPTOR_SIZE ������ ������
+    if (*(uint32*)ptr == aSIGNATURE)    return (arcsize-size)+(ptr-buf);
+    CHECK (ptr>buf, (s,"ERROR: this is not FreeArc archive or this archive is corrupt"));
   }
 }
 
@@ -319,23 +324,27 @@ void ARCHIVE::read_structure()
   FILESIZE pos = FindFooterDescriptor (arcfile);            // ����� � ������ ���������� FOOTER BLOCK
   FOOTER_BLOCK_LOCAL_DESCRIPTOR arcFooter (arcfile, pos);   // ��������� ���� ���������� � ������������ ���
   buffer.openCompressedCheckCRC (arcFooter.compressor, arcFooter.origsize, arcfile, arcFooter.pos, arcFooter.compsize, arcFooter.crc); // ��������� � ����� ���������� FOOTER BLOCK
-  buffer.read (&control_blocks_descriptors);                // ������������ �� ������ ����������� ��������� ������ ������
+  buffer.read (&control_blocks_descriptors);
+  CHECK (control_blocks_descriptors.size > 0, (s,"ERROR: archive structure corrupted (no control blocks)"));
   iterate_array (i, control_blocks_descriptors) {
-    control_blocks_descriptors[i].pos  =  arcFooter.pos - control_blocks_descriptors[i].pos; // ������� ������������� ������ ������ (���������� ��� �������� ������������ ������ ����� �����) �� ����������
-    //printf("%d %d\n", control_blocks_descriptors[i].pos, control_blocks_descriptors[i].compsize);
+    control_blocks_descriptors[i].pos  =  arcFooter.pos - control_blocks_descriptors[i].pos;
   }
-  SFXSize = control_blocks_descriptors[0].pos;   // ��, ��� ��������� ����� ������ ������ ������, ����� ����� ������� SFX-������� :)
-  buffer.read1 (&arcLocked);                     // 1 ����: 1 - ����� ������������ �� ���������� ���������, 0 - ���
-  int cmtlen;  buffer.read (&cmtlen);            // ����������� ������� ������� - � UCS4
+  SFXSize = control_blocks_descriptors[0].pos;
+  buffer.read1 (&arcLocked);
+  int cmtlen;  buffer.read (&cmtlen);
+  CHECK (cmtlen >= 0 && (size_t)cmtlen <= (size_t)(buffer.bufend - buffer.p) / 4, (s,"ERROR: archive structure corrupted (bad comment length)"));
   arcComment.set (cmtlen, buffer.p);
   for (int i=0; i<cmtlen; i++)  arcComment[i] = buffer.p[i*4];
   buffer.skip (cmtlen*4);
   char *rr_settings; if (!buffer.eof())  buffer.read (&rr_settings);
   if (!buffer.eof()) {
-    buffer.read (&cmtlen);                       // ����������� ���������� ��� ������ �������� � ���� �������� ������
-    if (cmtlen>0)  arcComment.set (cmtlen, buffer.p);
+    buffer.read (&cmtlen);
+    if (cmtlen>0) {
+      CHECK ((size_t)cmtlen <= (size_t)(buffer.bufend - buffer.p), (s,"ERROR: archive structure corrupted (bad comment length)"));
+      arcComment.set (cmtlen, buffer.p);
+      buffer.skip (cmtlen);
+    }
   }
-  //printf("%d %d %*.*s\n", arcLocked, arcComment.size, arcComment.size, arcComment.size, &arcComment[0]);
 }
 
 
@@ -353,8 +362,9 @@ private:
   ARRAY <FILENAME>  dirs;              // ����� ���������
   ARRAY <int>       dir_numbers;       // ����� �������� ��� ������� �� ������
 public:
-  FILENAME  dirname (int i)  {return dirs[dir_numbers[i]];}  // ��� �������� ��� i-�� �����
-  FILENAME  fullname(int i, char buffer[]);                  // ������ ��� i-�� �����
+  FILENAME  dirname (int i)  {return dirs[dir_numbers[i]];}
+  bool      copy_fullname(int i, char buffer[], size_t cap = MY_FILENAME_MAX * 4);
+  FILENAME  fullname(int i, char buffer[], size_t cap = MY_FILENAME_MAX * 4);
   int               total_files;       // ���������� ������, ��������� � ���� ����� ��������
   ARRAY <FILENAME>  name;              // ����� ������ (��� ����� ��������)
   ARRAY <FILESIZE>  size;              // ������� ������
@@ -403,15 +413,21 @@ DIRECTORY_BLOCK::DIRECTORY_BLOCK (ARCHIVE &arc, BLOCK &block_info) : arcfile (ar
   }
 
   // ��������� ����� ���-�� ������ � ���� �������� � ������� num_of_files[block_num] ���, ����� ���� ������ ����� ���� ������������ ��� ����������� ������, ������������� ����� ������ block_num
-  total_files=0;  iterate (num_of_blocks, (total_files += num_of_files[i], num_of_files[i] = total_files));
+  total_files = 0;
+  for (int i = 0; i < num_of_blocks; i++) {
+    CHECK (num_of_files[i] >= 0 && num_of_files[i] <= (int)(buffer.bufend - buffer.buf) - total_files,
+           (s,"ERROR: archive structure corrupted (bad block file count)"));
+    total_files += num_of_files[i];
+    num_of_files[i] = total_files;
+  }
 
-  // ��������� ����� ��������� � ������� �������-����������� ��������� � �������� �� ������ ���������
   buffer.read  (&dirs);
   iterate_array (i, dirs)    replace (dirs[i], UNSUPPORTED_PATH_DELIMITERS, PATH_DELIMITER);
 
-  // ��������� ���������� �� ��������� ������
   buffer.read  (total_files, &name);
   buffer.read  (total_files, &dir_numbers);
+  iterate_var (i, total_files)
+    CHECK (dir_numbers[i] >= 0 && dir_numbers[i] < dirs.size, (s,"ERROR: archive structure corrupted (bad directory index)"));
   buffer.read  (total_files, &size);
   buffer.read4 (total_files, &time);
   buffer.read1 (total_files, &isdir);
@@ -461,11 +477,26 @@ DIRECTORY_BLOCK::DIRECTORY_BLOCK (ARCHIVE &arc, BLOCK &block_info) : arcfile (ar
 }
 
 // ������ ��� i-�� �����
-FILENAME DIRECTORY_BLOCK::fullname (int i, char buffer[])
+bool DIRECTORY_BLOCK::copy_fullname (int i, char buffer[], size_t cap)
 {
-  strcpy (buffer, dirname(i));
-  if (buffer[0] != '\0')  strcat (buffer, STR_PATH_DELIMITER);
-  strcat (buffer, name[i]);
-  return buffer;
+  if (!buffer || cap == 0 || i < 0 || i >= total_files) return false;
+  int dn = dir_numbers[i];
+  const char *d = (dn >= 0 && dn < dirs.size && dirs[dn]) ? dirs[dn] : "";
+  const char *n = name[i] ? name[i] : "";
+  size_t dlen = strlen(d);
+  size_t nlen = strlen(n);
+  size_t sep = (dlen > 0) ? 1 : 0;
+  if (dlen + sep + nlen >= cap) return false;
+  if (dlen > 0) {
+    memcpy(buffer, d, dlen);
+    buffer[dlen] = PATH_DELIMITER;
+  }
+  memcpy(buffer + dlen + sep, n, nlen + 1);
+  return true;
 }
 
+FILENAME DIRECTORY_BLOCK::fullname (int i, char buffer[], size_t cap)
+{
+  CHECK (copy_fullname(i, buffer, cap), (s,"ERROR: archive entry path exceeds maximum length"));
+  return buffer;
+}
