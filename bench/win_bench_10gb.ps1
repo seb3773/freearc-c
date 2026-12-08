@@ -43,6 +43,8 @@ param(
     [switch]$DeleteZpaqAfterExtract,
     [switch]$KeepFailedArchives,
     [switch]$SkipLegacy,
+    [ValidateSet("None", "Legacy", "Modern", "Both")]
+    [string]$TestDll = "None",
     [switch]$SelfElevate,
     [switch]$NonInteractive
 )
@@ -50,7 +52,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$ScriptVersion = "1.1.0"
+$ScriptVersion = "1.2.0"
 $CorpusZpaqUrl = "https://mattmahoney.net/dc/10gb.zpaq"
 $CorpusZpaqExpectedBytes = [int64]3701584921
 $ZpaqZipUrl = "https://mattmahoney.net/dc/zpaq715.zip"
@@ -121,6 +123,33 @@ function Find-BinaryPair {
             }
         }
     }
+    return $null
+}
+
+function Find-ExistingFile {
+    param(
+        [string]$FileName,
+        [string[]]$CandidateDirs
+    )
+    foreach ($d in $CandidateDirs) {
+        if ([string]::IsNullOrWhiteSpace($d)) { continue }
+        $p = Join-Path $d $FileName
+        if (Test-Path -LiteralPath $p) {
+            return [System.IO.Path]::GetFullPath($p)
+        }
+    }
+    return $null
+}
+
+function Get-PropValue {
+    param($Obj, [string]$Name)
+    if ($null -eq $Obj) { return $null }
+    if ($Obj -is [System.Collections.IDictionary]) {
+        if ($Obj.Contains($Name)) { return $Obj[$Name] }
+        return $null
+    }
+    $p = $Obj.PSObject.Properties[$Name]
+    if ($null -ne $p) { return $p.Value }
     return $null
 }
 
@@ -322,6 +351,43 @@ if (($PSBoundParameters.Count -eq 0) -and (-not $NonInteractive)) {
     $inKf = Read-Host "11) Keep .arc file ONLY when a test fails (otherwise delete every .arc)? [y/N]"
     if ($inKf -match '^[yY]') { $KeepFailedArchives = $true }
 
+    $wizModDir = if (-not [string]::IsNullOrWhiteSpace($ModernDir)) { $ModernDir } elseif ($detMod) { $detMod.Dir } else { "" }
+    $wizModDllCandidates = @($wizModDir) + $DefaultModernCandidates + @((Join-Path $RepoRoot "bench"))
+    $detModDll = Find-ExistingFile -FileName "unarc.dll" -CandidateDirs $wizModDllCandidates
+    $detModDllBench = Find-ExistingFile -FileName "unarc_dll_bench.exe" -CandidateDirs $wizModDllCandidates
+
+    $wizLegDir = if (-not [string]::IsNullOrWhiteSpace($LegacyDir)) { $LegacyDir } elseif ($detLeg) { $detLeg.Dir } else { "" }
+    $wizLegDllCandidates = @($wizLegDir) + $DefaultLegacyCandidates + @(
+        (Join-Path $RepoRoot "research_bin\FreeArc\Addons\Unarc-DLL"),
+        (Join-Path $RepoRoot "bench"),
+        $PSScriptRoot
+    )
+    $detLegDll = Find-ExistingFile -FileName "unarc.dll" -CandidateDirs $wizLegDllCandidates
+    $detLegDllBench = Find-ExistingFile -FileName "unarc_dll_bench32.exe" -CandidateDirs $wizLegDllCandidates
+
+    $hasModDll = ($null -ne $detModDll) -and ($null -ne $detModDllBench)
+    $hasLegDll = ($null -ne $detLegDll) -and ($null -ne $detLegDllBench)
+    if ($hasModDll -or $hasLegDll) {
+        $dllOpts = @("[1] No")
+        if ($hasLegDll) { $dllOpts += "[2] Legacy 0.67 unarc.dll (32-bit)" }
+        if ($hasModDll) { $dllOpts += "[3] Modern FreeArc-c unarc.dll (drop-in FreeArcExtract)" }
+        if ($hasLegDll -and $hasModDll) { $dllOpts += "[4] Both (Legacy 0.67 -> Modern FreeArc-c)" }
+        Write-Host ("   unarc.dll tests (on top of unarc.exe): {0}" -f ($dllOpts -join "  ")) -ForegroundColor DarkGray
+        $inDll = Read-Host "12) Also benchmark extraction with unarc.dll? [1]"
+        switch ($inDll.Trim()) {
+            "2" { if ($hasLegDll) { $TestDll = "Legacy" } else { Write-Warning "Legacy unarc.dll/host not found; skipping." } }
+            "3" { if ($hasModDll) { $TestDll = "Modern" } else { Write-Warning "Modern unarc.dll/host not found; skipping." } }
+            "4" {
+                if ($hasLegDll -and $hasModDll) { $TestDll = "Both" }
+                elseif ($hasModDll) { $TestDll = "Modern"; Write-Warning "Legacy unarc.dll/host not found; running Modern DLL only." }
+                elseif ($hasLegDll) { $TestDll = "Legacy"; Write-Warning "Modern unarc.dll/host not found; running Legacy DLL only." }
+            }
+            default { $TestDll = "None" }
+        }
+    } else {
+        Write-Host "   [INFO] unarc.dll or host bench executables not found; skipping unarc.dll test option." -ForegroundColor DarkGray
+    }
+
     Write-Host ""
     $null = Read-Host "Configuration ready. Press [Enter] to start benchmark (or Ctrl+C to abort)"
 }
@@ -375,6 +441,38 @@ if ($null -eq $LegacyBins) {
     } else {
         throw ("Legacy FreeArc 0.67 binaries (Arc.exe, unarc.exe) not found. " +
                "Install FreeArc 0.67 or pass -LegacyDir <path-to-FreeArc\bin> (or -SkipLegacy to skip legacy comparison).")
+    }
+}
+
+$ModernDllSearchDirs = @($ModernBins.Dir) + $DefaultModernCandidates + @((Join-Path $RepoRoot "bench"))
+$ModernDllPath = Find-ExistingFile -FileName "unarc.dll" -CandidateDirs $ModernDllSearchDirs
+$ModernDllBenchExe = Find-ExistingFile -FileName "unarc_dll_bench.exe" -CandidateDirs $ModernDllSearchDirs
+
+$LegacyDllSearchDirs = @($(if ($LegacyBins) { $LegacyBins.Dir } elseif (-not [string]::IsNullOrWhiteSpace($LegacyDir)) { $LegacyDir } else { "" })) + $DefaultLegacyCandidates + @(
+    (Join-Path $RepoRoot "research_bin\FreeArc\Addons\Unarc-DLL"),
+    (Join-Path $RepoRoot "bench"),
+    $PSScriptRoot
+)
+$LegacyDllPath = Find-ExistingFile -FileName "unarc.dll" -CandidateDirs $LegacyDllSearchDirs
+$LegacyDllBenchExe = Find-ExistingFile -FileName "unarc_dll_bench32.exe" -CandidateDirs $LegacyDllSearchDirs
+
+$RunDllLegacy = ($TestDll -eq "Legacy") -or ($TestDll -eq "Both")
+$RunDllModern = ($TestDll -eq "Modern") -or ($TestDll -eq "Both")
+
+if ($RunDllLegacy) {
+    if (-not $LegacyDllPath) {
+        throw "Legacy 0.67 unarc.dll not found (searched legacy dirs and research_bin\FreeArc\Addons\Unarc-DLL). Required for -TestDll $TestDll."
+    }
+    if (-not $LegacyDllBenchExe) {
+        throw "unarc_dll_bench32.exe not found (required to load 32-bit legacy unarc.dll for -TestDll $TestDll)."
+    }
+}
+if ($RunDllModern) {
+    if (-not $ModernDllPath) {
+        throw "Modern unarc.dll not found (searched '$($ModernBins.Dir)' and fallback dirs). Required for -TestDll $TestDll."
+    }
+    if (-not $ModernDllBenchExe) {
+        throw "unarc_dll_bench.exe not found (searched '$($ModernBins.Dir)' and fallback dirs). Required for -TestDll $TestDll."
     }
 }
 
@@ -775,12 +873,16 @@ function Get-MachineInfo {
 
 $Machine = Get-MachineInfo
 $BinariesMeta = [ordered]@{
-    modern_dir   = $ModernBins.Dir
-    legacy_dir   = if ($LegacyBins) { $LegacyBins.Dir } else { $null }
-    modern_arc   = Get-BinaryMeta -ExePath $ModernBins.Arc
-    modern_unarc = Get-BinaryMeta -ExePath $ModernBins.Unarc
-    legacy_arc   = if ($LegacyBins) { Get-BinaryMeta -ExePath $LegacyBins.Arc } else { $null }
-    legacy_unarc = if ($LegacyBins) { Get-BinaryMeta -ExePath $LegacyBins.Unarc } else { $null }
+    modern_dir       = $ModernBins.Dir
+    legacy_dir       = if ($LegacyBins) { $LegacyBins.Dir } else { $null }
+    modern_arc       = Get-BinaryMeta -ExePath $ModernBins.Arc
+    modern_unarc     = Get-BinaryMeta -ExePath $ModernBins.Unarc
+    modern_unarc_dll = if ($ModernDllPath) { Get-BinaryMeta -ExePath $ModernDllPath } else { $null }
+    modern_dll_bench = if ($ModernDllBenchExe) { Get-BinaryMeta -ExePath $ModernDllBenchExe } else { $null }
+    legacy_arc       = if ($LegacyBins) { Get-BinaryMeta -ExePath $LegacyBins.Arc } else { $null }
+    legacy_unarc     = if ($LegacyBins) { Get-BinaryMeta -ExePath $LegacyBins.Unarc } else { $null }
+    legacy_unarc_dll = if ($LegacyDllPath) { Get-BinaryMeta -ExePath $LegacyDllPath } else { $null }
+    legacy_dll_bench = if ($LegacyDllBenchExe) { Get-BinaryMeta -ExePath $LegacyDllBenchExe } else { $null }
 }
 
 Write-Host ("=" * 88) -ForegroundColor Cyan
@@ -792,6 +894,12 @@ Write-Host (" RAM         : {0} GiB total ({1} GiB free, DIMMs={2}, PageFile={3:
 Write-Host (" Storage     : {0} ({1}, {2} GiB free) - {3}" -f $Machine.work_drive, $Machine.work_filesystem, $Machine.work_free_start_gib, $Machine.work_disk_model)
 Write-Host (" Environment : Admin={0} | Priority={1} | {2}" -f $Machine.is_admin, $Machine.process_priority, $Machine.power_plan)
 Write-Host (" Modern bins : {0} (arc sha={1}, unarc sha={2})" -f $ModernBins.Dir, $BinariesMeta.modern_arc.sha256_short, $BinariesMeta.modern_unarc.sha256_short)
+if ($RunDllLegacy) {
+    Write-Host (" Legacy DLL  : {0} (sha={1}) via {2}" -f $LegacyDllPath, $BinariesMeta.legacy_unarc_dll.sha256_short, $LegacyDllBenchExe)
+}
+if ($RunDllModern) {
+    Write-Host (" Modern DLL  : {0} (sha={1}) via {2}" -f $ModernDllPath, $BinariesMeta.modern_unarc_dll.sha256_short, $ModernDllBenchExe)
+}
 Write-Host (" Legacy bins : {0}" -f $(if ($LegacyBins) { $LegacyBins.Dir } else { "<SKIPPED>" }))
 Write-Host (" JSON Report : {0}" -f $JsonReportPath)
 Write-Host (" WorkDir     : {0}" -f $WorkDir)
@@ -1172,6 +1280,7 @@ function Save-Reports {
             order        = $Order
             threads      = $Threads
             priority     = $Priority
+            test_dll     = $TestDll
             resume       = [bool]$Resume
             reuse_legacy = [bool]$ReuseLegacy
             profiles     = $Profiles
@@ -1203,10 +1312,26 @@ function Save-Reports {
     [void]$sb.AppendLine("- **Environment**: Admin=$($Machine.is_admin) | Priority=$($Machine.process_priority) | DefenderRTP=$($Machine.defender_realtime) | Excluded=$($Machine.defender_workdir_excl) | $($Machine.power_plan)")
     [void]$sb.AppendLine("- **Dataset**: ``$CorpusDir`` -- $CorpusFiles files, $CorpusBytes bytes ($([Math]::Round($CorpusBytes / 1GB, 3)) GiB)")
     [void]$sb.AppendLine("")
+    $showDllLegacy = $RunDllLegacy -or (@($ResultsMap.Values | Where-Object { $null -ne (Get-PropValue $_ "decode_dll_legacy") }).Count -gt 0)
+    $showDllModern = $RunDllModern -or (@($ResultsMap.Values | Where-Object { $null -ne (Get-PropValue $_ "decode_dll_modern") }).Count -gt 0)
+
     [void]$sb.AppendLine("## 1. Detailed Per-Run Results")
     [void]$sb.AppendLine("")
-    [void]$sb.AppendLine("| Profile | Engine | Size (B) | Ratio | Enc Time | Avg Cores | Peak RAM | Legacy Unarc | Modern Unarc | Status |")
-    [void]$sb.AppendLine("|---|---|---:|---:|---:|---:|---:|---:|---:|---|")
+    $hdrCols = "| Profile | Engine | Size (B) | Ratio | Enc Time | Avg Cores | Peak RAM | Legacy Unarc | Modern Unarc"
+    $hdrSep  = "|---|---|---:|---:|---:|---:|---:|---:|---:"
+    if ($showDllLegacy) { $hdrCols += " | DLL Legacy"; $hdrSep += "|---:" }
+    if ($showDllModern) { $hdrCols += " | DLL Modern"; $hdrSep += "|---:" }
+    $hdrCols += " | Status |"
+    $hdrSep  += "|---|"
+    [void]$sb.AppendLine($hdrCols)
+    [void]$sb.AppendLine($hdrSep)
+
+    $fmtDecCell = {
+        param($decObj)
+        if ($null -eq $decObj) { return "-" }
+        $tag = if ($decObj.ok) { "OK" } else { "FAIL($($decObj.exit_code))" }
+        return ("{0:N2}s {1}" -f [double]$decObj.wall_sec, $tag)
+    }
 
     foreach ($k in $ResultsMap.Keys) {
         $r = $ResultsMap[$k]
@@ -1215,16 +1340,14 @@ function Save-Reports {
         $encStr = if ($r.encode) { ("{0:N2}s" -f [double]$r.encode.wall_sec) } else { "-" }
         $corStr = if ($r.encode) { ("{0:N2} ({1:N0}%)" -f [double]$r.encode.avg_cores, [double]$r.encode.avg_cpu_pct) } else { "-" }
         $ramStr = if ($r.encode) { ("{0:N0} MiB" -f [double]$r.encode.peak_rss_mib) } else { "-" }
-        $dlStr  = if ($r.decode_legacy) {
-            $tag = if ($r.decode_legacy.ok) { "OK" } else { "FAIL($($r.decode_legacy.exit_code))" }
-            ("{0:N2}s {1}" -f [double]$r.decode_legacy.wall_sec, $tag)
-        } else { "-" }
-        $dmStr  = if ($r.decode_modern) {
-            $tag = if ($r.decode_modern.ok) { "OK" } else { "FAIL($($r.decode_modern.exit_code))" }
-            ("{0:N2}s {1}" -f [double]$r.decode_modern.wall_sec, $tag)
-        } else { "-" }
+        $dlStr  = & $fmtDecCell (Get-PropValue $r "decode_legacy")
+        $dmStr  = & $fmtDecCell (Get-PropValue $r "decode_modern")
         $stStr  = if ($r.all_ok) { "PASS" } else { "**FAIL**" }
-        [void]$sb.AppendLine("| -$($r.profile) | $($r.engine) | $szStr | $ratStr | $encStr | $corStr | $ramStr | $dlStr | $dmStr | $stStr |")
+        $rowLine = "| -$($r.profile) | $($r.engine) | $szStr | $ratStr | $encStr | $corStr | $ramStr | $dlStr | $dmStr"
+        if ($showDllLegacy) { $rowLine += (" | " + (& $fmtDecCell (Get-PropValue $r "decode_dll_legacy"))) }
+        if ($showDllModern) { $rowLine += (" | " + (& $fmtDecCell (Get-PropValue $r "decode_dll_modern"))) }
+        $rowLine += " | $stStr |"
+        [void]$sb.AppendLine($rowLine)
     }
 
     [void]$sb.AppendLine("")
@@ -1267,9 +1390,95 @@ function Save-Reports {
         [void]$sb.AppendLine("| -$p | $lSz | $bSz | $parity | $nSz | $dNbx | $spd | $decSpd |")
     }
 
+    if ($showDllLegacy -or $showDllModern) {
+        [void]$sb.AppendLine("")
+        [void]$sb.AppendLine('## 3. unarc.dll Drop-In Comparison (Legacy 0.67 vs Modern FreeArc-c `FreeArcExtract`)')
+        [void]$sb.AppendLine("")
+        [void]$sb.AppendLine("| Profile | Engine | Legacy 0.67 DLL | Modern DLL (FreeArcExtract) | Modern vs Legacy DLL | Modern DLL vs EXE |")
+        [void]$sb.AppendLine("|---|---|---:|---:|---:|---:|")
+        foreach ($k in $ResultsMap.Keys) {
+            $r = $ResultsMap[$k]
+            $exeDec = Get-PropValue $r "decode_modern"
+            $dlDec  = Get-PropValue $r "decode_dll_legacy"
+            $dmDec  = Get-PropValue $r "decode_dll_modern"
+            if (($null -eq $dlDec) -and ($null -eq $dmDec)) { continue }
+
+            $dlStr  = & $fmtDecCell $dlDec
+            $dmStr  = & $fmtDecCell $dmDec
+            $modVsLeg = "-"
+            if ($dlDec -and $dmDec -and $dlDec.ok -and $dmDec.ok -and $dmDec.wall_sec -gt 0) {
+                $modVsLeg = ("{0:N2}x" -f ([double]$dlDec.wall_sec / [double]$dmDec.wall_sec))
+            }
+            $modVsExe = "-"
+            if ($exeDec -and $dmDec -and $exeDec.ok -and $dmDec.ok -and $dmDec.wall_sec -gt 0) {
+                $modVsExe = ("{0:N2}x" -f ([double]$exeDec.wall_sec / [double]$dmDec.wall_sec))
+            }
+            [void]$sb.AppendLine("| -$($r.profile) | $($r.engine) | $dlStr | $dmStr | $modVsLeg | $modVsExe |")
+        }
+    }
+
     $mdTmp = "$MdReportPath.tmp"
     [System.IO.File]::WriteAllText($mdTmp, $sb.ToString(), $Utf8NoBom)
     Move-Item -LiteralPath $mdTmp -Destination $MdReportPath -Force
+}
+
+function Invoke-ExtractVerify {
+    param(
+        [Parameter(Mandatory=$true)][string]$DisplayTitle,
+        [Parameter(Mandatory=$true)][string]$FilePath,
+        [Parameter(Mandatory=$true)][string]$Arguments,
+        [Parameter(Mandatory=$true)][string]$LogPrefix,
+        [Parameter(Mandatory=$true)][string]$Label,
+        $CompareBaseline = $null,
+        [string]$CompareName = ""
+    )
+    Clear-DirContents -Path $ExtractDir
+    $outLog = Join-Path $LogsDir "${LogPrefix}.out.log"
+    $errLog = Join-Path $LogsDir "${LogPrefix}.err.log"
+    Write-Host "  -> Decoding with $DisplayTitle..." -ForegroundColor Gray
+    $m = Invoke-MeasuredProcess -FilePath $FilePath -Arguments $Arguments -WorkingDirectory $WorkDir `
+        -StdOutLog $outLog -StdErrLog $errLog -Label $Label
+    $st = Get-TreeStats -Path $ExtractDir
+    $treeOk = ($st.FileCount -eq $CorpusFiles) -and ($st.TotalBytes -eq $CorpusBytes)
+    $ok = ($m.exit_code -eq 0) -and $treeOk
+    $res = [ordered]@{
+        ok                       = $ok
+        exit_code                = $m.exit_code
+        exit_code_hex            = $m.exit_code_hex
+        exit_code_desc           = $m.exit_code_desc
+        wall_sec                 = $m.wall_sec
+        cpu_sec                  = $m.cpu_sec
+        user_cpu_sec             = $m.user_cpu_sec
+        kernel_cpu_sec           = $m.kernel_cpu_sec
+        peak_rss_mib             = $m.peak_rss_mib
+        system_free_ram_min_mib  = $m.system_free_ram_min_mib
+        system_free_pf_min_mib   = $m.system_free_pf_min_mib
+        io_read_mib              = $m.io_read_mib
+        io_write_mib             = $m.io_write_mib
+        extracted_files          = $st.FileCount
+        extracted_bytes          = $st.TotalBytes
+        tree_match               = $treeOk
+        error_tail               = $m.error_tail
+    }
+    if ($ok) {
+        Write-Host ("     $DisplayTitle OK: {0:N2}s | Peak {1:N0} MiB | {2:N0} files verified" -f $m.wall_sec, $m.peak_rss_mib, $st.FileCount) -ForegroundColor Green
+        if ($CompareBaseline -and $CompareBaseline.ok -and $m.wall_sec -gt 0) {
+            $decSpd = [double]$CompareBaseline.wall_sec / [double]$m.wall_sec
+            $dSec = [double]$m.wall_sec - [double]$CompareBaseline.wall_sec
+            $sDec = if ($dSec -le 0) { "" } else { "+" }
+            $decCol = if ($decSpd -ge 0.95) { "Green" } else { "Yellow" }
+            $decTag = if ($decSpd -ge 0.95) { "DECODE OK" } else { "DECODE SLOWER" }
+            Write-Host ("     -> vs {0,-10} : Speed {1:N2}x ({2}{3:N2}s) | [{4}]" -f $CompareName, $decSpd, $sDec, $dSec, $decTag) -ForegroundColor $decCol
+        }
+    } else {
+        $descStr = if ($m.exit_code_desc) { " $($m.exit_code_hex) $($m.exit_code_desc)" } else { "" }
+        Write-Host ("     $DisplayTitle FAILED (exit={0}{1}, files={2}/{3}, bytes={4}/{5})" -f $m.exit_code, $descStr, $st.FileCount, $CorpusFiles, $st.TotalBytes, $CorpusBytes) -ForegroundColor Red
+        if ($m.error_tail -and @($m.error_tail).Count -gt 0) {
+            Write-Host ("        Last line: {0}" -f (@($m.error_tail)[-1])) -ForegroundColor DarkRed
+        }
+    }
+    Remove-FastDir -Path $ExtractDir
+    return $res
 }
 
 # ------------------------------------------------------------------------------
@@ -1279,9 +1488,10 @@ $GlobalSw = [System.Diagnostics.Stopwatch]::StartNew()
 $TotalTasks = $Tasks.Count
 $CompletedDurations = New-Object System.Collections.Generic.List[double]
 $Failures = 0
+$ExtractsPerRun = 1 + [int][bool]$LegacyBins + [int][bool]$RunDllLegacy + [int][bool]$RunDllModern
 
 Write-Host ""
-Write-Host ("[PLAN] {0} profiles x {1} engines = {2} archive runs ({3} extractions). Order={4}" -f $Profiles.Count, $Engines.Count, $TotalTasks, (2 * $TotalTasks), $Order) -ForegroundColor Cyan
+Write-Host ("[PLAN] {0} profiles x {1} engines = {2} archive runs ({3} extractions). Order={4} | TestDll={5}" -f $Profiles.Count, $Engines.Count, $TotalTasks, ($ExtractsPerRun * $TotalTasks), $Order, $TestDll) -ForegroundColor Cyan
 
 for ($idx = 0; $idx -lt $TotalTasks; $idx++) {
     $t = $Tasks[$idx]
@@ -1394,105 +1604,68 @@ for ($idx = 0; $idx -lt $TotalTasks; $idx++) {
     Clear-DirContents -Path $ArcTmpDir
 
     # Decode helper
-    $decLegacyRes = $null
-    $decModernRes = $null
+    $decLegacyRes    = $null
+    $decModernRes    = $null
+    $decDllLegacyRes = $null
+    $decDllModernRes = $null
 
     if ($encOk) {
         if ($LegacyBins) {
-            Clear-DirContents -Path $ExtractDir
-            $dlOut = Join-Path $LogsDir "$($t.Key)_dec_legacy.out.log"
-            $dlErr = Join-Path $LogsDir "$($t.Key)_dec_legacy.err.log"
             $dlArgs = "x -o+ `"-dp$ExtractDir`" `"$arcPath`""
-            Write-Host "  -> Decoding with legacy unarc.exe (0.67)..." -ForegroundColor Gray
-            $m = Invoke-MeasuredProcess -FilePath $LegacyBins.Unarc -Arguments $dlArgs -WorkingDirectory $WorkDir `
-                -StdOutLog $dlOut -StdErrLog $dlErr -Label "dec067:$($t.Key)"
-            $st = Get-TreeStats -Path $ExtractDir
-            $treeOk = ($st.FileCount -eq $CorpusFiles) -and ($st.TotalBytes -eq $CorpusBytes)
-            $ok = ($m.exit_code -eq 0) -and $treeOk
-            $decLegacyRes = [ordered]@{
-                ok                       = $ok
-                exit_code                = $m.exit_code
-                exit_code_hex            = $m.exit_code_hex
-                exit_code_desc           = $m.exit_code_desc
-                wall_sec                 = $m.wall_sec
-                cpu_sec                  = $m.cpu_sec
-                user_cpu_sec             = $m.user_cpu_sec
-                kernel_cpu_sec           = $m.kernel_cpu_sec
-                peak_rss_mib             = $m.peak_rss_mib
-                system_free_ram_min_mib  = $m.system_free_ram_min_mib
-                system_free_pf_min_mib   = $m.system_free_pf_min_mib
-                io_read_mib              = $m.io_read_mib
-                io_write_mib             = $m.io_write_mib
-                extracted_files          = $st.FileCount
-                extracted_bytes          = $st.TotalBytes
-                tree_match               = $treeOk
-                error_tail               = $m.error_tail
-            }
-            if ($ok) {
-                Write-Host ("     Legacy Unarc OK: {0:N2}s | Peak {1:N0} MiB | {2:N0} files verified" -f $m.wall_sec, $m.peak_rss_mib, $st.FileCount) -ForegroundColor Green
-            } else {
-                $descL = if ($m.exit_code_desc) { " $($m.exit_code_hex) $($m.exit_code_desc)" } else { "" }
-                Write-Host ("     Legacy Unarc FAILED (exit={0}{1}, files={2}/{3}, bytes={4}/{5})" -f $m.exit_code, $descL, $st.FileCount, $CorpusFiles, $st.TotalBytes, $CorpusBytes) -ForegroundColor Red
-            }
-            Remove-FastDir -Path $ExtractDir
+            $decLegacyRes = Invoke-ExtractVerify `
+                -DisplayTitle "Legacy unarc.exe (0.67)" `
+                -FilePath $LegacyBins.Unarc `
+                -Arguments $dlArgs `
+                -LogPrefix "$($t.Key)_dec_legacy" `
+                -Label "dec067:$($t.Key)"
         }
 
-        Clear-DirContents -Path $ExtractDir
-        $dmOut = Join-Path $LogsDir "$($t.Key)_dec_modern.out.log"
-        $dmErr = Join-Path $LogsDir "$($t.Key)_dec_modern.err.log"
         $dmArgs = "x -o+ `"-dp$ExtractDir`" `"$arcPath`""
-        Write-Host "  -> Decoding with modern unarc.exe (FreeArc-c)..." -ForegroundColor Gray
-        $m2 = Invoke-MeasuredProcess -FilePath $ModernBins.Unarc -Arguments $dmArgs -WorkingDirectory $WorkDir `
-            -StdOutLog $dmOut -StdErrLog $dmErr -Label "decMod:$($t.Key)"
-        $st2 = Get-TreeStats -Path $ExtractDir
-        $treeOk2 = ($st2.FileCount -eq $CorpusFiles) -and ($st2.TotalBytes -eq $CorpusBytes)
-        $ok2 = ($m2.exit_code -eq 0) -and $treeOk2
-        $decModernRes = [ordered]@{
-            ok                       = $ok2
-            exit_code                = $m2.exit_code
-            exit_code_hex            = $m2.exit_code_hex
-            exit_code_desc           = $m2.exit_code_desc
-            wall_sec                 = $m2.wall_sec
-            cpu_sec                  = $m2.cpu_sec
-            user_cpu_sec             = $m2.user_cpu_sec
-            kernel_cpu_sec           = $m2.kernel_cpu_sec
-            peak_rss_mib             = $m2.peak_rss_mib
-            system_free_ram_min_mib  = $m2.system_free_ram_min_mib
-            system_free_pf_min_mib   = $m2.system_free_pf_min_mib
-            io_read_mib              = $m2.io_read_mib
-            io_write_mib             = $m2.io_write_mib
-            extracted_files          = $st2.FileCount
-            extracted_bytes          = $st2.TotalBytes
-            tree_match               = $treeOk2
-            error_tail               = $m2.error_tail
+        $decModernRes = Invoke-ExtractVerify `
+            -DisplayTitle "Modern unarc.exe (FreeArc-c)" `
+            -FilePath $ModernBins.Unarc `
+            -Arguments $dmArgs `
+            -LogPrefix "$($t.Key)_dec_modern" `
+            -Label "decMod:$($t.Key)" `
+            -CompareBaseline $decLegacyRes `
+            -CompareName "Unarc067"
+
+        if ($RunDllLegacy) {
+            $ddlArgs = "--dll `"$LegacyDllPath`" --api legacy x -o+ `"-dp$ExtractDir`" -- `"$arcPath`""
+            $decDllLegacyRes = Invoke-ExtractVerify `
+                -DisplayTitle "Legacy unarc.dll (0.67 32-bit)" `
+                -FilePath $LegacyDllBenchExe `
+                -Arguments $ddlArgs `
+                -LogPrefix "$($t.Key)_dec_dll_legacy" `
+                -Label "decDll067:$($t.Key)" `
+                -CompareBaseline $decLegacyRes `
+                -CompareName "Unarc067"
         }
-        if ($ok2) {
-            Write-Host ("     Modern Unarc OK: {0:N2}s | Peak {1:N0} MiB | {2:N0} files verified" -f $m2.wall_sec, $m2.peak_rss_mib, $st2.FileCount) -ForegroundColor Green
-            if ($decLegacyRes -and $decLegacyRes.ok -and $m2.wall_sec -gt 0) {
-                $decSpd = [double]$decLegacyRes.wall_sec / [double]$m2.wall_sec
-                $dSec = [double]$m2.wall_sec - [double]$decLegacyRes.wall_sec
-                $sDec = if ($dSec -le 0) { "" } else { "+" }
-                $decCol = if ($decSpd -ge 0.95) { "Green" } else { "Yellow" }
-                $decTag = if ($decSpd -ge 0.95) { "DECODE OK" } else { "DECODE SLOWER" }
-                Write-Host ("     -> vs Unarc067 : Speed {0:N2}x ({1}{2:N2}s) | [{3}]" -f $decSpd, $sDec, $dSec, $decTag) -ForegroundColor $decCol
-            }
-        } else {
-            $descStr2 = if ($m2.exit_code_desc) { " $($m2.exit_code_hex) $($m2.exit_code_desc)" } else { "" }
-            Write-Host ("     Modern Unarc FAILED (exit={0}{1}, files={2}/{3}, bytes={4}/{5})" -f $m2.exit_code, $descStr2, $st2.FileCount, $CorpusFiles, $st2.TotalBytes, $CorpusBytes) -ForegroundColor Red
-            if ($m2.error_tail -and @($m2.error_tail).Count -gt 0) {
-                Write-Host ("        Last line: {0}" -f (@($m2.error_tail)[-1])) -ForegroundColor DarkRed
-            }
+
+        if ($RunDllModern) {
+            $ddmArgs = "--dll `"$ModernDllPath`" --api legacy x -o+ `"-dp$ExtractDir`" -- `"$arcPath`""
+            $dllBase = if ($decDllLegacyRes) { $decDllLegacyRes } else { $decModernRes }
+            $dllBaseName = if ($decDllLegacyRes) { "DLL-0.67" } else { "ModernEXE" }
+            $decDllModernRes = Invoke-ExtractVerify `
+                -DisplayTitle "Modern unarc.dll (FreeArcExtract)" `
+                -FilePath $ModernDllBenchExe `
+                -Arguments $ddmArgs `
+                -LogPrefix "$($t.Key)_dec_dll_modern" `
+                -Label "decDllMod:$($t.Key)" `
+                -CompareBaseline $dllBase `
+                -CompareName $dllBaseName
         }
-        Remove-FastDir -Path $ExtractDir
     }
 
     $allOk = $encOk `
         -and (($null -eq $decLegacyRes) -or $decLegacyRes.ok) `
-        -and (($null -eq $decModernRes) -or $decModernRes.ok)
+        -and (($null -eq $decModernRes) -or $decModernRes.ok) `
+        -and (($null -eq $decDllLegacyRes) -or $decDllLegacyRes.ok) `
+        -and (($null -eq $decDllModernRes) -or $decDllModernRes.ok)
 
     if (-not $allOk) { $Failures++ }
 
-    # Always reclaim archive disk space after both decodes unless user explicitly asked to keep failures
+    # Always reclaim archive disk space after all decodes unless user explicitly asked to keep failures
     if (Test-Path -LiteralPath $arcPath) {
         if ($KeepFailedArchives -and -not $allOk) {
             Write-Warning "Keeping failed archive for inspection: $arcPath"
@@ -1505,16 +1678,18 @@ for ($idx = 0; $idx -lt $TotalTasks; $idx++) {
     $CompletedDurations.Add($stepSw.Elapsed.TotalSeconds)
 
     $ResultsMap[$t.Key] = [ordered]@{
-        key           = $t.Key
-        engine        = $t.Engine
-        profile       = $t.Profile
-        timestamp_utc = [DateTime]::UtcNow.ToString("o")
-        all_ok        = $allOk
-        archive_bytes = $arcBytes
-        ratio_pct     = $ratioPct
-        encode        = $encRes
-        decode_legacy = $decLegacyRes
-        decode_modern = $decModernRes
+        key               = $t.Key
+        engine            = $t.Engine
+        profile           = $t.Profile
+        timestamp_utc     = [DateTime]::UtcNow.ToString("o")
+        all_ok            = $allOk
+        archive_bytes     = $arcBytes
+        ratio_pct         = $ratioPct
+        encode            = $encRes
+        decode_legacy     = $decLegacyRes
+        decode_modern     = $decModernRes
+        decode_dll_legacy = $decDllLegacyRes
+        decode_dll_modern = $decDllModernRes
     }
 
     $doneNow = @($ResultsMap.Values | Where-Object { $null -ne $_.all_ok }).Count

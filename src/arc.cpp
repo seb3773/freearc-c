@@ -24,15 +24,16 @@ extern "C" {
 #include "Compression/MM/mmdet.h"
 }
 #define FREEARC_WIN_POSIX_UTF8
-#include "WinCompat.h"
 #include "ArcIni.h"
+#include "WinCompat.h"
 
 static ArcIni g_ini;
 #ifndef _WIN32
 #include <pthread.h>
 #endif
 #ifdef _WIN32
-static inline void append_quoted_win_arg(std::wstring &out, const std::wstring &arg) {
+static inline void append_quoted_win_arg(std::wstring &out,
+                                         const std::wstring &arg) {
   if (!arg.empty() && arg.find_first_of(L" \t\n\v\"") == std::wstring::npos) {
     out += arg;
     return;
@@ -74,7 +75,8 @@ static inline int run_win_utf8_spawn(const char *bin, int argc, char **argv) {
   ZeroMemory(&si, sizeof(si));
   si.cb = sizeof(si);
   ZeroMemory(&pi, sizeof(pi));
-  if (!CreateProcessW(NULL, &mutable_cmd[0], NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+  if (!CreateProcessW(NULL, &mutable_cmd[0], NULL, NULL, TRUE, 0, NULL, NULL,
+                      &si, &pi)) {
     errno = ENOENT;
     return -1;
   }
@@ -170,7 +172,8 @@ static const char *g_usage =
     "  -s<N>f             solid block by file count (e.g. -s10f)\n"
     "  -r                 recurse directories (default)\n"
     "  -r-                do not recurse\n"
-    "  --dirs             store directory entries including empty dirs (default)\n"
+    "  --dirs             store directory entries including empty dirs "
+    "(default)\n"
     "  -ed, --nodirs      do not store directory entries / empty dirs\n"
     "  -ep                store basenames only\n"
     "  -ep1               strip the first path component\n"
@@ -632,7 +635,7 @@ static std::string apply_mem_limits(const std::string &method_str,
     if (limit_decomp > 0) {
       char limited[MAX_METHOD_STRLEN];
       MemSize ld = (limit_decomp > (uint64)(MemSize)-1) ? (MemSize)-1
-                                                         : (MemSize)limit_decomp;
+                                                        : (MemSize)limit_decomp;
       int rc = LimitDecompressionMem(buf, ld, limited);
       if (rc == FREEARC_OK) {
         strncopy(buf, limited, sizeof(buf));
@@ -641,7 +644,7 @@ static std::string apply_mem_limits(const std::string &method_str,
     if (limit_comp > 0) {
       char limited[MAX_METHOD_STRLEN];
       MemSize lc = (limit_comp > (uint64)(MemSize)-1) ? (MemSize)-1
-                                                       : (MemSize)limit_comp;
+                                                      : (MemSize)limit_comp;
       int rc = LimitCompressionMem(buf, lc, limited);
       if (rc == FREEARC_OK) {
         strncopy(buf, limited, sizeof(buf));
@@ -1865,8 +1868,7 @@ static std::string nbx_build_4x4_lzma(const std::string &prefix_stages,
   // Prefer full core saturation (>= 7/8 of hardware threads; 100% up to 8
   // threads) over a larger per-chunk dictionary that would leave cores idle.
   int min_acceptable =
-      (target_w <= 8) ? target_w
-                      : std::min(target_w, (target_w * 7 + 7) / 8);
+      (target_w <= 8) ? target_w : std::min(target_w, (target_w * 7 + 7) / 8);
   bool can_2t_lzma =
       (alg_opts && strncmp(alg_opts, "fast", 4) != 0 && target_w >= 4);
   int half_w = can_2t_lzma ? std::max(2, target_w / 2) : target_w;
@@ -1946,9 +1948,10 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
     }
     std::string rw =
         g_opt_nobitexact && lvl >= 6
-            ? std::string("rep:") + nbx_scaled_rep_window(
-                  lvl, comp_budget ? comp_budget
-                                   : default_parallel_mem_budget(0))
+            ? std::string("rep:") +
+                  nbx_scaled_rep_window(
+                      lvl, comp_budget ? comp_budget
+                                       : default_parallel_mem_budget(0))
             : std::string(arc067_rep(lvl));
     std::string exb = arc067_ex_b(lvl);
     if (g_opt_nobitexact && mt && !g_opt_solid_continuous) {
@@ -1956,14 +1959,15 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
         exb = std::string("4x4:tor:5:16mb:l2:h4mb");
       } else if (lvl == 3) {
         static const char *const kExD3[3] = {"96m", "64m", "32m"};
-        exb = std::string("delta+") +
-              nbx_build_4x4_lzma(rw + "+exe+delta", kExD3,
-                                 big_ram_nbx ? 3 : 2, "fast:hc4", 32, 4, "",
-                                 target_lz_w, comp_budget);
+        exb =
+            std::string("delta+") +
+            nbx_build_4x4_lzma(rw + "+exe+delta", kExD3, big_ram_nbx ? 3 : 2,
+                               "fast:hc4", 32, 4, "", target_lz_w, comp_budget);
       } else {
         static const char *const kExD9[6] = {"192m", "128m", "96m",
                                              "64m",  "48m",  "32m"};
-        static const char *const kExD8[5] = {"128m", "96m", "64m", "48m", "32m"};
+        static const char *const kExD8[5] = {"128m", "96m", "64m", "48m",
+                                             "32m"};
         static const char *const kExD7[4] = {"96m", "64m", "48m", "32m"};
         static const char *const kExD46[3] = {"64m", "48m", "32m"};
         const char *const *dl = kExD46;
@@ -1977,30 +1981,40 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
         } else if (lvl == 5) {
           dl = kExD8;
           dc = huge_ram_nbx ? 4 : (big_ram_nbx ? 3 : 2);
-          if (g_opt_fb <= 0) fb_ex = 64;
-          if (g_opt_mc <= 0) mc_ex = 48;
+          if (g_opt_fb <= 0)
+            fb_ex = 64;
+          if (g_opt_mc <= 0)
+            mc_ex = 48;
         } else if (lvl == 6 || !big_ram_nbx) {
           dl = kExD46;
           dc = 3;
-          if (g_opt_fb <= 0) fb_ex = 64;
-          if (g_opt_mc <= 0) mc_ex = 32;
+          if (g_opt_fb <= 0)
+            fb_ex = 64;
+          if (g_opt_mc <= 0)
+            mc_ex = 32;
         } else if (lvl == 7 || !huge_ram_nbx) {
           dl = kExD7;
           dc = 4;
-          if (g_opt_fb <= 0) fb_ex = 128;
-          if (g_opt_mc <= 0) mc_ex = 64;
+          if (g_opt_fb <= 0)
+            fb_ex = 128;
+          if (g_opt_mc <= 0)
+            mc_ex = 64;
         } else if (lvl == 8) {
           dl = kExD8;
           dc = 5;
           alg_ex = "normal:bt4";
-          if (g_opt_fb <= 0) fb_ex = 128;
-          if (g_opt_mc <= 0) mc_ex = 48;
+          if (g_opt_fb <= 0)
+            fb_ex = 128;
+          if (g_opt_mc <= 0)
+            mc_ex = 48;
         } else {
           dl = kExD9;
           dc = 6;
           alg_ex = "normal:bt4";
-          if (g_opt_fb <= 0) fb_ex = 128;
-          if (g_opt_mc <= 0) mc_ex = 48;
+          if (g_opt_fb <= 0)
+            fb_ex = 128;
+          if (g_opt_mc <= 0)
+            mc_ex = 48;
         }
         exb = std::string("delta+") +
               nbx_build_4x4_lzma(rw + "+exe+delta", dl, dc, alg_ex, fb_ex,
@@ -2009,12 +2023,14 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
     }
     std::string ex_text = arc067_ex_t(lvl);
     if (g_opt_nobitexact && lvl >= 5) {
-      int ppmd_ord = (lvl >= 8) ? 12 : ((lvl == 7) ? 10 : ((lvl == 6) ? 9 : 16));
-      const char *ppmd_mem = (lvl == 5)
-                                 ? "256m"
-                                 : (huge_ram_nbx ? "384m"
-                                                 : (big_ram_nbx ? "256m" : "128m"));
-      std::string dict_ex = big_ram_nbx ? "dict:p:128m:80%+" : "dict:p:64m:80%+";
+      int ppmd_ord =
+          (lvl >= 8) ? 12 : ((lvl == 7) ? 10 : ((lvl == 6) ? 9 : 16));
+      const char *ppmd_mem =
+          (lvl == 5)
+              ? "256m"
+              : (huge_ram_nbx ? "384m" : (big_ram_nbx ? "256m" : "128m"));
+      std::string dict_ex =
+          big_ram_nbx ? "dict:p:128m:80%+" : "dict:p:64m:80%+";
       char pbuf_ex[64];
       snprintf(pbuf_ex, sizeof(pbuf_ex), "ppmd:%d:%s%s", ppmd_ord, ppmd_mem,
                (lvl >= 6) ? ":r" : "");
@@ -2030,10 +2046,10 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
     out.push_back(
         std::make_pair(std::string("$wav"), (lvl == 2) ? "tta:m1" : "tta"));
     if (lvl == 2) {
-      out.push_back(std::make_pair(std::string("$bmp"),
-                                   mt ? (g_opt_nobitexact ? "mm:d1+grzip:m4:l"
-                                                          : "mm+grzip:m4:l:a")
-                                      : bmpfastest));
+      out.push_back(std::make_pair(
+          std::string("$bmp"),
+          mt ? (g_opt_nobitexact ? "mm:d1+grzip:m4:l" : "mm+grzip:m4:l:a")
+             : bmpfastest));
       out.push_back(std::make_pair(
           std::string("$compressed"),
           g_opt_nobitexact ? std::string("rep:96m:256:c256")
@@ -2049,9 +2065,9 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
         out.push_back(std::make_pair(std::string("$compressed"),
                                      std::string("rep:96m+") + etor_c3));
       } else if (g_opt_nobitexact && lvl >= 5) {
-        out.push_back(std::make_pair(
-            std::string("$compressed"),
-            rw + ":l24:s12+" + (mt ? "4x4:tor:8m:c3" : "tor:8m:c3")));
+        out.push_back(std::make_pair(std::string("$compressed"),
+                                     rw + ":l24:s12+" +
+                                         (mt ? "4x4:tor:8m:c3" : "tor:8m:c3")));
       }
     }
     if (g_opt_nobitexact && lvl >= 4) {
@@ -2066,8 +2082,8 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
                            "normal:bt4", 64, (lvl >= 8) ? 64 : 32,
                            ":lc3:lp0:pb0", target_lz_w, comp_budget))
               : std::string("ppmd:7:16m");
-      out.push_back(std::make_pair(std::string("$dna"),
-                                   rw + ":l128:s64+" + dna_ex));
+      out.push_back(
+          std::make_pair(std::string("$dna"), rw + ":l128:s64+" + dna_ex));
     }
     return out;
   }
@@ -2075,9 +2091,10 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
   if (var == AUTO_D) {
     std::string rw =
         g_opt_nobitexact && lvl >= 6
-            ? std::string("rep:") + nbx_scaled_rep_window(
-                  lvl, comp_budget ? comp_budget
-                                   : default_parallel_mem_budget(0))
+            ? std::string("rep:") +
+                  nbx_scaled_rep_window(
+                      lvl, comp_budget ? comp_budget
+                                       : default_parallel_mem_budget(0))
             : std::string(arc067_rep(lvl));
     std::string bind = arc067_binary(lvl, cpus);
     std::string xbd = arc067_xb(lvl, cpus);
@@ -2085,8 +2102,8 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
       static const char *const kDd[5] = {"128m", "96m", "64m", "48m", "32m"};
       int fb_d = (lvl >= 7) ? 128 : ((lvl >= 5) ? 64 : 32);
       int mc_d = (lvl >= 7) ? 64 : ((lvl >= 5) ? 32 : 4);
-      const char *alg_d = (lvl == 3) ? "fast:hc4"
-                                     : ((lvl >= 8) ? "max" : "normal:bt4");
+      const char *alg_d =
+          (lvl == 3) ? "fast:hc4" : ((lvl >= 8) ? "max" : "normal:bt4");
       int dc = (lvl >= 7 && huge_ram_nbx) ? 5 : (big_ram_nbx ? 4 : 3);
       bind = nbx_build_4x4_lzma(rw + "+exe+delta", kDd, dc, alg_d, fb_d, mc_d,
                                 "", target_lz_w, comp_budget);
@@ -2121,9 +2138,11 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
   std::string lzma4 = arc067_binary(4, cpus);
   std::string lzma5 = arc067_binary(5, cpus);
   std::string bin3 = arc067_binary(3, cpus);
+  std::string dna_lzma_4 =
+      std::string("rep:96m:l128:s64+") + lzma4 + ":lc3:lp0:pb0";
   if (g_opt_nobitexact) {
     int fb4 = (g_opt_fb > 0) ? g_opt_fb : 32;
-    int mc4 = (g_opt_mc > 0) ? g_opt_mc : 32;
+    int mc4 = (g_opt_mc > 0) ? g_opt_mc : 16;
     static const char *const kDicts4Big[3] = {"96m", "64m", "32m"};
     static const char *const kDicts4Std[2] = {"64m", "32m"};
     bool use_4x4_lzma = mt3 && !g_opt_solid_continuous;
@@ -2132,10 +2151,19 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
                                  big_ram_nbx ? kDicts4Big : kDicts4Std,
                                  big_ram_nbx ? 3 : 2, "normal", fb4, mc4, "",
                                  target_lz_w, comp_budget);
+      dna_lzma_4 = std::string("rep:96m:l128:s64+") +
+                   nbx_build_4x4_lzma("rep:96m:l128:s64",
+                                      big_ram_nbx ? kDicts4Big : kDicts4Std,
+                                      big_ram_nbx ? 3 : 2, "normal", fb4, mc4,
+                                      ":lc3:lp0:pb0", target_lz_w, comp_budget);
     } else {
-      char buf4[128];
+      char buf4[128], dbuf4[128];
       snprintf(buf4, sizeof(buf4), "lzma:96m:normal:%d:mc%d", fb4, mc4);
+      snprintf(dbuf4, sizeof(dbuf4),
+               "rep:96m:l128:s64+lzma:96m:normal:%d:mc%d:lc3:lp0:pb0", fb4,
+               mc4);
       lzma4 = buf4;
+      dna_lzma_4 = dbuf4;
     }
     bin3 = (mt && !g_opt_solid_continuous)
                ? nbx_build_4x4_lzma("rep:96m+exe+delta",
@@ -2144,65 +2172,55 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
                                     target_lz_w, comp_budget)
                : std::string("lzma:96m:fast:32:mc4");
   }
-  std::string dna_ppmd_nbx =
-      mt ? nbx_fit_4x4_workers("rep:96m", "ppmd:7:16m", 32 * mb, "", cpus,
-                               false, comp_budget)
-         : "ppmd:7:16m";
+  std::string dna_ppmd_nbx = dna_lzma_4;
   std::string bin2 = arc067_binary(2, cpus);
   if (g_opt_nobitexact && lvl == 5) {
-    // Keep monotonic speed/ratio balance between -m4 and -m6.
-    int fb_5 = (g_opt_fb > 0) ? g_opt_fb : 64;
-    int mc_5 = (g_opt_mc > 0) ? g_opt_mc : 48;
-    std::string rep_pfx = "rep:256m+";
-    std::string dict_lzp_5 =
-        big_ram_nbx ? "dict:p:128m:80%+lzp:128m:105:d1m:s32:h23:92%+"
-                    : "dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+";
+    // Keep monotonic speed/ratio/RAM balance between -m4 and -m6.
+    int fb_5 = (g_opt_fb > 0) ? g_opt_fb : 48;
+    int mc_5 = (g_opt_mc > 0) ? g_opt_mc : 32;
+    std::string rep_pfx = "rep:192m+";
+    std::string dict_lzp_5 = "dict:p:64m:80%+lzp:64m:65:d1m:s32:h22:90%+";
     std::string text_5 =
         rep_pfx + dict_lzp_5 +
         ((mt && !g_opt_solid_continuous)
-             ? nbx_fit_4x4_workers(rep_pfx + dict_lzp_5, "ppmd:16:256m",
+             ? nbx_fit_4x4_workers(rep_pfx + dict_lzp_5, "ppmd:8:96m:r",
                                    32 * mb, "", cpus, true, comp_budget)
-             : std::string("ppmd:16:256m"));
+             : std::string("ppmd:8:96m:r"));
     std::string comp_5 =
-        std::string("rep:256m:l24:s12+") + (mt ? "4x4:tor:8m:c3" : "tor:8m:c3");
+        std::string("rep:192m:l24:s12+") + (mt ? "4x4:tor:8m:c3" : "tor:8m:c3");
     char pc_buf5[128];
     snprintf(pc_buf5, sizeof(pc_buf5), "lzma:16m:normal:bt4:%d:mc%d", fb_5,
              mc_5);
     std::string precomp_5 =
         rep_pfx + ((mt3 && !g_opt_solid_continuous)
-                       ? nbx_fit_4x4_workers("rep:256m", pc_buf5, 16 * mb, "",
+                       ? nbx_fit_4x4_workers("rep:192m", pc_buf5, 16 * mb, "",
                                              target_lz_w, false, comp_budget)
                        : std::string(pc_buf5));
     std::string bmp_5 =
-        rep_pfx +
-        (mt ? nbx_fit_4x4_workers("rep:256m+mm", "grzip:m1:l2048:a", 64 * mb,
+        std::string("mm+rep:192m+") +
+        (mt ? nbx_fit_4x4_workers("mm+rep:192m", "grzip:m1:l2048:a", 64 * mb,
                                   "", cpus, true, comp_budget)
-            : std::string("mm+grzip:m1:l2048:a"));
-    if (mt) {
-      size_t g4 = bmp_5.find("4x4:");
-      if (g4 != std::string::npos)
-        bmp_5.insert(g4, "mm+");
-    }
+            : std::string("grzip:m1:l2048:a"));
+    static const char *const kDicts5Big[3] = {"96m", "64m", "32m"};
+    static const char *const kDicts5Std[2] = {"64m", "32m"};
+    const char *const *d_list = big_ram_nbx ? kDicts5Big : kDicts5Std;
+    int d_cnt = big_ram_nbx ? 3 : 2;
     std::string dna_5 =
-        std::string("rep:256m:l128:s64+") +
-        (mt ? nbx_fit_4x4_workers("rep:256m", "ppmd:7:16m", 64 * mb, "", cpus,
-                                  false, comp_budget)
-            : std::string("ppmd:7:16m"));
+        std::string("rep:192m:l128:s64+") +
+        ((mt3 && !g_opt_solid_continuous)
+             ? nbx_build_4x4_lzma("rep:192m:l128:s64", d_list, d_cnt,
+                                  "normal:bt4", fb_5, 16, ":lc3:lp0:pb0",
+                                  target_lz_w, comp_budget)
+             : std::string("lzma:64m:normal:bt4:48:mc16:lc3:lp0:pb0"));
 
     std::string lz_core5, lz_code_core5;
     if (mt3 && !g_opt_solid_continuous) {
-      static const char *const kDicts5Huge[4] = {"128m", "96m", "64m", "32m"};
-      static const char *const kDicts5Big[3] = {"96m", "64m", "32m"};
-      static const char *const kDicts5Std[2] = {"64m", "32m"};
-      const char *const *d_list =
-          huge_ram_nbx ? kDicts5Huge : (big_ram_nbx ? kDicts5Big : kDicts5Std);
-      int d_cnt = huge_ram_nbx ? 4 : (big_ram_nbx ? 3 : 2);
       lz_core5 =
-          nbx_build_4x4_lzma("rep:256m+delta", d_list, d_cnt, "normal:bt4",
+          nbx_build_4x4_lzma("rep:192m+delta", d_list, d_cnt, "normal:bt4",
                              fb_5, mc_5, "", target_lz_w, comp_budget);
       lz_code_core5 = lz_core5 + ":lc4:lp0:pb0";
     } else {
-      const char *lzma_5d = huge_ram_nbx ? "128m" : "96m";
+      const char *lzma_5d = big_ram_nbx ? "96m" : "64m";
       char lz_buf5[128], lz_code5[128];
       snprintf(lz_buf5, sizeof(lz_buf5), "lzma:%s:normal:bt4:%d:mc%d", lzma_5d,
                fb_5, mc_5);
@@ -2368,10 +2386,9 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
     uint64 ppmd_b = 32 * mb;
     std::string text_nbx =
         rep_pfx + dict_nbx +
-        (parallel_4x4
-             ? nbx_fit_4x4_workers(rep_pfx + dict_nbx, ppmd_inner, ppmd_b, "",
-                                   cpus, true, comp_budget)
-             : std::string(ppmd_inner));
+        (parallel_4x4 ? nbx_fit_4x4_workers(rep_pfx + dict_nbx, ppmd_inner,
+                                            ppmd_b, "", cpus, true, comp_budget)
+                      : std::string(ppmd_inner));
     std::string rep_cmp_pfx = std::string("rep:") + rep_w + ":l24:s12+";
     std::string comp_nbx =
         rep_cmp_pfx +
@@ -2393,7 +2410,8 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
             : std::string("grzip:m1:l2048:a"));
     std::string dna_nbx =
         std::string("rep:") + rep_w +
-        ((lvl == 9 && !is_x_variant && big_ram_nbx) ? ":l64:s16+" : ":l128:s64+") +
+        ((lvl == 9 && !is_x_variant && big_ram_nbx) ? ":l64:s16+"
+                                                    : ":l128:s64+") +
         lz_dna_buf;
 
     out.push_back(std::make_pair(std::string(""), rep_pfx + "delta+" + lz_buf));
@@ -2424,30 +2442,26 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
       out.push_back(std::make_pair(std::string("$bmp"), bmpfastest));
     }
     if (g_opt_nobitexact) {
-      out.push_back(std::make_pair(
-          std::string("$exe"),
-          mt ? std::string("rep:96m:256:c256+exe+4x4:tor:3:8mb")
-             : std::string("rep:96m:256:c256+exe+tor:4:t0")));
+      out.push_back(
+          std::make_pair(std::string("$exe"),
+                         mt ? std::string("rep:96m:256:c256+exe+4x4:tor:3:8mb")
+                            : std::string("rep:96m:256:c256+exe+tor:4:t0")));
     }
   } else if (lvl == 2 && var == AUTO_STD) {
     std::string m2_rep = "rep:96m:256:c256+";
     std::string m2_bin =
-        g_opt_nobitexact
-            ? std::string(mt ? "4x4:tor:5" : "tor:5")
-            : bin2;
+        g_opt_nobitexact ? std::string(mt ? "4x4:tor:5" : "tor:5") : bin2;
     out.push_back(std::make_pair(std::string(""), m2_rep + "exe+" + m2_bin));
     out.push_back(std::make_pair(std::string("$obj"), m2_rep + m2_bin));
     out.push_back(std::make_pair(
         std::string("$text"),
         mt ? (g_opt_nobitexact ? "rep:96m:256:c256+grzip:m4" : "grzip:m4")
            : "grzip:m4:8m:32:h15"));
-    out.push_back(std::make_pair(
-        std::string("$compressed"),
-        std::string("rep:96m:256:c256+") + bin1));
+    out.push_back(std::make_pair(std::string("$compressed"),
+                                 std::string("rep:96m:256:c256+") + bin1));
     out.push_back(std::make_pair(std::string("$wav"), "tta:m1"));
-    out.push_back(std::make_pair(
-        std::string("$bmp"),
-        mt ? "mm+grzip:m4:l:a" : bmpfastest));
+    out.push_back(std::make_pair(std::string("$bmp"),
+                                 mt ? "mm+grzip:m4:l:a" : bmpfastest));
   } else if (lvl == 2 && var == AUTO_X) {
     out.push_back(std::make_pair(std::string(""), std::string("exe+") + bin2));
     out.push_back(std::make_pair(std::string("$obj"), bin2));
@@ -2490,10 +2504,13 @@ expand_auto_groups(const char *name, int cpus, uint64 comp_budget = 0) {
                                  std::string("rep:96m+exe+delta+") + lzma4));
     out.push_back(std::make_pair(std::string("$obj"),
                                  std::string("rep:96m+delta+") + lzma4));
-    out.push_back(std::make_pair(
-        std::string("$text"),
-        mt ? "grzip:m1"
-           : "dict:p:64m:80%+lzp:64m:65:d1m:s16:h20:90%+ppmd:8:96m"));
+    out.push_back(
+        std::make_pair(std::string("$text"),
+                       (g_opt_nobitexact && mt)
+                           ? std::string("rep:96m+grzip:m1")
+                           : (mt ? std::string("grzip:m1")
+                                 : std::string("dict:p:64m:80%+lzp:64m:65:d1m:"
+                                               "s16:h20:90%+ppmd:8:96m"))));
     out.push_back(std::make_pair(std::string("$compressed"),
                                  std::string("rep:96m+") + etor_c3));
     out.push_back(std::make_pair(std::string("$wav"), "tta"));
@@ -5238,7 +5255,8 @@ static std::string find_sfx_stub(const char *argv0, const std::string &custom) {
   }
 #ifdef _WIN32
   wchar_t self_exe[32768];
-  DWORD len = GetModuleFileNameW(NULL, self_exe, (DWORD)(sizeof(self_exe) / sizeof(self_exe[0])) - 1);
+  DWORD len = GetModuleFileNameW(
+      NULL, self_exe, (DWORD)(sizeof(self_exe) / sizeof(self_exe[0])) - 1);
   if (len > 0 && len < (DWORD)(sizeof(self_exe) / sizeof(self_exe[0]))) {
     self_exe[len] = L'\0';
     std::string s = win_wide_to_utf8(self_exe);
@@ -5354,8 +5372,10 @@ static bool is_same_file_path(const char *path1, const char *path2) {
   std::wstring w1 = win_utf8_to_wide(path1);
   std::wstring w2 = win_utf8_to_wide(path2);
   if (!w1.empty() && !w2.empty() &&
-      GetFullPathNameW(w1.c_str(), (DWORD)(sizeof(f1) / sizeof(f1[0])), f1, NULL) &&
-      GetFullPathNameW(w2.c_str(), (DWORD)(sizeof(f2) / sizeof(f2[0])), f2, NULL))
+      GetFullPathNameW(w1.c_str(), (DWORD)(sizeof(f1) / sizeof(f1[0])), f1,
+                       NULL) &&
+      GetFullPathNameW(w2.c_str(), (DWORD)(sizeof(f2) / sizeof(f2[0])), f2,
+                       NULL))
     return _wcsicmp(f1, f2) == 0;
   return _wcsicmp(w1.c_str(), w2.c_str()) == 0;
 #else
@@ -5438,14 +5458,12 @@ struct LegacyWalkDirNode {
   std::string st;
 };
 
-static void
-legacy_walk_dir_children(std::vector<FileRec> &files,
-                         std::set<std::string> &seen, const std::string &dir_fs,
-                         const std::string &dir_st, const struct stat *skip_arc,
-                         int ep, const std::vector<std::string> &ex,
-                         const std::vector<std::string> &inc,
-                         const std::string &ap, const char *skip_arc_path,
-                         bool include_dirs = true) {
+static void legacy_walk_dir_children(
+    std::vector<FileRec> &files, std::set<std::string> &seen,
+    const std::string &dir_fs, const std::string &dir_st,
+    const struct stat *skip_arc, int ep, const std::vector<std::string> &ex,
+    const std::vector<std::string> &inc, const std::string &ap,
+    const char *skip_arc_path, bool include_dirs = true) {
   DIR *d = opendir(dir_fs.c_str());
   if (!d) {
     msg("WARNING: skip directory %s (%s)\n", dir_fs.c_str(), strerror(errno));
@@ -5680,15 +5698,13 @@ struct LegacyInputLess {
  * themselves are emitted in CLI arg order first, then inputs/subtrees are
  * grouped by parent directory and walked in case-insensitive alphabetical
  * order. */
-static void collect_inputs(std::vector<FileRec> &files,
-                           std::set<std::string> &seen,
-                           const std::vector<std::string> &inputs,
-                           const std::string &diskpath,
-                           const struct stat *skip_arc, int recurse, int ep,
-                           const std::vector<std::string> &ex,
-                           const std::vector<std::string> &inc,
-                           const std::string &ap, const char *skip_arc_path,
-                           bool include_dirs = true) {
+static void
+collect_inputs(std::vector<FileRec> &files, std::set<std::string> &seen,
+               const std::vector<std::string> &inputs,
+               const std::string &diskpath, const struct stat *skip_arc,
+               int recurse, int ep, const std::vector<std::string> &ex,
+               const std::vector<std::string> &inc, const std::string &ap,
+               const char *skip_arc_path, bool include_dirs = true) {
   if (g_opt_nobitexact) {
     for (size_t i = 0; i < inputs.size(); i++) {
       walk_input(files, seen, inputs[i], diskpath, skip_arc, recurse, ep, ex,
@@ -6490,10 +6506,9 @@ static std::string nbx_balance_4x4_lzma(const std::string &chain, uint64 insize,
         uint64 dict = (uint64)GetDictionary(buf);
         if (dict >= 4 * mb) {
           std::string prefix_part = chain.substr(0, p);
-          bool has_shrink =
-              (prefix_part.find("rep:") != std::string::npos ||
-               prefix_part.find("dict:") != std::string::npos ||
-               prefix_part.find("lzp:") != std::string::npos);
+          bool has_shrink = (prefix_part.find("rep:") != std::string::npos ||
+                             prefix_part.find("dict:") != std::string::npos ||
+                             prefix_part.find("lzp:") != std::string::npos);
           bool has_sparse_rep =
               (prefix_part.find(":l128:") != std::string::npos ||
                prefix_part.find(":l64:") != std::string::npos ||
@@ -6655,8 +6670,8 @@ static uint64 concurrent_block_mem(const std::string &chain) {
   return total;
 }
 
-static int concurrent_block_threads(const std::string &chain,
-                                    int total_threads, uint64 weight = 0) {
+static int concurrent_block_threads(const std::string &chain, int total_threads,
+                                    uint64 weight = 0) {
   int max_t = 1;
   bool has_serial_feeder = false;
   bool is_light_inner = false;
@@ -6753,7 +6768,8 @@ static int concurrent_block_threads(const std::string &chain,
   }
   if (has_serial_feeder && is_light_inner) {
     // e.g. rep:256m:l24:s12+4x4:tor:8m:c3 or rep+4x4:tor:3:8mb:
-    // throughput is feeder-bound (~1-2 cores), so allow concurrent heavy blocks.
+    // throughput is feeder-bound (~1-2 cores), so allow concurrent heavy
+    // blocks.
     max_t = std::min(max_t, std::max(2, total_threads / 3));
   } else if (has_serial_feeder && !has_slow_lzma && max_t >= total_threads) {
     // e.g. rep+grzip, rep+dict+lzp+4x4:ppmd, or rep+4x4:lzma:fast:
@@ -7538,16 +7554,17 @@ static bool write_archive(
             rep_pfx + ":l24:s12+" +
             (threads >= 2 ? "4x4:tor:8m:c3" : "tor:8m:c3");
         std::string ppmd_dict_pfx =
-            (cur_lvl >= 6) ? "dict:p:128m:80%+" : std::string();
+            (cur_lvl >= 6) ? "dict:p:128m:80%+" : "dict:p:64m:80%+";
         const char *ppmd_inner =
             (cur_lvl >= 6)
                 ? ((cur_lvl >= 8) ? "ppmd:12:384m:r" : "ppmd:10:384m:r")
-                : "ppmd:16:256m";
+                : "ppmd:8:96m:r";
         std::string ppmd_fallback =
             rep_pfx + "+" + ppmd_dict_pfx +
             ((threads >= 2 && !g_opt_solid_continuous)
-                 ? nbx_fit_4x4_workers(rep_pfx + "+" + ppmd_dict_pfx, ppmd_inner,
-                                       32 * mb, "", threads, true, nbx_budget)
+                 ? nbx_fit_4x4_workers(rep_pfx + "+" + ppmd_dict_pfx,
+                                       ppmd_inner, 32 * mb, "", threads, true,
+                                       nbx_budget)
                  : std::string(ppmd_inner));
         size_t dpos = mth.find("+delta+");
         bool is_def_delta =
@@ -7664,23 +7681,16 @@ static bool write_archive(
           bool allow_ppmd_fb =
               (tasks[i].dtype != "$obj" && tasks[i].dtype != "$tar");
           if (r_tor < 0.85 && allow_ppmd_fb) {
-            if (cur_lvl >= 6) {
-              uint64 s_lz_strong = MdlHelper::probe(
-                  sample2m,
-                  (lzma_probe_prefix + "lzma:4m:normal:bt4:32:mc32").c_str());
-              uint64 s_ppmd = MdlHelper::probe(sample2m, "ppmd:10:64m");
-              if (s_ppmd != (uint64)-1 && s_lz_strong != (uint64)-1 &&
-                  s_ppmd * 1000ull < s_lz_strong * 900ull) {
-                mth = ppmd_fallback;
-                return;
-              }
-            } else {
-              uint64 s_ppmd = MdlHelper::probe(sample2m, "ppmd:12:64m");
-              if (s_ppmd != (uint64)-1 &&
-                  s_ppmd * 1000ull < s_lz_best * 980ull) {
-                mth = ppmd_fallback;
-                return;
-              }
+            uint64 s_lz_strong = MdlHelper::probe(
+                sample2m,
+                (lzma_probe_prefix + "lzma:4m:normal:bt4:32:mc32").c_str());
+            const char *ppmd_probe =
+                (cur_lvl >= 6) ? "ppmd:10:64m" : "ppmd:8:64m";
+            uint64 s_ppmd = MdlHelper::probe(sample2m, ppmd_probe);
+            if (s_ppmd != (uint64)-1 && s_lz_strong != (uint64)-1 &&
+                s_ppmd * 1000ull < s_lz_strong * 900ull) {
+              mth = ppmd_fallback;
+              return;
             }
           }
         }
@@ -7694,7 +7704,8 @@ static bool write_archive(
                                    {2, 1, 1},
                                    {2, 2, 2}};
           const uint64 thresh = 990ull;
-          uint64 best_sz = (!is_code && is_def_delta) ? def_base_sz : (uint64)-1;
+          uint64 best_sz =
+              (!is_code && is_def_delta) ? def_base_sz : (uint64)-1;
           int start_c = (best_sz != (uint64)-1) ? 1 : 0;
           int best_idx = 0;
           for (int c = start_c; c < 4; c++) {
@@ -8568,8 +8579,7 @@ int main(int argc, char **argv) {
       } else if (strcasecmp(a, "-ed") == 0 || strcasecmp(a, "-ed+") == 0 ||
                  strcasecmp(a, "--nodirs") == 0) {
         include_dirs = false;
-      } else if (strncasecmp(a, "-di", 3) == 0 ||
-                 strcasecmp(a, "-o+") == 0 ||
+      } else if (strncasecmp(a, "-di", 3) == 0 || strcasecmp(a, "-o+") == 0 ||
                  strcasecmp(a, "-o-") == 0 || strcasecmp(a, "-y") == 0 ||
                  strcasecmp(a, "-n") == 0 || strcasecmp(a, "--nodir") == 0 ||
                  strcasecmp(a, "--no-pause") == 0 ||
