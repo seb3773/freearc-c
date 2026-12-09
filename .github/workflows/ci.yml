@@ -34,3 +34,23 @@ jobs:
       - name: Run ASan + UBSan build and test suite
         run: make -j"$(nproc)" test-asan
 
+  gui:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install GUI build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libxinerama-dev libxkbcommon-dev libgl1-mesa-dev libwayland-dev \
+            libxcb1-dev
+
+      - name: Test the FreeArc GUI
+        run: cargo test --manifest-path gui/Cargo.toml
+

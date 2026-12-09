@@ -10,6 +10,7 @@ license = "GPL-3.0-or-later"
 eframe = { version = "0.37", default-features = false, features = [
     "glow",
     "default_fonts",
+    "clipboard",
     "x11",
     "wayland",
 ] }

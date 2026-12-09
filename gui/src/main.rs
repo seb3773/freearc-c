@@ -3,19 +3,24 @@
 
 mod ini;
 mod job;
+mod settings;
 
 use eframe::egui::{self, Align, Color32, Layout, RichText};
 use ini::{
-    default_arc_ini_target, default_arc_ini_template, discover_arc_ini, run_print_config,
-    upsert_external_compressor, ExtIoMode, ExtPreset, ExternalCompressorDraft,
+    ExtIoMode, ExtPreset, ExternalCompressorDraft, default_arc_ini_target,
+    default_arc_ini_template, discover_arc_ini, run_print_config, upsert_external_compressor,
 };
 use job::{
-    find_binary, plan_items, preview, probe_archive_totals, probe_binary_version,
-    scan_input_totals, sfx_convert_args, ArchiveAction, AutodetectMode, Codec, CompressOptions,
-    Event, ExtractOptions, GroupsMode, Job, Level, Overwrite, PathMode, ProgressState,
-    QuickProfile, RecurseMode, Solid, SortMode,
+    ArchiveAction, AutodetectMode, Codec, CompressOptions, Event, ExtractOptions, GroupsMode, Job,
+    Level, Overwrite, PathMode, ProgressState, QuickProfile, RecurseMode, Solid, SortMode,
+    delete_entry_args, find_binary, find_file, is_status_tick, parse_list_filename, plan_items,
+    preview_redacted, probe_archive_totals, probe_binary_version, scan_input_totals,
+    sfx_convert_args,
 };
+use settings::UserSettings;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
 const ACCENT: Color32 = Color32::from_rgb(0x2d, 0x7d, 0xd2);
@@ -25,9 +30,11 @@ const ERR_RED: Color32 = Color32::from_rgb(0xe5, 0x53, 0x53);
 const MUTED: Color32 = Color32::from_rgb(0x9e, 0x9e, 0x9e);
 
 fn main() -> eframe::Result<()> {
+    let settings = UserSettings::load();
+    let launch = Launch::from_env();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([920.0, 680.0])
+            .with_inner_size([settings.width, settings.height])
             .with_min_inner_size([740.0, 540.0])
             .with_title("FreeArc-c GUI"),
         ..Default::default()
@@ -35,7 +42,14 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "FreeArc-c",
         options,
-        Box::new(|cc| Ok(Box::new(App::new(cc)))),
+        Box::new(move |cc| {
+            if settings.dark {
+                cc.egui_ctx.set_visuals(egui::Visuals::dark());
+            } else {
+                cc.egui_ctx.set_visuals(egui::Visuals::light());
+            }
+            Ok(Box::new(App::new(cc, &settings, launch)))
+        }),
     )
 }
 
@@ -72,11 +86,29 @@ struct LogLine {
 }
 
 impl LogLine {
-    fn color(&self) -> Color32 {
+    fn color(&self, dark_mode: bool) -> Color32 {
         match self.kind {
-            LogKind::Info => ACCENT,
-            LogKind::Output => Color32::from_gray(205),
-            LogKind::Error => ERR_RED,
+            LogKind::Info => {
+                if dark_mode {
+                    ACCENT
+                } else {
+                    Color32::from_rgb(0x1b, 0x5e, 0xa8)
+                }
+            }
+            LogKind::Output => {
+                if dark_mode {
+                    Color32::from_gray(205)
+                } else {
+                    Color32::from_gray(38)
+                }
+            }
+            LogKind::Error => {
+                if dark_mode {
+                    ERR_RED
+                } else {
+                    Color32::from_rgb(0xc6, 0x28, 0x28)
+                }
+            }
         }
     }
 }
@@ -88,6 +120,38 @@ struct JobSpec {
     label: String,
     total_bytes: u64,
     total_files: u64,
+    /// Stop preview jobs that dump binary or huge stdout into the log.
+    cap_output: bool,
+}
+
+enum BgEvent {
+    Totals {
+        op: u64,
+        bytes: u64,
+        files: u64,
+    },
+    PrintConfig {
+        op: u64,
+        result: Result<String, String>,
+    },
+}
+
+#[derive(Clone)]
+enum Pending {
+    Pipe,
+    Delete(Vec<String>),
+}
+
+enum Launch {
+    None,
+    Extract(PathBuf),
+    Compress(Vec<PathBuf>),
+}
+
+impl Launch {
+    fn from_env() -> Self {
+        classify_launch(&paths_from_args(std::env::args_os()))
+    }
 }
 
 struct App {
@@ -106,6 +170,8 @@ struct App {
     dest_touched: bool,
     sfx_out: String,
     listing: Vec<String>,
+    listing_filter: String,
+    selected_entries: HashSet<String>,
 
     // Advanced & Modals
     show_advanced: bool,
@@ -113,6 +179,8 @@ struct App {
     show_about: bool,
     arc_path: String,
     unarc_path: String,
+    sfx_path: String,
+    dark_theme: bool,
     arc_version: Option<String>,
     unarc_version: Option<String>,
 
@@ -127,26 +195,41 @@ struct App {
     log: Vec<LogLine>,
     collect_listing: bool,
     job: Option<Job>,
-    queue: Vec<JobSpec>,
+    queue: VecDeque<JobSpec>,
     progress: ProgressState,
     status: String,
     status_kind: StatusKind,
     busy_label: Option<String>,
+    bg_tx: Sender<BgEvent>,
+    bg_rx: Receiver<BgEvent>,
+    /// Bumped for each user operation so a late scan cannot update the next job.
+    job_gen: u64,
+    print_gen: u64,
+    bg_inflight: u32,
+    scanned_bytes: u64,
+    scanned_files: u64,
+    pending: Option<Pending>,
+    cap_output: bool,
+    output_bytes: usize,
+    discard_output: bool,
+    saved_on_close: bool,
 }
 
 impl App {
-    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    fn new(cc: &eframe::CreationContext<'_>, settings: &UserSettings, launch: Launch) -> Self {
         cc.egui_ctx.all_styles_mut(|style| {
             style.spacing.item_spacing = egui::vec2(8.0, 6.0);
             style.spacing.button_padding = egui::vec2(9.0, 5.0);
         });
         let mut app = Self::new_headless();
+        app.apply_settings(settings);
+        app.apply_launch(launch);
         app.refresh_binary_versions();
         app.load_discovered_ini();
         app
     }
 
-    /// Same state as `new`, without an egui backend or subprocess probes (used by headless tests).
+    /// Same state as `new`, without an egui backend, saved settings, or subprocess probes.
     fn new_headless() -> Self {
         let arc_path = find_binary("arc")
             .map(|p| p.to_string_lossy().to_string())
@@ -154,6 +237,10 @@ impl App {
         let unarc_path = find_binary("unarc")
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_default();
+        let sfx_path = find_file("arc.sfx")
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let (bg_tx, bg_rx) = mpsc::channel();
 
         let mut app = Self {
             mode: Mode::Compress,
@@ -167,11 +254,15 @@ impl App {
             dest_touched: false,
             sfx_out: String::new(),
             listing: Vec::new(),
+            listing_filter: String::new(),
+            selected_entries: HashSet::new(),
             show_advanced: false,
             adv_tab: AdvancedTab::Options,
             show_about: false,
             arc_path,
             unarc_path,
+            sfx_path,
+            dark_theme: true,
             arc_version: None,
             unarc_version: None,
             ini_path: String::new(),
@@ -182,14 +273,105 @@ impl App {
             log: Vec::new(),
             collect_listing: false,
             job: None,
-            queue: Vec::new(),
+            queue: VecDeque::new(),
             progress: ProgressState::default(),
             status: String::new(),
             status_kind: StatusKind::Idle,
             busy_label: None,
+            bg_tx,
+            bg_rx,
+            job_gen: 0,
+            print_gen: 0,
+            bg_inflight: 0,
+            scanned_bytes: 0,
+            scanned_files: 0,
+            pending: None,
+            cap_output: false,
+            output_bytes: 0,
+            discard_output: false,
+            saved_on_close: false,
         };
         app.info("Ready. Drop files or folders here, or use the buttons above.");
         app
+    }
+
+    fn apply_settings(&mut self, s: &UserSettings) {
+        if !s.arc.is_empty() && Path::new(&s.arc).is_file() {
+            self.arc_path = s.arc.clone();
+        }
+        if !s.unarc.is_empty() && Path::new(&s.unarc).is_file() {
+            self.unarc_path = s.unarc.clone();
+        }
+        if !s.sfx.is_empty() && Path::new(&s.sfx).is_file() {
+            self.sfx_path = s.sfx.clone();
+        }
+        self.dark_theme = s.dark;
+        self.comp.nobitexact = s.nobitexact;
+        self.comp.fast_decomp = s.fast_decomp;
+    }
+
+    fn apply_launch(&mut self, launch: Launch) {
+        match launch {
+            Launch::None => {}
+            Launch::Extract(path) => {
+                self.mode = Mode::Extract;
+                let text = path.to_string_lossy().to_string();
+                self.info(format!("Opened archive {text}"));
+                self.set_archive_in(text);
+            }
+            Launch::Compress(paths) => {
+                self.mode = Mode::Compress;
+                for p in paths {
+                    self.add_item(p);
+                }
+            }
+        }
+    }
+
+    fn apply_theme(&self, ctx: &egui::Context) {
+        if self.dark_theme {
+            ctx.set_visuals(egui::Visuals::dark());
+        } else {
+            ctx.set_visuals(egui::Visuals::light());
+        }
+    }
+
+    fn save_settings(&self, ctx: &egui::Context, with_size: bool) {
+        let (width, height) = if with_size {
+            ctx.input(|i| {
+                i.viewport()
+                    .inner_rect
+                    .map(|r| (r.width(), r.height()))
+                    .unwrap_or((920.0, 680.0))
+            })
+        } else {
+            let current = UserSettings::load();
+            (current.width, current.height)
+        };
+        let settings = UserSettings {
+            arc: self.arc_path.clone(),
+            unarc: self.unarc_path.clone(),
+            sfx: self.sfx_path.clone(),
+            dark: self.dark_theme,
+            nobitexact: self.comp.nobitexact,
+            fast_decomp: self.comp.fast_decomp,
+            width,
+            height,
+        };
+        let _ = settings.save();
+    }
+
+    fn effective_comp(&self) -> CompressOptions {
+        let mut c = self.comp.clone();
+        if c.sfx_stub.trim().is_empty() && !self.sfx_path.trim().is_empty() {
+            c.sfx_stub = self.sfx_path.trim().to_string();
+        }
+        c
+    }
+
+    fn sfx_is_present(&self) -> bool {
+        let stub = self.effective_comp().sfx_stub;
+        !stub.is_empty() && Path::new(&stub).is_file()
     }
 
     // -- logging ----------------------------------------------------------
@@ -244,6 +426,9 @@ impl App {
         self.unarc_path = find_binary("unarc")
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_default();
+        self.sfx_path = find_file("arc.sfx")
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
         self.refresh_binary_versions();
     }
 
@@ -277,9 +462,10 @@ impl App {
             PathBuf::from(&path_str)
         };
         if let Some(parent) = target.parent()
-            && !parent.as_os_str().is_empty() {
-                let _ = std::fs::create_dir_all(parent);
-            }
+            && !parent.as_os_str().is_empty()
+        {
+            let _ = std::fs::create_dir_all(parent);
+        }
         match std::fs::write(&target, &self.ini_content) {
             Ok(()) => {
                 self.ini_path = target.to_string_lossy().to_string();
@@ -293,7 +479,7 @@ impl App {
 
     // -- job runner -------------------------------------------------------
 
-    fn run(&mut self, spec: JobSpec) {
+    fn run(&mut self, mut spec: JobSpec) {
         if !spec.program.is_file() {
             let name = spec.program.display().to_string();
             self.error(format!(
@@ -301,8 +487,20 @@ impl App {
             ));
             return;
         }
-        self.info(format!("$ {}", preview(&spec.program, &spec.args)));
+        if spec.total_bytes == 0 && self.scanned_bytes > 0 {
+            spec.total_bytes = self.scanned_bytes;
+            spec.total_files = self.scanned_files;
+        }
+        self.info(format!("$ {}", preview_redacted(&spec.program, &spec.args)));
         self.progress.reset(spec.total_bytes, spec.total_files);
+        if spec.args.iter().any(|a| a == "-q") {
+            self.progress.phase = "Quiet mode (-q)".into();
+        } else {
+            self.progress.phase = spec.label.clone();
+        }
+        self.cap_output = spec.cap_output;
+        self.output_bytes = 0;
+        self.discard_output = false;
         match job::spawn(&spec.program, &spec.args, spec.cwd.as_deref()) {
             Ok(job) => {
                 self.job = Some(job);
@@ -316,19 +514,73 @@ impl App {
         }
     }
 
-    fn poll_job(&mut self, ctx: &egui::Context) {
-        let Some(job) = &self.job else { return };
-        let mut events = Vec::new();
-        while let Ok(ev) = job.rx.try_recv() {
-            events.push(ev);
+    fn poll_background(&mut self, ctx: &egui::Context) {
+        let mut any = false;
+        while let Ok(ev) = self.bg_rx.try_recv() {
+            any = true;
+            self.bg_inflight = self.bg_inflight.saturating_sub(1);
+            match ev {
+                BgEvent::Totals { op, bytes, files } if op == self.job_gen => {
+                    self.scanned_bytes = bytes;
+                    self.scanned_files = files;
+                    if self.job.is_some() && self.progress.total_bytes == 0 {
+                        self.progress.total_bytes = bytes;
+                        self.progress.total_files = files;
+                    }
+                }
+                BgEvent::PrintConfig { op, result } if op == self.print_gen => {
+                    self.print_config_output = match result {
+                        Ok(out) => out,
+                        Err(e) => format!("Error: {e}"),
+                    };
+                }
+                _ => {}
+            }
         }
-        let finished = job.finished.load(std::sync::atomic::Ordering::SeqCst);
+        if any || self.bg_inflight > 0 {
+            ctx.request_repaint_after(Duration::from_millis(150));
+        }
+    }
+
+    fn spawn_bg(&mut self) -> Sender<BgEvent> {
+        self.bg_inflight = self.bg_inflight.saturating_add(1);
+        self.bg_tx.clone()
+    }
+
+    fn poll_job(&mut self, ctx: &egui::Context) {
+        let (events, finished) = {
+            let Some(job) = &self.job else { return };
+            let mut events = Vec::new();
+            while let Ok(ev) = job.rx.try_recv() {
+                events.push(ev);
+            }
+            let finished = job.finished.load(std::sync::atomic::Ordering::SeqCst);
+            (events, finished)
+        };
         let mut done: Option<(i32, Duration)> = None;
+        let mut stop_preview = false;
 
         for ev in events {
             match ev {
+                Event::Tick(chunk) => self.progress.observe_tick(&chunk),
                 Event::Line(line) => {
+                    if self.discard_output {
+                        continue;
+                    }
+                    if is_status_tick(&line) {
+                        self.progress.observe_tick(&line);
+                        continue;
+                    }
                     self.progress.observe_line(&line);
+                    if self.cap_output {
+                        self.output_bytes = self.output_bytes.saturating_add(line.len());
+                        let garbage =
+                            line.chars().filter(|c| *c == '\u{FFFD}').take(5).count() >= 4;
+                        if garbage || self.output_bytes > 256 * 1024 || line.len() > 8192 {
+                            stop_preview = true;
+                            continue;
+                        }
+                    }
                     if self.collect_listing {
                         self.listing.push(line.clone());
                     }
@@ -338,8 +590,22 @@ impl App {
             }
         }
 
+        if stop_preview {
+            self.discard_output = true;
+            self.cap_output = false;
+            self.queue.clear();
+            if let Some(job) = &self.job {
+                job.cancel();
+            }
+            self.info(
+                "Preview stopped after 256 KiB (or binary data). Set a pipe filter or select one file.",
+            );
+        }
+
         if let Some((code, elapsed)) = done {
             self.job = None;
+            self.cap_output = false;
+            self.discard_output = false;
             let label = self.busy_label.take().unwrap_or_else(|| "Operation".into());
             if code == 0 {
                 if self.progress.total_bytes > 0 {
@@ -347,7 +613,7 @@ impl App {
                 }
                 self.status = format!("{label} — finished in {}", format_duration(elapsed));
                 self.status_kind = StatusKind::Ok;
-                if let Some(next) = self.queue.pop() {
+                if let Some(next) = self.queue.pop_front() {
                     self.run(next);
                 }
             } else {
@@ -355,7 +621,7 @@ impl App {
                 self.status_kind = StatusKind::Err;
                 self.queue.clear();
             }
-        } else if finished {
+        } else if finished && !stop_preview {
             self.job = None;
         } else {
             ctx.request_repaint_after(Duration::from_millis(100));
@@ -363,11 +629,16 @@ impl App {
     }
 
     fn cancel(&mut self) {
+        self.stop_active("Cancellation requested.");
+        self.queue.clear();
+    }
+
+    fn stop_active(&mut self, message: &str) {
         if let Some(job) = &self.job {
             job.cancel();
         }
-        self.queue.clear();
-        self.info("Cancellation requested.");
+        self.cap_output = false;
+        self.info(message);
     }
 
     // -- drag & drop ------------------------------------------------------
@@ -419,11 +690,7 @@ impl App {
         let first = &self.items[0];
         let parent = first.parent().map(Path::to_path_buf).unwrap_or_default();
         let ext = if self.comp.sfx {
-            if cfg!(windows) {
-                "exe"
-            } else {
-                "run"
-            }
+            if cfg!(windows) { "exe" } else { "run" }
         } else {
             "arc"
         };
@@ -445,8 +712,25 @@ impl App {
 
     fn set_archive_in(&mut self, path: String) {
         self.archive_in = path;
+        self.note_archive_in_edited();
+    }
+
+    /// Archive path changed. A destination the user already chose stays put.
+    fn note_archive_in_edited(&mut self) {
         self.listing.clear();
+        self.selected_entries.clear();
+        self.listing_filter.clear();
         self.suggest_dest();
+    }
+
+    fn note_dest_edited(&mut self) {
+        self.dest_touched = !self.ext.dest.trim().is_empty();
+    }
+
+    fn begin_operation(&mut self) {
+        self.job_gen = self.job_gen.wrapping_add(1);
+        self.scanned_bytes = 0;
+        self.scanned_files = 0;
     }
 
     /// Suggest "<archive folder>/<archive name>" as extraction target.
@@ -486,26 +770,35 @@ impl App {
 
         let archive = absolutize(&archive);
         let (cwd, rel) = plan_items(&self.items);
-        let args = self.comp.arc_args(&archive.to_string_lossy(), &rel);
-        let (total_bytes, total_files) = if self.comp.action == ArchiveAction::Delete {
-            (0, 0)
-        } else {
-            scan_input_totals(&self.items)
-        };
+        let comp = self.effective_comp();
+        let args = comp.arc_args(&archive.to_string_lossy(), &rel);
 
+        self.begin_operation();
         self.queue.clear();
         self.collect_listing = false;
-        if self.test_after && self.comp.action != ArchiveAction::Delete
-            && let Some(unarc) = self.unarc_bin() {
-                self.queue.push(JobSpec {
-                    program: unarc,
-                    args: self.comp.test_args(&archive.to_string_lossy()),
-                    cwd: None,
-                    label: "Testing archive".into(),
-                    total_bytes,
-                    total_files,
-                });
-            }
+        if self.comp.action != ArchiveAction::Delete {
+            let items = self.items.clone();
+            let tx = self.spawn_bg();
+            let op = self.job_gen;
+            std::thread::spawn(move || {
+                let (bytes, files) = scan_input_totals(&items);
+                let _ = tx.send(BgEvent::Totals { op, bytes, files });
+            });
+        }
+        if self.test_after
+            && self.comp.action != ArchiveAction::Delete
+            && let Some(unarc) = self.unarc_bin()
+        {
+            self.queue.push_back(JobSpec {
+                program: unarc,
+                args: comp.test_args(&archive.to_string_lossy()),
+                cwd: None,
+                label: "Testing archive".into(),
+                total_bytes: 0,
+                total_files: 0,
+                cap_output: false,
+            });
+        }
 
         let label = match self.comp.action {
             ArchiveAction::Add => "Creating archive",
@@ -520,15 +813,25 @@ impl App {
             args,
             cwd,
             label: label.into(),
-            total_bytes,
-            total_files,
+            total_bytes: 0,
+            total_files: 0,
+            cap_output: false,
         });
     }
 
     fn start_extract(&mut self, action: ExtractAction) {
+        self.start_extract_files(action, Vec::new(), false);
+    }
+
+    fn start_extract_files(&mut self, action: ExtractAction, files: Vec<String>, confirmed: bool) {
         let archive = self.archive_in.trim().to_string();
         if archive.is_empty() {
             self.error("Select an archive first.");
+            return;
+        }
+        let unfiltered = files.is_empty() && self.ext.pipe_filter.trim().is_empty();
+        if action == ExtractAction::Pipe && unfiltered && !confirmed {
+            self.pending = Some(Pending::Pipe);
             return;
         }
         let Some(program) = self.unarc_bin() else {
@@ -543,35 +846,86 @@ impl App {
             absolutize(&opts.dest).to_string_lossy().to_string()
         };
 
-        let (total_bytes, total_files) = match action {
-            ExtractAction::Extract | ExtractAction::Test => probe_archive_totals(
-                &program,
-                &archive,
-                &opts.password,
-                opts.noarcext,
-                &opts.config,
-                opts.no_config,
-            ),
-            ExtractAction::List | ExtractAction::Pipe => (0, 0),
-        };
+        self.begin_operation();
+        if matches!(action, ExtractAction::Extract | ExtractAction::Test) {
+            let tx = self.spawn_bg();
+            let op = self.job_gen;
+            let bin = program.clone();
+            let arc = archive.clone();
+            let password = opts.password.clone();
+            let config = opts.config.clone();
+            let noarcext = opts.noarcext;
+            let no_config = opts.no_config;
+            std::thread::spawn(move || {
+                let (bytes, files) =
+                    probe_archive_totals(&bin, &arc, &password, noarcext, &config, no_config);
+                let _ = tx.send(BgEvent::Totals { op, bytes, files });
+            });
+        }
 
         let (args, label, collect) = match action {
-            ExtractAction::Extract => (opts.extract_args(&archive), "Extracting archive", false),
+            ExtractAction::Extract => (
+                opts.extract_args_files(&archive, &files),
+                "Extracting archive",
+                false,
+            ),
             ExtractAction::Test => (opts.test_args(&archive), "Testing archive", false),
             ExtractAction::List => (opts.list_args(&archive), "Listing contents", true),
-            ExtractAction::Pipe => (opts.pipe_args(&archive), "Previewing stdout (p)", false),
+            ExtractAction::Pipe => {
+                let args = if files.is_empty() {
+                    opts.pipe_args(&archive)
+                } else {
+                    opts.pipe_args_files(&archive, &files)
+                };
+                (args, "Previewing stdout (p)", false)
+            }
         };
 
         self.queue.clear();
-        self.listing.clear();
+        if collect {
+            self.listing.clear();
+            self.selected_entries.clear();
+        }
         self.collect_listing = collect;
         self.run(JobSpec {
             program,
             args,
             cwd: None,
             label: label.into(),
-            total_bytes,
-            total_files,
+            total_bytes: 0,
+            total_files: 0,
+            cap_output: action == ExtractAction::Pipe,
+        });
+    }
+
+    fn start_delete_entries(&mut self, names: Vec<String>) {
+        if names.is_empty() {
+            return;
+        }
+        let archive = self.archive_in.trim().to_string();
+        if archive.is_empty() {
+            self.error("Select an archive first.");
+            return;
+        }
+        let Some(program) = self.arc_bin() else {
+            self.error("`arc` binary not found (see Advanced -> Binaries).");
+            return;
+        };
+        let archive = absolutize(&archive).to_string_lossy().to_string();
+        let args = delete_entry_args(&self.ext, &archive, &names);
+        self.begin_operation();
+        self.queue.clear();
+        self.collect_listing = false;
+        self.listing.clear();
+        self.selected_entries.clear();
+        self.run(JobSpec {
+            program,
+            args,
+            cwd: None,
+            label: "Deleting from archive".into(),
+            total_bytes: 0,
+            total_files: 0,
+            cap_output: false,
         });
     }
 
@@ -589,9 +943,13 @@ impl App {
         let out = if self.sfx_out.trim().is_empty() {
             String::new()
         } else {
-            absolutize(self.sfx_out.trim()).to_string_lossy().to_string()
+            absolutize(self.sfx_out.trim())
+                .to_string_lossy()
+                .to_string()
         };
-        let args = sfx_convert_args(&archive, &out, &self.comp.sfx_stub);
+        let stub = self.effective_comp().sfx_stub;
+        let args = sfx_convert_args(&archive, &out, &stub);
+        self.begin_operation();
         self.queue.clear();
         self.collect_listing = false;
         self.run(JobSpec {
@@ -601,7 +959,35 @@ impl App {
             label: "Converting to SFX".into(),
             total_bytes: 0,
             total_files: 0,
+            cap_output: false,
         });
+    }
+
+    fn selected_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.selected_entries.iter().cloned().collect();
+        names.sort();
+        names
+    }
+
+    fn open_folder(&mut self, path: &str) {
+        let raw = path.trim();
+        if raw.is_empty() {
+            self.error("Nothing to open yet.");
+            return;
+        }
+        let pb = PathBuf::from(raw);
+        let dir = if pb.is_dir() {
+            pb
+        } else {
+            pb.parent()
+                .map(Path::to_path_buf)
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(pb)
+        };
+        let result = open_in_file_manager(&dir);
+        if let Err(e) = result {
+            self.error(format!("Could not open folder: {e}"));
+        }
     }
 
     // -- UI: top bar ------------------------------------------------------
@@ -641,6 +1027,16 @@ impl App {
                         self.refresh_binary_versions();
                         self.show_about = true;
                     }
+                    let theme = if self.dark_theme { "Dark" } else { "Light" };
+                    if ui
+                        .button(theme)
+                        .on_hover_text("Toggle light / dark theme")
+                        .clicked()
+                    {
+                        self.dark_theme = !self.dark_theme;
+                        self.apply_theme(ui.ctx());
+                        self.save_settings(ui.ctx(), false);
+                    }
 
                     if ui.button("Advanced").clicked() {
                         self.show_advanced = true;
@@ -664,6 +1060,7 @@ impl App {
                         };
                         if led_toggle(ui, "MaxRatio", max_color, max_tip).clicked() {
                             self.comp.nobitexact = !self.comp.nobitexact;
+                            self.save_settings(ui.ctx(), false);
                         }
 
                         let fast_color = if self.comp.fast_decomp {
@@ -678,6 +1075,7 @@ impl App {
                         };
                         if led_toggle(ui, "Fast Decompression", fast_color, fast_tip).clicked() {
                             self.comp.fast_decomp = !self.comp.fast_decomp;
+                            self.save_settings(ui.ctx(), false);
                         }
                     });
                 });
@@ -707,15 +1105,12 @@ impl App {
                     (QuickProfile::Fast, "Fast", "Fast everyday backup (-m2)"),
                 ] {
                     let is_active = active == Some(prof);
-                    let mut btn = egui::Button::new(
-                        RichText::new(label)
-                            .small()
-                            .color(if is_active {
-                                Color32::WHITE
-                            } else {
-                                ui.visuals().text_color()
-                            }),
-                    );
+                    let mut btn =
+                        egui::Button::new(RichText::new(label).small().color(if is_active {
+                            Color32::WHITE
+                        } else {
+                            ui.visuals().text_color()
+                        }));
                     if is_active {
                         btn = btn.fill(ACCENT);
                     }
@@ -748,16 +1143,14 @@ impl App {
             },
         );
 
-        if add_files
-            && let Some(paths) = rfd::FileDialog::new().pick_files() {
-                for p in paths {
-                    self.add_item(p);
-                }
+        if add_files && let Some(paths) = rfd::FileDialog::new().pick_files() {
+            for p in paths {
+                self.add_item(p);
             }
-        if add_dir
-            && let Some(dir) = rfd::FileDialog::new().pick_folder() {
-                self.add_item(dir);
-            }
+        }
+        if add_dir && let Some(dir) = rfd::FileDialog::new().pick_folder() {
+            self.add_item(dir);
+        }
 
         if !self.items.is_empty() {
             ui.add_space(4.0);
@@ -773,7 +1166,7 @@ impl App {
                             }
                             let tag = if path.is_dir() { "[DIR]" } else { "[FILE]" };
                             ui.label(RichText::new(tag).small().color(MUTED));
-                            ui.label(path.display().to_string());
+                            ui.add(egui::Label::new(path.display().to_string()).selectable(true));
                         });
                     }
                 });
@@ -793,7 +1186,7 @@ impl App {
         // Destination
         ui.horizontal(|ui| {
             ui.label("Archive:");
-            let width = (ui.available_width() - 105.0).max(120.0);
+            let width = (ui.available_width() - 220.0).max(120.0);
             let resp = ui.add(
                 egui::TextEdit::singleline(&mut self.archive)
                     .hint_text("/path/to/archive.arc")
@@ -803,11 +1196,13 @@ impl App {
                 self.archive_touched = !self.archive.trim().is_empty();
             }
             if ui.button("Browse…").clicked() {
-                let mut dialog = rfd::FileDialog::new().add_filter("FreeArc Archive", &["arc", "run", "exe"]);
+                let mut dialog =
+                    rfd::FileDialog::new().add_filter("FreeArc Archive", &["arc", "run", "exe"]);
                 if let Some(parent) = Path::new(&self.archive).parent()
-                    && parent.is_dir() {
-                        dialog = dialog.set_directory(parent);
-                    }
+                    && parent.is_dir()
+                {
+                    dialog = dialog.set_directory(parent);
+                }
                 if let Some(name) = Path::new(&self.archive).file_name() {
                     dialog = dialog.set_file_name(name.to_string_lossy().to_string());
                 }
@@ -815,6 +1210,14 @@ impl App {
                     self.archive = path.to_string_lossy().to_string();
                     self.archive_touched = true;
                 }
+            }
+            if ui
+                .button("Open folder")
+                .on_hover_text("Open the archive's folder")
+                .clicked()
+            {
+                let archive = self.archive.clone();
+                self.open_folder(&archive);
             }
         });
         ui.horizontal(|ui| {
@@ -831,6 +1234,13 @@ impl App {
                     .color(MUTED),
             );
         });
+        if self.comp.sfx && !self.sfx_is_present() {
+            ui.label(
+                RichText::new("arc.sfx was not found — set its path in Advanced → Binaries.")
+                    .small()
+                    .color(WARN_AMBER),
+            );
+        }
 
         ui.add_space(6.0);
 
@@ -862,11 +1272,7 @@ impl App {
                             .width(280.0)
                             .show_ui(ui, |ui| {
                                 for level in Level::ALL {
-                                    ui.selectable_value(
-                                        &mut self.comp.level,
-                                        level,
-                                        level.label(),
-                                    );
+                                    ui.selectable_value(&mut self.comp.level, level, level.label());
                                 }
                             });
                         ui.end_row();
@@ -889,11 +1295,7 @@ impl App {
                                     .hint_text("auto")
                                     .desired_width(70.0),
                             );
-                            ui.label(
-                                RichText::new("blank = all CPU cores")
-                                    .small()
-                                    .color(MUTED),
-                            );
+                            ui.label(RichText::new("blank = all CPU cores").small().color(MUTED));
                         });
                         ui.end_row();
 
@@ -939,7 +1341,10 @@ impl App {
         ui.add_space(4.0);
 
         ui.horizontal(|ui| {
-            ui.checkbox(&mut self.test_after, "Verify archive integrity after creation");
+            ui.checkbox(
+                &mut self.test_after,
+                "Verify archive integrity after creation",
+            );
         });
 
         ui.add_space(4.0);
@@ -996,38 +1401,56 @@ impl App {
                 .add_filter("FreeArc Archive", &["arc", "run", "exe"])
                 .add_filter("All Files", &["*"])
                 .pick_file()
-            {
-                self.set_archive_in(path.to_string_lossy().to_string());
-            }
+        {
+            self.set_archive_in(path.to_string_lossy().to_string());
+        }
 
         ui.horizontal(|ui| {
             ui.label("Archive:");
-            let width = (ui.available_width() - 120.0).max(140.0);
+            let width = (ui.available_width() - 130.0).max(140.0);
             let resp = ui.add(
                 egui::TextEdit::singleline(&mut self.archive_in)
                     .hint_text("/path/to/archive.arc")
                     .desired_width(width),
             );
             if resp.changed() {
-                self.dest_touched = false;
-                self.listing.clear();
-                self.suggest_dest();
+                self.note_archive_in_edited();
+            }
+            if ui
+                .button("Open folder")
+                .on_hover_text("Open the archive's folder")
+                .clicked()
+            {
+                let path = self.archive_in.clone();
+                self.open_folder(&path);
             }
         });
 
         ui.horizontal(|ui| {
             ui.label("Destination:");
-            let width = (ui.available_width() - 140.0).max(140.0);
-            ui.add(
+            let width = (ui.available_width() - 250.0).max(120.0);
+            let dest_resp = ui.add(
                 egui::TextEdit::singleline(&mut self.ext.dest)
                     .hint_text("extraction directory")
                     .desired_width(width),
             );
+            if dest_resp.changed() {
+                self.note_dest_edited();
+            }
             if ui.button("Browse…").clicked()
-                && let Some(dir) = rfd::FileDialog::new().pick_folder() {
-                    self.ext.dest = dir.to_string_lossy().to_string();
-                    self.dest_touched = true;
-                }
+                && let Some(dir) = rfd::FileDialog::new().pick_folder()
+            {
+                self.ext.dest = dir.to_string_lossy().to_string();
+                self.dest_touched = true;
+            }
+            if ui
+                .button("Open folder")
+                .on_hover_text("Open the destination folder")
+                .clicked()
+            {
+                let dest = self.ext.dest.clone();
+                self.open_folder(&dest);
+            }
         });
 
         ui.add_space(6.0);
@@ -1174,21 +1597,108 @@ impl App {
                         self.start_sfx_convert();
                     }
                 });
+                if !self.sfx_is_present() {
+                    ui.label(
+                        RichText::new(
+                            "arc.sfx was not found — set its path in Advanced → Binaries.",
+                        )
+                        .small()
+                        .color(WARN_AMBER),
+                    );
+                }
             });
 
         if !self.listing.is_empty() {
             ui.add_space(6.0);
-            egui::CollapsingHeader::new(format!("Archive Contents ({} lines)", self.listing.len()))
+            let shown = self.listing.len();
+            egui::CollapsingHeader::new(format!("Archive Contents ({shown} lines)"))
                 .default_open(true)
                 .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label("Filter:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.listing_filter)
+                                .hint_text("substring")
+                                .desired_width(180.0),
+                        );
+                        if ui
+                            .button("All")
+                            .on_hover_text("Select visible files")
+                            .clicked()
+                        {
+                            let filter = self.listing_filter.to_lowercase();
+                            for line in &self.listing {
+                                if !filter.is_empty() && !line.to_lowercase().contains(&filter) {
+                                    continue;
+                                }
+                                if let Some(name) = parse_list_filename(line) {
+                                    self.selected_entries.insert(name);
+                                }
+                            }
+                        }
+                        if ui.button("None").clicked() {
+                            self.selected_entries.clear();
+                        }
+                    });
+                    let filter = self.listing_filter.to_lowercase();
+                    let rows: Vec<(String, Option<String>)> = self
+                        .listing
+                        .iter()
+                        .filter(|line| filter.is_empty() || line.to_lowercase().contains(&filter))
+                        .map(|line| (line.clone(), parse_list_filename(line)))
+                        .collect();
                     egui::ScrollArea::vertical()
                         .max_height(180.0)
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
-                            for line in &self.listing {
-                                ui.label(RichText::new(line).monospace().small());
+                            let mut toggles: Vec<(String, bool)> = Vec::new();
+                            for (line, name) in &rows {
+                                ui.horizontal(|ui| {
+                                    if let Some(name) = name {
+                                        let mut on = self.selected_entries.contains(name);
+                                        if ui.checkbox(&mut on, "").changed() {
+                                            toggles.push((name.clone(), on));
+                                        }
+                                    }
+                                    selectable_mono(ui, line);
+                                });
+                            }
+                            for (name, on) in toggles {
+                                if on {
+                                    self.selected_entries.insert(name);
+                                } else {
+                                    self.selected_entries.remove(&name);
+                                }
                             }
                         });
+                    let n = self.selected_entries.len();
+                    if n > 0 {
+                        ui.horizontal(|ui| {
+                            let idle = self.job.is_none();
+                            if ui
+                                .add_enabled(idle, egui::Button::new(format!("Extract {n}")))
+                                .clicked()
+                            {
+                                let names = self.selected_names();
+                                self.start_extract_files(ExtractAction::Extract, names, true);
+                            }
+                            if ui
+                                .add_enabled(idle, egui::Button::new("Preview"))
+                                .on_hover_text("unarc p of the selected names, capped at 256 KiB")
+                                .clicked()
+                            {
+                                let names = self.selected_names();
+                                self.start_extract_files(ExtractAction::Pipe, names, true);
+                            }
+                            if ui
+                                .add_enabled(idle, egui::Button::new("Delete"))
+                                .on_hover_text("arc d — remove the selected names from the archive")
+                                .clicked()
+                            {
+                                self.pending = Some(Pending::Delete(self.selected_names()));
+                            }
+                        });
+                    }
                 });
         }
     }
@@ -1210,6 +1720,9 @@ impl App {
                         bar = bar.animate(true);
                     }
                     let mut details = Vec::new();
+                    if !self.progress.phase.is_empty() {
+                        details.push(self.progress.phase.clone());
+                    }
                     if self.progress.total_bytes > 0 {
                         details.push(format!(
                             "{} / {}",
@@ -1226,9 +1739,10 @@ impl App {
                         details.push(format!("Elapsed {}", format_duration(started.elapsed())));
                     }
                     if let Some(eta) = self.progress.eta()
-                        && self.job.is_some() {
-                            details.push(format!("ETA {}", format_duration(eta)));
-                        }
+                        && self.job.is_some()
+                    {
+                        details.push(format!("ETA {}", format_duration(eta)));
+                    }
                     if !self.progress.current_file.is_empty() {
                         details.push(self.progress.current_file.clone());
                     }
@@ -1247,6 +1761,15 @@ impl App {
                         if ui.button("Clear").clicked() {
                             self.log.clear();
                         }
+                        if ui.button("Copy").on_hover_text("Copy the log").clicked() {
+                            let text = self
+                                .log
+                                .iter()
+                                .map(|l| l.text.as_str())
+                                .collect::<Vec<_>>()
+                                .join("\n");
+                            ui.ctx().copy_text(text);
+                        }
                         if ui
                             .add_enabled(self.job.is_some(), egui::Button::new("Cancel"))
                             .clicked()
@@ -1260,12 +1783,17 @@ impl App {
                     .stick_to_bottom(true)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
+                        let dark_mode = ui.visuals().dark_mode;
                         for line in &self.log {
-                            ui.label(
-                                RichText::new(line.text.as_str())
-                                    .monospace()
-                                    .size(12.0)
-                                    .color(line.color()),
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(line.text.as_str())
+                                        .monospace()
+                                        .size(12.0)
+                                        .color(line.color(dark_mode)),
+                                )
+                                .selectable(true)
+                                .wrap(),
                             );
                         }
                     });
@@ -1310,7 +1838,11 @@ impl App {
             .fill(ui.visuals().extreme_bg_color)
             .stroke(egui::Stroke::new(
                 1.5,
-                if self.comp.nobitexact { OK_GREEN } else { MUTED },
+                if self.comp.nobitexact {
+                    OK_GREEN
+                } else {
+                    MUTED
+                },
             ))
             .inner_margin(10)
             .corner_radius(6)
@@ -1327,7 +1859,12 @@ impl App {
                     if self.comp.nobitexact {
                         ui.label(RichText::new("ENABLED").small().strong().color(OK_GREEN));
                     } else {
-                        ui.label(RichText::new("BIT-EXACT 0.67").small().strong().color(MUTED));
+                        ui.label(
+                            RichText::new("BIT-EXACT 0.67")
+                                .small()
+                                .strong()
+                                .color(MUTED),
+                        );
                     }
                 });
                 ui.label(
@@ -1428,9 +1965,7 @@ impl App {
                             );
                             if !self.comp.nobitexact {
                                 ui.label(
-                                    RichText::new("(requires -nobitexact)")
-                                        .small()
-                                        .color(MUTED),
+                                    RichText::new("(requires -nobitexact)").small().color(MUTED),
                                 );
                             }
                         });
@@ -1619,13 +2154,7 @@ impl App {
                     })
                     .show_ui(ui, |ui| {
                         for algo in [
-                            "",
-                            "aes",
-                            "aes-128",
-                            "aes-192",
-                            "aes-256",
-                            "blowfish",
-                            "twofish",
+                            "", "aes", "aes-128", "aes-192", "aes-256", "blowfish", "twofish",
                             "serpent",
                         ] {
                             ui.selectable_value(
@@ -1702,7 +2231,7 @@ impl App {
                     ui.label("Extra raw args (arc)");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.comp.extra)
-                            .hint_text("e.g. --")
+                            .hint_text("e.g. -di or -y")
                             .desired_width(260.0),
                     );
                     ui.end_row();
@@ -1766,7 +2295,6 @@ impl App {
         });
 
         ui.separator();
-        ui.label(RichText::new("Command Preview").strong());
         let line = match self.mode {
             Mode::Compress => {
                 let archive = if self.archive.trim().is_empty() {
@@ -1775,10 +2303,10 @@ impl App {
                     self.archive.clone()
                 };
                 let (_, rel) = plan_items(&self.items);
-                let args = self.comp.arc_args(&archive, &rel);
+                let args = self.effective_comp().arc_args(&archive, &rel);
                 match self.arc_bin() {
-                    Some(p) => preview(&p, &args),
-                    None => preview(Path::new("arc"), &args),
+                    Some(p) => preview_redacted(&p, &args),
+                    None => preview_redacted(Path::new("arc"), &args),
                 }
             }
             Mode::Extract => {
@@ -1789,12 +2317,26 @@ impl App {
                 };
                 let args = self.ext.extract_args(&archive);
                 match self.unarc_bin() {
-                    Some(p) => preview(&p, &args),
-                    None => preview(Path::new("unarc"), &args),
+                    Some(p) => preview_redacted(&p, &args),
+                    None => preview_redacted(Path::new("unarc"), &args),
                 }
             }
         };
-        ui.add(egui::Label::new(RichText::new(line).monospace().small()).wrap());
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Command Preview").strong());
+            if ui
+                .button("Copy")
+                .on_hover_text("Copy the command. Passwords are hidden.")
+                .clicked()
+            {
+                ui.ctx().copy_text(line.clone());
+            }
+        });
+        ui.add(
+            egui::Label::new(RichText::new(line).monospace().small())
+                .selectable(true)
+                .wrap(),
+        );
     }
 
     fn ui_adv_arc_ini(&mut self, ui: &mut egui::Ui) {
@@ -1838,9 +2380,10 @@ impl App {
                                     .desired_width(260.0),
                             );
                             if ui.small_button("Browse…").clicked()
-                                && let Some(p) = rfd::FileDialog::new().pick_file() {
-                                    self.ext_draft.tool_path = p.to_string_lossy().to_string();
-                                }
+                                && let Some(p) = rfd::FileDialog::new().pick_file()
+                            {
+                                self.ext_draft.tool_path = p.to_string_lossy().to_string();
+                            }
                         });
                         ui.end_row();
 
@@ -1887,13 +2430,16 @@ impl App {
                         if !name.is_empty() {
                             self.ini_content =
                                 upsert_external_compressor(&self.ini_content, &name, &block);
-                            self.ini_status =
-                                format!("Updated [External compressor:{name}] (click Save to write)");
+                            self.ini_status = format!(
+                                "Updated [External compressor:{name}] (click Save to write)"
+                            );
                         }
                     }
                     if ui
                         .button("Use in -m")
-                        .on_hover_text("Sets this method (or appends with +) in Custom -m expression")
+                        .on_hover_text(
+                            "Sets this method (or appends with +) in Custom -m expression",
+                        )
                         .clicked()
                     {
                         let name = self.ext_draft.name.trim();
@@ -1942,12 +2488,21 @@ impl App {
 
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if ui.button("Inspect Resolved Config (--print-config)").clicked() {
+            if ui
+                .button("Inspect Resolved Config (--print-config)")
+                .clicked()
+            {
                 if let Some(arc_bin) = self.arc_bin() {
-                    match run_print_config(&arc_bin, &self.comp.config, self.comp.no_config) {
-                        Ok(out) => self.print_config_output = out,
-                        Err(e) => self.print_config_output = format!("Error: {e}"),
-                    }
+                    self.print_gen = self.print_gen.wrapping_add(1);
+                    let op = self.print_gen;
+                    let cfg = self.comp.config.clone();
+                    let no_config = self.comp.no_config;
+                    let tx = self.spawn_bg();
+                    self.print_config_output = "Inspecting resolved configuration…".into();
+                    std::thread::spawn(move || {
+                        let result = run_print_config(&arc_bin, &cfg, no_config);
+                        let _ = tx.send(BgEvent::PrintConfig { op, result });
+                    });
                 } else {
                     self.print_config_output = "`arc` binary not found.".into();
                 }
@@ -1957,11 +2512,7 @@ impl App {
             egui::ScrollArea::vertical()
                 .max_height(140.0)
                 .show(ui, |ui| {
-                    ui.label(
-                        RichText::new(&self.print_config_output)
-                            .monospace()
-                            .small(),
-                    );
+                    selectable_mono(ui, &self.print_config_output);
                 });
         }
     }
@@ -1973,31 +2524,66 @@ impl App {
             .show(ui, |ui| {
                 ui.label("arc");
                 ui.horizontal(|ui| {
-                    ui.add(
+                    let arc_edit = ui.add(
                         egui::TextEdit::singleline(&mut self.arc_path)
                             .hint_text("auto-detected")
                             .desired_width(320.0),
                     );
+                    if arc_edit.changed() {
+                        self.save_settings(ui.ctx(), false);
+                    }
                     if ui.small_button("…").clicked()
-                        && let Some(p) = rfd::FileDialog::new().pick_file() {
-                            self.arc_path = p.to_string_lossy().to_string();
-                            self.refresh_binary_versions();
-                        }
+                        && let Some(p) = rfd::FileDialog::new().pick_file()
+                    {
+                        self.arc_path = p.to_string_lossy().to_string();
+                        self.refresh_binary_versions();
+                        self.save_settings(ui.ctx(), false);
+                    }
                 });
                 ui.end_row();
 
                 ui.label("unarc");
                 ui.horizontal(|ui| {
-                    ui.add(
+                    let unarc_edit = ui.add(
                         egui::TextEdit::singleline(&mut self.unarc_path)
                             .hint_text("auto-detected")
                             .desired_width(320.0),
                     );
+                    if unarc_edit.changed() {
+                        self.save_settings(ui.ctx(), false);
+                    }
                     if ui.small_button("…").clicked()
-                        && let Some(p) = rfd::FileDialog::new().pick_file() {
-                            self.unarc_path = p.to_string_lossy().to_string();
-                            self.refresh_binary_versions();
-                        }
+                        && let Some(p) = rfd::FileDialog::new().pick_file()
+                    {
+                        self.unarc_path = p.to_string_lossy().to_string();
+                        self.refresh_binary_versions();
+                        self.save_settings(ui.ctx(), false);
+                    }
+                });
+                ui.end_row();
+
+                ui.label("arc.sfx");
+                ui.horizontal(|ui| {
+                    let resp = ui.add(
+                        egui::TextEdit::singleline(&mut self.sfx_path)
+                            .hint_text("stub used by -sfx and Convert to SFX")
+                            .desired_width(320.0),
+                    );
+                    if resp.changed() {
+                        self.save_settings(ui.ctx(), false);
+                    }
+                    if ui.small_button("…").clicked()
+                        && let Some(p) = rfd::FileDialog::new().pick_file()
+                    {
+                        self.sfx_path = p.to_string_lossy().to_string();
+                        self.save_settings(ui.ctx(), false);
+                    }
+                    let present = self.sfx_is_present();
+                    ui.label(
+                        RichText::new(if present { "found" } else { "not found" })
+                            .small()
+                            .color(if present { OK_GREEN } else { WARN_AMBER }),
+                    );
                 });
                 ui.end_row();
             });
@@ -2005,6 +2591,7 @@ impl App {
         ui.add_space(6.0);
         if ui.button("Re-detect Binaries").clicked() {
             self.redetect_binaries();
+            self.save_settings(ui.ctx(), false);
         }
         ui.label(
             RichText::new(
@@ -2036,6 +2623,10 @@ impl App {
                 ui.label(RichText::new("Credits").strong());
                 ui.label("• Original FreeArc format & codecs: Bulat Ziganshin");
                 ui.label("• FreeArc-c native C/C++ engine & GUI: seb3773");
+                ui.label("• Stress testing, edge cases, extraction parity: ant-sh");
+                ui.hyperlink_to("github.com/ant-sh", "https://github.com/ant-sh");
+                ui.label("• Bug reports and code fixes: sergey3695");
+                ui.hyperlink_to("github.com/sergey3695", "https://github.com/sergey3695");
                 ui.label("• License: GPL-3.0-or-later");
                 ui.add_space(4.0);
                 ui.hyperlink_to(
@@ -2067,9 +2658,57 @@ impl App {
             });
         self.show_about = open;
     }
+
+    fn confirm_window(&mut self, ctx: &egui::Context) {
+        let Some(pending) = self.pending.clone() else {
+            return;
+        };
+        let mut open = true;
+        let mut accept = false;
+        let title = match &pending {
+            Pending::Pipe => "Preview to log",
+            Pending::Delete(_) => "Delete from archive",
+        };
+        egui::Window::new(title)
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                match &pending {
+                    Pending::Pipe => {
+                        ui.label(
+                            "No pipe filter is set. unarc p writes file bytes into the log. Binary files show up as garbage, so output is capped at 256 KiB.",
+                        );
+                    }
+                    Pending::Delete(names) => {
+                        let noun = if names.len() == 1 { "entry" } else { "entries" };
+                        ui.label(format!(
+                            "Delete {} {noun} from the archive? This rewrites the archive.",
+                            names.len()
+                        ));
+                    }
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Continue").clicked() {
+                        accept = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        open = false;
+                    }
+                });
+            });
+        if accept {
+            self.pending = None;
+            match pending {
+                Pending::Pipe => self.start_extract_files(ExtractAction::Pipe, Vec::new(), true),
+                Pending::Delete(names) => self.start_delete_entries(names),
+            }
+        } else if !open {
+            self.pending = None;
+        }
+    }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum ExtractAction {
     Extract,
     Test,
@@ -2080,6 +2719,11 @@ enum ExtractAction {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if ctx.input(|i| i.viewport().close_requested()) && !self.saved_on_close {
+            self.saved_on_close = true;
+            self.save_settings(&ctx, true);
+        }
+        self.poll_background(&ctx);
         self.poll_job(&ctx);
         self.handle_dropped(&ctx);
         self.top_bar(ui);
@@ -2098,6 +2742,7 @@ impl eframe::App for App {
 
         self.advanced_window(&ctx);
         self.about_window(&ctx);
+        self.confirm_window(&ctx);
 
         if self.job.is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
@@ -2109,12 +2754,72 @@ impl eframe::App for App {
 // Small widgets & formatters
 // ---------------------------------------------------------------------------
 
-fn led_toggle(
-    ui: &mut egui::Ui,
-    label: &str,
-    color: Color32,
-    tooltip: &str,
-) -> egui::Response {
+fn selectable_mono(ui: &mut egui::Ui, text: &str) {
+    ui.add(
+        egui::Label::new(RichText::new(text).monospace().small())
+            .selectable(true)
+            .wrap(),
+    );
+}
+
+fn open_in_file_manager(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    let mut cmd = std::process::Command::new("explorer");
+    #[cfg(target_os = "macos")]
+    let mut cmd = std::process::Command::new("open");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = std::process::Command::new("xdg-open");
+    cmd.arg(path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+fn paths_from_args<I, S>(args: I) -> Vec<PathBuf>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<std::ffi::OsStr>,
+{
+    let mut it = args.into_iter();
+    let _argv0 = it.next();
+    let mut out = Vec::new();
+    while let Some(a) = it.next() {
+        let text = a.as_ref().to_string_lossy().into_owned();
+        if text == "--" {
+            out.extend(it.map(|x| PathBuf::from(x.as_ref())));
+            break;
+        }
+        if text.starts_with('-') {
+            continue;
+        }
+        out.push(PathBuf::from(text));
+    }
+    out
+}
+
+fn is_arc_archive(path: &Path) -> bool {
+    if path.is_dir() {
+        return false;
+    }
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("arc"))
+}
+
+fn classify_launch(paths: &[PathBuf]) -> Launch {
+    if paths.is_empty() {
+        Launch::None
+    } else if paths.iter().all(|p| is_arc_archive(p)) {
+        Launch::Extract(paths[0].clone())
+    } else {
+        Launch::Compress(paths.to_vec())
+    }
+}
+
+fn led_toggle(ui: &mut egui::Ui, label: &str, color: Color32, tooltip: &str) -> egui::Response {
     ui.horizontal(|ui| {
         let (rect, sense) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::click());
         ui.painter().circle_filled(rect.center(), 4.5, color);
@@ -2242,9 +2947,14 @@ mod ui_tests {
 
         app.mode = Mode::Extract;
         app.set_archive_in("/tmp/fat/test.arc".into());
+        app.listing
+            .push("2024-01-02 03:04:05          12 readme.txt".into());
+        app.selected_entries.insert("readme.txt".into());
+        app.pending = Some(Pending::Pipe);
         app.show_advanced = true;
         app.show_about = true;
         frame(&mut app);
+        app.pending = None;
 
         app.adv_tab = AdvancedTab::ArcIni;
         frame(&mut app);
@@ -2253,5 +2963,65 @@ mod ui_tests {
         frame(&mut app);
 
         assert_eq!(app.ext.dest, "/tmp/fat/test");
+    }
+
+    #[test]
+    fn editing_archive_keeps_a_manual_destination() {
+        let mut app = App::new_headless();
+        app.set_archive_in("/tmp/fat/test.arc".into());
+        assert_eq!(app.ext.dest, "/tmp/fat/test");
+        app.ext.dest = "/custom/out".into();
+        app.note_dest_edited();
+        assert!(app.dest_touched);
+        app.archive_in = "/tmp/fat/other.arc".into();
+        app.note_archive_in_edited();
+        assert_eq!(app.ext.dest, "/custom/out");
+        app.ext.dest.clear();
+        app.note_dest_edited();
+        assert!(!app.dest_touched);
+        app.archive_in = "/tmp/fat/third.arc".into();
+        app.note_archive_in_edited();
+        assert_eq!(app.ext.dest, "/tmp/fat/third");
+    }
+
+    #[test]
+    fn launch_routes_archives_and_plain_files() {
+        let arc = PathBuf::from("/tmp/does-not-exist.arc");
+        let txt = PathBuf::from("/tmp/notes.txt");
+        assert!(matches!(
+            classify_launch(std::slice::from_ref(&arc)),
+            Launch::Extract(_)
+        ));
+        assert!(matches!(classify_launch(&[txt, arc]), Launch::Compress(_)));
+        assert!(matches!(
+            classify_launch(&[std::env::temp_dir()]),
+            Launch::Compress(_)
+        ));
+        let paths = paths_from_args(["gui", "--flag", "--", "-odd.arc", "dir"]);
+        assert_eq!(paths, vec![PathBuf::from("-odd.arc"), PathBuf::from("dir")]);
+    }
+
+    #[test]
+    fn queued_follow_up_is_fifo() {
+        let mut app = App::new_headless();
+        app.queue.push_back(JobSpec {
+            program: PathBuf::from("first"),
+            args: Vec::new(),
+            cwd: None,
+            label: "first".into(),
+            total_bytes: 0,
+            total_files: 0,
+            cap_output: false,
+        });
+        app.queue.push_back(JobSpec {
+            program: PathBuf::from("second"),
+            args: Vec::new(),
+            cwd: None,
+            label: "second".into(),
+            total_bytes: 0,
+            total_files: 0,
+            cap_output: false,
+        });
+        assert_eq!(app.queue.pop_front().unwrap().label, "first");
     }
 }
