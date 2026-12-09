@@ -101,7 +101,8 @@ impl ExternalCompressorDraft {
                 self.name = "ztool".into();
                 self.tool_path = "ztool".into();
                 self.io_mode = ExtIoMode::StdioRedirect;
-                self.pack_args = "e:pzlib:m2 {options} < $$arcdatafile$$.tmp > $$arcpackedfile$$.tmp".into();
+                self.pack_args =
+                    "e:pzlib:m2 {options} < $$arcdatafile$$.tmp > $$arcpackedfile$$.tmp".into();
                 self.unpack_args = "d:pzlib < $$arcpackedfile$$.tmp > $$arcdatafile$$.tmp".into();
                 self.mem_mb.clear();
                 self.solid = true;
@@ -151,9 +152,11 @@ impl ExternalCompressorDraft {
                 if pack_tail.contains("$$arcdatafile$$") {
                     format!("{quoted_tool} {pack_tail}").trim().to_string()
                 } else {
-                    format!("{quoted_tool} {pack_tail} < $$arcdatafile$$.tmp > $$arcpackedfile$$.tmp")
-                        .trim()
-                        .to_string()
+                    format!(
+                        "{quoted_tool} {pack_tail} < $$arcdatafile$$.tmp > $$arcpackedfile$$.tmp"
+                    )
+                    .trim()
+                    .to_string()
                 }
             }
         };
@@ -163,9 +166,11 @@ impl ExternalCompressorDraft {
                 if unpack_tail.contains("$$arcpackedfile$$") {
                     format!("{quoted_tool} {unpack_tail}").trim().to_string()
                 } else {
-                    format!("{quoted_tool} {unpack_tail} < $$arcpackedfile$$.tmp > $$arcdatafile$$.tmp")
-                        .trim()
-                        .to_string()
+                    format!(
+                        "{quoted_tool} {unpack_tail} < $$arcpackedfile$$.tmp > $$arcdatafile$$.tmp"
+                    )
+                    .trim()
+                    .to_string()
                 }
             }
         };
@@ -228,12 +233,13 @@ pub fn discover_arc_ini(arc_bin: Option<&Path>, custom_cfg: &str) -> Option<Path
     }
 
     if let Some(bin) = arc_bin
-        && let Some(dir) = bin.parent() {
-            let cand = dir.join("arc.ini");
-            if cand.is_file() {
-                return Some(cand);
-            }
+        && let Some(dir) = bin.parent()
+    {
+        let cand = dir.join("arc.ini");
+        if cand.is_file() {
+            return Some(cand);
         }
+    }
 
     let cwd_ini = PathBuf::from("arc.ini");
     if cwd_ini.is_file() {
@@ -261,9 +267,10 @@ pub fn default_arc_ini_target(arc_bin: Option<&Path>, custom_cfg: &str) -> PathB
         return existing;
     }
     if let Some(bin) = arc_bin
-        && let Some(dir) = bin.parent() {
-            return dir.join("arc.ini");
-        }
+        && let Some(dir) = bin.parent()
+    {
+        return dir.join("arc.ini");
+    }
     PathBuf::from("arc.ini")
 }
 
@@ -339,4 +346,3 @@ mod tests {
         assert!(!updated2.contains("mem        = 512"));
     }
 }
-

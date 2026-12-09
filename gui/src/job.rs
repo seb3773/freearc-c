@@ -4,7 +4,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -592,8 +592,7 @@ impl CompressOptions {
 
         a.extend(split_args(&self.extra));
 
-        a.push(archive.to_string());
-        a.extend(items.iter().cloned());
+        push_operands(&mut a, archive, items);
         a
     }
 
@@ -610,7 +609,7 @@ impl CompressOptions {
         } else {
             attach(&mut a, "-cfg", self.config.trim());
         }
-        a.push(archive.to_string());
+        push_operands(&mut a, archive, &[]);
         a
     }
 }
@@ -707,16 +706,22 @@ impl ExtractOptions {
     }
 
     pub fn extract_args(&self, archive: &str) -> Vec<String> {
+        self.extract_args_files(archive, &[])
+    }
+
+    pub fn extract_args_files(&self, archive: &str, files: &[String]) -> Vec<String> {
         let mut a: Vec<String> = vec![if self.restore_paths { "x" } else { "e" }.to_string()];
         attach(&mut a, "-dp", self.dest.trim());
         attach(&mut a, "-w", self.workdir.trim());
-        a.push(match self.overwrite {
-            Overwrite::Always => "-o+",
-            Overwrite::Never => "-o-",
-        }
-        .to_string());
+        a.push(
+            match self.overwrite {
+                Overwrite::Always => "-o+",
+                Overwrite::Never => "-o-",
+            }
+            .to_string(),
+        );
         self.common(&mut a, true);
-        a.push(archive.to_string());
+        push_operands(&mut a, archive, files);
         a
     }
 
@@ -724,26 +729,47 @@ impl ExtractOptions {
         let cmd = if self.verbose_list { "v" } else { "l" };
         let mut a: Vec<String> = vec![cmd.into()];
         self.common(&mut a, true);
-        a.push(archive.to_string());
+        push_operands(&mut a, archive, &[]);
         a
     }
 
     pub fn test_args(&self, archive: &str) -> Vec<String> {
         let mut a: Vec<String> = vec!["t".into()];
         self.common(&mut a, true);
-        a.push(archive.to_string());
+        push_operands(&mut a, archive, &[]);
         a
     }
 
     pub fn pipe_args(&self, archive: &str) -> Vec<String> {
+        let files = split_args(&self.pipe_filter);
+        self.pipe_args_files(archive, &files)
+    }
+
+    /// `unarc p` of an explicit name list (selected archive entries).
+    pub fn pipe_args_files(&self, archive: &str, files: &[String]) -> Vec<String> {
         let mut a: Vec<String> = vec!["p".into()];
         self.common(&mut a, false);
-        a.push(archive.to_string());
-        for pat in split_args(&self.pipe_filter) {
-            a.push(pat);
-        }
+        push_operands(&mut a, archive, files);
         a
     }
+}
+
+/// `arc d` of internal archive names (not local disk paths).
+pub fn delete_entry_args(opt: &ExtractOptions, archive: &str, names: &[String]) -> Vec<String> {
+    let mut a = vec!["d".to_string()];
+    if !opt.password.is_empty() {
+        attach(&mut a, "-p", &opt.password);
+    }
+    if opt.noarcext {
+        a.push("--noarcext".into());
+    }
+    if opt.no_config {
+        a.push("-cfg-".into());
+    } else {
+        attach(&mut a, "-cfg", opt.config.trim());
+    }
+    push_operands(&mut a, archive, names);
+    a
 }
 
 pub fn sfx_convert_args(archive_in: &str, sfx_out: &str, sfx_stub: &str) -> Vec<String> {
@@ -752,10 +778,12 @@ pub fn sfx_convert_args(archive_in: &str, sfx_out: &str, sfx_stub: &str) -> Vec<
     if !stub.is_empty() {
         a.push(format!("-sfx={stub}"));
     }
-    a.push(archive_in.trim().to_string());
-    if !sfx_out.trim().is_empty() {
-        a.push(sfx_out.trim().to_string());
-    }
+    let outs: Vec<String> = if sfx_out.trim().is_empty() {
+        Vec::new()
+    } else {
+        vec![sfx_out.trim().to_string()]
+    };
+    push_operands(&mut a, archive_in.trim(), &outs);
     a
 }
 
@@ -775,6 +803,15 @@ fn attach(args: &mut Vec<String>, flag: &str, value: &str) {
     } else {
         args.push(format!("{flag}{value}"));
     }
+}
+
+/// End of options. Archive paths and entry names may start with `-`.
+fn push_operands(args: &mut Vec<String>, archive: &str, files: &[String]) {
+    if !args.iter().any(|a| a == "--") {
+        args.push("--".into());
+    }
+    args.push(archive.to_string());
+    args.extend(files.iter().cloned());
 }
 
 fn split_patterns(s: &str) -> Vec<String> {
@@ -831,6 +868,7 @@ fn quote(s: &str) -> String {
     }
 }
 
+#[cfg(test)]
 pub fn preview(program: &Path, args: &[String]) -> String {
     let mut out = quote(&program.to_string_lossy());
     for a in args {
@@ -838,6 +876,48 @@ pub fn preview(program: &Path, args: &[String]) -> String {
         out.push_str(&quote(a));
     }
     out
+}
+
+/// Same as [`preview`], but password values after `-p` / `-hp` are replaced with `***`.
+pub fn preview_redacted(program: &Path, args: &[String]) -> String {
+    let mut out = quote(&program.to_string_lossy());
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        out.push(' ');
+        if arg == "-p" || arg == "-hp" {
+            out.push_str(arg);
+            if i + 1 < args.len() {
+                out.push_str(" ***");
+                i += 2;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        if let Some(shown) = redact_glued_password(arg) {
+            out.push_str(&shown);
+            i += 1;
+            continue;
+        }
+        out.push_str(&quote(arg));
+        i += 1;
+    }
+    out
+}
+
+fn redact_glued_password(arg: &str) -> Option<String> {
+    if let Some(rest) = arg.strip_prefix("-hp")
+        && !rest.is_empty()
+    {
+        return Some("-hp***".into());
+    }
+    if let Some(rest) = arg.strip_prefix("-p")
+        && !rest.is_empty()
+    {
+        return Some("-p***".into());
+    }
+    None
 }
 
 // ---------------------------------------------------------------------------
@@ -852,7 +932,11 @@ fn components_of(p: &Path) -> Vec<std::path::Component<'_>> {
 pub fn common_base(items: &[PathBuf]) -> Option<PathBuf> {
     let parents: Vec<PathBuf> = items
         .iter()
-        .map(|p| p.parent().map(Path::to_path_buf).unwrap_or_else(|| p.clone()))
+        .map(|p| {
+            p.parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| p.clone())
+        })
         .collect();
     let first = parents.first()?;
     let mut base: Vec<std::path::Component> = components_of(first);
@@ -909,7 +993,33 @@ pub fn find_binary(name: &str) -> Option<PathBuf> {
     } else {
         name.to_string()
     };
+    find_named(&file)
+}
 
+/// Locate a sidecar such as `arc.sfx` (no `.exe` suffix is added).
+pub fn find_file(name: &str) -> Option<PathBuf> {
+    find_named(name)
+}
+
+fn find_named(file: &str) -> Option<PathBuf> {
+    for root in search_roots() {
+        let cand = root.join(file);
+        if cand.is_file() {
+            return Some(cand.canonicalize().unwrap_or(cand));
+        }
+    }
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            let cand = dir.join(file);
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    None
+}
+
+fn search_roots() -> Vec<PathBuf> {
     let build_sub = if cfg!(windows) {
         "build/win64"
     } else if cfg!(target_arch = "aarch64") {
@@ -922,17 +1032,18 @@ pub fn find_binary(name: &str) -> Option<PathBuf> {
 
     let mut roots: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent() {
-            roots.push(dir.to_path_buf());
-            // dev layout: <repo>/gui/target/{debug,release}
-            for rel in ["..", "../..", "../../..", "../../../.."] {
-                let base = dir.join(rel);
-                roots.push(base.join(build_sub));
-                roots.push(base.join("build/linux"));
-                roots.push(base.join("src"));
-                roots.push(base);
-            }
+        && let Some(dir) = exe.parent()
+    {
+        roots.push(dir.to_path_buf());
+        // dev layout: <repo>/gui/target/{debug,release}
+        for rel in ["..", "../..", "../../..", "../../../.."] {
+            let base = dir.join(rel);
+            roots.push(base.join(build_sub));
+            roots.push(base.join("build/linux"));
+            roots.push(base.join("src"));
+            roots.push(base);
         }
+    }
     if let Ok(cwd) = std::env::current_dir() {
         roots.push(cwd.join(build_sub));
         roots.push(cwd.join("build/linux"));
@@ -948,23 +1059,7 @@ pub fn find_binary(name: &str) -> Option<PathBuf> {
         roots.push(PathBuf::from("/usr/local/bin"));
         roots.push(PathBuf::from("/usr/bin"));
     }
-
-    for root in roots {
-        let cand = root.join(&file);
-        if cand.is_file() {
-            return Some(cand.canonicalize().unwrap_or(cand));
-        }
-    }
-
-    if let Some(paths) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&paths) {
-            let cand = dir.join(&file);
-            if cand.is_file() {
-                return Some(cand);
-            }
-        }
-    }
-    None
+    roots
 }
 
 // ---------------------------------------------------------------------------
@@ -979,6 +1074,10 @@ pub struct ProgressState {
     pub processed_files: u64,
     pub current_file: String,
     pub started_at: Option<Instant>,
+    /// Short label for the bar: solid block, sorting, CRC, quiet mode, …
+    pub phase: String,
+    /// 0..=1 from a `\r` percentage tick, when the tool emits one.
+    pub percent: Option<f32>,
 }
 
 impl ProgressState {
@@ -989,22 +1088,45 @@ impl ProgressState {
         self.processed_files = 0;
         self.current_file.clear();
         self.started_at = Some(Instant::now());
+        self.phase.clear();
+        self.percent = None;
     }
 
     pub fn fraction(&self) -> Option<f32> {
-        if self.total_bytes > 0 {
+        // Percentage ticks describe the solid block itself. File announcements
+        // (`Compressing …`) are printed before that block runs, so they must
+        // not compete with a live percent.
+        if self.processed_bytes == 0
+            && let Some(p) = self.percent
+        {
+            return Some(p.clamp(0.0, 1.0));
+        }
+        if self.total_bytes > 0 && self.processed_bytes > 0 {
             Some((self.processed_bytes as f64 / self.total_bytes as f64).clamp(0.0, 1.0) as f32)
-        } else if self.total_files > 0 {
+        } else if self.total_files > 0 && self.processed_files > 0 {
             Some((self.processed_files as f64 / self.total_files as f64).clamp(0.0, 1.0) as f32)
         } else {
             None
         }
     }
 
+    fn accounted_bytes(&self) -> u64 {
+        if self.processed_bytes > 0 {
+            self.processed_bytes
+        } else if let Some(p) = self.percent
+            && self.total_bytes > 0
+        {
+            (p.clamp(0.0, 1.0) as f64 * self.total_bytes as f64) as u64
+        } else {
+            0
+        }
+    }
+
     pub fn throughput_bps(&self) -> Option<f64> {
         let elapsed = self.started_at?.elapsed().as_secs_f64();
-        if elapsed > 0.25 && self.processed_bytes > 0 {
-            Some(self.processed_bytes as f64 / elapsed)
+        let bytes = self.accounted_bytes();
+        if elapsed > 0.25 && bytes > 0 {
+            Some(bytes as f64 / elapsed)
         } else {
             None
         }
@@ -1027,15 +1149,38 @@ impl ProgressState {
         }
     }
 
-    /// Parse a single stdout/stderr line from `arc` or `unarc`:
-    /// - `Compressing <file> (<N> bytes)`
-    /// - `Extracting <file> (<N> bytes)`
-    /// - `Testing <file> (<N> bytes)`
-    /// - `Skipping <file> (<N> bytes)`
+    /// Parse a single stdout/stderr line from `arc` or `unarc`.
+    ///
+    /// `Compressing <file>` is an announcement printed before the solid block
+    /// runs, so it updates the phase and current name without moving the byte
+    /// counter. `Extracting` / `Testing` / `Skipping` are counted as they happen.
     pub fn observe_line(&mut self, line: &str) {
         let trimmed = line.trim();
-        for prefix in ["Compressing ", "Extracting ", "Testing ", "Skipping "] {
+        if is_status_tick(trimmed) {
+            self.observe_tick(trimmed);
+            return;
+        }
+        if let Some(rest) = trimmed.strip_prefix("Compressing ") {
+            self.phase = "Solid block".into();
+            if let Some((name, _)) = parse_file_bytes(rest) {
+                self.current_file = name.to_string();
+            } else {
+                self.current_file = rest.to_string();
+            }
+            return;
+        }
+        if trimmed.starts_with("Adding ") {
+            self.phase = "Preparing".into();
+            return;
+        }
+        for (prefix, phase) in [
+            ("Extracting ", "Extracting"),
+            ("Testing ", "Testing"),
+            ("Skipping ", "Skipping"),
+        ] {
             if let Some(rest) = trimmed.strip_prefix(prefix) {
+                self.phase = phase.into();
+                self.percent = None;
                 if let Some((name, bytes)) = parse_file_bytes(rest) {
                     self.current_file = name.to_string();
                     self.processed_bytes = self.processed_bytes.saturating_add(bytes);
@@ -1047,7 +1192,77 @@ impl ProgressState {
                 return;
             }
         }
+        if trimmed.starts_with("Creating volume") {
+            self.phase = "Writing volume".into();
+            return;
+        }
+        if let Some(phase) = phase_hint(trimmed) {
+            self.phase = phase.into();
+        }
     }
+
+    /// A carriage-return status chunk (`45%`, `srep: 12.5%`, …).
+    pub fn observe_tick(&mut self, chunk: &str) {
+        if let Some(p) = parse_percent(chunk)
+            && self.processed_bytes == 0
+        {
+            self.percent = Some(p);
+        }
+        if let Some(phase) = phase_hint(chunk) {
+            self.phase = phase.into();
+        }
+    }
+}
+
+/// Short `\r` / status lines that should move the bar and stay out of the log.
+pub fn is_status_tick(line: &str) -> bool {
+    let t = line.trim();
+    !t.is_empty() && t.len() <= 48 && !t.contains("bytes)") && parse_percent(t).is_some()
+}
+
+fn parse_percent(s: &str) -> Option<f32> {
+    let b = s.as_bytes();
+    let mut i = 0;
+    let mut last = None;
+    while i < b.len() {
+        if b[i].is_ascii_digit() {
+            let start = i;
+            i += 1;
+            while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'.') {
+                i += 1;
+            }
+            let mut j = i;
+            while j < b.len() && b[j] == b' ' {
+                j += 1;
+            }
+            if j < b.len()
+                && b[j] == b'%'
+                && let Ok(v) = s[start..i].parse::<f32>()
+                && (0.0..=100.0).contains(&v)
+            {
+                last = Some(v / 100.0);
+                i = j + 1;
+                continue;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    last
+}
+
+fn phase_hint(line: &str) -> Option<&'static str> {
+    let l = line.to_ascii_lowercase();
+    if l.contains("crc") && (l.contains("check") || l.contains("verif") || l.contains("error")) {
+        return Some("CRC check");
+    }
+    if l.contains("sorting") || l.starts_with("sort ") {
+        return Some("Sorting");
+    }
+    if l.contains("solid") && l.len() <= 80 {
+        return Some("Solid block");
+    }
+    None
 }
 
 fn parse_file_bytes(rest: &str) -> Option<(&str, u64)> {
@@ -1088,9 +1303,59 @@ pub fn parse_list_footer(line: &str) -> Option<(u64, u64)> {
     if parts.len() < 2 {
         return None;
     }
-    let files = parts[0].trim().strip_suffix(" files")?.trim().parse::<u64>().ok()?;
-    let bytes = parts[1].trim().strip_suffix(" bytes")?.trim().parse::<u64>().ok()?;
+    let files = parts[0]
+        .trim()
+        .strip_suffix(" files")?
+        .trim()
+        .parse::<u64>()
+        .ok()?;
+    let bytes = parts[1]
+        .trim()
+        .strip_suffix(" bytes")?
+        .trim()
+        .parse::<u64>()
+        .ok()?;
     Some((bytes, files))
+}
+
+/// Filename from one `unarc l` / `unarc v` row, if the line is a file entry.
+///
+/// Short list rows are `YYYY-MM-DD HH:MM:SS` + a 12-column size/`-dir-` field +
+/// a one-character encrypted marker + the name. Verbose rows add mode, packed
+/// size and CRC before that marker (72-byte prefix).
+pub fn parse_list_filename(line: &str) -> Option<String> {
+    let line = line.trim_end();
+    let b = line.as_bytes();
+    if b.len() < 34 || !is_list_datetime(line) {
+        return None;
+    }
+    let verbose = matches!(b[20], b'-' | b'd' | b'l' | b'c' | b'b' | b'p' | b's');
+    let start = if verbose { 72 } else { 32 };
+    if line.len() <= start {
+        return None;
+    }
+    let mut name = line[start..].trim();
+    if let Some((left, _)) = name.split_once(" -> ") {
+        name = left.trim();
+    }
+    if name.is_empty() {
+        None
+    } else {
+        Some(name.to_string())
+    }
+}
+
+fn is_list_datetime(line: &str) -> bool {
+    let b = line.as_bytes();
+    b.len() >= 19
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b[10] == b' '
+        && b[13] == b':'
+        && b[16] == b':'
+        && b[..4].iter().all(u8::is_ascii_digit)
+        && b[5..7].iter().all(u8::is_ascii_digit)
+        && b[8..10].iter().all(u8::is_ascii_digit)
 }
 
 pub fn probe_archive_totals(
@@ -1113,7 +1378,7 @@ pub fn probe_archive_totals(
     } else {
         attach(&mut args, "-cfg", config.trim());
     }
-    args.push(archive.to_string());
+    push_operands(&mut args, archive, &[]);
 
     let mut cmd = Command::new(unarc_bin);
     cmd.args(&args).stdin(Stdio::null());
@@ -1164,40 +1429,223 @@ pub fn probe_binary_version(bin: &Path) -> Option<String> {
 #[derive(Debug)]
 pub enum Event {
     Line(String),
-    Done { code: i32, duration: Duration },
+    /// Carriage-return progress update. Not written to the log.
+    Tick(String),
+    Done {
+        code: i32,
+        duration: Duration,
+    },
 }
 
 pub struct Job {
     pub rx: Receiver<Event>,
     pub finished: Arc<AtomicBool>,
     child: Arc<Mutex<Option<Child>>>,
+    #[cfg(windows)]
+    win_job: Arc<Mutex<Option<WinJob>>>,
 }
 
 impl Job {
+    /// Ask the whole process tree to stop, then force it.
+    ///
+    /// On Unix the child is a new process-group leader, so `SIGINT` then
+    /// `SIGTERM` reach `arc`/`unarc` and external compressors (srep, lolz, …)
+    /// before `SIGKILL`. On Windows the tree is a Job Object.
     pub fn cancel(&self) {
-        if let Ok(mut guard) = self.child.lock()
-            && let Some(child) = guard.as_mut() {
-                let _ = child.kill();
+        #[cfg(unix)]
+        {
+            let pid = self
+                .child
+                .lock()
+                .ok()
+                .and_then(|g| g.as_ref().map(|c| c.id()));
+            let child = Arc::clone(&self.child);
+            let finished = Arc::clone(&self.finished);
+            if let Some(pid) = pid {
+                thread::spawn(move || {
+                    signal_group(pid, 2);
+                    if wait_finished(&finished, Duration::from_millis(400)) {
+                        return;
+                    }
+                    signal_group(pid, 15);
+                    if wait_finished(&finished, Duration::from_millis(800)) {
+                        return;
+                    }
+                    signal_group(pid, 9);
+                    if let Ok(mut guard) = child.lock()
+                        && let Some(ch) = guard.as_mut()
+                    {
+                        let _ = ch.kill();
+                    }
+                });
+                return;
             }
+        }
+        #[cfg(windows)]
+        {
+            let killed = self
+                .win_job
+                .lock()
+                .ok()
+                .and_then(|g| g.as_ref().map(terminate_win_job))
+                .unwrap_or(false);
+            if killed {
+                return;
+            }
+        }
+        if let Ok(mut guard) = self.child.lock()
+            && let Some(child) = guard.as_mut()
+        {
+            let _ = child.kill();
+        }
     }
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        if let Ok(mut guard) = self.win_job.lock()
+            && let Some(job) = guard.take()
+        {
+            close_win_job(job);
+        }
+    }
+}
+
+#[cfg(unix)]
+fn wait_finished(finished: &AtomicBool, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if finished.load(Ordering::SeqCst) {
+            return true;
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            return false;
+        }
+        thread::sleep((deadline - now).min(Duration::from_millis(50)));
+    }
+}
+
+#[cfg(unix)]
+fn signal_group(pid: u32, sig: i32) {
+    unsafe extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+    let pid = pid as i32;
+    unsafe {
+        kill(-pid, sig);
+        kill(pid, sig);
+    }
+}
+
+#[cfg(windows)]
+struct WinJob(*mut std::ffi::c_void);
+#[cfg(windows)]
+unsafe impl Send for WinJob {}
+
+#[cfg(windows)]
+fn assign_kill_job(child: &Child) -> Option<WinJob> {
+    use std::os::windows::io::AsRawHandle;
+    unsafe extern "system" {
+        fn CreateJobObjectW(
+            attrs: *mut std::ffi::c_void,
+            name: *const u16,
+        ) -> *mut std::ffi::c_void;
+        fn AssignProcessToJobObject(
+            job: *mut std::ffi::c_void,
+            process: *mut std::ffi::c_void,
+        ) -> i32;
+        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+    }
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
+        if job.is_null() {
+            return None;
+        }
+        let process = child.as_raw_handle() as *mut std::ffi::c_void;
+        if AssignProcessToJobObject(job, process) == 0 {
+            CloseHandle(job);
+            return None;
+        }
+        Some(WinJob(job))
+    }
+}
+
+#[cfg(windows)]
+fn terminate_win_job(job: &WinJob) -> bool {
+    unsafe extern "system" {
+        fn TerminateJobObject(job: *mut std::ffi::c_void, code: u32) -> i32;
+    }
+    unsafe { TerminateJobObject(job.0, 1) != 0 }
+}
+
+#[cfg(windows)]
+fn close_win_job(job: WinJob) {
+    unsafe extern "system" {
+        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+    }
+    unsafe {
+        CloseHandle(job.0);
+    }
+}
+
+/// Split a growing stdout buffer into newline lines and `\r` progress ticks.
+fn drain_chunks(acc: &mut String) -> Vec<Event> {
+    let mut out = Vec::new();
+    while let Some(pos) = acc.find(['\n', '\r']) {
+        let text: String = acc.drain(..pos).collect();
+        let delim = match acc.chars().next() {
+            Some(c) => c,
+            None => break,
+        };
+        acc.drain(..delim.len_utf8());
+        let mut as_line = true;
+        if delim == '\r' && acc.starts_with('\n') {
+            acc.drain(..'\n'.len_utf8());
+        } else if delim == '\r' {
+            as_line = false;
+        }
+        let text = text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        if as_line {
+            out.push(Event::Line(text.to_string()));
+        } else {
+            out.push(Event::Tick(text.to_string()));
+        }
+    }
+    out
 }
 
 fn pump<R: Read + Send + 'static>(mut reader: R, tx: Sender<Event>) {
     thread::spawn(move || {
         let mut buf = [0u8; 8192];
         let mut acc = String::new();
+        let mut dumped_oversize = false;
         loop {
             match reader.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
                     acc.push_str(&String::from_utf8_lossy(&buf[..n]));
-                    while let Some(pos) = acc.find(['\n', '\r']) {
-                        let line: String = acc.drain(..=pos).collect();
-                        let line = line.trim_end_matches(['\n', '\r']).trim();
-                        if !line.is_empty()
-                            && tx.send(Event::Line(line.to_string())).is_err() {
+                    if acc.len() > 256 * 1024 {
+                        acc.clear();
+                        if !dumped_oversize {
+                            dumped_oversize = true;
+                            if tx
+                                .send(Event::Line("… truncated oversized output chunk …".into()))
+                                .is_err()
+                            {
                                 return;
                             }
+                        }
+                        continue;
+                    }
+                    for ev in drain_chunks(&mut acc) {
+                        if tx.send(ev).is_err() {
+                            return;
+                        }
                     }
                 }
                 Err(_) => break,
@@ -1219,14 +1667,22 @@ pub fn spawn(program: &Path, args: &[String], cwd: Option<&Path>) -> std::io::Re
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
     }
 
     let mut child = cmd.spawn()?;
+    #[cfg(windows)]
+    let win_job = Arc::new(Mutex::new(assign_kill_job(&child)));
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
 
@@ -1281,6 +1737,8 @@ pub fn spawn(program: &Path, args: &[String], cwd: Option<&Path>) -> std::io::Re
         rx,
         finished,
         child,
+        #[cfg(windows)]
+        win_job,
     })
 }
 
@@ -1319,7 +1777,7 @@ mod tests {
         let args = opt.arc_args("/tmp/out.arc", &["dir".to_string()]);
         assert_eq!(
             args,
-            vec!["a", "-m5", "-nobitexact", "-s", "/tmp/out.arc", "dir"]
+            vec!["a", "-m5", "-nobitexact", "-s", "--", "/tmp/out.arc", "dir"]
         );
     }
 
@@ -1456,15 +1914,26 @@ mod tests {
     #[test]
     fn listing_test_pipe_and_sfx_arguments() {
         let mut opt = ExtractOptions::default();
-        assert_eq!(opt.list_args("a.arc"), vec!["l", "a.arc"]);
+        assert_eq!(opt.list_args("a.arc"), vec!["l", "--", "a.arc"]);
         opt.verbose_list = true;
-        assert_eq!(opt.list_args("a.arc"), vec!["v", "a.arc"]);
-        assert_eq!(opt.test_args("a.arc"), vec!["t", "a.arc"]);
+        assert_eq!(opt.list_args("a.arc"), vec!["v", "--", "a.arc"]);
+        assert_eq!(opt.test_args("a.arc"), vec!["t", "--", "a.arc"]);
         opt.pipe_filter = "README.md".into();
-        assert_eq!(opt.pipe_args("a.arc"), vec!["p", "a.arc", "README.md"]);
+        assert_eq!(
+            opt.pipe_args("a.arc"),
+            vec!["p", "--", "a.arc", "README.md"]
+        );
         assert_eq!(
             sfx_convert_args("a.arc", "a.run", ""),
-            vec!["s", "a.arc", "a.run"]
+            vec!["s", "--", "a.arc", "a.run"]
+        );
+        let del = ExtractOptions {
+            password: "pw".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            delete_entry_args(&del, "-a.arc", &["-readme".into()]),
+            vec!["d", "-ppw", "--", "-a.arc", "-readme"]
         );
     }
 
@@ -1472,20 +1941,65 @@ mod tests {
     fn progress_parses_cli_lines_and_footer() {
         let mut prog = ProgressState::default();
         prog.reset(1000, 2);
+        // Announced before the solid block actually runs: phase only, no bytes.
         prog.observe_line("Compressing dir/a.txt (400 bytes)");
-        assert_eq!(prog.processed_bytes, 400);
-        assert_eq!(prog.processed_files, 1);
+        assert_eq!(prog.processed_bytes, 0);
+        assert_eq!(prog.phase, "Solid block");
         assert_eq!(prog.current_file, "dir/a.txt");
+        assert_eq!(prog.fraction(), None);
+
+        prog.observe_tick("srep: 40%");
+        assert_eq!(prog.percent, Some(0.4));
         assert_eq!(prog.fraction(), Some(0.4));
 
+        prog.observe_line("ERROR: file x failed CRC check");
+        assert_eq!(prog.phase, "CRC check");
+
         prog.observe_line("Extracting dir/b.txt (600 bytes)");
-        assert_eq!(prog.processed_bytes, 1000);
-        assert_eq!(prog.processed_files, 2);
-        assert_eq!(prog.fraction(), Some(1.0));
+        assert_eq!(prog.processed_bytes, 600);
+        assert_eq!(prog.processed_files, 1);
+        assert!(prog.percent.is_none());
+        assert_eq!(prog.fraction(), Some(0.6));
 
         assert_eq!(
             parse_list_footer("42 files, 123456 bytes, 65432 compressed"),
             Some((123456, 42))
+        );
+    }
+
+    #[test]
+    fn carriage_return_ticks_are_split_from_lines() {
+        let mut acc = "Compressing a.txt (4 bytes)\r\n45%\r90%\n".to_string();
+        let ev = drain_chunks(&mut acc);
+        assert!(matches!(ev[0], Event::Line(ref s) if s == "Compressing a.txt (4 bytes)"));
+        assert!(matches!(ev[1], Event::Tick(ref s) if s == "45%"));
+        assert!(matches!(ev[2], Event::Line(ref s) if s == "90%"));
+        assert!(acc.is_empty());
+    }
+
+    #[test]
+    fn list_rows_yield_filenames() {
+        let timestr = "2024-01-02 03:04:05";
+        let size = format!("{:>11.0}", 12.0);
+        let file = format!("{timestr} {size} readme.txt");
+        assert_eq!(parse_list_filename(&file).as_deref(), Some("readme.txt"));
+        let dir = format!("{timestr}       -dir- docs");
+        assert_eq!(parse_list_filename(&dir).as_deref(), Some("docs"));
+        let link = format!("{timestr} {size} link -> /tmp/x");
+        assert_eq!(parse_list_filename(&link).as_deref(), Some("link"));
+        let secret = format!("{timestr} {size}*secret.txt");
+        assert_eq!(parse_list_filename(&secret).as_deref(), Some("secret.txt"));
+        assert!(parse_list_filename("Date/time                  Size Filename").is_none());
+        assert!(parse_list_filename("42 files, 10 bytes, 4 compressed").is_none());
+
+        // verbose: mode(10) size(15) packed(15) crc(8), then marker, then name
+        let verbose = format!(
+            "{timestr} -rw-r--r-- {:>15.0} {:>15.0} aabbccdd my file.txt",
+            12.0, 8.0
+        );
+        assert_eq!(
+            parse_list_filename(&verbose).as_deref(),
+            Some("my file.txt")
         );
     }
 
@@ -1514,5 +2028,43 @@ mod tests {
             &["a".into(), "/tmp/my out.arc".into()],
         );
         assert_eq!(text, "/usr/bin/arc a \"/tmp/my out.arc\"");
+    }
+
+    #[test]
+    fn preview_hides_passwords() {
+        let text = preview_redacted(
+            Path::new("arc"),
+            &[
+                "a".into(),
+                "-hp".into(),
+                "s3 cr3t".into(),
+                "-ppw".into(),
+                "--".into(),
+                "out.arc".into(),
+            ],
+        );
+        assert!(text.contains("-hp ***"), "{text}");
+        assert!(text.contains("-p***"), "{text}");
+        assert!(!text.contains("s3"), "{text}");
+        assert!(!text.contains("pw"), "{text}");
+        assert!(text.contains("out.arc"), "{text}");
+    }
+
+    #[test]
+    fn names_starting_with_dash_are_operands() {
+        let mut opt = CompressOptions {
+            extra: "--".into(),
+            ..Default::default()
+        };
+        let args_with_extra_dd = opt.arc_args("-out.arc", &["-file.txt".into()]);
+        assert_eq!(args_with_extra_dd.iter().filter(|a| *a == "--").count(), 1);
+
+        opt = CompressOptions::default();
+        let args = opt.arc_args("-out.arc", &["-file.txt".into()]);
+        let dd = args.iter().position(|a| a == "--").unwrap();
+        assert_eq!(
+            &args[dd + 1..],
+            &["-out.arc".to_string(), "-file.txt".to_string()]
+        );
     }
 }
