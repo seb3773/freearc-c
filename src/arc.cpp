@@ -6523,7 +6523,8 @@ static std::string nbx_balance_4x4_lzma(const std::string &chain, uint64 insize,
           uint64 n0 = (est_in + dict - 1) / dict;
           uint64 slots =
               (uint64)(parsed_t > 0 ? parsed_t : std::max(1, threads));
-          uint64 min_dict = std::max<uint64>(32 * mb, (dict * 3 + 4) / 5);
+          uint64 min_dict = std::max<uint64>(
+              32 * mb, (((dict * 3 + 4) / 5 + mb - 1) / mb) * mb);
           uint64 chunk = 0;
           if (est_in <= dict && est_in < 24 * mb) {
             // Truly tiny block (< 24 MiB): drop 4x4 worker cap to :t1
@@ -6536,17 +6537,18 @@ static std::string nbx_balance_4x4_lzma(const std::string &chain, uint64 insize,
                 stage.replace(tpos, strlen(old_t), ":t1");
             }
           } else if (n0 < slots) {
-            // Only split blocks that produce fewer than `slots` chunks while
-            // preserving at least 3/5 of the dictionary (>= 32 MiB). If that
-            // still produces fewer than `slots` chunks, reduce :tN to the exact
-            // active chunk count so concurrent_block_threads schedules sibling
-            // blocks on the remaining cores.
+            // Only split blocks that produce fewer than `slots` chunks AND
+            // strictly increase chunk parallelism while preserving at least
+            // 3/5 of the dictionary (>= 32 MiB) and avoiding tiny tail splits.
             uint64 cand = (est_in + slots - 1) / slots;
             cand = ((cand + mb - 1) / mb) * mb;
             if (cand < min_dict)
               cand = min_dict;
-            if (cand < dict)
-              chunk = cand;
+            if (cand < dict) {
+              uint64 n_new = (est_in + cand - 1) / cand;
+              if (n_new > n0 && est_in >= cand + cand / 2)
+                chunk = cand;
+            }
             uint64 eff_sz = (chunk > 0) ? chunk : dict;
             int active_w = (int)std::max<uint64>(
                 1, std::min<uint64>(slots, (est_in + eff_sz - 1) / eff_sz));
@@ -6557,7 +6559,8 @@ static std::string nbx_balance_4x4_lzma(const std::string &chain, uint64 insize,
               size_t tpos = stage.find(old_t);
               if (tpos != std::string::npos) {
                 stage.replace(tpos, strlen(old_t), new_t);
-                q += strlen(new_t) - strlen(old_t);
+                q = (size_t)((std::ptrdiff_t)q + (std::ptrdiff_t)strlen(new_t) -
+                             (std::ptrdiff_t)strlen(old_t));
               }
             }
           }
