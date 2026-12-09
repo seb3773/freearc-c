@@ -141,6 +141,7 @@ You can also invoke the minimal C wrappers directly for ad-hoc extraction checks
   .\modern\unarc_dll_bench.exe --dll .\modern\unarc.dll --api legacy x -o+ -dpD:\out -- D:\archive.arc
   .\legacy\unarc_dll_bench32.exe --dll .\legacy\unarc.dll --api legacy x -o+ -dpD:\out -- D:\archive.arc
   ```
+  > Note on `unarc_dll_bench32.exe`: it is linked with `-Wl,--large-address-aware` (matching `unarc.exe 0.67`'s 4 GiB 32-bit address space on Win64). Without LAA (2 GiB limit, as in stock 32-bit installers), legacy `unarc.dll` 0.67 handles Bit-Exact `-m1..-m8` and `-nobitexact -m1..-m6`, but can fail on `-nobitexact -m7..-m9` (`rep:512m..2040m` + multi-worker `4x4`) and un-clamped 64-bit Bit-Exact `-m9`, whereas modern 64-bit `unarc.dll` has no 32-bit VA ceiling.
 - **Linux (`bench/unarc_lib_bench.c`)**:
   ```sh
   ./modern/unarc_lib_bench --lib ./modern/libunarc.so --api legacy x -o+ -dp/tmp/out -- /tmp/archive.arc
@@ -152,3 +153,4 @@ You can also invoke the minimal C wrappers directly for ad-hoc extraction checks
 ## 7. Internal Developer Micro-Benchmarks
 
 For quick iterative codec/decoder A/B checks (`ABBA` interleaved timing in `/dev/shm` and SHA-256 bit-exact verification), see [bench/README.md](README.md).
+
