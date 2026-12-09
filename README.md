@@ -500,10 +500,20 @@ sudo dpkg -i freearc_1.4.7_amd64.deb
 
 ## Authors & Credits
 
-* **Native C/C++ Implementation**: [seb3773](https://github.com/seb3773)
 * **Original FreeArc Format & Algorithms**: Bulat Ziganshin
+* **Native C/C++ Implementation**: [seb3773](https://github.com/seb3773)
 * **Special Thanks & Contributions**:
   * [@ant-sh](https://github.com/ant-sh) for rigorous stress-testing on large real-world multi-gigabyte datasets, valuable edge-case bug reports, and validating extraction parity against the reference engine.
   * [@sergey3695](https://github.com/sergey3695) for detailed bug reports and proposed valuable code fixes.
+
+### Disclaimer & Author's Note
+
+> **Disclaimer:** I am not the author of FreeArc. That distinction matters to me, and I have no intention of taking credit for work that is not mine. FreeArc was created by **Bulat Ziganshin**, whose work I have come to deeply admire through the process of studying the software and reimplementing it in C. He, along with several other remarkable minds from the compression scene of that era, explored ideas and developed techniques that were, in many respects, well ahead of their time.
+>
+> I genuinely consider Bulat one of the most talented minds in this field. FreeArc is not simply an old archiver that happened to achieve very good compression ratios: behind it lies a remarkably thoughtful architecture, a collection of sophisticated algorithms, and a design philosophy that I believe still holds considerable value today.
+>
+> I originally started FreeArc-C for a much more modest reason: I wanted native FreeArc support in a small Linux application of mine. I needed a modern, maintainable implementation, so I began working on an independent C reimplementation of the original FreeArc 0.67. I did not anticipate where that work would lead.
+>
+> Reimplementing the original Haskell code in C, studying its internal mechanisms, and experimenting with its algorithms gave me a much deeper appreciation of what had been accomplished at the time. It also revealed something unexpected: even within the constraints of the original format and its legacy decoder, there was still room for improvement. The result is not only a faithful reimplementation, but also a renewed interest in the possibilities offered by FreeArc's underlying architecture.
 
 
