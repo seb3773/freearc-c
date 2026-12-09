@@ -377,7 +377,11 @@ Measured on an **11th Gen Intel® Core™ i3-1115G4 @ 3.00GHz** (2 cores / 4 thr
   | **`-m9`** | `528,437,734 B` | **`523,167,755 B`** | **−5.27 MB** | `645.75 s` -> **`556.19 s` (`1.16×`)** | `102.41 s / 104.34 s` -> **`72.07 s / 79.52 s`** | **All OK** |
 
 * **vs 7-Zip Ultra & Zstandard (`-m9`)**: On the Matt Mahoney 10 GB corpus (`83,437` files, `10,000,000,000 B`), `-nobitexact -m9` achieves **`2,926,616,302 B` (`29.27%`)**, saving **692.43 MiB** over 7-Zip 26.02 (`-mx=9 -ms=on`) and **17.49 MiB (`18.34 MB`)** over FreeArc 0.67 legacy (`-m9`).
-* **100% Backward Compatible**: All `-nobitexact` archives (`-m1..-m9` and `-m1x..-m9x` / `-mx`) pass full integrity verification (`unarc.exe t`, `All OK`, `rc=0`) under Wine using the historical 32-bit FreeArc 0.67 unpacker (`452.91 s` for the `10 GB` `-m9` archive).
+* **100% Backward Compatible with `unarc.exe 0.67`**: All `-nobitexact` archives (`-m1..-m9` and `-m1x..-m9x` / `-mx`) pass full integrity verification (`unarc.exe t`, `All OK`, `rc=0`) under both native Windows and Wine using the historical FreeArc 0.67 CLI unpacker (`452.91 s` for the `10 GB` `-m9` archive).
+
+> [!NOTE]
+> **Legacy 32-bit `unarc.dll` (0.67) vs `-m7..-m9` Memory Budget:**
+> Historical 32-bit `unarc.exe 0.67` is built with `LARGEADDRESSAWARE` (4 GiB virtual address space on 64-bit Windows), so it unpacks all `-m1..-m9` archives cleanly. By contrast, a 32-bit host process loading the old 32-bit `unarc.dll 0.67` **without** `LARGEADDRESSAWARE` (2 GiB VA limit, e.g. stock Inno Setup installers) can hit `tempfile`/allocation limits on **`-nobitexact -m7..-m9`** (which pair `rep:512m..2040m` with parallel `4x4` workers) as well as **un-clamped 64-bit Bit-Exact `-m9`** (`rep:2040m+lzma:254m`, whereas Bit-Exact `-m1..-m8` fit within 2 GiB). For those heavy presets, use the modern 64-bit `FreeArc-c` `unarc.dll` (drop-in `FreeArcExtract`), `unarc.exe`, or an LAA-enabled host; for strict compatibility with non-LAA 32-bit `unarc.dll` hosts, use `-m5`/`-m6` (or `-ld`).
 
 ### Architecture in `-nobitexact` Mode
 

@@ -1054,9 +1054,9 @@ impl App {
                             MUTED
                         };
                         let max_tip = if self.comp.nobitexact {
-                            "MaxRatio (-nobitexact) is ON: higher compression ratio and multi-core 4x4 speed, 100% compatible with legacy unarc 0.67. Click to switch to Bit-Exact."
+                            "MaxRatio (-nobitexact) is ON: higher compression ratio and multi-core 4x4 speed, compatible with legacy unarc.exe 0.67 (note: non-LAA 32-bit unarc.dll hosts are limited to 2 GiB VA and may fail on -nobitexact -m7..-m9; prefer modern 64-bit unarc.dll or -m5/-m6 there). Click to switch to Bit-Exact."
                         } else {
-                            "MaxRatio (-nobitexact) is OFF: legacy FreeArc 0.67 byte-for-byte Bit-Exact parity mode. Click to enable -nobitexact."
+                            "MaxRatio (-nobitexact) is OFF: legacy FreeArc 0.67 byte-for-byte Bit-Exact parity mode (also compatible with 32-bit unarc.dll up to -m8; -m9 uses un-clamped rep:2040m which requires unarc.exe, LAA, or 64-bit unarc.dll). Click to enable -nobitexact."
                         };
                         if led_toggle(ui, "MaxRatio", max_color, max_tip).clicked() {
                             self.comp.nobitexact = !self.comp.nobitexact;
@@ -1870,8 +1870,10 @@ impl App {
                 ui.label(
                     RichText::new(
                         "Recommended for archiving: lifts legacy 32-bit/0.67 encoder caps for \
-                         higher ratios and multi-core 4x4 speed while staying 100% compatible with \
-                         legacy unarc 0.67. Uncheck only for byte-for-byte 0.67 Bit-Exact parity.",
+                         higher ratios and multi-core 4x4 speed while staying compatible with \
+                         legacy unarc.exe 0.67 (non-LAA 32-bit unarc.dll hosts limited to 2 GiB VA \
+                         may need -m5/-m6 or modern 64-bit unarc.dll for -nobitexact -m7..-m9, or \
+                         un-clamped Bit-Exact -m9). Uncheck only for byte-for-byte 0.67 Bit-Exact parity.",
                     )
                     .small(),
                 );
