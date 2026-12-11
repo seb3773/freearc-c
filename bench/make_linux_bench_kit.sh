@@ -44,7 +44,7 @@ if [ -d "$LEGACY_SRC/bin" ]; then
     cp -f "$LEGACY_SRC/Addons/Unarc-DLL/unarc.dll" "$LEG_DIR/unarc.dll"
   fi
   if command -v i686-w64-mingw32-gcc >/dev/null 2>&1; then
-    i686-w64-mingw32-gcc -O2 -Wall -Wextra -static -s \
+    i686-w64-mingw32-gcc -O2 -Wall -Wextra -static -Wl,--large-address-aware -s \
       "$ROOT_DIR/bench/unarc_dll_bench.c" -lshell32 \
       -o "$ROOT_DIR/bench/unarc_dll_bench32.exe"
     cp -f "$ROOT_DIR/bench/unarc_dll_bench32.exe" "$LEG_DIR/"

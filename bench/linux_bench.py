@@ -442,8 +442,9 @@ def parse_args():
     p.add_argument("--corpus-name", default="", help="Corpus tag used in report filenames and logs/")
     p.add_argument("--modern-dir", default="", help="Directory containing Linux arc and unarc")
     p.add_argument("--legacy-dir", default="", help="Directory containing Wine FreeArc 0.67 binaries")
-    p.add_argument("--preset", choices=["Full", "Core", "Quick"], default="Full")
-    p.add_argument("--profiles", default="", help="Comma-separated profiles, e.g. m1,m3,m5")
+    p.add_argument("--preset", choices=["Full", "Core", "Quick", "Custom"], default="Full")
+    p.add_argument("--custom-args", default="", help="Custom arc compression flags (e.g. '-m5 -dsgerpn' or '-msrep+lzma')")
+    p.add_argument("--profiles", default="", help="Comma-separated profiles or custom arg strings")
     p.add_argument("--engines", default="bitexact,nobitexact", help="Comma-separated: bitexact,nobitexact,legacy")
     p.add_argument("--order", choices=["ByProfile", "ByEngine"], default="ByProfile")
     p.add_argument("--threads", type=int, default=0, help="Thread limit (-mtN); 0 = auto")
@@ -459,7 +460,19 @@ def parse_args():
     p.add_argument("--delete-zpaq", action="store_true", help="Delete downloaded 10gb.zpaq after extract")
     p.add_argument("--keep-failed-archives", action="store_true")
     p.add_argument("--non-interactive", action="store_true")
-    return p.parse_args()
+    # Preserve flag-like values starting with '-' (e.g. --custom-args "-msrep+lzma").
+    raw_argv = list(sys.argv[1:])
+    norm_argv = []
+    i = 0
+    while i < len(raw_argv):
+        tok = raw_argv[i]
+        if tok in ("--custom-args", "--profiles") and (i + 1) < len(raw_argv):
+            norm_argv.append(f"{tok}={raw_argv[i + 1]}")
+            i += 2
+            continue
+        norm_argv.append(tok)
+        i += 1
+    return p.parse_args(norm_argv)
 
 
 def main() -> int:
@@ -489,6 +502,7 @@ def main() -> int:
     modern_dir = args.modern_dir
     legacy_dir = args.legacy_dir
     preset = args.preset
+    custom_args = args.custom_args.strip()
     order = args.order
     threads = args.threads
     test_lib = args.test_lib
@@ -582,9 +596,32 @@ def main() -> int:
                 if "legacy" not in engines:
                     engines = ["legacy"] + engines
 
-        print("   Presets: [1] Full (m1..m9 + mex1..mex9)  [2] Core (m1..m9)  [3] Quick (m1,m3,m5,m9,mex9)")
+        print("   Presets: [1] Full (m1..m9 + mex1..mex9)  [2] Core (m1..m9)  [3] Quick (m1,m3,m5,m9,mex9)  [4] Custom (custom CLI flags)")
         in_pre = input("6) Select preset [1]: ").strip()
-        preset = {"2": "Core", "3": "Quick"}.get(in_pre, "Full")
+        if in_pre == "4":
+            preset = "Custom"
+            in_cust = input("   6b) Custom arc flags (e.g. -m5 -dsgerpn or -msrep+lzma) [-m5]: ").strip()
+            custom_args = in_cust or "-m5"
+            if with_wine_legacy:
+                print("   Engines: [1] All (legacy, bitexact, nobitexact)  [2] legacy vs bitexact  [3] modern only  [4] bitexact only")
+                in_eng = input("   6c) Select engines [1]: ").strip()
+                if in_eng == "2":
+                    engines = ["legacy", "bitexact"]
+                elif in_eng == "3":
+                    engines = ["bitexact", "nobitexact"]
+                    with_wine_legacy = False
+                elif in_eng == "4":
+                    engines = ["bitexact"]
+                    with_wine_legacy = False
+            else:
+                print("   Engines: [1] bitexact + nobitexact  [2] bitexact only  [3] nobitexact only")
+                in_eng = input("   6c) Select engines [1]: ").strip()
+                if in_eng == "2":
+                    engines = ["bitexact"]
+                elif in_eng == "3":
+                    engines = ["nobitexact"]
+        else:
+            preset = {"2": "Core", "3": "Quick"}.get(in_pre, "Full")
 
         print("   Order:   [1] ByProfile  [2] ByEngine")
         in_ord = input("7) Select execution order [1]: ").strip()
@@ -595,7 +632,12 @@ def main() -> int:
             threads = int(in_thr)
 
         rep_tmp = Path(work_dir).resolve() / "reports"
-        chk = rep_tmp / (f"bench_results_{machine_id}_{wiz_tag}.json" if wiz_tag else f"bench_results_{machine_id}.json")
+        wiz_suffix = "_custom" if preset == "Custom" else ""
+        chk = rep_tmp / (
+            f"bench_results_{machine_id}_{wiz_tag}{wiz_suffix}.json"
+            if wiz_tag
+            else f"bench_results_{machine_id}{wiz_suffix}.json"
+        )
         if chk.is_file():
             print(f"9) Existing checkpoint found: {chk}")
             print("   [1] Resume missing/failed  [2] Reuse legacy & retest modern only  [3] Fresh run (backup old JSON)")
@@ -633,12 +675,13 @@ def main() -> int:
     for d in (work_path, download_dir, extract_dir, arc_tmp_dir, archives_dir, logs_dir, reports_dir):
         d.mkdir(parents=True, exist_ok=True)
 
+    report_suffix = "_custom" if (custom_args or preset == "Custom") else ""
     if corpus_tag:
-        json_report_path = reports_dir / f"bench_results_{machine_id}_{corpus_tag}.json"
-        md_report_path = reports_dir / f"bench_report_{machine_id}_{corpus_tag}.md"
+        json_report_path = reports_dir / f"bench_results_{machine_id}_{corpus_tag}{report_suffix}.json"
+        md_report_path = reports_dir / f"bench_report_{machine_id}_{corpus_tag}{report_suffix}.md"
     else:
-        json_report_path = reports_dir / f"bench_results_{machine_id}.json"
-        md_report_path = reports_dir / f"bench_report_{machine_id}.md"
+        json_report_path = reports_dir / f"bench_results_{machine_id}{report_suffix}.json"
+        md_report_path = reports_dir / f"bench_report_{machine_id}{report_suffix}.md"
 
     modern_bins = find_binary_pair(modern_dir, modern_candidates, "arc", "unarc")
     if not modern_bins:
@@ -721,23 +764,50 @@ def main() -> int:
         raise RuntimeError(f"Corpus directory '{corpus_dir}' is empty!")
     print(f"[CORPUS] Active dataset ({corpus_label}): {corpus_dir} | {corpus_files:,} files | {corpus_bytes:,} bytes ({format_bytes(corpus_bytes)})")
 
+    def parse_profile_spec(raw: str) -> dict:
+        try:
+            tokens = shlex.split(raw.strip())
+        except ValueError:
+            tokens = raw.strip().split()
+        if not tokens:
+            raise RuntimeError("Empty profile/custom command specification.")
+        m = re.match(r"^-?([A-Za-z0-9]+)$", tokens[0]) if len(tokens) == 1 else None
+        if m:
+            clean_key = m.group(1)
+            return {"key": clean_key, "display": f"-{clean_key}", "tokens": [f"-{clean_key}"]}
+        if not tokens[0].startswith("-"):
+            tokens[0] = "-" + tokens[0]
+        display = " ".join(shlex.quote(t) if re.search(r"\s", t) else t for t in tokens)
+        h6 = hashlib.sha256(display.encode("utf-8")).hexdigest()[:6]
+        slug = re.sub(r"_+", "_", re.sub(r"[^A-Za-z0-9_-]+", "_", display.lstrip("-"))).strip("_")[:40].rstrip("_")
+        key = f"custom_{slug}_{h6}" if slug else f"custom_{h6}"
+        return {"key": key, "display": display, "tokens": tokens}
+
+    if custom_args:
+        preset = "Custom"
+        profiles = [custom_args]
+
     if not profiles:
         if preset == "Full":
             profiles = [f"m{i}" for i in range(1, 10)] + [f"mex{i}" for i in range(1, 10)]
         elif preset == "Core":
             profiles = [f"m{i}" for i in range(1, 10)]
-        else:
+        elif preset == "Quick":
             profiles = ["m1", "m3", "m5", "m9", "mex9"]
+        else:
+            raise RuntimeError("Preset 'Custom' requires --custom-args '<flags>' or --profiles '<flags>'.")
+
+    profile_specs = [parse_profile_spec(p) for p in profiles]
 
     tasks = []
     if order == "ByProfile":
-        for p_name in profiles:
+        for spec in profile_specs:
             for eng in engines:
-                tasks.append({"key": f"{eng}_{p_name}", "engine": eng, "profile": p_name})
+                tasks.append({"key": f"{eng}_{spec['key']}", "engine": eng, "profile": spec["key"], "display": spec["display"], "tokens": spec["tokens"]})
     else:
         for eng in engines:
-            for p_name in profiles:
-                tasks.append({"key": f"{eng}_{p_name}", "engine": eng, "profile": p_name})
+            for spec in profile_specs:
+                tasks.append({"key": f"{eng}_{spec['key']}", "engine": eng, "profile": spec["key"], "display": spec["display"], "tokens": spec["tokens"]})
 
     results_map = {}
     if backup_old and json_report_path.is_file():
@@ -773,13 +843,14 @@ def main() -> int:
             "binaries": binaries_meta,
             "config": {
                 "preset": preset,
+                "custom_args": custom_args,
                 "order": order,
                 "threads": threads,
                 "test_lib": test_lib,
                 "with_wine_legacy": bool(legacy_bins),
                 "resume": resume,
                 "reuse_legacy": reuse_legacy,
-                "profiles": profiles,
+                "profiles": [s["display"] for s in profile_specs],
                 "engines": engines,
             },
             "progress": {"completed": completed_count, "total": total_count},
@@ -837,7 +908,7 @@ def main() -> int:
         for r in results_map.values():
             enc = r.get("encode") or {}
             row = [
-                f"-{r['profile']}",
+                r.get("display_profile") or f"-{r['profile']}",
                 r["engine"],
                 f"{r['archive_bytes']:,}" if r.get("archive_bytes") else "-",
                 f"{r['ratio_pct']:.2f}%" if r.get("ratio_pct") is not None else "-",
@@ -864,7 +935,8 @@ def main() -> int:
             "| Profile | BitExact Size | NBX Size | NBX vs BIT Size | NBX vs BIT Enc | Modern unarc (BIT / NBX) |",
             "|---|---:|---:|---:|---:|---:|",
         ])
-        for p_name in profiles:
+        for spec in profile_specs:
+            p_name = spec["key"]
             bit = results_map.get(f"bitexact_{p_name}")
             nbx = results_map.get(f"nobitexact_{p_name}")
             b_sz = f"{bit['archive_bytes']:,}" if bit and bit.get("archive_bytes") else "-"
@@ -878,7 +950,7 @@ def main() -> int:
                     spd = f"{bit['encode']['wall_sec'] / nbx['encode']['wall_sec']:.2f}x"
             b_dec = fmt_dec(bit.get("decode_modern")) if bit else "-"
             n_dec = fmt_dec(nbx.get("decode_modern")) if nbx else "-"
-            md.append(f"| -{p_name} | {b_sz} | {n_sz} | {d_sz} | {spd} | {b_dec} / {n_dec} |")
+            md.append(f"| {spec['display']} | {b_sz} | {n_sz} | {d_sz} | {spd} | {b_dec} / {n_dec} |")
 
         tmp_m = str(md_report_path) + ".tmp"
         Path(tmp_m).write_text("\n".join(md) + "\n", encoding="utf-8")
@@ -926,10 +998,10 @@ def main() -> int:
         if key in results_map:
             prev = results_map[key]
             if resume and prev.get("all_ok") is True:
-                print(f"[{idx:2d}/{len(tasks)}] SKIP (Resume PASS): -{t['profile']} [{t['engine']}]")
+                print(f"[{idx:2d}/{len(tasks)}] SKIP (Resume PASS): {t['display']} [{t['engine']}]")
                 continue
             if reuse_legacy and t["engine"] == "legacy" and prev.get("all_ok") is True:
-                print(f"[{idx:2d}/{len(tasks)}] SKIP (ReuseLegacy PASS): -{t['profile']} [legacy]")
+                print(f"[{idx:2d}/{len(tasks)}] SKIP (ReuseLegacy PASS): {t['display']} [legacy]")
                 continue
 
         eta = "estimating..."
@@ -937,7 +1009,7 @@ def main() -> int:
             avg_d = sum(completed_durs) / len(completed_durs)
             eta = format_duration(avg_d * (len(tasks) - idx + 1))
 
-        print(f"\n[{idx:2d}/{len(tasks)}] START -{t['profile']:<5} | engine={t['engine']:<10} | elapsed={format_duration(time.perf_counter() - global_t0)} | ETA={eta}")
+        print(f"\n[{idx:2d}/{len(tasks)}] START {t['display']} | engine={t['engine']:<10} | elapsed={format_duration(time.perf_counter() - global_t0)} | ETA={eta}")
         step_t0 = time.perf_counter()
         clear_dir_contents(str(arc_tmp_dir))
         clear_dir_contents(str(extract_dir))
@@ -946,24 +1018,28 @@ def main() -> int:
         if arc_path.exists():
             arc_path.unlink()
 
+        has_nbx_flag = any(tok in ("-nobitexact", "--max-ratio") for tok in t["tokens"])
+        has_mt_flag = any(tok.startswith("-mt") for tok in t["tokens"])
         if t["engine"] == "legacy":
             w_tmp = to_wine_path(wine_bin, str(arc_tmp_dir), wine_env)
             w_arc = to_wine_path(wine_bin, str(arc_path), wine_env)
             cmd = [wine_bin, legacy_bins["arc"], "a", "-o+", "-r"]
-            if threads > 0:
+            if threads > 0 and not has_mt_flag:
                 cmd.append(f"-mt{threads}")
-            cmd.extend([f"-{t['profile']}", f"-w{w_tmp}", w_arc, "*"])
+            cmd.extend(t["tokens"])
+            cmd.extend([f"-w{w_tmp}", w_arc, "*"])
             enc_env = wine_env
         else:
             cmd = [modern_bins["arc"], "a", "-o+", "-r"]
-            if t["engine"] == "nobitexact":
+            if t["engine"] == "nobitexact" and not has_nbx_flag:
                 cmd.append("-nobitexact")
-            if threads > 0:
+            if threads > 0 and not has_mt_flag:
                 cmd.append(f"-mt{threads}")
-            cmd.extend([f"-{t['profile']}", f"-w{arc_tmp_dir}", str(arc_path), "*"])
+            cmd.extend(t["tokens"])
+            cmd.extend([f"-w{arc_tmp_dir}", str(arc_path), "*"])
             enc_env = None
 
-        print(f"  -> Encoding ({t['engine']} -{t['profile']})...")
+        print(f"  -> Encoding ({t['engine']} {t['display']})...")
         enc_res = measure_process(
             cmd,
             corpus_dir,
@@ -1061,6 +1137,7 @@ def main() -> int:
             "key": key,
             "engine": t["engine"],
             "profile": t["profile"],
+            "display_profile": t["display"],
             "timestamp_utc": datetime.now(timezone.utc).isoformat(),
             "all_ok": all_ok,
             "archive_bytes": arc_bytes,

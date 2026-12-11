@@ -44,7 +44,7 @@ make linux-bench-kit
    - **Step 1**: Choose a short local SSD path such as `C:\arc_bench` for temp/extract/reports (do not run heavy I/O on a USB flash drive; legacy 32-bit tools also hit the 260-char `MAX_PATH` limit if paths are deep).
    - **Step 2**: Press `Enter` to use Matt Mahoney 10 GB (`mm_10gb\`, `10gb\`, `corpus\`, or auto-download `10gb.zpaq` ~3.45 GiB), or select/paste any custom folder (and choose its report tag).
    - **Steps 3–4**: Auto-detects `modern\` and `legacy\` next to the script.
-   - **Steps 5–11**: Select preset (`Full`, `Core`, `Quick`), execution order (`ByProfile` or `ByEngine`), `-mtN` threads, checkpoint mode if resuming, Defender exclusion, and cleanup options.
+   - **Steps 5–11**: Select preset (`Full`, `Core`, `Quick`, or `Custom` for arbitrary single/multi-flag command lines such as `-m5 -dsgerpn` or `-msrep+lzma`), execution order (`ByProfile` or `ByEngine`), `-mtN` threads, checkpoint mode if resuming, Defender exclusion, and cleanup options.
    - **Step 12 (`unarc.dll` benchmark)**: Choose whether to also benchmark DLL extraction alongside `unarc.exe`:
      - `[1]` No (`unarc.exe` only)
      - `[2]` Legacy 0.67 `unarc.dll` (32-bit via `unarc_dll_bench32.exe`)
@@ -62,6 +62,9 @@ make linux-bench-kit
 
 # Benchmark a custom folder with isolated reports & logs
 .\win_bench_10gb.ps1 -WorkDir C:\arc_bench -CorpusDir D:\MyDataset -CorpusName MyDataset -Preset Core -TestDll Both
+
+# Single custom CLI test comparing legacy vs bitexact (writes isolated *_custom.{json,md})
+.\win_bench_10gb.ps1 -WorkDir C:\arc_bench -CorpusDir D:\MyDataset -CorpusName MyDataset -CustomArgs "-m5 -dsgerpn" -Engines legacy,bitexact
 ```
 
 ---
@@ -110,6 +113,13 @@ The wizard prompts for working directory, corpus (10 GB or custom folder + tag),
   --engines legacy,bitexact,nobitexact \
   --with-wine-legacy \
   --test-lib FreeArcExtract \
+# Single custom CLI benchmark (writes isolated *_custom.{json,md} reports)
+./bench_portable_linux/run_bench.sh \
+  --work-dir /tmp/arc_bench \
+  --corpus-dir /path/to/my_corpus \
+  --corpus-name MyCorpus \
+  --custom-args "-msrep:m3f+lzma:16m" \
+  --engines bitexact,nobitexact \
   --non-interactive
 ```
 
@@ -123,6 +133,7 @@ To test multiple datasets without mixing results or overwriting Matt Mahoney 10 
 - Pass **`-CorpusDir <path> -CorpusName <tag>`** (Windows) or **`--corpus-dir <path> --corpus-name <tag>`** (Linux), or place a custom folder in `corpus/` next to the script in interactive mode.
 - Default **10 GB** runs write:
   - `<WorkDir>/reports/bench_results_<MachineID>.json`
+- Runs using `-CustomArgs` / `-Preset Custom` (or `--custom-args` / `--preset Custom`) append `_custom` (`bench_results_<MachineID>[_<CorpusTag>]_custom.json` / `.md`) so quick custom experiments never overwrite your main matrix reports.
   - `<WorkDir>/reports/bench_report_<MachineID>.md`
   - `<WorkDir>/logs/`
 - **Tagged custom** runs write:
