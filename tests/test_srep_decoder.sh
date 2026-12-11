@@ -167,7 +167,11 @@ int main(void) {
 }
 EOF
 
-g++ -O2 -Wall -Wextra -I"$ROOT_DIR/src" "$TMP/srep_unit.cpp" "$ROOT_DIR/src/Compression/SREP/srep_dec.cpp" -o "$TMP/srep_unit"
+SAN_FLAGS=""
+if [ -f "$LIB_A" ] && nm -u "$LIB_A" 2>/dev/null | grep "__asan_" >/dev/null; then
+  SAN_FLAGS="-fsanitize=address -fsanitize=undefined"
+fi
+g++ -O2 -Wall -Wextra $SAN_FLAGS -I"$ROOT_DIR/src" "$TMP/srep_unit.cpp" "$ROOT_DIR/src/Compression/SREP/srep_dec.cpp" -o "$TMP/srep_unit"
 "$TMP/srep_unit"
 pass_case "Hardened srep_dec unit & hostile stream boundary tests"
 
@@ -460,8 +464,8 @@ int main(int argc, char **argv) {
 EOF
 
 if [ -f "$LIB_SO" ] && [ -f "$LIB_A" ]; then
-  gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src" "$TMP/lib_srep_host.c" -ldl -o "$TMP/host_dl"
-  g++ -O2 -Wall -Wextra -DUSE_STATIC -I"$ROOT_DIR/src" "$TMP/lib_srep_host.c" "$LIB_A" -lstdc++ -lpthread -lm -o "$TMP/host_st"
+  gcc -O2 -Wall -Wextra $SAN_FLAGS -I"$ROOT_DIR/src" "$TMP/lib_srep_host.c" -ldl -o "$TMP/host_dl"
+  g++ -O2 -Wall -Wextra $SAN_FLAGS -DUSE_STATIC -I"$ROOT_DIR/src" "$TMP/lib_srep_host.c" "$LIB_A" -lstdc++ -lpthread -lm -o "$TMP/host_st"
   PATH="/bin:/usr/bin" "$TMP/host_dl" "$LIB_SO" "$TMP/v3_01.arc" "$TMP/out_libso"
   diff -qr "$TMP/src_tree" "$TMP/out_libso"
   PATH="/bin:/usr/bin" "$TMP/host_st" "unused" "$TMP/v4_01.arc" "$TMP/out_liba"

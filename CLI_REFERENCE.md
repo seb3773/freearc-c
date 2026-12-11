@@ -136,6 +136,7 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
 | `bmp`, `bmpfast`, `bmpfastest` | Bitmap presets (`mm+grzip:m1:l2048:a`, `mm+grzip:m4:l:a`, `mm:d1+<1binary>:t0`). |
 | `bcj`, `exe` | x86/x64 branch target preprocessor (`exe`). |
 | `rep` | Long-range repetition filter (`rep:64m` bare; `1rep`..`9rep` scale from `96m:256:c256` up to `2040m`). |
+| `srep` | Built-in huge-dictionary SREP `v1`–`v4` deduplication preprocessor (`-msrep:m0..m5`/`o`/`f`, `-l`, `-c`, `-a`, `-b`, `-d*`, `-hash=md5`/`sha1`/`siphash`/`-hash-`). Standalone filter flag `-srep` also available. |
 | `delta` | Multi-byte differential filter. |
 | `dict` | Text dictionary preprocessor. |
 | `lzp` | Lempel-Ziv + Prediction filter. |
@@ -153,7 +154,7 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
   ```bash
   arc a -m rep:256m+exe+delta+lzma:64m:max out.arc app/
   ```
-* **Standalone Filter Flags (`-bcj`, `-rep`, etc.):**
+* **Standalone Filter Flags (`-bcj`, `-rep`, `-srep`, etc.):**
   Each flag prepends itself in order (`filters[i] + '+' + ... + base_method`):
   ```bash
   arc a -bcj -delta -m lzma:32m out.arc bin/   # expands to delta+exe+lzma:32m
@@ -249,7 +250,7 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
 | `-cfg<FILE>`, `--config[=]<FILE>`, `--config <FILE>` | `arc`, `unarc`, `arc.sfx` | Auto-discovered `arc.ini` | Explicitly load an `arc.ini` config file (overrides `./arc.ini` / `/etc/arc.ini`). |
 | `-cfg-`, `--no-config` | `arc`, `unarc`, `arc.sfx` | *(loads `arc.ini`)* | Disable reading any `arc.ini` configuration file. |
 | `--print-config` | `arc`, `unarc` | Off | Print resolved active `arc.ini` defaults, compression methods, and external compressors, then exit. |
-| `--external-srep` | `arc`, `unarc` | Off (built-in decoder) | Use `[External compressor:srep]` from `arc.ini` instead of the built-in hardened SREP decoder during extraction/testing (without `arc.ini`, fails instead of falling back). |
+| `--external-srep` | `arc`, `unarc` | Off (built-in SREP) | Use `[External compressor:srep]` from `arc.ini` instead of the built-in SREP encoder/decoder during compression, extraction, and testing (without `arc.ini`, fails instead of falling back). |
 | `--logfile=<FILE>`, `--logfile <FILE>`, `-lo<FILE>` | `arc`, `unarc` | Off | Mirror all console output, banners, progress, and errors to `<FILE>` (appends; still logs when `-q` is set). |
 | `-q` | `arc`, `unarc` | Off | Quiet output (suppresses console progress/banners). |
 | `-s0`, `-s1` (`-s`), `-s2` | `unarc`, `arc.sfx` | `0` (`-s1` in `arc.sfx`) | `unarc` / `arc.sfx` verbosity/silent level (`-s0` normal, `-s` / `-s1` / `-q` quiet, `-s2` silent + machine/list output). Note: in `arc` creation commands, `-s` means **solid**, NOT silent! |
@@ -296,7 +297,7 @@ For drop-in compatibility with legacy FreeArc `0.67` scripts and `arc.ini` prese
 | **`-s-` / `-s<size>` + `-ds` (sorting)** | Under Bit-Exact: without explicit `-ds`, sorting is automatically skipped for `storing`, `-s-` (non-solid), and very fast methods (`tor:1..4`); passing `-ds` / `-ds+` explicitly forces `gerpn` sorting anyway. Under `-nobitexact`: `file_sort_smart` runs whenever `-ds-` is not set (unless explicit `-ds<spec>` overrides it). |
 | **`--groups-` vs `-ma0` / `-ma-`** | `--groups-` skips loading external `arc.groups` (built-in extension rules still remain); `-ma0` / `-ma-` keeps extension rules active while disabling content-sniffing I/O; `--groups <file>` loads custom rules (and custom `-m $group=.../...` bypasses preset tables). |
 | **`-ld<MEM>` in `arc` vs `unarc`** | `-ld` at **compression** (`arc`) actively shrinks block dictionaries/buffers to respect `<MEM>`; `-ld` at **extraction** (`unarc`) only checks whether the already-compressed archive fits within `<MEM>` and aborts safely if it exceeds it. For built-in **SREP** decompression, `-ld` caps active decoder RAM (`limit_decomp_mem`), spilling decoded history to a temporary file automatically unless an individual block header itself exceeds the cap. |
-| **Built-in `srep` decoding vs `arc.ini`** | `unarc`, `unarc.dll`, `libunarc`, and `arc.sfx` decode `srep` (`v1`–`v4`) natively without `arc.ini` or an external `srep` binary, taking precedence over `[External compressor:srep]` unless `--external-srep` is explicitly passed. Archive creation (`arc a -msrep`) still uses `[External compressor:srep]` from `arc.ini` when defined. |
+| **Built-in `srep` vs `arc.ini`** | `arc` (`-msrep:...`, `-srep`) and `unarc` / `unarc.dll` / `libunarc` / `arc.sfx` encode and decode `srep` (`v1`–`v4`) natively without `arc.ini` or an external `srep` binary, taking precedence over `[External compressor:srep]` unless `--external-srep` is explicitly passed. During compression, `[Compression methods]` aliases (e.g. `maxsrep`) and any `[External compressor:srep]` `default` / fixed `packcmd` switches from active `arc.ini` are automatically inherited. Standard `0x01`-framed streams are emitted and `-lc` is honored via OS-cleaned temporary spooling when exceeding RAM budget. |
 | **`-s` in `arc` vs `unarc`** | Context-dependent! In `arc` (`a`/`u`/`f`/`m`), `-s` means **solid blocks**. In `unarc` / `arc.sfx` (and `arc l`/`v`/`t`/`e`/`x`/`p` delegated to `unarc`), `-s` / `-s1` means **silent mode**! Always use **`-q`** for quiet logging across both `arc` and `unarc`. |
 | **`-d<DIR>` in `arc` vs `unarc`** | In `unarc` / `arc.sfx`, `-d<DIR>` sets output destination (alias for `-dp<DIR>`). In `arc`, **`d`** (without dash) is the `delete` command; always use **`-dp<DIR>`** (`--diskpath=DIR`) for `arc`. |
 | **`-o+`/`-o-`/`-y`/`-n` in `arc` vs `unarc`** | Active overwrite policy in `unarc` (`-y`/`-o+` and `-n`/`-o-`) and `arc.sfx` (`-y`/`-n`). Parsed as **compatibility no-ops** in `arc` (`a`/`u`/`f`/`d`/`m`). |

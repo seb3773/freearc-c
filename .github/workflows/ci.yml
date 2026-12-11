@@ -31,6 +31,9 @@ jobs:
       - name: Cross-compile Win64 binaries and DLL
         run: make -j"$(nproc)" win64 lib-win64
 
+      - name: Run built-in SREP encoder/decoder test suites
+        run: make test-srep
+
       - name: Run ASan + UBSan build and test suite
         run: make -j"$(nproc)" test-asan
 

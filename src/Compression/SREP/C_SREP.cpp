@@ -1,5 +1,8 @@
 #include "C_SREP.h"
 #include "srep_dec.h"
+#ifndef FREEARC_DECOMPRESS_ONLY
+#include "srep_enc.h"
+#endif
 
 static volatile int g_srep_external_mode = 0;
 static volatile uint64 g_srep_runtime_decomp_limit = 0;
@@ -23,6 +26,10 @@ uint64 GetSrepRuntimeDecompLimit(void) {
 SREP_METHOD::SREP_METHOD() {
   strcpy(MethodStr, "srep");
   HintedMem = 0;
+#ifndef FREEARC_DECOMPRESS_ONLY
+  DictSize = 0;
+  CompMemLimit = 0;
+#endif
   DecompMemLimit = 0;
 }
 
@@ -56,10 +63,44 @@ int SREP_METHOD::decompress(CALLBACK_FUNC *callback, void *auxdata) {
 
 #ifndef FREEARC_DECOMPRESS_ONLY
 
+static volatile uint64 g_srep_runtime_comp_limit = 0;
+
+void SetSrepRuntimeCompLimit(uint64 limit) {
+  __atomic_store_n(&g_srep_runtime_comp_limit, limit, __ATOMIC_RELAXED);
+}
+
+uint64 GetSrepRuntimeCompLimit(void) {
+  return __atomic_load_n(&g_srep_runtime_comp_limit, __ATOMIC_RELAXED);
+}
+
+uint64 SREP_METHOD::GetCompressionMem64(void) {
+  uint64 base = HintedMem ? HintedMem : (uint64)(64ull * mb);
+  if (CompMemLimit > 0 && CompMemLimit < base)
+    return CompMemLimit;
+  return base;
+}
+
+void SREP_METHOD::SetCompressionMem(MemSize mem) {
+  CompMemLimit = mem;
+  if (DictSize > 0 && (uint64)mem < DictSize) {
+    DictSize = (uint64)mem > (uint64)(2 * mb) ? ((uint64)mem / 2) : (uint64)mem;
+  }
+}
+
 int SREP_METHOD::compress(CALLBACK_FUNC *callback, void *auxdata) {
-  (void)callback;
-  (void)auxdata;
-  return FREEARC_ERRCODE_NOT_IMPLEMENTED;
+  uint64 limit = CompMemLimit;
+  uint64 rlim = GetSrepRuntimeCompLimit();
+  if (rlim > 0 && (limit == 0 || rlim < limit))
+    limit = rlim;
+
+  SrepEncConfig cfg;
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.limit_comp_mem = limit;
+  cfg.method = MethodStr;
+  cfg.temp_dir = GetTempDir();
+  cfg.threads = GetCompressionThreads();
+  cfg.no_prefix = 0;
+  return srep_compress((SrepEncCallback *)callback, auxdata, &cfg);
 }
 
 void SREP_METHOD::ShowCompressionMethod(char *buf) {
@@ -92,9 +133,19 @@ extern "C" COMPRESSION_METHOD *parse_SREP(char **parameters) {
   if (srep_parse_method(rebuilt, &hinted) != 0)
     return NULL;
 
+#ifndef FREEARC_DECOMPRESS_ONLY
+  uint64 dict_sz = 0;
+  uint64 enc_hint = 0;
+  if (srep_parse_enc_method(rebuilt, &enc_hint, &dict_sz) == 0 && enc_hint > hinted)
+    hinted = enc_hint;
+#endif
+
   SREP_METHOD *p = new SREP_METHOD;
   strncopy(p->MethodStr, rebuilt, sizeof(p->MethodStr));
   p->HintedMem = hinted;
+#ifndef FREEARC_DECOMPRESS_ONLY
+  p->DictSize = dict_sz;
+#endif
   return p;
 }
 

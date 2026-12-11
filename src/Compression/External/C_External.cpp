@@ -155,7 +155,7 @@ int EXTERNAL_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 {
     char *cmd = prepare_cmd (this, unpackcmd);
     int result = external_program (FALSE, callback, auxdata, packedfile, datafile, cmd, name, 0, &addtime);
-    if (cmd != unpackcmd)  delete cmd;
+    if (cmd != unpackcmd)  delete[] cmd;
     return result;
 }
 
@@ -166,7 +166,7 @@ int EXTERNAL_METHOD::compress (CALLBACK_FUNC *callback, void *auxdata)
 {
     char *cmd = prepare_cmd (this, packcmd);
     int result = external_program (TRUE, callback, auxdata, datafile, packedfile, cmd, name, 0, &addtime);
-    if (cmd != packcmd)  delete cmd;
+    if (cmd != packcmd)  delete[] cmd;
     return result;
 }
 
