@@ -29,8 +29,9 @@ param(
     [string]$CorpusName = "",
     [string]$LegacyDir = "",
     [string]$ModernDir = "",
-    [ValidateSet("Full", "Core", "Quick")]
+    [ValidateSet("Full", "Core", "Quick", "Custom")]
     [string]$Preset = "Full",
+    [string]$CustomArgs = "",
     [string[]]$Profiles = @(),
     [string[]]$Engines = @("legacy", "bitexact", "nobitexact"),
     [ValidateSet("ByProfile", "ByEngine")]
@@ -84,7 +85,8 @@ if ($SelfElevate -and -not (Test-IsAdmin)) {
             $argList += ($kv.Value -join ",")
         } else {
             $argList += "-$($kv.Key)"
-            $argList += "`"$($kv.Value)`""
+            $escVal = ([string]$kv.Value) -replace '"', '\"'
+            $argList += "`"$escVal`""
         }
     }
     Start-Process -FilePath "powershell.exe" -ArgumentList $argList -Verb RunAs
@@ -358,11 +360,34 @@ if (($PSBoundParameters.Count -eq 0) -and (-not $NonInteractive)) {
         }
     }
 
-    Write-Host "   Presets: [1] Full (m1..m9 + mex1..mex9)  [2] Core (m1..m9)  [3] Quick (m1,m3,m5,m9,mex9)" -ForegroundColor DarkGray
+    Write-Host "   Presets: [1] Full (m1..m9 + mex1..mex9)  [2] Core (m1..m9)  [3] Quick (m1,m3,m5,m9,mex9)  [4] Custom (custom CLI flags)" -ForegroundColor DarkGray
     $inPre = Read-Host "5) Select preset [1]"
     switch ($inPre.Trim()) {
         "2" { $Preset = "Core" }
         "3" { $Preset = "Quick" }
+        "4" {
+            $Preset = "Custom"
+            $inCust = Read-Host "   5b) Custom arc flags (e.g. -m5 -dsgerpn or -msrep+lzma) [-m5]"
+            $CustomArgs = if ([string]::IsNullOrWhiteSpace($inCust)) { "-m5" } else { $inCust.Trim() }
+            if ($SkipLegacy) {
+                Write-Host "   Engines: [1] Modern all (bitexact + nobitexact)  [2] bitexact only  [3] nobitexact only" -ForegroundColor DarkGray
+                $inEng = Read-Host "   5c) Select engines [1]"
+                switch ($inEng.Trim()) {
+                    "2" { $Engines = @("bitexact") }
+                    "3" { $Engines = @("nobitexact") }
+                    default { $Engines = @("bitexact", "nobitexact") }
+                }
+            } else {
+                Write-Host "   Engines: [1] All (legacy, bitexact, nobitexact)  [2] legacy vs bitexact  [3] modern only (bitexact, nobitexact)  [4] bitexact only" -ForegroundColor DarkGray
+                $inEng = Read-Host "   5c) Select engines [1]"
+                switch ($inEng.Trim()) {
+                    "2" { $Engines = @("legacy", "bitexact") }
+                    "3" { $Engines = @("bitexact", "nobitexact"); $SkipLegacy = $true }
+                    "4" { $Engines = @("bitexact"); $SkipLegacy = $true }
+                    default { $Engines = @("legacy", "bitexact", "nobitexact") }
+                }
+            }
+        }
         default { $Preset = "Full" }
     }
 
@@ -377,13 +402,14 @@ if (($PSBoundParameters.Count -eq 0) -and (-not $NonInteractive)) {
 
     $workFull = [System.IO.Path]::GetFullPath($WorkDir)
     $repDirTmp = Join-Path $workFull "reports"
+    $wizSuffix = if ($Preset -eq "Custom") { "_custom" } else { "" }
     if (-not [string]::IsNullOrWhiteSpace($wizCorpusTag)) {
-        $idJson = Join-Path $repDirTmp ("bench_results_{0}_{1}.json" -f $MachineId, $wizCorpusTag)
+        $idJson = Join-Path $repDirTmp ("bench_results_{0}_{1}{2}.json" -f $MachineId, $wizCorpusTag, $wizSuffix)
         $prevJson = if (Test-Path -LiteralPath $idJson) { $idJson } else { $null }
     } else {
-        $idJson = Join-Path $repDirTmp ("bench_results_{0}.json" -f $MachineId)
+        $idJson = Join-Path $repDirTmp ("bench_results_{0}{1}.json" -f $MachineId, $wizSuffix)
         $legJson = Join-Path $repDirTmp "bench_results.json"
-        $prevJson = if (Test-Path -LiteralPath $idJson) { $idJson } elseif (Test-Path -LiteralPath $legJson) { $legJson } else { $null }
+        $prevJson = if (Test-Path -LiteralPath $idJson) { $idJson } elseif ((-not $wizSuffix) -and (Test-Path -LiteralPath $legJson)) { $legJson } else { $null }
     }
     if ($prevJson) {
         $runCount = 0
@@ -494,14 +520,15 @@ foreach ($d in @($WorkDir, $DownloadDir, $ToolsDir, $ExtractDir, $ArcTmpDir, $Ar
     }
 }
 
+$ReportSuffix = if (-not [string]::IsNullOrWhiteSpace($CustomArgs) -or $Preset -eq "Custom") { "_custom" } else { "" }
 if ($CorpusTag) {
-    $JsonReportPath = Join-Path $ReportsDir ("bench_results_{0}_{1}.json" -f $MachineId, $CorpusTag)
-    $MdReportPath   = Join-Path $ReportsDir ("bench_report_{0}_{1}.md" -f $MachineId, $CorpusTag)
+    $JsonReportPath = Join-Path $ReportsDir ("bench_results_{0}_{1}{2}.json" -f $MachineId, $CorpusTag, $ReportSuffix)
+    $MdReportPath   = Join-Path $ReportsDir ("bench_report_{0}_{1}{2}.md" -f $MachineId, $CorpusTag, $ReportSuffix)
     $LegacyJsonPath = ""
 } else {
-    $JsonReportPath = Join-Path $ReportsDir ("bench_results_{0}.json" -f $MachineId)
-    $MdReportPath   = Join-Path $ReportsDir ("bench_report_{0}.md" -f $MachineId)
-    $LegacyJsonPath = Join-Path $ReportsDir "bench_results.json"
+    $JsonReportPath = Join-Path $ReportsDir ("bench_results_{0}{1}.json" -f $MachineId, $ReportSuffix)
+    $MdReportPath   = Join-Path $ReportsDir ("bench_report_{0}{1}.md" -f $MachineId, $ReportSuffix)
+    $LegacyJsonPath = if ($ReportSuffix) { "" } else { Join-Path $ReportsDir "bench_results.json" }
 }
 
 $ModernBins = Find-BinaryPair `
@@ -1119,27 +1146,105 @@ if ($CorpusFiles -eq 0 -or $CorpusBytes -eq 0) {
 Write-Host ("[CORPUS] Active dataset ({0}): {1} | {2:N0} files | {3:N0} bytes ({4})" -f $CorpusLabel, $CorpusDir, $CorpusFiles, $CorpusBytes, (Format-Bytes $CorpusBytes)) -ForegroundColor Cyan
 
 # ------------------------------------------------------------------------------
-# Build Benchmark Matrix
+# Build Benchmark Matrix (Presets + Custom CLI Args)
 # ------------------------------------------------------------------------------
+function Split-CommandTokens {
+    param([string]$Text)
+    $tokens = New-Object System.Collections.Generic.List[string]
+    if ([string]::IsNullOrWhiteSpace($Text)) { return ,$tokens.ToArray() }
+    $cur = New-Object System.Text.StringBuilder
+    $inQuote = $false
+    $quoteChar = [char]0
+    $s = $Text.Trim()
+    for ($i = 0; $i -lt $s.Length; $i++) {
+        $ch = $s[$i]
+        if ($inQuote) {
+            if ($ch -eq $quoteChar) {
+                $inQuote = $false
+            } else {
+                [void]$cur.Append($ch)
+            }
+        } elseif ($ch -eq '"' -or $ch -eq "'") {
+            $inQuote = $true
+            $quoteChar = $ch
+        } elseif ([char]::IsWhiteSpace($ch)) {
+            if ($cur.Length -gt 0) {
+                $tokens.Add($cur.ToString())
+                [void]$cur.Clear()
+            }
+        } else {
+            [void]$cur.Append($ch)
+        }
+    }
+    if ($cur.Length -gt 0) { $tokens.Add($cur.ToString()) }
+    return ,$tokens.ToArray()
+}
+
+function Resolve-ProfileSpec {
+    param([Parameter(Mandatory=$true)][string]$RawSpec)
+    $tokens = Split-CommandTokens -Text $RawSpec
+    if ($tokens.Length -eq 0) {
+        throw "Empty profile/custom command specification."
+    }
+    if ($tokens.Length -eq 1 -and $tokens[0] -match '^-?([A-Za-z0-9]+)$') {
+        $cleanKey = $Matches[1]
+        return [pscustomobject]@{
+            Key     = $cleanKey
+            Display = "-$cleanKey"
+            Tokens  = @("-$cleanKey")
+        }
+    }
+    if (-not $tokens[0].StartsWith("-")) {
+        $tokens[0] = "-" + $tokens[0]
+    }
+    $display = ($tokens -join " ")
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $hashBytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($display))
+        $hashHex = ([BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant().Substring(0, 6)
+    } finally {
+        $sha.Dispose()
+    }
+    $slug = ($display.TrimStart('-') -replace '[^A-Za-z0-9_-]+', '_' -replace '_+', '_').Trim('_')
+    if ($slug.Length -gt 40) { $slug = $slug.Substring(0, 40).TrimEnd('_') }
+    $key = if ($slug) { "custom_${slug}_${hashHex}" } else { "custom_${hashHex}" }
+    return [pscustomobject]@{
+        Key     = $key
+        Display = $display
+        Tokens  = $tokens
+    }
+}
+
+if (-not [string]::IsNullOrWhiteSpace($CustomArgs)) {
+    $Preset = "Custom"
+    $Profiles = @($CustomArgs)
+}
+
 if ($Profiles.Count -eq 0) {
     switch ($Preset) {
-        "Full"  { $Profiles = @("m1","m2","m3","m4","m5","m6","m7","m8","m9","mex1","mex2","mex3","mex4","mex5","mex6","mex7","mex8","mex9") }
-        "Core"  { $Profiles = @("m1","m2","m3","m4","m5","m6","m7","m8","m9") }
-        "Quick" { $Profiles = @("m1","m3","m5","m9","mex9") }
+        "Full"   { $Profiles = @("m1","m2","m3","m4","m5","m6","m7","m8","m9","mex1","mex2","mex3","mex4","mex5","mex6","mex7","mex8","mex9") }
+        "Core"   { $Profiles = @("m1","m2","m3","m4","m5","m6","m7","m8","m9") }
+        "Quick"  { $Profiles = @("m1","m3","m5","m9","mex9") }
+        "Custom" { throw "Preset 'Custom' requires -CustomArgs '<flags>' or -Profiles '<flags>'." }
     }
+}
+
+$ProfileSpecs = New-Object System.Collections.Generic.List[object]
+foreach ($pRaw in $Profiles) {
+    $ProfileSpecs.Add((Resolve-ProfileSpec -RawSpec $pRaw))
 }
 
 $Tasks = New-Object System.Collections.Generic.List[object]
 if ($Order -eq "ByProfile") {
-    foreach ($p in $Profiles) {
+    foreach ($ps in $ProfileSpecs) {
         foreach ($e in $Engines) {
-            $Tasks.Add([pscustomobject]@{ Key = "${e}_${p}"; Engine = $e; Profile = $p })
+            $Tasks.Add([pscustomobject]@{ Key = "${e}_$($ps.Key)"; Engine = $e; Profile = $ps.Key; Display = $ps.Display; Tokens = $ps.Tokens })
         }
     }
 } else {
     foreach ($e in $Engines) {
-        foreach ($p in $Profiles) {
-            $Tasks.Add([pscustomobject]@{ Key = "${e}_${p}"; Engine = $e; Profile = $p })
+        foreach ($ps in $ProfileSpecs) {
+            $Tasks.Add([pscustomobject]@{ Key = "${e}_$($ps.Key)"; Engine = $e; Profile = $ps.Key; Display = $ps.Display; Tokens = $ps.Tokens })
         }
     }
 }
@@ -1366,13 +1471,14 @@ function Save-Reports {
         binaries       = $BinariesMeta
         config         = [ordered]@{
             preset       = $Preset
+            custom_args  = $CustomArgs
             order        = $Order
             threads      = $Threads
             priority     = $Priority
             test_dll     = $TestDll
             resume       = [bool]$Resume
             reuse_legacy = [bool]$ReuseLegacy
-            profiles     = $Profiles
+            profiles     = @($ProfileSpecs | ForEach-Object { $_.Display })
             engines      = $Engines
         }
         progress       = [ordered]@{
@@ -1433,7 +1539,9 @@ function Save-Reports {
         $dlStr  = & $fmtDecCell (Get-PropValue $r "decode_legacy")
         $dmStr  = & $fmtDecCell (Get-PropValue $r "decode_modern")
         $stStr  = if ($r.all_ok) { "PASS" } else { "**FAIL**" }
-        $rowLine = "| -$($r.profile) | $($r.engine) | $szStr | $ratStr | $encStr | $corStr | $ramStr | $dlStr | $dmStr"
+        $rDisp  = Get-PropValue $r "display_profile"
+        if (-not $rDisp) { $rDisp = "-$($r.profile)" }
+        $rowLine = "| $rDisp | $($r.engine) | $szStr | $ratStr | $encStr | $corStr | $ramStr | $dlStr | $dmStr"
         if ($showDllLegacy) { $rowLine += (" | " + (& $fmtDecCell (Get-PropValue $r "decode_dll_legacy"))) }
         if ($showDllModern) { $rowLine += (" | " + (& $fmtDecCell (Get-PropValue $r "decode_dll_modern"))) }
         $rowLine += " | $stStr |"
@@ -1446,7 +1554,8 @@ function Save-Reports {
     [void]$sb.AppendLine("| Profile | Legacy Size | BitExact Size | BitExact Parity | NBX Size | NBX vs BIT Size | NBX vs BIT Enc Speedup | Modern vs Legacy Unarc (on NBX) |")
     [void]$sb.AppendLine("|---|---:|---:|---|---:|---:|---:|---:|")
 
-    foreach ($p in $Profiles) {
+    foreach ($ps in $ProfileSpecs) {
+        $p = $ps.Key
         $leg = $ResultsMap["legacy_$p"]
         $bit = $ResultsMap["bitexact_$p"]
         $nbx = $ResultsMap["nobitexact_$p"]
@@ -1477,7 +1586,7 @@ function Save-Reports {
             $decSpd = ("{0:N2}x" -f ([double]$nbx.decode_legacy.wall_sec / [double]$nbx.decode_modern.wall_sec))
         }
 
-        [void]$sb.AppendLine("| -$p | $lSz | $bSz | $parity | $nSz | $dNbx | $spd | $decSpd |")
+        [void]$sb.AppendLine("| $($ps.Display) | $lSz | $bSz | $parity | $nSz | $dNbx | $spd | $decSpd |")
     }
 
     if ($showDllLegacy -or $showDllModern) {
@@ -1503,7 +1612,9 @@ function Save-Reports {
             if ($exeDec -and $dmDec -and $exeDec.ok -and $dmDec.ok -and $dmDec.wall_sec -gt 0) {
                 $modVsExe = ("{0:N2}x" -f ([double]$exeDec.wall_sec / [double]$dmDec.wall_sec))
             }
-            [void]$sb.AppendLine("| -$($r.profile) | $($r.engine) | $dlStr | $dmStr | $modVsLeg | $modVsExe |")
+            $rDisp3 = Get-PropValue $r "display_profile"
+            if (-not $rDisp3) { $rDisp3 = "-$($r.profile)" }
+            [void]$sb.AppendLine("| $rDisp3 | $($r.engine) | $dlStr | $dmStr | $modVsLeg | $modVsExe |")
         }
     }
 
@@ -1590,11 +1701,11 @@ for ($idx = 0; $idx -lt $TotalTasks; $idx++) {
     if ($ResultsMap.Contains($t.Key)) {
         $prev = $ResultsMap[$t.Key]
         if ($Resume -and ($prev.all_ok -eq $true)) {
-            Write-Host ("[{0,2}/{1}] SKIP (Resume PASS): -{2} [{3}]" -f $num, $TotalTasks, $t.Profile, $t.Engine) -ForegroundColor DarkGreen
+            Write-Host ("[{0,2}/{1}] SKIP (Resume PASS): {2} [{3}]" -f $num, $TotalTasks, $t.Display, $t.Engine) -ForegroundColor DarkGreen
             continue
         }
         if ($ReuseLegacy -and ($t.Engine -eq "legacy") -and ($prev.all_ok -eq $true)) {
-            Write-Host ("[{0,2}/{1}] SKIP (ReuseLegacy PASS): -{2} [legacy]" -f $num, $TotalTasks, $t.Profile) -ForegroundColor DarkCyan
+            Write-Host ("[{0,2}/{1}] SKIP (ReuseLegacy PASS): {2} [legacy]" -f $num, $TotalTasks, $t.Display) -ForegroundColor DarkCyan
             continue
         }
     }
@@ -1606,8 +1717,8 @@ for ($idx = 0; $idx -lt $TotalTasks; $idx++) {
     }
 
     Write-Host ""
-    Write-Host ("[{0,2}/{1}] START -{2,-5} | engine={3,-10} | elapsed={4} | ETA={5}" -f `
-        $num, $TotalTasks, $t.Profile, $t.Engine, (Format-Duration $GlobalSw.Elapsed.TotalSeconds), $etaStr) -ForegroundColor White
+    Write-Host ("[{0,2}/{1}] START {2} | engine={3,-10} | elapsed={4} | ETA={5}" -f `
+        $num, $TotalTasks, $t.Display, $t.Engine, (Format-Duration $GlobalSw.Elapsed.TotalSeconds), $etaStr) -ForegroundColor White
 
     $stepSw = [System.Diagnostics.Stopwatch]::StartNew()
     Clear-DirContents -Path $ArcTmpDir
@@ -1617,19 +1728,27 @@ for ($idx = 0; $idx -lt $TotalTasks; $idx++) {
     if (Test-Path -LiteralPath $arcPath) { Remove-Item -LiteralPath $arcPath -Force }
 
     $encExe = if ($t.Engine -eq "legacy") { $LegacyBins.Arc } else { $ModernBins.Arc }
-    $encArgsList = @("a", "-o+", "-r")
-    if ($t.Engine -eq "nobitexact") { $encArgsList += "-nobitexact" }
-    if ($Threads -gt 0) { $encArgsList += "-mt$Threads" }
-    $encArgsList += "-$($t.Profile)"
-    $encArgsList += "`"-w$ArcTmpDir`""
-    $encArgsList += "`"$arcPath`""
-    $encArgsList += "`"*`""
-    $encArgs = $encArgsList -join " "
+    $encArgsList = New-Object System.Collections.Generic.List[string]
+    $encArgsList.Add("a")
+    $encArgsList.Add("-o+")
+    $encArgsList.Add("-r")
+    $hasNbxFlag = @($t.Tokens | Where-Object { $_ -eq "-nobitexact" -or $_ -eq "--max-ratio" }).Count -gt 0
+    $hasMtFlag  = @($t.Tokens | Where-Object { $_ -like "-mt*" }).Count -gt 0
+    if ($t.Engine -eq "nobitexact" -and -not $hasNbxFlag) { $encArgsList.Add("-nobitexact") }
+    if ($Threads -gt 0 -and -not $hasMtFlag) { $encArgsList.Add("-mt$Threads") }
+    foreach ($tok in $t.Tokens) {
+        if ($tok -match '\s') { $encArgsList.Add("`"$($tok -replace '"', '\"')`"") }
+        else { $encArgsList.Add($tok) }
+    }
+    $encArgsList.Add("`"-w$ArcTmpDir`"")
+    $encArgsList.Add("`"$arcPath`"")
+    $encArgsList.Add("`"*`"")
+    $encArgs = ($encArgsList.ToArray()) -join " "
 
     $encOutLog = Join-Path $LogsDir "$($t.Key)_enc.out.log"
     $encErrLog = Join-Path $LogsDir "$($t.Key)_enc.err.log"
 
-    Write-Host ("  -> Encoding ({0} -{1})..." -f $t.Engine, $t.Profile) -ForegroundColor Gray
+    Write-Host ("  -> Encoding ({0} {1})..." -f $t.Engine, $t.Display) -ForegroundColor Gray
     $encRes = Invoke-MeasuredProcess -FilePath $encExe -Arguments $encArgs -WorkingDirectory $CorpusDir `
         -StdOutLog $encOutLog -StdErrLog $encErrLog -Label "enc:$($t.Key)"
 
@@ -1771,6 +1890,7 @@ for ($idx = 0; $idx -lt $TotalTasks; $idx++) {
         key               = $t.Key
         engine            = $t.Engine
         profile           = $t.Profile
+        display_profile   = $t.Display
         timestamp_utc     = [DateTime]::UtcNow.ToString("o")
         all_ok            = $allOk
         archive_bytes     = $arcBytes
