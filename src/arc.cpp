@@ -20,6 +20,7 @@
 
 #include "Compression/Compression.h"
 #include "Environment.h"
+#include "nbx_feat.h"
 extern "C" {
 #include "Compression/MM/mmdet.h"
 }
@@ -1764,6 +1765,18 @@ parse_slash_auto_groups(const char *m) {
 static std::string auto_method_for_type(
     const std::vector<std::pair<std::string, std::string>> &groups,
     const std::string &typ) {
+  if (typ == "$incomp")
+    return auto_method_for_type(groups, "$compressed");
+  if (typ.size() > 4 && typ.compare(0, 4, "$mm:") == 0) {
+    std::string bmp = auto_method_for_type(groups, "$bmp");
+    std::string spec = typ.substr(1) + "+";
+    if (bmp.compare(0, 3, "mm+") == 0)
+      return spec + bmp.substr(3);
+    size_t pos = bmp.find("+mm+");
+    if (pos != std::string::npos)
+      return bmp.substr(0, pos + 1) + spec + bmp.substr(pos + 4);
+    return spec + bmp;
+  }
   const std::string *fallback = NULL;
   for (size_t i = 0; i < groups.size(); i++) {
     if (groups[i].first.empty())
@@ -3084,6 +3097,7 @@ static std::string detect_file_datatype(FileRec &f, int detect_level,
   if ((uint64)n * blocksize < filesize)
     step = (filesize - (uint64)n * blocksize) / (uint64)n;
   std::vector<char> buf((size_t)blocksize);
+  std::vector<unsigned char> head32k;
   std::vector<std::string> dataTypes;
   int exec_magic = 0;
   for (int i = 0; i < n; i++) {
@@ -3101,6 +3115,12 @@ static std::string detect_file_datatype(FileRec &f, int detect_level,
       exec_magic = detect_x86_exec_magic((const BYTE *)&buf[0], got);
       if (defaultType == "$exe" && exec_magic == -1)
         defaultType.clear();
+      if (detect_level >= 5 && got >= 4096 && exec_magic == 0 &&
+          (defaultType.empty() || defaultType == "$iso")) {
+        size_t take = got > 32768u ? 32768u : got;
+        head32k.assign((const unsigned char *)&buf[0],
+                       (const unsigned char *)&buf[0] + take);
+      }
     }
     char typ[64];
     detect_datatype_utf8((BYTE *)&buf[0], (int)got, typ,
@@ -3116,6 +3136,19 @@ static std::string detect_file_datatype(FileRec &f, int detect_level,
   if (g_opt_nobitexact && exec_magic == 1 && res == "default" &&
       (defaultType.empty() || defaultType == "$iso"))
     return "$exe";
+  if (g_opt_nobitexact && detect_level >= 5 && exec_magic == 0 &&
+      !head32k.empty() && (res == "default" || res.empty())) {
+    NbxFeat feat;
+    nbx_analyze(&head32k[0], head32k.size(), &feat);
+    if (feat.mm_word > 0) {
+      char tbuf[32];
+      snprintf(tbuf, sizeof(tbuf), feat.mm_float ? "$mm:%d*%df" : "$mm:%d*%d",
+               feat.mm_chan, feat.mm_word);
+      return std::string(tbuf);
+    }
+    if (feat.incomp)
+      return "$incomp";
+  }
   return res;
 }
 
@@ -6944,6 +6977,157 @@ static void compress_blocks_concurrently(
     delete jobs[i];
 }
 
+struct MdlProbeCtx {
+  const BYTE *in;
+  size_t len;
+  size_t pos;
+  uint64 out_bytes;
+};
+
+static int mdl_probe_cb(const char *what, void *data, int size, void *aux) {
+  MdlProbeCtx *c = (MdlProbeCtx *)aux;
+  if (strequ(what, "read")) {
+    size_t avail = c->pos < c->len ? (c->len - c->pos) : 0;
+    size_t n = (size_t)size < avail ? (size_t)size : avail;
+    if (n > 0)
+      memcpy(data, c->in + c->pos, n);
+    c->pos += n;
+    return (int)n;
+  }
+  if (strequ(what, "write")) {
+    c->out_bytes += (uint64)size;
+    return size;
+  }
+  return 0;
+}
+
+static uint64 mdl_probe_bytes(const BYTE *buf, size_t len, const char *m) {
+  if (!buf || len == 0 || !m)
+    return (uint64)-1;
+  std::string prep =
+      canonize_method_chain(m, haskell_dict_limit((FILESIZE)len));
+  MdlProbeCtx c = {buf, len, 0, 0};
+  int rc = MultiCompress((char *)prep.c_str(), mdl_probe_cb, &c);
+  return rc >= 0 ? c.out_bytes : (uint64)-1;
+}
+
+static bool nbx_is_extra_routed_type(const std::string &dt) {
+  return dt == "$incomp" || (dt.size() > 4 && dt.compare(0, 4, "$mm:") == 0);
+}
+
+static bool nbx_group_earns_split(const std::vector<BYTE> &sample,
+                                  const std::string &dt) {
+  if (sample.size() < 64u * 1024u)
+    return false;
+  const BYTE *p = &sample[0];
+  size_t n = sample.size();
+  const char *lz = "lzma:4m:fast:32:mc16";
+  if (dt == "$incomp") {
+    uint64 s_tor = mdl_probe_bytes(p, n, "tor:8m:c3");
+    uint64 s_lz = mdl_probe_bytes(p, n, lz);
+    return s_tor != (uint64)-1 && s_lz != (uint64)-1 &&
+           s_lz * 1000ull >= (uint64)n * 975ull && s_tor <= s_lz;
+  }
+  if (dt.compare(0, 4, "$mm:") == 0) {
+    std::string spec = dt.substr(1);
+    uint64 g = mdl_probe_bytes(p, n, (spec + "+grzip:m1:l2048:a").c_str());
+    uint64 l = mdl_probe_bytes(p, n, (spec + "+" + lz).c_str());
+    uint64 specialized = (l != (uint64)-1 && (g == (uint64)-1 || l < g)) ? l : g;
+    uint64 parent = mdl_probe_bytes(p, n, lz);
+    return specialized != (uint64)-1 && parent != (uint64)-1 &&
+           specialized * 1000ull < parent * 980ull;
+  }
+  return false;
+}
+
+/* Fold back small or unverified $incomp / $mm:* groups into default so normal
+ * multi-file archives never fragment solid blocks without a measured win. */
+static void nbx_fold_small_groups(std::vector<FileRec> &files) {
+  std::map<std::string, uint64> sz;
+  uint64 default_bytes = 0;
+  for (size_t i = 0; i < files.size(); i++) {
+    if (nbx_is_extra_routed_type(files[i].datatype))
+      sz[files[i].datatype] += files[i].size;
+    else if (files[i].datatype.empty() || files[i].datatype == "default")
+      default_bytes += files[i].size;
+  }
+  if (sz.empty())
+    return;
+  std::map<std::string, bool> keep;
+  for (std::map<std::string, uint64>::iterator it = sz.begin(); it != sz.end();
+       ++it) {
+    const std::string &dt = it->first;
+    uint64 bytes = it->second;
+    if (bytes < 4ull * mb && !(default_bytes == 0 && bytes >= 512ull * kb)) {
+      keep[dt] = false;
+      continue;
+    }
+    std::vector<BYTE> sample;
+    sample.reserve(512u * 1024u);
+    for (size_t i = 0; i < files.size() && sample.size() < 512u * 1024u; i++) {
+      if (files[i].datatype != dt || files[i].isdir || files[i].is_symlink ||
+          files[i].path.empty())
+        continue;
+      FILE *fp = fopen(files[i].path.c_str(), "rb");
+      if (!fp)
+        continue;
+      size_t want = 512u * 1024u - sample.size();
+      size_t old = sample.size();
+      sample.resize(old + want);
+      size_t got = fread(&sample[old], 1, want, fp);
+      fclose(fp);
+      sample.resize(old + got);
+    }
+    keep[dt] = nbx_group_earns_split(sample, dt);
+  }
+  for (size_t i = 0; i < files.size(); i++) {
+    if (!nbx_is_extra_routed_type(files[i].datatype))
+      continue;
+    std::map<std::string, bool>::iterator it = keep.find(files[i].datatype);
+    if (it == keep.end() || !it->second)
+      files[i].datatype = "default";
+  }
+}
+
+/* Strip delta+ when appending mm:<spec>+ to the level's default tail since
+ * mm byte-shuffling already absorbs fixed strides. */
+static std::string nbx_mm_plus_lz(const std::string &mm_hdr,
+                                  const std::string &def) {
+  std::string tail = def;
+  size_t d = tail.find("delta+");
+  if (d != std::string::npos)
+    tail.erase(d, 6);
+  if (!tail.empty() && tail[0] == '+')
+    tail.erase(tail.begin());
+  return mm_hdr + tail;
+}
+
+static void nbx_arbitrate_mm_raw(std::string &mth,
+                                 const std::vector<BYTE> &sample,
+                                 const std::string &lz_fallback) {
+  if (sample.size() < 256u * 1024u || mth.compare(0, 3, "mm:") != 0)
+    return;
+  size_t plus = mth.find('+');
+  std::string spec = (plus == std::string::npos) ? mth : mth.substr(0, plus);
+  size_t n = sample.size() < 512u * 1024u ? sample.size() : 512u * 1024u;
+  const BYTE *p = &sample[0];
+  char pgr[96], plz[96];
+  snprintf(pgr, sizeof(pgr), "%s+grzip:m1:l2048:a", spec.c_str());
+  snprintf(plz, sizeof(plz), "%s+lzma:4m:fast:32:mc16", spec.c_str());
+  uint64 s_mm = mdl_probe_bytes(p, n, pgr);
+  uint64 s_mmlz = mdl_probe_bytes(p, n, plz);
+  uint64 s_lz = mdl_probe_bytes(p, n, "lzma:4m:fast:32:mc16");
+  if (s_mm == (uint64)-1 || s_lz == (uint64)-1 || lz_fallback.empty())
+    return;
+  if (s_mmlz != (uint64)-1 && s_mmlz * 1000ull < s_mm * 980ull &&
+      s_mmlz * 1000ull < s_lz * 980ull) {
+    mth = nbx_mm_plus_lz(spec + "+", lz_fallback);
+    return;
+  }
+  if (s_lz * 1000ull < s_mm * 997ull)
+    mth = lz_fallback;
+}
+
 static bool write_archive(
     const std::string &arcname, uint64 vol_size, std::vector<FileRec> &files,
     int solid, const char *method, const char *password,
@@ -7059,6 +7243,11 @@ static bool write_archive(
           }
         }
         detect_file_types(files, detect_lvl, nbx_hi_auto);
+      }
+      if (g_opt_nobitexact && !strchr(method, '/') && extra_filters.empty() &&
+          limit_decomp_mem == 0 && limit_comp_mem == 0 &&
+          is_standard_or_x_auto(method) && cur_auto_lvl >= 5) {
+        nbx_fold_small_groups(files);
       }
       int code_gi = -1;
       for (size_t gi = 0; gi < auto_groups.size(); gi++) {
@@ -7361,34 +7550,8 @@ static bool write_archive(
   }
 
   struct MdlHelper {
-    struct Ctx {
-      const BYTE *in;
-      size_t len;
-      size_t pos;
-      uint64 out_bytes;
-    };
-    static int cb(const char *what, void *data, int size, void *aux) {
-      Ctx *c = (Ctx *)aux;
-      if (strequ(what, "read")) {
-        size_t avail = c->pos < c->len ? (c->len - c->pos) : 0;
-        size_t n = (size_t)size < avail ? (size_t)size : avail;
-        if (n > 0)
-          memcpy(data, c->in + c->pos, n);
-        c->pos += n;
-        return (int)n;
-      }
-      if (strequ(what, "write")) {
-        c->out_bytes += (uint64)size;
-        return size;
-      }
-      return 0;
-    }
     static uint64 probe(const std::vector<BYTE> &buf, const char *m) {
-      std::string prep =
-          canonize_method_chain(m, haskell_dict_limit((FILESIZE)buf.size()));
-      Ctx c = {buf.empty() ? NULL : &buf[0], buf.size(), 0, 0};
-      int rc = MultiCompress((char *)prep.c_str(), cb, &c);
-      return rc >= 0 ? c.out_bytes : (uint64)-1;
+      return mdl_probe_bytes(buf.empty() ? NULL : &buf[0], buf.size(), m);
     }
     static void sample_block(const FileRec *files, int start, int count,
                              uint64 insize, std::vector<BYTE> &out) {
@@ -7521,6 +7684,7 @@ static bool write_archive(
       int cur_lvl;
       uint64 nbx_budget;
       volatile long next_idx;
+      const std::string *def_method;
     };
     struct MdlRunner {
       static void process_one(MdlRunCtx *rc, size_t i,
@@ -7534,9 +7698,11 @@ static bool write_archive(
         uint64 insize = 0;
         for (int k = 0; k < tasks[i].count; k++)
           insize += files[tasks[i].start + k].size;
+        bool is_mm_raw_cfg = (tasks[i].method.compare(0, 3, "mm:") == 0);
         bool is_bmp_cfg = (tasks[i].method.compare(0, 3, "mm+") == 0 ||
                            tasks[i].method.find("+mm+") != std::string::npos);
-        if (insize < (is_bmp_cfg ? 2ull * mb : 12ull * mb))
+        if (insize < (is_mm_raw_cfg ? 512ull * kb
+                                    : (is_bmp_cfg ? 2ull * mb : 12ull * mb)))
           return;
         std::string &mth = tasks[i].method;
         if (mth.find(":l128:s64+") != std::string::npos ||
@@ -7573,17 +7739,25 @@ static bool write_archive(
         bool is_def_delta =
             (mth.compare(0, 4, "rep:") == 0 && dpos != std::string::npos &&
              mth.find("+exe") == std::string::npos);
+        bool is_mm_raw = (mth.compare(0, 3, "mm:") == 0);
         bool is_bmp_mm = (mth.compare(0, 3, "mm+") == 0 ||
                           mth.find("+mm+") != std::string::npos);
         bool probe_lclppb = (mth.find("lzma:") != std::string::npos &&
                              mth.find("+exe") == std::string::npos);
-        if (!is_def_delta && !is_bmp_mm && !probe_lclppb)
+        if (!is_def_delta && !is_bmp_mm && !is_mm_raw && !probe_lclppb)
           return;
 
         MdlHelper::sample_block(files, tasks[i].start, tasks[i].count, insize,
                                 sample);
-        if (sample.size() < 512u * 1024u)
+        if (sample.size() < (is_mm_raw ? 256u * 1024u : 512u * 1024u))
           return;
+
+        if (is_mm_raw) {
+          MdlHelper::make_sub2m(sample, sample2m);
+          nbx_arbitrate_mm_raw(mth, sample2m,
+                               rc->def_method ? *rc->def_method : std::string());
+          return;
+        }
 
         if (is_bmp_mm) {
           uint64 s_tor = MdlHelper::probe(sample, "tor:8m:c3");
@@ -7747,7 +7921,8 @@ static bool write_archive(
         return ARC_THREAD_RET_VAL;
       }
     };
-    MdlRunCtx mctx = {&tasks, files_ptr, threads, cur_lvl, nbx_budget, 0};
+    MdlRunCtx mctx = {&tasks, files_ptr, threads, cur_lvl, nbx_budget, 0,
+                      &default_method};
     int nw = std::min(std::min(threads, 4), (int)tasks.size());
     if (nw > 1) {
       std::vector<ArcThread> mthreads;
