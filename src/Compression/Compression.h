@@ -244,6 +244,10 @@ void   SetSrepExternalMode        (int enable);
 int    GetSrepExternalMode        (void);
 void   SetSrepRuntimeDecompLimit  (uint64 limit);
 uint64 GetSrepRuntimeDecompLimit  (void);
+#ifndef FREEARC_DECOMPRESS_ONLY
+void   SetSrepRuntimeCompLimit    (uint64 limit);
+uint64 GetSrepRuntimeCompLimit    (void);
+#endif
 
 // This function should cleanup Compression Library
 void compressionLib_cleanup (void);

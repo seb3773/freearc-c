@@ -162,6 +162,7 @@ static const char *g_usage =
     "etc.\n"
     "  -bcj               activate x86 executable filter (alias: -exe)\n"
     "  -rep               activate repetition filter (rep:64m)\n"
+    "  -srep              activate built-in SREP deduplication preprocessor\n"
     "  -delta             activate delta filter\n"
     "  -dict              activate dictionary filter\n"
     "  -lzp               activate LZP filter\n"
@@ -200,6 +201,7 @@ static const char *g_usage =
     "  -cfg<file>, --config=<file> use configuration file (default: arc.ini)\n"
     "  -cfg-, --no-config disable configuration file\n"
     "  --print-config     display definitions of compression methods\n"
+    "  --external-srep    force external [External compressor:srep] instead of built-in SREP\n"
     "  -nobitexact, --max-ratio   maximize ratio, format-compatible with "
     "legacy unarc\n"
     "  -mc=N                      set LZMA match finder search cycles "
@@ -8646,6 +8648,8 @@ int main(int argc, char **argv) {
         solid_block_files = 0;
         g_has_solid_raw = true;
         g_opt_solid_raw = "";
+      } else if (strcasecmp(a, "-srep") == 0 || strcasecmp(a, "--srep") == 0) {
+        filters.push_back("srep");
       } else if (strequ(a, "--solid") || strequ(a, "-solid") ||
                  strequ(a, "-s+")) {
         solid = 1;
@@ -8919,6 +8923,7 @@ int main(int argc, char **argv) {
       (custom_threads > 0) ? custom_threads : GetProcessorsCount();
   SetCompressionThreads(num_threads);
   SetSrepRuntimeDecompLimit(limit_decomp_mem);
+  SetSrepRuntimeCompLimit(limit_comp_mem);
   // Speed-oriented encoder paths in the compression library are enabled only in
   // -nobitexact mode
   nobitexact_speed_mode = g_opt_nobitexact ? 1 : 0;

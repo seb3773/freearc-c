@@ -68,7 +68,7 @@ This project fills this 15-year gap by providing a **100% native C/C++ suite** t
   * **DICT**: Text dictionary preprocessor (`-dict`) with thread-safe parallel encoding and early abort for incompressible blocks
   * **LZP**: Lempel-Ziv + Prediction filter (`-lzp`)
   * **MM**: Multimedia 8/16/24/32-bit channel interleaved preprocessor (`-mm`)
-  * **SREP (Built-in Decoder)**: Autonomous, bounds-hardened native decoding for SREP `v1`–`v4` streams (I/O-LZ, Future-LZ `-m*f`, and Index-LZ) inside `unarc`, `unarc.dll`, `libunarc`, `arc.sfx`, and `arc`—extracts SREP archives out of the box without any `arc.ini` entry or external `srep` executable, supports `0x01`/`0x00`/raw stream framing, honors `-ld` with bounded temp-file window spill, and falls back to an external binary only when `--external-srep` is passed.
+  * **SREP (Built-in Encoder & Decoder)**: Native SREP `v1`–`v4` encoding (`arc` / `arc.exe` `-msrep:...` or `-srep`, supporting `-m0`..`-m5`, `-mx`, `-m*o` I/O-LZ, `-m*f` Future-LZ, default Index-LZ, `-l`, `-c`, `-a`, `-ia-`, `-b`, `-d*`, `-hash=md5`/`sha1`/`siphash`/`-hash-`, strict `-lc` memory limits with OS-cleaned temp spill) and autonomous, bounds-hardened native decoding (`unarc`, `unarc.dll`, `libunarc`, `arc.sfx`, and `arc`). Works out of the box with no `arc.ini` or external `srep` executable, maintains full CLI & `arc.ini` parity (`[Compression methods]` aliases plus automatic inheritance of `[External compressor:srep]` `default` / `packcmd` flags), emits standard `0x01`-framed streams extractable by legacy `unarc 0.67 + srep`, and falls back to an external binary only when `--external-srep` is passed.
 * **Strong Encryption**:
   * AES (128/192/256-bit), Blowfish, Twofish, and Serpent (CTR/CFB modes with PKCS#5 PBKDF2 HMAC-SHA-512).
   * Encrypt data blocks (`-p`) or full header + data (`-hp`).
@@ -173,7 +173,7 @@ make test-lib
 make test-lib-win64
 make test-lib-arm64
 make test-lib-riscv64
-make test-srep    # Built-in SREP decoder & legacy 0.67 cross-decompression suite
+make test-srep    # Built-in SREP encoder/decoder & legacy 0.67 cross-decompression suites
 
 # (Optional) Build standalone Debian .deb package
 make deb
@@ -293,7 +293,7 @@ Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit serv
 * **Supported INI Sections**:
   * `[Default options]`: Global or per-command default switches automatically injected (e.g. `arc = -mx -nobitexact`, `unarc = -o+`). Supports key-value syntax (`nobitexact = true`), bare options (`-nobitexact`), and command-specific rules (`arc = ...`, `a create = ...`). All default options can be overridden or cancelled via the command line (e.g. `-nobitexact-`).
   * `[Compression methods]`: Custom compression method aliases, multi-group pipelines with `/` (e.g. `$text:ppmd / $wav:tta / lzma`), and numeric wildcard `#` (e.g. `lzma# = lzma:#m`).
-  * `[External compressor:NAME]`: Registration and piping rules for external archivers and preprocessors. For `srep`, decompression uses the built-in hardened decoder automatically by default (even with no `arc.ini` or missing external `srep`); pass `--external-srep` to force `[External compressor:srep]`, while `arc` creation still uses `[External compressor:srep]` when configured.
+  * `[External compressor:NAME]`: Registration and piping rules for external archivers and preprocessors. For `srep`, both compression (`arc`) and decompression (`unarc`) use the built-in engine automatically by default (even with no `arc.ini` or external `srep`); pass `--external-srep` to force `[External compressor:srep]` explicitly.
 
 ### Optional Quick-Test GUI (`./gui/`)
 
@@ -402,9 +402,9 @@ Measured on an **11th Gen Intel® Core™ i3-1115G4 @ 3.00GHz** (2 cores / 4 thr
 
 As noted in the disclaimer below, I am not Bulat Ziganshin, and I have no intention of speculating on how he might have taken FreeArc further. I have deep respect for his work and no wish to dilute the primary goal of `freearc-c`: remaining a faithful, modern C/C++ port of the original FreeArc 0.67. Bit-exact parity stays the default contract, while `-nobitexact` is simply an experiment in what can be gained within the same container and legacy decoder by tuning parameters and heuristics further.
 
-The built-in **SREP** integration follows the same spirit: it introduces **zero format changes** and **zero regressions** to standard FreeArc behavior, while simplifying a very common `arc` + `srep` workflow. Today, `unarc`, `unarc.dll`, `libunarc`, `arc.sfx`, and `arc` decode SREP `v1`–`v4` streams natively without needing a side-by-side `srep.exe` / `cls-srep` or an `arc.ini` entry (while still honoring `[External compressor:srep]` via `--external-srep`, and keeping archive creation on `[External compressor:srep]` for now). Because SREP was also written by Bulat Ziganshin within the same ecosystem and C++ architecture as FreeArc, integrating it natively is a very natural fit.
+The built-in **SREP** integration follows the same spirit: it introduces **zero format changes** and **zero regressions** to standard FreeArc behavior, while making a very common `arc` + `srep` workflow completely self-contained. Both compression (`arc` / `arc.exe` via `-msrep:...` or `-srep`) and decompression (`unarc`, `unarc.dll`, `libunarc`, `arc.sfx`, and `arc`) run natively across SREP `v1`–`v4` streams with no side-by-side `srep.exe` / `cls-srep` or `arc.ini` required. Legacy `arc.ini` setups (`[Compression methods]` aliases and `[External compressor:srep]` `default` / `packcmd` switches) and CLI switches (`-m0`..`-m5`/`o`/`f`, `-l`, `-c`, `-a`, `-b`, `-d*`, `-hash=*`, `-lc`, `-ld`) work in full parity, standard `0x01`-framed streams stay extractable by legacy `unarc 0.67 + srep`, and `--external-srep` always lets you invoke an external binary explicitly. Because SREP was also written by Bulat Ziganshin within the same ecosystem and C++ architecture as FreeArc, integrating it natively seems to me a very natural fit.
 
-Shipping a clean-room hardened decoder ([`src/Compression/SREP/srep_dec.cpp`](src/Compression/SREP/srep_dec.cpp)) also hardens SREP extraction against malformed or untrusted archives: strict 64-bit bounds and overflow checks on match lengths and offsets, pre-allocation memory enforcement under `-ld` (preventing header-driven OOM DoS), and OS-cleaned temporary window spill instead of fixed-path `srep-virtual-memory.tmp` files.
+Shipping clean-room native SREP codecs ([`src/Compression/SREP/srep_enc.cpp`](src/Compression/SREP/srep_enc.cpp) and [`src/Compression/SREP/srep_dec.cpp`](src/Compression/SREP/srep_dec.cpp)) keeps decoder-only builds (`unarc`, `unarc.dll`, `libunarc`, `arc.sfx`) strictly `FREEARC_DECOMPRESS_ONLY` with zero encoder bloat, adds strict `-lc` RAM/spill control on compression, and hardens extraction against malformed or untrusted archives: strict 64-bit bounds and overflow checks on match lengths and offsets, pre-allocation memory enforcement under `-ld` (preventing header-driven OOM DoS), and OS-cleaned temporary window spill instead of fixed-path `srep-virtual-memory.tmp` files.
 
 ---
 
@@ -472,7 +472,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── ArcCommand.h     # CLI options parser & dispatcher
 │   ├── ArcIni.h         # arc.ini discovery and configuration parser
 │   ├── WinCompat.h      # Windows 64-bit POSIX compatibility shims
-│   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, SREP dec, Filters, asm/)
+│   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, SREP enc/dec, Filters, asm/)
 ├── gui/                 # Optional lightweight Rust (eframe) CLI wrapper GUI for quick testing
 ├── bench/               # Decoder & encoder A/B benchmark harnesses and fuzzers
 ├── tests/

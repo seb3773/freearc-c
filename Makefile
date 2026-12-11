@@ -76,8 +76,9 @@ test-lib-win64: lib-win64
 	./tests/run_tests_lib.sh win64
 
 test-srep: all lib win64 lib-win64
-	@chmod +x tests/test_srep_decoder.sh
+	@chmod +x tests/test_srep_decoder.sh tests/test_srep_encoder.sh
 	./tests/test_srep_decoder.sh
+	./tests/test_srep_encoder.sh
 
 test-lib-arm64: lib-arm64
 	@chmod +x tests/run_tests_lib.sh

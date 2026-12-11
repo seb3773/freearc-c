@@ -19,6 +19,10 @@ class SREP_METHOD : public COMPRESSION_METHOD {
 public:
   char MethodStr[MAX_METHOD_STRLEN];
   uint64 HintedMem;
+#ifndef FREEARC_DECOMPRESS_ONLY
+  uint64 DictSize;
+  uint64 CompMemLimit;
+#endif
   uint64 DecompMemLimit;
 
   SREP_METHOD();
@@ -31,14 +35,12 @@ public:
   virtual MemSize GetCompressionMem(void) {
     return clamp_mem32(GetCompressionMem64());
   }
-  virtual uint64 GetCompressionMem64(void) {
-    return HintedMem ? HintedMem : (uint64)(64ull * mb);
-  }
-  virtual MemSize GetDictionary(void) { return 0; }
+  virtual uint64 GetCompressionMem64(void);
+  virtual MemSize GetDictionary(void) { return clamp_mem32(DictSize); }
   virtual MemSize GetBlockSize(void) { return 0; }
-  virtual void SetCompressionMem(MemSize mem) { (void)mem; }
+  virtual void SetCompressionMem(MemSize mem);
   virtual void SetDecompressionMem(MemSize mem) { DecompMemLimit = mem; }
-  virtual void SetDictionary(MemSize dict) { (void)dict; }
+  virtual void SetDictionary(MemSize dict) { DictSize = dict; }
   virtual void SetBlockSize(MemSize bs) { (void)bs; }
 #endif
   virtual MemSize GetDecompressionMem(void) {
