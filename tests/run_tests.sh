@@ -423,6 +423,19 @@ test_security_group() {
 check "Hostile archive, traversal, symlink escape & malformed descriptor hardening" test_security_group
 
 # ------------------------------------------------------------------
+# Test Group 14: Built-in Hardened SREP Decoder
+# ------------------------------------------------------------------
+echo ""
+echo "=== Test Group 14: Built-in Hardened SREP Decoder ==="
+
+test_srep_decoder_group() {
+    "$SCRIPT_DIR/test_srep_decoder.sh" || return 1
+    return 0
+}
+
+check "Built-in SREP decoder (v1..v4, priority rule, -ld, libunarc & legacy 0.67 parity)" test_srep_decoder_group
+
+# ------------------------------------------------------------------
 # Summary
 # ------------------------------------------------------------------
 echo ""

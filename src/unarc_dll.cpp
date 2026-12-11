@@ -42,6 +42,7 @@ extern "C" {
   COMPRESSION_METHOD* parse_DICT(char**);
   COMPRESSION_METHOD* parse_DELTA(char**);
   COMPRESSION_METHOD* parse_REP(char**);
+  COMPRESSION_METHOD* parse_SREP(char**);
   COMPRESSION_METHOD* parse_LZP(char**);
   COMPRESSION_METHOD* parse_PPMD(char**);
   COMPRESSION_METHOD* parse_MM(char**);
@@ -60,6 +61,7 @@ static const void * const g_codec_anchors[] = {
   (const void *)&parse_DICT,
   (const void *)&parse_DELTA,
   (const void *)&parse_REP,
+  (const void *)&parse_SREP,
   (const void *)&parse_LZP,
   (const void *)&parse_PPMD,
   (const void *)&parse_MM,

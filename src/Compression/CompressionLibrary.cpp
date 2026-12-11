@@ -18,9 +18,12 @@ int timed_decompress (COMPRESSION_METHOD *compressor, CALLBACK_FUNC *callback, v
 }
 
 // ����������� ������ �������� ������� ������
+extern "C" COMPRESSION_METHOD* parse_SREP (char** parameters);
+static COMPRESSION_METHOD *ParseCompressionMethodEx (char *method, bool allow_internal_srep);
+
 int Decompress (char *method, CALLBACK_FUNC *callback, void *auxdata)
 {
-  COMPRESSION_METHOD *compressor = ParseCompressionMethod (method);
+  COMPRESSION_METHOD *compressor = ParseCompressionMethodEx (method, !GetSrepExternalMode());
   if (compressor){
     int result = timed_decompress (compressor, callback, auxdata);
     delete compressor;
@@ -119,7 +122,7 @@ int timed_compress (COMPRESSION_METHOD *compressor, CALLBACK_FUNC *callback, voi
 // ��������� ������ �������� ������� ������
 int Compress (char *method, CALLBACK_FUNC *callback, void *auxdata)
 {
-  COMPRESSION_METHOD *compressor = ParseCompressionMethod (method);
+  COMPRESSION_METHOD *compressor = ParseCompressionMethodEx (method, false);
   if (compressor){
     int result = timed_compress (compressor, callback, auxdata);
     delete compressor;
@@ -131,7 +134,7 @@ int Compress (char *method, CALLBACK_FUNC *callback, void *auxdata)
 // �������� � �������� ����� ����������� ������ ������ � ��������� ������ ���� �������
 int CompressWithHeader (char *method, CALLBACK_FUNC *callback, void *auxdata)
 {
-  COMPRESSION_METHOD *compressor = ParseCompressionMethod (method);
+  COMPRESSION_METHOD *compressor = ParseCompressionMethodEx (method, false);
   if (compressor){
     char canonical_method [MAX_METHOD_STRLEN];
     compressor->ShowCompressionMethod (canonical_method);
@@ -164,7 +167,7 @@ int CompressMemWithHeader (char *method, void *input, int inputSize, void *outpu
 // ������� � canonical_method ������������ ������������� ������ ������ in_method
 int CanonizeCompressionMethod (char *method, char *canonical_method)
 {
-  COMPRESSION_METHOD *compressor = ParseCompressionMethod (method);
+  COMPRESSION_METHOD *compressor = ParseCompressionMethodEx (method, false);
   if (compressor){
     compressor->ShowCompressionMethod (canonical_method);
     delete compressor;
@@ -177,7 +180,7 @@ int CanonizeCompressionMethod (char *method, char *canonical_method)
 #define Generate_Getter(GETTER)                                              \
   MemSize GETTER (char *method)                                              \
   {                                                                          \
-    COMPRESSION_METHOD *compressor = ParseCompressionMethod (method);        \
+    COMPRESSION_METHOD *compressor = ParseCompressionMethodEx (method, false); \
     if (compressor){                                                         \
       MemSize bytes = compressor->GETTER();                                  \
       delete compressor;                                                     \
@@ -189,7 +192,7 @@ int CanonizeCompressionMethod (char *method, char *canonical_method)
 #define Generate_Setter(SETTER)                                              \
   int SETTER (char *in_method, MemSize bytes, char *out_method)              \
   {                                                                          \
-    COMPRESSION_METHOD *compressor = ParseCompressionMethod (in_method);     \
+    COMPRESSION_METHOD *compressor = ParseCompressionMethodEx (in_method, false); \
     if (compressor){                                                         \
       compressor->SETTER (bytes);                                            \
       compressor->ShowCompressionMethod (out_method);                        \
@@ -206,7 +209,7 @@ Generate_Getter(GetBlockSize)
 
 uint64 GetCompressionMem64 (char *method)
 {
-  COMPRESSION_METHOD *compressor = ParseCompressionMethod (method);
+  COMPRESSION_METHOD *compressor = ParseCompressionMethodEx (method, false);
   if (compressor){
     uint64 bytes = compressor->GetCompressionMem64();
     delete compressor;
@@ -876,26 +879,37 @@ int AddExternalCompressionMethod (CM_PARSER2 parser, void *data)
 
 
 // ��������������� ������ ������ COMPRESSION_METHOD, ����������� �����, �������� � ���� ������ `method`
-COMPRESSION_METHOD *ParseCompressionMethod (char* method)
+static COMPRESSION_METHOD *ParseCompressionMethodEx (char* method, bool allow_internal_srep)
 {
-  // ��������� ������ ������ ������ � ������ ����� `parameters`, �������� ��� �������� � ���������
   char* parameters [MAX_PARAMETERS];
   char  local_method [MAX_METHOD_STRLEN];
   strncopy (local_method, method, sizeof (local_method));
   split (local_method, COMPRESSION_METHOD_PARAMETERS_DELIMITER, parameters, MAX_PARAMETERS);
 
-  // �������� ��� ������������������ ������� ������� ������ � ����� ���, ������� ������ �������� `parameters`
+  // Built-in SREP decoder takes priority over [External compressor:srep] unless --external-srep is requested.
+  if (allow_internal_srep && parameters[0] && strcasecmp (parameters[0], "srep") == 0) {
+     COMPRESSION_METHOD *m = parse_SREP (parameters);
+     if (m)  return m;
+  }
+
   iterate_var (i, cmExternalCount)  {
      COMPRESSION_METHOD *m = (*cmExternalTable[i].parser) (parameters, cmExternalTable[i].data);
      if (m)  return m;
   }
   iterate_var (i, cmCount)  {
+     if (GetSrepExternalMode() && parameters[0] && strcasecmp (parameters[0], "srep") == 0 &&
+         cmTable[i].parser == parse_SREP)
+       continue;
      COMPRESSION_METHOD *m = (*cmTable[i].parser) (parameters);
      if (m)  return m;
   }
-  return NULL;   // ���������� ����� ������ �� ������� �� ����� �� ��������
+  return NULL;
 }
 
+COMPRESSION_METHOD *ParseCompressionMethod (char* method)
+{
+  return ParseCompressionMethodEx (method, !GetSrepExternalMode());
+}
 
 // ***********************************************************************************************************************
 // ���������� ������ STORING                                                                                             *

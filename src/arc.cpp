@@ -8775,6 +8775,8 @@ int main(int argc, char **argv) {
         g_opt_nobitexact = true;
       } else if (strequ(a, "-nobitexact-") || strequ(a, "--nobitexact-")) {
         g_opt_nobitexact = false;
+      } else if (strcasecmp(a, "--external-srep") == 0) {
+        SetSrepExternalMode(1);
       } else if (strequ(a, "--groups-")) {
         g_opt_groups_file = "";
       } else if (strncasecmp(a, "--groups=", 9) == 0) {
@@ -8916,6 +8918,7 @@ int main(int argc, char **argv) {
   int num_threads =
       (custom_threads > 0) ? custom_threads : GetProcessorsCount();
   SetCompressionThreads(num_threads);
+  SetSrepRuntimeDecompLimit(limit_decomp_mem);
   // Speed-oriented encoder paths in the compression library are enabled only in
   // -nobitexact mode
   nobitexact_speed_mode = g_opt_nobitexact ? 1 : 0;
