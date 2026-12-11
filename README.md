@@ -68,6 +68,7 @@ This project fills this 15-year gap by providing a **100% native C/C++ suite** t
   * **DICT**: Text dictionary preprocessor (`-dict`) with thread-safe parallel encoding and early abort for incompressible blocks
   * **LZP**: Lempel-Ziv + Prediction filter (`-lzp`)
   * **MM**: Multimedia 8/16/24/32-bit channel interleaved preprocessor (`-mm`)
+  * **SREP (Built-in Decoder)**: Autonomous, bounds-hardened native decoding for SREP `v1`–`v4` streams (I/O-LZ, Future-LZ `-m*f`, and Index-LZ) inside `unarc`, `unarc.dll`, `libunarc`, `arc.sfx`, and `arc`—extracts SREP archives out of the box without any `arc.ini` entry or external `srep` executable, supports `0x01`/`0x00`/raw stream framing, honors `-ld` with bounded temp-file window spill, and falls back to an external binary only when `--external-srep` is passed.
 * **Strong Encryption**:
   * AES (128/192/256-bit), Blowfish, Twofish, and Serpent (CTR/CFB modes with PKCS#5 PBKDF2 HMAC-SHA-512).
   * Encrypt data blocks (`-p`) or full header + data (`-hp`).
@@ -172,6 +173,7 @@ make test-lib
 make test-lib-win64
 make test-lib-arm64
 make test-lib-riscv64
+make test-srep    # Built-in SREP decoder & legacy 0.67 cross-decompression suite
 
 # (Optional) Build standalone Debian .deb package
 make deb
@@ -291,7 +293,7 @@ Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit serv
 * **Supported INI Sections**:
   * `[Default options]`: Global or per-command default switches automatically injected (e.g. `arc = -mx -nobitexact`, `unarc = -o+`). Supports key-value syntax (`nobitexact = true`), bare options (`-nobitexact`), and command-specific rules (`arc = ...`, `a create = ...`). All default options can be overridden or cancelled via the command line (e.g. `-nobitexact-`).
   * `[Compression methods]`: Custom compression method aliases, multi-group pipelines with `/` (e.g. `$text:ppmd / $wav:tta / lzma`), and numeric wildcard `#` (e.g. `lzma# = lzma:#m`).
-  * `[External compressor:NAME]`: Registration and piping rules for external archivers and preprocessors.
+  * `[External compressor:NAME]`: Registration and piping rules for external archivers and preprocessors. For `srep`, decompression uses the built-in hardened decoder automatically by default (even with no `arc.ini` or missing external `srep`); pass `--external-srep` to force `[External compressor:srep]`, while `arc` creation still uses `[External compressor:srep]` when configured.
 
 ### Optional Quick-Test GUI (`./gui/`)
 
@@ -396,11 +398,19 @@ Measured on an **11th Gen Intel® Core™ i3-1115G4 @ 3.00GHz** (2 cores / 4 thr
   * `$compressed`, `$compressed_img` & `$precomp`: Fast routing bypasses disk entropy probing for compressed containers (`rep+4x4:tor:8m:c3`), applies entropy-checked `4x4:b64m:r0:lzma` to JPEG/PNG/GIF/WebP in `-m6..-m9`, and `rep+4x4:lzma` to PDF/SWF containers.
 * **Fast 4 MiB MDL Block Selection**: Probes distributed 4×1 MiB windows (`tor:8m:c3`, `delta+lzma:4m` vs `lzma:4m`, `ppmd`, explicit `mm:3*8/1*8/4*8` + `grzip:m1/m2`, and LZMA `lc/lp/pb` modes) on blocks $\ge 12\text{ MiB}$ ($\ge 2\text{ MiB}$ for `$bmp`) to skip ineffective filters or switch straight to Tornado on incompressible payloads.
 
+### Built-in SREP Integration (Experimental Companion)
+
+As noted in the disclaimer below, I am not Bulat Ziganshin, and I have no intention of speculating on how he might have taken FreeArc further. I have deep respect for his work and no wish to dilute the primary goal of `freearc-c`: remaining a faithful, modern C/C++ port of the original FreeArc 0.67. Bit-exact parity stays the default contract, while `-nobitexact` is simply an experiment in what can be gained within the same container and legacy decoder by tuning parameters and heuristics further.
+
+The built-in **SREP** integration follows the same spirit: it introduces **zero format changes** and **zero regressions** to standard FreeArc behavior, while simplifying a very common `arc` + `srep` workflow. Today, `unarc`, `unarc.dll`, `libunarc`, `arc.sfx`, and `arc` decode SREP `v1`–`v4` streams natively without needing a side-by-side `srep.exe` / `cls-srep` or an `arc.ini` entry (while still honoring `[External compressor:srep]` via `--external-srep`, and keeping archive creation on `[External compressor:srep]` for now). Because SREP was also written by Bulat Ziganshin within the same ecosystem and C++ architecture as FreeArc, integrating it natively is a very natural fit.
+
+Shipping a clean-room hardened decoder ([`src/Compression/SREP/srep_dec.cpp`](src/Compression/SREP/srep_dec.cpp)) also hardens SREP extraction against malformed or untrusted archives: strict 64-bit bounds and overflow checks on match lengths and offsets, pre-allocation memory enforcement under `-ld` (preventing header-driven OOM DoS), and OS-cleaned temporary window spill instead of fixed-path `srep-virtual-memory.tmp` files.
+
 ---
 
 ## Decoder Library & DLL API (`unarc.dll` / `libunarc`)
 
-FreeArc-c provides an embeddable 64-bit decoder library sharing the exact same decompression engines (LZMA/LZMA2 x64 ASM, Tornado, PPMd, GRZip, REP, LZP, Delta, Dict, BCJ, MM/TTA, `4x4`, and AES/Blowfish/Twofish/Serpent cryptography) while turning fatal CLI exits into clean negative return codes and callbacks. Calls are thread-safe (serialized via an internal mutex while preserving internal `4x4` multithreading).
+FreeArc-c provides an embeddable 64-bit decoder library sharing the exact same decompression engines (LZMA/LZMA2 x64 ASM, Tornado, PPMd, GRZip, REP, SREP `v1`–`v4`, LZP, Delta, Dict, BCJ, MM/TTA, `4x4`, and AES/Blowfish/Twofish/Serpent cryptography) while turning fatal CLI exits into clean negative return codes and callbacks. Calls are thread-safe (serialized via an internal mutex while preserving internal `4x4` multithreading).
 
 See [`src/unarc.h`](src/unarc.h) for the full C interface, supporting two APIs:
 
@@ -462,7 +472,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── ArcCommand.h     # CLI options parser & dispatcher
 │   ├── ArcIni.h         # arc.ini discovery and configuration parser
 │   ├── WinCompat.h      # Windows 64-bit POSIX compatibility shims
-│   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, Filters, asm/)
+│   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, SREP dec, Filters, asm/)
 ├── gui/                 # Optional lightweight Rust (eframe) CLI wrapper GUI for quick testing
 ├── bench/               # Decoder & encoder A/B benchmark harnesses and fuzzers
 ├── tests/

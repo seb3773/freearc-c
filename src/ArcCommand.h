@@ -280,6 +280,7 @@ public:
   BOOL no;              // -o-
   BOOL noarcext;        // --noarcext
   BOOL nooptions;       // --
+  BOOL external_srep;   // --external-srep
   char *password;       // -p
   uint64 limit_decomp_mem;
   uint64 limit_comp_mem;
@@ -452,6 +453,7 @@ COMMAND::COMMAND (int argc, char *argv[])
   tempdir = FALSE;
   yes = FALSE;
   no  = FALSE;
+  external_srep = FALSE;
   silent = 0;
   password = NULL;
   limit_decomp_mem = 0;
@@ -556,6 +558,7 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (strequ(argv[0],"-s0"))      silent = 0;
         else if (strequ(argv[0],"-s2"))      silent = 2;
         else if (strequ(argv[0],"--"))       nooptions=TRUE;
+        else if (strcasecmp(argv[0],"--external-srep")==0) external_srep=TRUE;
         else if (is_limit_decomp_opt(argv[0], opt_val, opt_next)) {
           if (opt_next && argv[1] && argv[1][0] != '-') limit_decomp_mem = parse_mem_limit(*++argv);
           else limit_decomp_mem = parse_mem_limit(opt_val.c_str());
@@ -701,6 +704,7 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (strequ(argv[0],"-i") && argv[1]) add_include(*++argv);
         else if (start_with(argv[0],"-i") && argv[0][2]) add_include(argv[0]+2);
         else if (strequ(argv[0],"--"))       nooptions=TRUE;
+        else if (strcasecmp(argv[0],"--external-srep")==0) external_srep=TRUE;
         else if (is_limit_decomp_opt(argv[0], opt_val, opt_next)) {
           if (opt_next && argv[1] && argv[1][0] != '-') limit_decomp_mem = parse_mem_limit(*++argv);
           else limit_decomp_mem = parse_mem_limit(opt_val.c_str());
@@ -800,6 +804,7 @@ COMMAND::COMMAND (int argc, char *argv[])
          "  -cfg{File}  - use configuration file\n"
          "  --no-config - disable reading configuration file\n"
          "  --print-config - display definitions of compression methods\n"
+         "  --external-srep - use external srep from arc.ini instead of built-in decoder\n"
          "  --          - no more options\n");
 #endif
 #endif
@@ -812,6 +817,8 @@ void COMMAND::Prepare()
   SetTempDir (workdir.filename);
   SetCompressionThreads (GetProcessorsCount());
   SetArchivePassword (password);
+  SetSrepExternalMode (external_srep ? 1 : 0);
+  SetSrepRuntimeDecompLimit (limit_decomp_mem);
 }
 
 

@@ -239,6 +239,12 @@ extern FA_THREAD_LOCAL int decompress_block_threads;
 // Non-zero in -nobitexact mode: speed-oriented encoder paths are allowed (see Common.cpp)
 extern int nobitexact_speed_mode;
 
+// Built-in SREP runtime controls (defined in Compression/SREP/C_SREP.cpp)
+void   SetSrepExternalMode        (int enable);
+int    GetSrepExternalMode        (void);
+void   SetSrepRuntimeDecompLimit  (uint64 limit);
+uint64 GetSrepRuntimeDecompLimit  (void);
+
 // This function should cleanup Compression Library
 void compressionLib_cleanup (void);
 

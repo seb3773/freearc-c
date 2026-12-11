@@ -4,7 +4,7 @@
 PREFIX ?= /usr/local
 DESTDIR ?=
 
-.PHONY: all win64 arm64 riscv64 both all-platforms debug clean test test-win64 test-arm64 test-riscv64 test-security test-asan test-all lib dll lib-win64 lib-arm64 lib-riscv64 lib-all test-lib test-lib-win64 test-lib-arm64 test-lib-riscv64 win-bench-kit linux-bench-kit install uninstall deb help
+.PHONY: all win64 arm64 riscv64 both all-platforms debug clean test test-win64 test-arm64 test-riscv64 test-security test-srep test-asan test-all lib dll lib-win64 lib-arm64 lib-riscv64 lib-all test-lib test-lib-win64 test-lib-arm64 test-lib-riscv64 win-bench-kit linux-bench-kit install uninstall deb help
 
 all:
 	$(MAKE) -C src all
@@ -74,6 +74,10 @@ test-lib: lib
 test-lib-win64: lib-win64
 	@chmod +x tests/run_tests_lib.sh
 	./tests/run_tests_lib.sh win64
+
+test-srep: all lib win64 lib-win64
+	@chmod +x tests/test_srep_decoder.sh
+	./tests/test_srep_decoder.sh
 
 test-lib-arm64: lib-arm64
 	@chmod +x tests/run_tests_lib.sh
