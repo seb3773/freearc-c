@@ -412,6 +412,25 @@ int tor_compress (PackMethod m, CALLBACK_FUNC *callback, void *auxdata)
 }
 
 
+// Wide head copies. Loads finish before stores, so a short match whose widened
+// window overlaps the destination still reproduces bytes [0, len). Bytes past
+// len are overwritten; the fast path has PAD_FOR_TABLES (512B) of slack and
+// the cursor has not yet advanced over them.
+static inline void tor_copy16 (BYTE *d, const BYTE *s)
+{
+    uint64 a, b;
+    memcpy (&a, s,    8); memcpy (&b, s+8,  8);
+    memcpy (d,  &a,   8); memcpy (d+8, &b,  8);
+}
+static inline void tor_copy32 (BYTE *d, const BYTE *s)
+{
+    uint64 a, b, c, e;
+    memcpy (&a, s,     8); memcpy (&b, s+8,  8);
+    memcpy (&c, s+16,  8); memcpy (&e, s+24, 8);
+    memcpy (d,    &a,  8); memcpy (d+8,  &b, 8);
+    memcpy (d+16, &c,  8); memcpy (d+24, &e, 8);
+}
+
 // Copies an LZ77 match of len bytes from dst-dist to dst, dst > src.
 // Only used by the fast path: the source is entirely decoded and there are
 // more than len free bytes before write_end, so a few bytes of over-write
@@ -420,8 +439,13 @@ int tor_compress (PackMethod m, CALLBACK_FUNC *callback, void *auxdata)
 // steps no longer than dist keeps the byte-by-byte semantics exactly.
 static inline void tor_copy_match (BYTE *dst, const BYTE *src, UINT len, UINT dist)
 {
+    // Non-overlapping: any copy order is identical to memcpy. Short matches
+    // stay inlined; long ones (rare) go to libc.
     if (dist >= len) {
-        memcpy (dst, src, len);
+        if (len > 64) { memcpy (dst, src, len); return; }
+        if (len > 32) { tor_copy32 (dst, src); tor_copy32 (dst+len-32, src+len-32); return; }
+        if (len > 16) { tor_copy32 (dst, src); return; }
+        if (len)      { tor_copy16 (dst, src); return; }
         return;
     }
     if (dist >= 32) {
