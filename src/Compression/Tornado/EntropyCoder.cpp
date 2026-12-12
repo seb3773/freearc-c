@@ -263,7 +263,34 @@ typedef uint Node0;
 #define index0(node)      ((node)%MAXHUF)
 #define cnt0(node)        ((node)/MAXHUF)
 // For stable sorting Nodes by counters
-int __cdecl by_cnt_and_index (const void* a, const void* b)   {return *(const Node0*)a - *(const Node0*)b;}
+// Packed keys are (cnt*MAXHUF+index), unique, so an ascending integer sort
+// matches qsort(by_cnt_and_index) while keys stay below 2^31 (they do:
+// counters stay far under 2^20). The tail is a few dozen symbols; insertion
+// sort avoids the libc indirect call. Larger tails use an 8-bit LSD radix.
+static void sort_node0 (uint32 *a, int n)
+{
+    if (n <= 64) {
+        for (int i = 1; i < n; i++) {
+            uint32 v = a[i];
+            int j = i;
+            while (j > 0 && a[j-1] > v) { a[j] = a[j-1]; --j; }
+            a[j] = v;
+        }
+        return;
+    }
+    uint32 tmp[MAXHUF];
+    uint32 *src = a, *dst = tmp;
+    for (int shift = 0; shift < 32; shift += 8) {
+        unsigned cnt[256];
+        memset (cnt, 0, sizeof(cnt));
+        for (int i = 0; i < n; i++) cnt[(src[i] >> shift) & 255]++;
+        unsigned sum = 0;
+        for (int i = 0; i < 256; i++) { unsigned c = cnt[i]; cnt[i] = sum; sum += c; }
+        for (int i = 0; i < n; i++) dst[cnt[(src[i] >> shift) & 255]++] = src[i];
+        uint32 *sw = src; src = dst; dst = sw;
+    }
+    if (src != a) memcpy (a, src, (size_t)n * sizeof(uint32));
+}
 
 // Huffman tree for dynamic encoding.
 // If you want to work with block-wise static encoding, you need to
@@ -361,7 +388,7 @@ void HuffmanTree::build_tree (int rescale_mode)
         } else
             *r++ = make_node(i, counter[i]);
     // Stable sorting of nodes by counter (== std::sort (rest, r))
-    qsort (rest, r - rest, sizeof(*rest), by_cnt_and_index);
+    sort_node0 (rest, (int)(r - rest));
     iterate_var(i, r - rest) {
         int p = i + places[CHUNKS];
         buf[p].cnt = cnt0(rest[i]);
@@ -369,7 +396,9 @@ void HuffmanTree::build_tree (int rescale_mode)
     }
     // Now buf[0..b-1] contains nodes stable-sorted by counter.
 
-    iterate_var(i,b+4)  buf[b+i].cnt = INT_MAX;  // maximum possible int value used here as a fence
+    // The merge peeks only one node past each cursor. Two fences per list
+    // suffice; the combined-list fence slides with p3.
+    buf[b].cnt = buf[b+1].cnt = buf[b+2].cnt = buf[b+3].cnt = INT_MAX;
     int p1 = 0,    // Index of first remaining original node
         p2 = b+2,  // Index of first remaining combined node
         p3 = b+2;  // Index of next combined node to create
@@ -397,6 +426,7 @@ void HuffmanTree::build_tree (int rescale_mode)
             p1++, p2++;
         }
         p3++;
+        buf[p3+1].cnt = INT_MAX;
     }
     // Now huffman tree is built.
 
