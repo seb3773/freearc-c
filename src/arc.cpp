@@ -6598,6 +6598,24 @@ static std::string nbx_balance_4x4_lzma(const std::string &chain, uint64 insize,
                              (std::ptrdiff_t)strlen(old_t));
               }
             }
+          } else if (n0 > slots && (n0 % slots) != 0) {
+            // Partial last wave: a 4-worker run of 5 dict-sized chunks is one
+            // full wave plus a single leftover chunk. Grow every chunk just
+            // enough to land on a whole number of waves, without shrinking
+            // the LZMA dictionary (longer streams, same window).
+            uint64 rem = n0 % slots;
+            uint64 target_n = n0 - rem;
+            if (target_n >= slots) {
+              uint64 cand = (est_in + target_n - 1) / target_n;
+              cand = ((cand + mb - 1) / mb) * mb;
+              if (cand > dict && cand <= dict + dict / 2) {
+                uint64 n_new = (est_in + cand - 1) / cand;
+                uint64 waves_old = (n0 + slots - 1) / slots;
+                uint64 waves_new = (n_new + slots - 1) / slots;
+                if (n_new < n0 && (n_new % slots) == 0 && waves_new < waves_old)
+                  chunk = cand;
+              }
+            }
           }
           if (chunk > 0 && chunk < dict) {
             char lim_inner[MAX_METHOD_STRLEN];
@@ -6609,6 +6627,11 @@ static std::string nbx_balance_4x4_lzma(const std::string &chain, uint64 insize,
             snprintf(b, sizeof(b),
                      "4x4:b%llum:", (unsigned long long)(chunk / mb));
             stage = std::string(b) + stage.substr(4, q - 4) + next_inner;
+          } else if (chunk > dict) {
+            char b[64];
+            snprintf(b, sizeof(b),
+                     "4x4:b%llum:", (unsigned long long)(chunk / mb));
+            stage = std::string(b) + stage.substr(4, q - 4) + inner;
           }
         }
       }

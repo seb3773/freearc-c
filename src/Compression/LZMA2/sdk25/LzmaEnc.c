@@ -352,7 +352,6 @@ typedef UInt16 CExtra;
 
 typedef struct
 {
-  UInt32 price;
   CState state;
   CExtra extra;
       // 0   : normal
@@ -361,6 +360,7 @@ typedef struct
   UInt32 len;
   UInt32 dist;
   UInt32 reps[LZMA_NUM_REPS];
+  UInt32 pad; /* 32-byte stride; the hot price lives in CLzmaEnc::optPrice */
 } COptimal;
 
 
@@ -566,6 +566,10 @@ struct CLzmaEnc
   CLenPriceEnc lenEnc;
   CLenPriceEnc repLenEnc;
 
+  /* Prices are split from COptimal so the DP compare loop touches 16 KiB
+     instead of a 32-byte stride across 128 KiB. Updates stay strict-<,
+     so the chosen parse is unchanged. */
+  UInt32 optPrice[kNumOpts];
   COptimal opt[kNumOpts];
 
   CSaveState saveState;
@@ -1405,7 +1409,7 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
     
     {
       const CLzmaProb *probs = LIT_PROBS(position, *(data - 1));
-      p->opt[1].price = GET_PRICE_0(p->isMatch[p->state][posState]) +
+      p->optPrice[1] = GET_PRICE_0(p->isMatch[p->state][posState]) +
         (!IsLitState(p->state) ?
           LitEnc_Matched_GetPrice(probs, curByte, matchByte, p->ProbPrices) :
           LitEnc_GetPrice(probs, curByte, p->ProbPrices));
@@ -1420,9 +1424,9 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
     if (matchByte == curByte && repLens[0] == 0)
     {
       UInt32 shortRepPrice = repMatchPrice + GetPrice_ShortRep(p, p->state, posState);
-      if (shortRepPrice < p->opt[1].price)
+      if (shortRepPrice < p->optPrice[1])
       {
-        p->opt[1].price = shortRepPrice;
+        p->optPrice[1] = shortRepPrice;
         MakeAs_ShortRep(&p->opt[1])
       }
       if (last < 2)
@@ -1452,9 +1456,9 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
       {
         UInt32 price2 = price + GET_PRICE_LEN(&p->repLenEnc, posState, repLen);
         COptimal *opt = &p->opt[repLen];
-        if (price2 < opt->price)
+        if (price2 < p->optPrice[repLen])
         {
-          opt->price = price2;
+          p->optPrice[repLen] = price2;
           opt->len = (UInt32)repLen;
           opt->dist = (UInt32)i;
           opt->extra = 0;
@@ -1497,9 +1501,9 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
           
           opt = &p->opt[len];
           
-          if (price < opt->price)
+          if (price < p->optPrice[len])
           {
-            opt->price = price;
+            p->optPrice[len] = price;
             opt->len = (UInt32)len;
             opt->dist = dist + LZMA_NUM_REPS;
             opt->extra = 0;
@@ -1524,7 +1528,7 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
       unsigned i;
       printf("\n pos = %4X", position);
       for (i = cur; i <= last; i++)
-      printf("\nprice[%4X] = %u", position - cur + i, p->opt[i].price);
+      printf("\nprice[%4X] = %u", position - cur + i, p->optPrice[i]);
     }
     #endif
   }
@@ -1551,11 +1555,11 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
     if (cur >= kNumOpts - 64)
     {
       unsigned j, best;
-      UInt32 price = p->opt[cur].price;
+      UInt32 price = p->optPrice[cur];
       best = cur;
       for (j = cur + 1; j <= last; j++)
       {
-        UInt32 price2 = p->opt[j].price;
+        UInt32 price2 = p->optPrice[j];
         if (price >= price2)
         {
           price = price2;
@@ -1588,7 +1592,7 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
 
     // we need that check here, if skip_items in p->opt are possible
     /*
-    if (curOpt->price >= kInfinityPrice)
+    if (p->optPrice[cur] >= kInfinityPrice)
       continue;
     */
 
@@ -1685,7 +1689,7 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
     */
 
     {
-      UInt32 curPrice = curOpt->price;
+      UInt32 curPrice = p->optPrice[cur];
       unsigned prob = p->isMatch[state][posState];
       matchPrice = curPrice + GET_PRICE_1(prob);
       litPrice = curPrice + GET_PRICE_0(prob);
@@ -1694,12 +1698,12 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
     nextOpt = &p->opt[(size_t)cur + 1];
     nextIsLit = False;
 
-    // here we can allow skip_items in p->opt, if we don't check (nextOpt->price < kInfinityPrice)
+    // here we can allow skip_items in p->opt, if we don't check (p->optPrice[cur + 1] < kInfinityPrice)
     // 18.new.06
-    if ((nextOpt->price < kInfinityPrice
+    if ((p->optPrice[cur + 1] < kInfinityPrice
         // && !IsLitState(state)
         && matchByte == curByte)
-        || litPrice > nextOpt->price
+        || litPrice > p->optPrice[cur + 1]
         )
       litPrice = 0;
     else
@@ -1709,9 +1713,9 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
           LitEnc_Matched_GetPrice(probs, curByte, matchByte, p->ProbPrices) :
           LitEnc_GetPrice(probs, curByte, p->ProbPrices));
       
-      if (litPrice < nextOpt->price)
+      if (litPrice < p->optPrice[cur + 1])
       {
-        nextOpt->price = litPrice;
+        p->optPrice[cur + 1] = litPrice;
         nextOpt->len = 1;
         MakeAs_Lit(nextOpt)
         nextIsLit = True;
@@ -1731,10 +1735,10 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
     // ---------- SHORT_REP ----------
     if (IsLitState(state)) // 18.new
     if (matchByte == curByte)
-    if (repMatchPrice < nextOpt->price) // 18.new
+    if (repMatchPrice < p->optPrice[cur + 1]) // 18.new
     // if (numAvailFull < 2 || data[1] != *(data - reps[0] + 1))
     if (
-        // nextOpt->price >= kInfinityPrice ||
+        // p->optPrice[cur + 1] >= kInfinityPrice ||
         nextOpt->len < 2   // we can check nextOpt->len, if skip items are not allowed in p->opt
         || (nextOpt->dist != 0
             // && nextOpt->extra <= 1 // 17.old
@@ -1742,10 +1746,10 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
         )
     {
       UInt32 shortRepPrice = repMatchPrice + GetPrice_ShortRep(p, state, posState);
-      // if (shortRepPrice <= nextOpt->price) // 17.old
-      if (shortRepPrice < nextOpt->price)  // 18.new
+      // if (shortRepPrice <= p->optPrice[cur + 1]) // 17.old
+      if (shortRepPrice < p->optPrice[cur + 1])  // 18.new
       {
-        nextOpt->price = shortRepPrice;
+        p->optPrice[cur + 1] = shortRepPrice;
         nextOpt->len = 1;
         MakeAs_ShortRep(nextOpt)
         nextIsLit = False;
@@ -1794,9 +1798,9 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
 
               opt = &p->opt[offset];
               // offset--;
-              if (price2 < opt->price)
+              if (price2 < p->optPrice[offset])
               {
-                opt->price = price2;
+                p->optPrice[offset] = price2;
                 opt->len = (UInt32)len;
                 opt->dist = 0;
                 opt->extra = 1;
@@ -1837,10 +1841,11 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
           do
           {
             UInt32 price2 = price + GET_PRICE_LEN(&p->repLenEnc, posState, len2);
-            COptimal *opt = &p->opt[cur + len2];
-            if (price2 < opt->price)
+            unsigned pricePos = cur + len2;
+            COptimal *opt = &p->opt[pricePos];
+            if (price2 < p->optPrice[pricePos])
             {
-              opt->price = price2;
+              p->optPrice[pricePos] = price2;
               opt->len = (UInt32)len2;
               opt->dist = (UInt32)repIndex;
               opt->extra = 0;
@@ -1901,9 +1906,9 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
 
                 opt = &p->opt[offset];
                 // offset--;
-                if (price2 < opt->price)
+                if (price2 < p->optPrice[offset])
                 {
-                  opt->price = price2;
+                  p->optPrice[offset] = price2;
                   opt->len = (UInt32)len2;
                   opt->extra = (CExtra)(len + 1);
                   opt->dist = (UInt32)repIndex;
@@ -1963,9 +1968,9 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
             price += p->posSlotPrices[lenNorm][posSlot] + p->alignPrices[dist & kAlignMask];
           
           opt = &p->opt[cur + len];
-          if (price < opt->price)
+          if (price < p->optPrice[cur + len])
           {
-            opt->price = price;
+            p->optPrice[cur + len] = price;
             opt->len = (UInt32)len;
             opt->dist = dist + LZMA_NUM_REPS;
             opt->extra = 0;
@@ -2020,9 +2025,9 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
               price2 = price + GET_PRICE_LEN(&p->repLenEnc, posState2, len2);
               opt = &p->opt[offset];
               // offset--;
-              if (price2 < opt->price)
+              if (price2 < p->optPrice[offset])
               {
-                opt->price = price2;
+                p->optPrice[offset] = price2;
                 opt->len = (UInt32)len2;
                 opt->extra = (CExtra)(len + 1);
                 opt->dist = dist + LZMA_NUM_REPS;
@@ -2045,7 +2050,7 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
   }
 
   do
-    p->opt[last].price = kInfinityPrice;
+    p->optPrice[last] = kInfinityPrice;
   while (--last);
 
   return Backward(p, cur);
@@ -2903,7 +2908,7 @@ static void LzmaEnc_Init(CLzmaEnc *p)
 
   {
     for (i = 0; i < kNumOpts; i++)
-      p->opt[i].price = kInfinityPrice;
+      p->optPrice[i] = kInfinityPrice;
   }
 
   p->additionalOffset = 0;
