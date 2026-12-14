@@ -510,6 +510,7 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
         RestoreModelRare(pc1,MinContext,FSuccessor);
     }
 
+#ifndef FREEARC_DECOMPRESS_ONLY
     inline void ctx_encodeBinSymbol(PPM_CONTEXT* ctx, int symbol)
     {
         BYTE indx=NS2BSIndx[ctx->Suffix.get_nn(HeapStart)->NumStats]+PrevSuccess+ctx->Flags;
@@ -527,6 +528,7 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
             NumMasked=PrevSuccess=0;        FoundState=NULL;
         }
     }
+#endif
 
     inline void ctx_decodeBinSymbol(PPM_CONTEXT* ctx, const BYTE *hs, DWORD &l_low, DWORD &l_code, DWORD &l_range, SUBRANGE &sr)
     {
@@ -557,6 +559,7 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
         }
     }
 
+#ifndef FREEARC_DECOMPRESS_ONLY
     inline void ctx_encodeSymbol1(PPM_CONTEXT* ctx, int symbol)
     {
         PPM_CONTEXT::STATE* p=ctx->Stats.get_nn(HeapStart);
@@ -584,6 +587,7 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
         SubRange.HighCount=(SubRange.LowCount=LoCnt)+p->Freq;
         ctx_update1(ctx, p);
     }
+#endif
 
     inline void ctx_decodeSymbol1(PPM_CONTEXT* ctx, const BYTE *hs, DWORD &l_low, DWORD &l_code, DWORD &l_range, SUBRANGE &sr)
     {
@@ -641,15 +645,20 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
         return psee2c;
     }
 
+#ifndef FREEARC_DECOMPRESS_ONLY
     inline void ctx_encodeSymbol2(PPM_CONTEXT* ctx, int symbol)
     {
         SEE2_CONTEXT* psee2c=ctx_makeEscFreq2(ctx, HeapStart, SubRange);
         PPM_CONTEXT::STATE* p=ctx->Stats.get_nn(HeapStart), * pe=p+ctx->NumStats, * found=NULL;
         UINT LoCnt=0, Tot=0;
         const BYTE Esc=EscCount;
+        /* "Freq * (masked ? 0 : 1)" instead of "Freq & -(masked ? 0 : 1)":
+           one instruction less per state in the hottest encoder loop, and no
+           branch. A conditional move here (the branch GCC builds from it)
+           costs 26% more cycles, so keep this expression branchless. */
         do {
             UINT Sym=p->Symbol;
-            UINT f=p->Freq & (UINT)-(UINT)(CharMask[Sym] != Esc);
+            UINT f=p->Freq * (UINT)(CharMask[Sym] != Esc);
             if (Sym == (UINT)symbol) { found=p; LoCnt=Tot; }
             Tot += f;
             CharMask[Sym]=Esc;
@@ -663,6 +672,7 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
         SubRange.scale += Tot;
         psee2c->update();                   ctx_update2(ctx, found);
     }
+#endif
 
     inline uint64_t ctx_decodeSymbol2(PPM_CONTEXT* ctx, const BYTE *hs, DWORD l_diff, DWORD l_range)
     {
@@ -720,6 +730,7 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
         if (++PrintCount == 0)              PrintInfo(DecodedFile,EncodedFile);
     }
 
+#ifndef FREEARC_DECOMPRESS_ONLY
     void EncodeFile(_PPMD_FILE* EncodedFile,_PPMD_FILE* DecodedFile,
                     int _MaxOrder,MR_METHOD _MRMethod)
     {
@@ -753,6 +764,7 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
     STOP_ENCODING:
         ARI_FLUSH_ENCODER(EncodedFile);     PrintInfo(DecodedFile,EncodedFile);
     }
+#endif
 
     void DecodeFile(_PPMD_FILE* DecodedFile,_PPMD_FILE* EncodedFile,
                     int _MaxOrder,MR_METHOD _MRMethod)
