@@ -72,6 +72,34 @@ public:
         return true;
     }
     int  getErr() const { return Error; }
+    /* Encoder side of the rangecoder normalize loop (ARI_ENC_NORMALIZE in
+       Coder.hpp), with low, range, the buffer cursor and the free count in
+       locals for the whole loop. Because the emitted byte is stored through a
+       local pointer and not through a member, the compiler does not have to
+       assume that store aliases low and range, so the loop needs no memory
+       traffic for them. top and bot are the rangecoder's TOP and BOT.
+       Returns false when the buffer is too full to finish the loop: the caller
+       then runs the generic loop, which flushes and restarts the work.
+       Invariant that makes that hand-over safe: a range set here is always
+       -low & (bot-1), so it is below bot and depends on low only, which the
+       retry either uses directly or recomputes to the same value. */
+    bool encNormalize(DWORD &low, DWORD &range, DWORD top, DWORD bot) {
+        DWORD l = low, r = range;
+        BYTE *q = p;
+        int n = Count;
+        bool finished = true;
+        for (;;) {
+            DWORD t = l ^ (l + r);
+            if (t >= top && r >= bot) break;
+            if (t >= top) r = (DWORD)(0u - l) & (bot - 1);
+            if (n <= 0) { finished = false; break; }
+            --n;
+            *q++ = (BYTE)(l >> 24);
+            r <<= 8;                            l <<= 8;
+        }
+        p = q;  Count = n;  low = l;  range = r;
+        return finished;
+    }
     int    tell() const { return StrPos+(p-Buf); }
     BOOL  atEOS() const { return (Count < 0); }
     void flush() {                            // it must remove (p-Buf) bytes

@@ -724,6 +724,17 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
         return ((uint64_t)new_range << 32) | (uint64_t)low_add;
     }
 
+#ifndef FREEARC_DECOMPRESS_ONLY
+    /* Same bytes as ARI_ENC_NORMALIZE (Coder.hpp): the fast path in
+       PRIME_STREAM::encNormalize first, then the macro for the flush case.
+       If the macro ever changes, encNormalize must change with it. */
+    inline void encNormalizeLocal(_PPMD_FILE *stream)
+    {
+        if ( !stream->encNormalize(low, range, (DWORD)TOP, (DWORD)BOT) )
+            ARI_ENC_NORMALIZE(stream);
+    }
+#endif
+
     inline void ClearMask(_PPMD_FILE* EncodedFile,_PPMD_FILE* DecodedFile)
     {
         EscCount=1;                         memset(CharMask,0,sizeof(CharMask));
@@ -745,7 +756,7 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
                 ctx_encodeBinSymbol(MinContext, c); ariShiftEncodeSymbol(TOT_BITS);
             }
             while ( !FoundState ) {
-                ARI_ENC_NORMALIZE(EncodedFile);
+                encNormalizeLocal(EncodedFile);
                 do {
                     OrderFall++;            MinContext=MinContext->Suffix.get_at(hs);
                     if ( !MinContext )      goto STOP_ENCODING;
@@ -758,7 +769,7 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
                 UpdateModel(MinContext, hs); PrefetchData(MaxContext);
                 if (EscCount == 0)          ClearMask(EncodedFile,DecodedFile);
             }
-            ARI_ENC_NORMALIZE(EncodedFile);
+            encNormalizeLocal(EncodedFile);
             if( _PPMD_ERROR_CODE(DecodedFile)<0 || _PPMD_ERROR_CODE(EncodedFile)<0 ) return;
         }
     STOP_ENCODING:
