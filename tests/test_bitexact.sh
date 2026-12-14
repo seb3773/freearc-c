@@ -11,10 +11,16 @@
 #   ./tests/test_bitexact.sh --verify    # compare le binaire courant
 #
 # Les références vont dans tests/reference/. IMPORTANT : le corpus est UN
-# répertoire FIXE (tests/reference/corpus), créé une fois avec des mtimes
-# figés, car les headers .arc incluent les mtimes des fichiers.
+# répertoire FIXE (tests/reference/corpus) dont les mtimes sont figés à
+# chaque exécution, car les headers .arc incluent les mtimes des fichiers.
 # ==============================================================================
 set -eu
+
+# Les headers .arc stockent l'heure locale des fichiers. TZ fixe rend la
+# capture identique sur toute machine, quel que soit son fuseau. LC_ALL=C
+# garde les messages de cmp/stat/sed stables pour l'analyse des échecs.
+export TZ=UTC
+export LC_ALL=C
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -32,13 +38,13 @@ if [ ! -x "$ARC" ]; then
 fi
 
 # ------------------------------------------------------------------
-# Corpus fixe (créé une seule fois, mtimes figés)
+# Corpus fixe (mtimes normalisés à chaque exécution)
 # ------------------------------------------------------------------
 build_corpus() {
-  [ -d "$CORPUS" ] && return 0
-  mkdir -p "$CORPUS/sub"
-  echo "Hello FreeArc World" > "$CORPUS/hello.txt"
-  python3 - <<PYEOF
+  if [ ! -d "$CORPUS" ]; then
+    mkdir -p "$CORPUS/sub"
+    echo "Hello FreeArc World" > "$CORPUS/hello.txt"
+    python3 - <<PYEOF
 base = "$CORPUS"
 import random
 random.seed(20261012)                       # déterministe
@@ -48,10 +54,11 @@ open(f"{base}/pattern.bin","wb").write(b"FreeArc2026"*10000)
 open(f"{base}/text-ish.bin","wb").write(bytes(random.getrandbits(8) | 0x20 for _ in range(262144)))
 open(f"{base}/sub/mix.bin","wb").write(bytes(random.getrandbits(8) for _ in range(131072)))
 PYEOF
-  # mtimes figés au 2026-01-01 12:00:00 (les headers .arc les stockent)
-  find "$CORPUS" -type f -o -type d | while read -r f; do
-    touch -d "2026-01-01 12:00:00" "$f"
-  done
+  fi
+  # mtimes figés au 2026-01-01 12:00:00 (les headers .arc les stockent).
+  # Git ne conserve pas les mtimes : on les normalise à CHAQUE exécution,
+  # sinon un checkout neuf produit 20/20 échecs.
+  find "$CORPUS" -exec touch -d "2026-01-01 12:00:00" {} +
 }
 
 # Tableau des cas : nom:flags (-mt1 = mono-thread, la plus déterministe)
@@ -87,14 +94,23 @@ declare -a CASES=(
 
 case_list() {
   local name="${1%%:*}"
-  local file_list=( "$CORPUS/hello.txt" "$CORPUS/zeros.bin" \
-                    "$CORPUS/rand.bin" "$CORPUS/pattern.bin" \
-                    "$CORPUS/text-ish.bin" )
+  local file_list=( "hello.txt" "zeros.bin" "rand.bin" "pattern.bin" \
+                    "text-ish.bin" )
   case "$name" in
     crypto*|aes*|blowfish*|twofish*|serpent*)
-      file_list+=( "$CORPUS/sub/mix.bin" ) ;;
+      file_list+=( "sub/mix.bin" ) ;;
   esac
   echo "${file_list[@]}"
+}
+
+# Crée une archive depuis le corpus avec des chemins relatifs : l'archive ne
+# dépend ni du chemin absolu du dépôt ni de son emplacement sur le disque.
+arc_add() {
+  local flags="$1" out="$2"
+  shift 2
+  # $flags n'est pas quoté : chaque cas contient plusieurs options séparées
+  # par des espaces (par ex. "-mt1 -m5").
+  ( cd "$CORPUS" && "$ARC" a $flags "$out" "$@" )
 }
 
 capture() {
@@ -108,7 +124,7 @@ capture() {
     local arc_new="$WORK/$name.arc"
     local file_list
     file_list=($(case_list "$name"))
-    if "$ARC" a $flags "$arc_new" "${file_list[@]}" >/dev/null 2>&1; then
+    if arc_add "$flags" "$arc_new" "${file_list[@]}" >/dev/null 2>&1; then
       cp "$arc_new" "$arc_ref"
       pass=$((pass+1))
     else
@@ -138,7 +154,7 @@ verify() {
     fi
     local file_list
     file_list=($(case_list "$name"))
-    if ! "$ARC" a $flags "$arc_new" "${file_list[@]}" >/dev/null 2>&1; then
+    if ! arc_add "$flags" "$arc_new" "${file_list[@]}" >/dev/null 2>&1; then
       echo "  [FAIL-GEN] génération impossible pour [$name]"
       fail=$((fail+1))
       continue
@@ -150,7 +166,7 @@ verify() {
       local sz_ref sz_new
       sz_ref=$(stat -c%s "$arc_ref"); sz_new=$(stat -c%s "$arc_new")
       local off
-      off=$(cmp "$arc_ref" "$arc_new" 2>&1 | sed -n 's/^.*differ: byte \([0-9]*\)$/\1/p')
+      off=$(cmp -l "$arc_ref" "$arc_new" 2>/dev/null | head -1 | awk '{print $1}')
       printf "  [FAIL]  %-14s diffère — ref=%d octets, new=%d octets, 1er diff @ octet %s\n" \
              "$name" "$sz_ref" "$sz_new" "${off:-?}"
       fail=$((fail+1))
@@ -180,7 +196,7 @@ verify() {
     local arc_new="$WORK/$name.arc"
     local file_list
     file_list=($(case_list "$name"))
-    if ! "$ARC" a $flags "$arc_new" "${file_list[@]}" >/dev/null 2>&1 \
+    if ! arc_add "$flags" "$arc_new" "${file_list[@]}" >/dev/null 2>&1 \
        || ! "$UNARC" t -p"Secret123" "$arc_new" >/dev/null 2>&1; then
       echo "  [FAIL-CRYPTO] roundtrip impossible pour [$name]"
       fail=$((fail+1))
