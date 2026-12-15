@@ -126,18 +126,45 @@ struct InputByteStream
     int error()  {return errcode<0? errcode : FREEARC_OK;}
 
     // Reads next data chunk if lookahead is not enough for get64() execution
+#if defined(__GNUC__) || defined(__clang__)
+    __attribute__((noinline))
+#endif
+    byte *fill_slow_ptr (byte *cur_input)
+    {
+        memcpy (buf, buf+bufsize, MAXELEM);
+        if (error()==FREEARC_OK)   errcode = callback ("read", buf+MAXELEM, bufsize, auxdata);
+        return cur_input - bufsize;
+    }
+
+#if defined(__GNUC__) || defined(__clang__)
+    __attribute__((noinline))
+#endif
+    void fill_slow()
+    {
+        input = fill_slow_ptr (input);
+    }
+
+    void fill_ptr (byte *&cur_input)
+    {
+#if defined(__GNUC__) || defined(__clang__)
+        if (__builtin_expect (cur_input >= read_point, 0))
+#else
+        if (cur_input >= read_point)
+#endif
+           cur_input = fill_slow_ptr (cur_input);
+    }
+
     void fill()
     {
-        // If input ptr points inside last MAXELEM bytes in buf,
-        // then move these bytes to the buffer start and read next portion of data
-        if (input >= read_point) {
-           memcpy (buf, buf+bufsize, MAXELEM);
-           if (error()==FREEARC_OK)   errcode = callback ("read", buf+MAXELEM, bufsize, auxdata);
-           input  -= bufsize;
-        }
+        fill_ptr (input);
     }
 
     // Reads 8-64 bits from the buffer
+    uint   get8_p  (byte *&p)  {fill_ptr(p); return *p++;}
+    uint   get16_p (byte *&p)  {fill_ptr(p); uint   n = value16(p); p+=2; return n;}
+    uint32 get24_p (byte *&p)  {fill_ptr(p); uint32 n = value24(p); p+=3; return n;}
+    uint32 get32_p (byte *&p)  {fill_ptr(p); uint32 n = value32(p); p+=4; return n;}
+
     uint   getc   ()  {fill(); return *input++;}
     uint   get8   ()  {fill(); return *input++;}
     uint   get16  ()  {fill(); uint   n = value16(input); input+=2; return n;}
@@ -221,6 +248,42 @@ struct InputBitStream : InputByteStream
     // Initialize bit stream
     InputBitStream (CALLBACK_FUNC *callback, void *auxdata, UINT bufsize);
 
+    struct DecodeState {
+        uint64  bitbuf;
+        int     bitcount;
+        byte   *input;
+    };
+
+    DecodeState begin_state() const { DecodeState s = { bitbuf, bitcount, input }; return s; }
+
+    uint32 ensure32_raw_s (DecodeState &s)
+    {
+        if (s.bitcount<=32)
+            s.bitbuf |= uint64(get32_p(s.input)) << s.bitcount, s.bitcount+=32;
+        return (uint32)s.bitbuf;
+    }
+    uint getbits_s (DecodeState &s, int n)
+    {
+        if (s.bitcount<=32)
+            s.bitbuf |= uint64(get32_p(s.input)) << s.bitcount, s.bitcount+=32;
+        uint x = mask(s.bitbuf, n);
+        s.bitbuf >>= n;
+        s.bitcount -= n;
+        return x;
+    }
+    void dumpbits_s (DecodeState &s, int n)
+    {
+        s.bitbuf >>= n;
+        s.bitcount -= n;
+    }
+
+    // Ensure bitbuf contains >32 valid bits and return lowest 32 bits unmasked
+    uint32 ensure32_raw ()
+    {
+        if (bitcount<=32)
+            bitbuf |= uint64(get32()) << bitcount, bitcount+=32;
+        return (uint32)bitbuf;
+    }
     // Ensure that bitbuf contains at least n valid bits (n<=32)
     uint needbits (int n)
     {
@@ -316,6 +379,9 @@ struct HuffmanTree
     HuffmanTree (CodecDirection _type, int _n);
     ~HuffmanTree()                                {free(index);}
     void Inc (int s, int i=1)                     {counter[s] += i;}
+#if defined(__GNUC__) || defined(__clang__)
+    __attribute__((noinline))
+#endif
     void build_tree (int rescale_mode);
 
     // Decode value by code (todo: and return its bitsize)
@@ -329,6 +395,18 @@ struct HuffmanTree
         int x = fast_index[mask(code,FAST_BITS)];
         if (x >= 0)  return x;
         return index[((-x-2) << (maxbits-FAST_BITS)) | (code>>FAST_BITS)];
+    }
+
+    // Fast decode directly from unmasked >=32-bit lookahead: skips variable (1<<maxbits)-1 mask on the >95% short-code path
+    int DecodeRaw (uint32 raw_bits)
+    {
+        int x = fast_index[mask(raw_bits,FAST_BITS)];
+#if defined(__GNUC__) || defined(__clang__)
+        if (__builtin_expect (x >= 0, 1))  return x;
+#else
+        if (x >= 0)  return x;
+#endif
+        return index[((-x-2) << (maxbits-FAST_BITS)) | (mask(raw_bits,maxbits)>>FAST_BITS)];
     }
 };
 
@@ -541,12 +619,23 @@ struct HuffmanDecoder : InputBitStream
     // Decode symbol and count it in huffman tree
     UINT decode()
     {
+        DecodeState s = begin_state();
+        UINT x = decode_s (s);
+        bitbuf = s.bitbuf; bitcount = s.bitcount; input = s.input;
+        return x;
+    }
+    UINT decode_s (DecodeState &s)
+    {
         UINT x;
         while (1) {
-            x = huf.Decode (needbits (huf.maxbits));
-            dumpbits (huf.bits[x]);
+            x = huf.DecodeRaw (ensure32_raw_s(s));
+            dumpbits_s (s, huf.bits[x]);
+#if defined(__GNUC__) || defined(__clang__)
+            if (__builtin_expect (x != EOB, 1)) break;
+#else
             if (x != EOB) break;
-            huf.build_tree (getbits(3));  // Rebuild huffman tree on EOB code
+#endif
+            huf.build_tree (getbits_s(s, 3));  // Rebuild huffman tree on EOB code
         }
         huf.Inc (x);
         return x;
@@ -615,11 +704,49 @@ public:
       buffer = (buffer << 8) + getc();
   }
 
+#if defined(__GNUC__) || defined(__clang__)
+  __attribute__((noinline))
+#endif
+  static void bad_data()
+  {
+    fprintf(stderr, "data error\n"), exit(1);
+  }
+
+  struct DecodeState {
+    unsigned int range;
+    unsigned int buffer;
+    byte        *input;
+  };
+
+  DecodeState begin_state() const { DecodeState s = { range, buffer, input }; return s; }
+
+  unsigned int GetCount_s(DecodeState &s, unsigned int bits)
+  {
+    unsigned int count = s.buffer / (s.range >>= bits);
+#if defined(__GNUC__) || defined(__clang__)
+    if (__builtin_expect (count >= (1u<<bits), 0))
+#else
+    if (count >= (1<<bits))
+#endif
+      bad_data();
+    return (count);
+  }
+
+  void Update_s(DecodeState &s, unsigned int cum, unsigned int cnt)
+  {
+    s.buffer -= (cum * s.range);
+    s.range *= cnt;
+    while (s.range < (1 << 24)) {
+      s.range <<= 8;
+      s.buffer = (s.buffer << 8) + get8_p(s.input);
+    }
+  }
+
   unsigned int GetCount(unsigned int bits)
   {
     unsigned int count = buffer / (range >>= bits);
     if (count >= (1<<bits))
-      fprintf(stderr, "data error\n"), exit(1);
+      bad_data();
     return (count);
   }
 
@@ -663,11 +790,18 @@ struct TCounter
     void Inc (unsigned s)
     {
         livecnt[s]++;
+#if defined(__GNUC__) || defined(__clang__)
+        if (__builtin_expect (--remainder==0, 0))  Rescale();
+#else
         if (--remainder==0)  Rescale();
+#endif
     }
 
     // Recalculate (de)coding tables according to last gathered stats
     // and prepare to collect stats on next block
+#if defined(__GNUC__) || defined(__clang__)
+    __attribute__((noinline))
+#endif
     void Rescale();
 
     // Find symbol corresponding to code 'count'
@@ -761,29 +895,43 @@ struct ArithDecoder : TRangeDecoder
     // Decode next symbol using TCounter stats
     UINT decode()
     {
-        UINT count = GetCount (RANGE_BITS);
+        DecodeState s = begin_state();
+        UINT x = decode_s(s);
+        range = s.range; buffer = s.buffer; input = s.input;
+        return x;
+    }
+    UINT decode_s(DecodeState &s)
+    {
+        UINT count = GetCount_s (s, RANGE_BITS);
         UINT x = c.Decode (count);
-        Update (c.cum[x], c.cnt[x]);
+        Update_s (s, c.cum[x], c.cnt[x]);
         c.Inc (x);
         return x;
     }
 
     // Read next n bits of input
-    UINT getbits (int n)
+    UINT getbits_s (DecodeState &s, int n)
     {
         debug (printf("getbits %d\n",n));
         if (n<=24) {
-            UINT x = GetCount (n);
-            Update (x, 1);
+            UINT x = GetCount_s (s, n);
+            Update_s (s, x, 1);
             return x;
         } else {
-            UINT x1 = GetCount (15);
-            Update (x1, 1);
-            UINT x2 = GetCount (n-15);
-            Update (x2, 1);
+            UINT x1 = GetCount_s (s, 15);
+            Update_s (s, x1, 1);
+            UINT x2 = GetCount_s (s, n-15);
+            Update_s (s, x2, 1);
             debug (printf("decoded %x, %x ==> %x\n",x1,x2,(x2<<15) + x1));
             return (x2<<15) + x1;
         }
+    }
+    UINT getbits (int n)
+    {
+        DecodeState s = begin_state();
+        UINT x = getbits_s(s, n);
+        range = s.range; buffer = s.buffer; input = s.input;
+        return x;
     }
 };
 

@@ -382,32 +382,78 @@ int tor_compress (PackMethod m, CALLBACK_FUNC *callback, void *auxdata)
 // LZ77 decompressor ******************************************************************************
 
 // If condition is true, write data to outstream
+struct TorWriteState
+{
+    BYTE   *output;
+    BYTE   *write_start;
+    BYTE   *write_end;
+    uint64  offset;
+    int     offset_overflow;
+};
+
+static
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
+int tor_flush_data (CALLBACK_FUNC *callback, void *auxdata, DataTables &tables,
+                    BYTE *outbuf, uint bufsize, TorWriteState *st, int decoder_err)
+{
+    if (decoder_err != FREEARC_OK)  return 1;
+    int errcode = FREEARC_OK;
+    BYTE *output = st->output;
+    BYTE *write_start = st->write_start;
+    BYTE *write_end = st->write_end;
+    uint64 offset = st->offset;
+    int offset_overflow = st->offset_overflow;
+
+    tables.undiff_tables (write_start, output);
+    debug (printf ("==== write %08x:%x ====\n", write_start-outbuf+offset, output-write_start));
+    WRITE (write_start, output-write_start);
+    tables.diff_tables (write_start, output);
+    write_start = output;  /* next time we should start writing from this pos */
+
+    /* Check that we should shift the output pointer to start of buffer */
+    if (output >= outbuf + bufsize) {
+        offset_overflow |= (offset > (uint64(1) << 63));
+        offset      += output-outbuf;
+        write_start -= output-outbuf;
+        write_end   -= output-outbuf;
+        tables.shift (output,outbuf);
+        output      -= output-outbuf;  /* output = outbuf; */
+    }
+
+    /* If we wrote data because write_end was reached (not because */
+    /* table list was filled), then set write_end into its next position */
+    if (write_start >= write_end) {
+        /* Set up next write chunk to HUGE_BUFFER_SIZE or until buffer end - whatever is smaller */
+        write_end = write_start + mymin (outbuf+bufsize-write_start, HUGE_BUFFER_SIZE);
+    }
+
+    st->output = output;
+    st->write_start = write_start;
+    st->write_end = write_end;
+    st->offset = offset;
+    st->offset_overflow = offset_overflow;
+    return FREEARC_OK;
+finished:
+    return errcode < 0 ? errcode : -1;
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+#define TOR_UNLIKELY(cond) __builtin_expect(!!(cond), 0)
+#else
+#define TOR_UNLIKELY(cond) (cond)
+#endif
+
 #define WRITE_DATA_IF(condition)                                                                  \
 {                                                                                                 \
-    if (condition) {                                                                              \
-        if (decoder.error() != FREEARC_OK)  goto finished;                                        \
-        tables.undiff_tables (write_start, output);                                               \
-        debug (printf ("==== write %08x:%x ====\n", write_start-outbuf+offset, output-write_start)); \
-        WRITE (write_start, output-write_start);                                                  \
-        tables.diff_tables (write_start, output);                                                 \
-        write_start = output;  /* next time we should start writing from this pos */              \
-                                                                                                  \
-        /* Check that we should shift the output pointer to start of buffer */                    \
-        if (output >= outbuf + bufsize) {                                                         \
-            offset_overflow |= (offset > (uint64(1) << 63));                                      \
-            offset      += output-outbuf;                                                         \
-            write_start -= output-outbuf;                                                         \
-            write_end   -= output-outbuf;                                                         \
-            tables.shift (output,outbuf);                                                         \
-            output      -= output-outbuf;  /* output = outbuf; */                                 \
-        }                                                                                         \
-                                                                                                  \
-        /* If we wrote data because write_end was reached (not because */                         \
-        /* table list was filled), then set write_end into its next position */                   \
-        if (write_start >= write_end) {                                                           \
-            /* Set up next write chunk to HUGE_BUFFER_SIZE or until buffer end - whatever is smaller */ \
-            write_end = write_start + mymin (outbuf+bufsize-write_start, HUGE_BUFFER_SIZE);       \
-        }                                                                                         \
+    if (TOR_UNLIKELY(condition)) {                                                                \
+        tws.output = output;                                                                      \
+        tws.write_end = write_end;                                                                \
+        int _ferr = tor_flush_data (callback, auxdata, tables, outbuf, bufsize, &tws, decoder.error()); \
+        output = tws.output;                                                                      \
+        write_end = tws.write_end;                                                                \
+        if (_ferr != FREEARC_OK) { if (_ferr < 0) errcode = _ferr; goto finished; }               \
     }                                                                                             \
 }
 
@@ -481,26 +527,25 @@ int tor_decompress0 (CALLBACK_FUNC *callback, void *auxdata, int _bufsize, int m
     if (!outbuf)  return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
     outbuf += PAD_FOR_TABLES;       // We need at least PAD_FOR_TABLES bytes available before and after outbuf in order to simplify datatables undiffing
     BYTE *output      = outbuf;     // Current position in decompressed data buffer
-    BYTE *write_start = outbuf;     // Data up to this point was already writen to outsream
     BYTE *write_end   = outbuf + mymin (bufsize, HUGE_BUFFER_SIZE); // Flush buffer when output pointer reaches this point
     if (compress_all_at_once)  write_end = outbuf + bufsize + 1;    // All data should be written after decompression finished
-    uint64 offset = 0;                    // Current outfile position corresponding to beginning of outbuf
-    int offset_overflow = 0;              // Flags that offset was overflowed so we can't use it for match checking
+    TorWriteState tws = { outbuf, outbuf, write_end, 0, 0 };
+    typename Decoder::FastState fs = decoder.begin_fast();
     DataTables tables;                    // Info about data tables that should be undiffed
     for (;;) {
         // Check whether next input element is a literal or a match
-        if (decoder.is_literal()) {
+        if (decoder.is_literal(fs)) {
             // Decode it as a literal
-            BYTE c = decoder.getchar();
-            print_literal (output-outbuf+offset, c);
+            BYTE c = decoder.getchar(fs);
+            print_literal (output-outbuf+tws.offset, c);
             *output++ = c;
             WRITE_DATA_IF (output >= write_end);  // Write next data chunk to outstream if required
 
         } else {
             // Decode it as a match
-            UINT len  = decoder.getlen(minlen);
-            UINT dist = decoder.getdist();
-            print_match (output-outbuf+offset, len, dist);
+            UINT len  = decoder.getlen(fs, minlen);
+            UINT dist = decoder.getdist(fs);
+            print_match (output-outbuf+tws.offset, len, dist);
 
             // Check for simple match (i.e. match not requiring any special handling, >99% of matches fail to this category)
             if (output-outbuf>=dist && write_end-output>len) {
@@ -510,7 +555,7 @@ int tor_decompress0 (CALLBACK_FUNC *callback, void *auxdata, int _bufsize, int m
             // Check that it's a proper match
             } else if (len<IMPOSSIBLE_LEN) {
                 // Check that compressed data are not broken
-                if (dist>bufsize || len>2*_bufsize || (output-outbuf+offset<dist && !offset_overflow))  {errcode=FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished;}
+                if (dist>bufsize || len>2*_bufsize || (output-outbuf+tws.offset<dist && !tws.offset_overflow))  {errcode=FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished;}
                 // Slow match copying route for cases when output-dist points before buffer beginning,
                 // or p may wrap at buffer end, or output pointer may run over write point
                 BYTE *p  =  output-outbuf>=dist? output-dist : output-dist+bufsize;
@@ -529,7 +574,7 @@ int tor_decompress0 (CALLBACK_FUNC *callback, void *auxdata, int _bufsize, int m
             } else {
                 len -= IMPOSSIBLE_LEN;
                 if (len==0 || dist*len > 2*_bufsize)  {errcode=FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished;}
-                stat (printf ("\n%d: Start %x, end %x, length %d      ", len, int(output-outbuf+offset), int(output-outbuf+offset+len*dist), len*dist));
+                stat (printf ("\n%d: Start %x, end %x, length %d      ", len, int(output-outbuf+tws.offset), int(output-outbuf+tws.offset+len*dist), len*dist));
                 // Add new table to list: len is row length of table and dist is number of rows
                 tables.add (len, output, dist);
                 // If list of data tables is full then flush it by preprocessing

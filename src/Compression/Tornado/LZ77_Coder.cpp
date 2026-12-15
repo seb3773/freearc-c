@@ -100,40 +100,48 @@ struct LZ77_ByteDecoder : InputByteStream
     uint     flagpos;
 
     // Init decoder
-    LZ77_ByteDecoder (CALLBACK_FUNC *callback, void *auxdata, UINT bufsize) : InputByteStream(callback, auxdata, bufsize)  {flagpos=1;}
+    LZ77_ByteDecoder (CALLBACK_FUNC *callback, void *auxdata, UINT bufsize) : InputByteStream(callback, auxdata, bufsize)  {flagpos=1; flags=0; dist=0;}
+
+    struct FastState {
+        byte *input;
+        uint  flags;
+        uint  flagpos;
+        uint  dist;
+    };
+    FastState begin_fast() const { FastState s = { input, flags, flagpos, dist }; return s; }
 
     // Decode next element and return true if it's a literal
-    uint is_literal (void)
+    uint is_literal (FastState &s)
     {
-        if (--flagpos)   flags>>=2;
-        else flagpos=16, flags = get32(), debug (printf (" flags %x\n", flags));
-        return (flags&3) == 0;
+        if (--s.flagpos)   s.flags>>=2;
+        else s.flagpos=16, s.flags = get32_p(s.input), debug (printf (" flags %x\n", s.flags));
+        return (s.flags&3) == 0;
     }
     uint dist;  // Temporary storage for decoded distance
     // Decode literal
-    uint getchar (void)
+    uint getchar (FastState &s)
     {
-        return getc();
+        return get8_p(s.input);
     }
     // Decode length (should be called before getdist!)
-    uint getlen (const uint MINLEN)
+    uint getlen (FastState &s, const uint MINLEN)
     {
         uint x, len;
-        switch (flags&3) {
-        case 1:  x = get16(); len = x>>12; dist = x%(1<<12); break;
-        case 2:  x = get24(); len = x>>18; dist = x%(1<<18); break;
-        case 3:  len = get8();
-                 if (len==255)  dist=get8()<<24, len=get8();  else dist = 0;
-                 if (len==254)  len=get24()<<8,  len+=get8();
-                 dist += get24();
+        switch (s.flags&3) {
+        case 1:  x = get16_p(s.input); len = x>>12; s.dist = x%(1<<12); break;
+        case 2:  x = get24_p(s.input); len = x>>18; s.dist = x%(1<<18); break;
+        case 3:  len = get8_p(s.input);
+                 if (len==255)  s.dist=get8_p(s.input)<<24, len=get8_p(s.input);  else s.dist = 0;
+                 if (len==254)  len=get24_p(s.input)<<8,  len+=get8_p(s.input);
+                 s.dist += get24_p(s.input);
                  break;
         }
         return MINLEN + len;
     }
     // Decode distance
-    uint getdist (void)
+    uint getdist (FastState &s)
     {
-        return dist;
+        return s.dist;
     }
 };
 
@@ -350,34 +358,38 @@ struct LZ77_BitDecoder : InputBitStream
     // Init decoder
     LZ77_BitDecoder (CALLBACK_FUNC *callback, void *auxdata, UINT bufsize) : InputBitStream(callback, auxdata, bufsize) {};
 
-    uint x;  // Temporary value used for storing first 9 bits of code
+    struct FastState {
+        InputBitStream::DecodeState ds;
+        uint x;
+    };
+    FastState begin_fast() const { FastState s = { InputBitStream::begin_state(), 0 }; return s; }
 
     // Decode next element and return true if it's a literal
-    uint is_literal (void)
+    uint is_literal (FastState &s)
     {
-        x = InputBitStream::getbits(9);
-        return (x < 256);
+        s.x = InputBitStream::getbits_s(s.ds, 9);
+        return (s.x < 256);
     }
     // Decode literal
-    uint getchar (void)
+    uint getchar (FastState &s)
     {
-        return x;
+        return s.x;
     }
     // Decode length (should be called before getdist!)
-    uint getlen (const uint MINLEN)
+    uint getlen (FastState &s, const uint MINLEN)
     {
-        uint lcode = (x>>5)-8;
+        uint lcode = (s.x>>5)-8;
         uint lbits = lc.extra_bits(lcode);
         uint lbase = lc.base_value(lcode);
-        return MINLEN + lbase + InputBitStream::getbits(lbits);
+        return MINLEN + lbase + InputBitStream::getbits_s(s.ds, lbits);
     }
     // Decode distance
-    uint getdist (void)
+    uint getdist (FastState &s)
     {
-        uint dcode = x & 31;
+        uint dcode = s.x & 31;
         uint dbits = dc.extra_bits(dcode);
         uint dbase = dc.base_value(dcode);
-        return dbase + InputBitStream::getbits(dbits);
+        return dbase + InputBitStream::getbits_s(s.ds, dbits);
     }
 };
 
@@ -519,64 +531,59 @@ void LZ77_Coder<Coder> :: finish()
 template <class Decoder>
 struct LZ77_Decoder : Decoder
 {
-    // Init decoder
-    LZ77_Decoder (CALLBACK_FUNC *callback, void *auxdata, UINT bufsize) : Decoder (callback, auxdata, bufsize, CODES)
-    {
-        iterate_var(i,REPDIST_CODES)  prevdists[i]=0;
-        prevdist = prevdists+REPDIST_CODES;
-    }
+    LZ77_Decoder (CALLBACK_FUNC *callback, void *auxdata, UINT bufsize) : Decoder (callback, auxdata, bufsize, CODES) {}
 
-    // prevdists[] saves last REPDIST_CODES distances encoded so far. It has larger size to improve performance.
-    // *prevdist points to the last distance saved in this buffer. When buffer overflows, we move its last REPDIST_CODES into beginning
-    int prevdists[128], *prevdist;
-    uint x;  // Temporary value used for storing code (char or len/dist slot of match)
+    struct FastState {
+        typename Decoder::DecodeState ds;
+        uint prevdist0, prevdist1, prevdist2, prevdist3;
+        uint x;
+    };
+    FastState begin_fast() const { FastState s = { Decoder::begin_state(), 0, 0, 0, 0, 0 }; return s; }
 
     // Decode next element and return true if it's a literal
-    uint is_literal (void)
+    uint is_literal (FastState &s)
     {
-        x = Decoder::decode();
-        return (x < 256);
+        s.x = Decoder::decode_s(s.ds);
+        return (s.x < 256);
     }
     // Decode literal
-    uint getchar (void)
+    uint getchar (FastState &s)
     {
-        return x;
+        return s.x;
     }
     // Decode length (should be called before getdist!)
-    uint getlen (const uint MINLEN)
+    uint getlen (FastState &s, const uint MINLEN)
     {
-        if (x==REPCHAR)  return 1;
-        uint lcode = x % elements(extra_lbits2);
+        if (s.x==REPCHAR)  return 1;
+        uint lcode = s.x % elements(extra_lbits2);
         uint lbits = lc2.extra_bits(lcode);
         uint lbase = lc2.base_value(lcode);
-        uint len   = lbase + Decoder::getbits(lbits);
+        uint len   = lbase + Decoder::getbits_s(s.ds, lbits);
         return len>100?  (len<=104? len-100+IMPOSSIBLE_LEN
                                   : len-4+MINLEN)
                       :             len+MINLEN;
     }
     // Decode distance
-    uint getdist (void)
+    uint getdist (FastState &s)
     {
-        if (x==REPCHAR)  return prevdist[-1];
-        int dcode = (x-256) / elements(extra_lbits2), dist;
+        if (s.x==REPCHAR)  return s.prevdist0;
+        int dcode = (s.x-256) / elements(extra_lbits2);
         if ((dcode-=REPDIST_CODES) < 0) {
+            uint t;
             switch (dcode) {
-            case -4: return prevdist[-1];
-            case -3: dist = prevdist[-2]; prevdist[-2]=prevdist[-1]; prevdist[-1]=dist; return dist;
-            case -2: dist = prevdist[-3]; prevdist[-3]=prevdist[-2]; prevdist[-2]=prevdist[-1]; prevdist[-1]=dist; return dist;
-            default: dist = prevdist[-4]; prevdist[-4]=prevdist[-3]; prevdist[-3]=prevdist[-2]; prevdist[-2]=prevdist[-1]; prevdist[-1]=dist; return dist;
+            case -4: return s.prevdist0;
+            case -3: t = s.prevdist1; s.prevdist1 = s.prevdist0; s.prevdist0 = t; return t;
+            case -2: t = s.prevdist2; s.prevdist2 = s.prevdist1; s.prevdist1 = s.prevdist0; s.prevdist0 = t; return t;
+            default: t = s.prevdist3; s.prevdist3 = s.prevdist2; s.prevdist2 = s.prevdist1; s.prevdist1 = s.prevdist0; s.prevdist0 = t; return t;
             }
         }
         uint dbits = dc.extra_bits(dcode);
         uint dbase = dc.base_value(dcode);
-        dist = dbase + Decoder::getbits(dbits) + 1;
-            // Move last REPDIST_CODES-1 distances into beginning of prevdists[] if we reached end of this array
-            if (prevdist==endof(prevdists)) {
-                iterate_var(i,REPDIST_CODES-1)   prevdists[i] = endof(prevdists)[i-(REPDIST_CODES-1)];
-                prevdist = prevdists+REPDIST_CODES-1;
-            }
-            // Save the new distance into prevdists[]
-            *prevdist++ = dist;
+        uint dist = dbase + Decoder::getbits_s(s.ds, dbits) + 1;
+        s.prevdist3 = s.prevdist2;
+        s.prevdist2 = s.prevdist1;
+        s.prevdist1 = s.prevdist0;
+        s.prevdist0 = dist;
         return dist;
     }
 };

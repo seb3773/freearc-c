@@ -159,7 +159,85 @@ public:
   }
 };
 
-// Bounded multi-worker pool decoupling small-file create+write+mtime+close syscalls from decompressors.
+static inline int safe_open_write_async (DirCreateCache *dir_cache, const char *p, std::string &err_out)
+{
+  if (!dir_cache->ensure_parent(p)) {
+    err_out = std::string("ERROR: unsafe symlink path ") + p;
+    return -1;
+  }
+  if (is_link_path(p)) {
+    err_out = std::string("ERROR: refusing to overwrite symlink ") + p;
+    return -1;
+  }
+  int fd = -1;
+#ifdef FREEARC_WIN
+  {
+    WinUtf16Buf wfn(p);
+    fd = ::_wopen(wfn, O_WRONLY | O_BINARY | O_CREAT | O_TRUNC, S_IREAD | S_IWRITE);
+    if (fd < 0 && dir_cache->ensure_parent(p)) {
+      fd = ::_wopen(wfn, O_WRONLY | O_BINARY | O_CREAT | O_TRUNC, S_IREAD | S_IWRITE);
+    }
+  }
+#else
+  fd = ::open(p, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, S_IREAD | S_IWRITE);
+  if (fd < 0 && errno != ELOOP && dir_cache->ensure_parent(p)) {
+    fd = ::open(p, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, S_IREAD | S_IWRITE);
+  }
+#endif
+  if (fd < 0)
+    err_out = std::string("ERROR: can't open file ") + p;
+  return fd;
+}
+
+static inline bool write_fd_all (int fd, const char *buf, int size)
+{
+  int off = 0;
+  while (off < size) {
+#ifdef FREEARC_WIN
+    int n = ::_write(fd, buf + off, (unsigned int)(size - off));
+#else
+    ssize_t n = ::write(fd, buf + off, (size_t)(size - off));
+#endif
+    if (n <= 0) {
+#ifndef _WIN32
+      if (n < 0 && errno == EINTR) continue;
+#endif
+      return false;
+    }
+    off += (int)n;
+  }
+  return true;
+}
+
+static inline void unlink_path_async (const char *p)
+{
+  if (!p || !*p) return;
+#ifdef FREEARC_WIN
+  WinUtf16Buf wfn(p);
+  ::_wunlink(wfn);
+#else
+  ::unlink(p);
+#endif
+}
+
+static inline bool finish_fd_async (int fd, const char *p, time_t mtime, unsigned int mode, bool apply_mode, std::string &err_out)
+{
+  bool dt_done = ::SetFileDateTimeHandle(fd, mtime);
+#ifndef _WIN32
+  bool mode_done = !apply_mode || (::fchmod(fd, mode & 07777) == 0);
+#endif
+  if (::close(fd) != 0) {
+    err_out = std::string("ERROR: file close failed: ") + p;
+    return false;
+  }
+  if (!dt_done) ::SetFileDateTime((CFILENAME)p, mtime);
+#ifndef _WIN32
+  if (apply_mode && !mode_done) ::chmod(p, mode & 07777);
+#endif
+  return true;
+}
+
+// Bounded multi-worker pool decoupling small-file create+write+CRC+mtime+close from decompressors.
 class AsyncWriterPool
 {
   struct Job {
@@ -169,6 +247,8 @@ class AsyncWriterPool
     time_t       mtime;
     unsigned int mode;
     bool         apply_mode;
+    bool         check_crc;
+    CRC          expected_crc;
   };
 
   DirCreateCache *dir_cache;
@@ -185,13 +265,15 @@ class AsyncWriterPool
   bool   started;
   bool   shutdown;
   bool   has_error;
+  int    error_code;
   std::string error_msg;
 
-  void record_error (const std::string &msg)
+  void record_error (const std::string &msg, int code = FREEARC_ERRCODE_WRITE)
   {
     NWindows::NSynchronization::CCriticalSectionLock lock(cs);
     if (!has_error) {
       has_error = true;
+      error_code = code;
       error_msg = msg;
     }
     space_ev.Set();
@@ -199,65 +281,29 @@ class AsyncWriterPool
 
   void execute_job (Job *job)
   {
-    const char *p = job->path.c_str();
-    if (!dir_cache->ensure_parent(p)) {
-      record_error(std::string("ERROR: unsafe symlink path ") + job->path);
-      return;
-    }
-    if (is_link_path(p)) {
-      record_error(std::string("ERROR: refusing to overwrite symlink ") + job->path);
-      return;
-    }
-    int fd = -1;
-#ifdef FREEARC_WIN
-    {
-      WinUtf16Buf wfn(p);
-      fd = ::_wopen(wfn, O_WRONLY | O_BINARY | O_CREAT | O_TRUNC, S_IREAD | S_IWRITE);
-      if (fd < 0 && dir_cache->ensure_parent(p)) {
-        fd = ::_wopen(wfn, O_WRONLY | O_BINARY | O_CREAT | O_TRUNC, S_IREAD | S_IWRITE);
-      }
-    }
-#else
-    fd = ::open(p, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, S_IREAD | S_IWRITE);
-    if (fd < 0 && errno != ELOOP && dir_cache->ensure_parent(p)) {
-      fd = ::open(p, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, S_IREAD | S_IWRITE);
-    }
-#endif
-    if (fd < 0) {
-      record_error(std::string("ERROR: can't open file ") + job->path);
-      return;
-    }
-
-    int off = 0;
-    while (off < job->size) {
-#ifdef FREEARC_WIN
-      int n = ::_write(fd, job->buf + off, (unsigned int)(job->size - off));
-#else
-      ssize_t n = ::write(fd, job->buf + off, (size_t)(job->size - off));
-#endif
-      if (n <= 0) {
-#ifndef _WIN32
-        if (n < 0 && errno == EINTR) continue;
-#endif
-        ::close(fd);
-        record_error(std::string("ERROR: file write failed: ") + job->path);
+    if (job->check_crc) {
+      CRC actual = (job->size > 0) ? (UpdateCRC(job->buf, job->size, INIT_CRC) ^ INIT_CRC) : 0;
+      if (actual != job->expected_crc) {
+        record_error(std::string("ERROR: file ") + job->path + " failed CRC check", FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
         return;
       }
-      off += (int)n;
     }
-
-    bool dt_done = ::SetFileDateTimeHandle(fd, job->mtime);
-#ifndef _WIN32
-    bool mode_done = !job->apply_mode || (::fchmod(fd, job->mode & 07777) == 0);
-#endif
-    if (::close(fd) != 0) {
-      record_error(std::string("ERROR: file close failed: ") + job->path);
+    std::string err;
+    int fd = safe_open_write_async(dir_cache, job->path.c_str(), err);
+    if (fd < 0) {
+      record_error(err, FREEARC_ERRCODE_WRITE);
       return;
     }
-    if (!dt_done) ::SetFileDateTime((CFILENAME)p, job->mtime);
-#ifndef _WIN32
-    if (job->apply_mode && !mode_done) ::chmod(p, job->mode & 07777);
-#endif
+    if (!write_fd_all(fd, job->buf, job->size)) {
+      ::close(fd);
+      unlink_path_async(job->path.c_str());
+      record_error(std::string("ERROR: file write failed: ") + job->path, FREEARC_ERRCODE_WRITE);
+      return;
+    }
+    if (!finish_fd_async(fd, job->path.c_str(), job->mtime, job->mode, job->apply_mode, err)) {
+      record_error(err, FREEARC_ERRCODE_WRITE);
+      return;
+    }
   }
 
   static DWORD WINAPI worker_entry (void *arg)
@@ -312,13 +358,15 @@ public:
     : dir_cache(_dir_cache), work_ev(false), space_ev(true), idle_ev(true),
       queued_bytes(0), active_or_queued(0),
       max_bytes(64 * 1024 * 1024), max_jobs(4096),
-      started(false), shutdown(false), has_error(false) {}
+      started(false), shutdown(false), has_error(false),
+      error_code(FREEARC_ERRCODE_WRITE) {}
 
   ~AsyncWriterPool() { stop(); }
 
   void start (int num_workers)
   {
     if (started || num_workers <= 0) return;
+    UpdateCRC((void*)"", 1, INIT_CRC);
     started = true;
     shutdown = false;
     threads.resize(num_workers);
@@ -351,7 +399,8 @@ public:
     started = false;
   }
 
-  bool enqueue (const char *path, char *buf, int size, time_t mtime, unsigned int mode, bool apply_mode)
+  bool enqueue (const char *path, char *buf, int size, time_t mtime, unsigned int mode, bool apply_mode,
+                bool check_crc = false, CRC expected_crc = 0)
   {
     Job *job = new Job();
     job->path = path;
@@ -360,6 +409,8 @@ public:
     job->mtime = mtime;
     job->mode = mode;
     job->apply_mode = apply_mode;
+    job->check_crc = check_crc;
+    job->expected_crc = expected_crc;
 
     for (;;) {
       cs.Enter();
@@ -386,15 +437,20 @@ public:
     }
   }
 
-  bool wait_empty (std::string *out_err = NULL)
+  bool wait_empty (std::string *out_err = NULL, int *out_code = NULL)
   {
-    if (!started) return !has_error;
+    if (!started) {
+      if (has_error && out_code) *out_code = error_code;
+      return !has_error;
+    }
     for (;;) {
       cs.Enter();
       if (active_or_queued == 0) {
         bool err = has_error;
         if (err && out_err && out_err->empty())
           *out_err = error_msg;
+        if (err && out_code)
+          *out_code = error_code;
         cs.Leave();
         return !err;
       }
@@ -404,11 +460,13 @@ public:
     }
   }
 
-  bool check_error (std::string *out_err = NULL)
+  bool check_error (std::string *out_err = NULL, int *out_code = NULL)
   {
     NWindows::NSynchronization::CCriticalSectionLock lock(cs);
     if (has_error && out_err && out_err->empty())
       *out_err = error_msg;
+    if (has_error && out_code)
+      *out_code = error_code;
     return has_error;
   }
 };
@@ -805,7 +863,8 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
 
 bool BLOCK_EXTRACTOR::outfile_write (void *buf, int size, bool in_callback)
 {
-  crc = UpdateCRC(buf, size, crc);
+  if (!staging_async)
+    crc = UpdateCRC(buf, size, crc);
   if (included && cmd->cmd != 't' && size) {
     if (cmd->to_stdout) {
       size_t written = fwrite(buf, 1, size, stdout);
@@ -842,7 +901,7 @@ void BLOCK_EXTRACTOR::outfile_close (bool in_callback)
 {
   (void)in_callback;
   if (included) {
-    if ((crc ^ INIT_CRC) != dir->crc[curfile]) {
+    if (!staging_async && (crc ^ INIT_CRC) != dir->crc[curfile]) {
       free(async_buf);
       async_buf = NULL;
       staging_async = false;
@@ -879,10 +938,15 @@ void BLOCK_EXTRACTOR::outfile_close (bool in_callback)
         char *buf_to_send = async_buf;
         async_buf = NULL;
         staging_async = false;
-        if (!writer_pool->enqueue(fullpath, buf_to_send, async_pos, dir->time[curfile], mode, apply_mode)) {
+        if (!writer_pool->enqueue(fullpath, buf_to_send, async_pos, dir->time[curfile], mode, apply_mode,
+                                  true, dir->crc[curfile])) {
           std::string werr;
-          writer_pool->check_error(&werr);
-          set_error(FREEARC_ERRCODE_WRITE, werr.empty() ? std::string("ERROR: async file write failed") : werr);
+          int wcode = FREEARC_ERRCODE_WRITE;
+          writer_pool->check_error(&werr, &wcode);
+#ifdef FREEARC_LIBRARY
+          if (!threaded_ui) { freearc_dll_set_errcode(wcode); cmd->ok = FALSE; }
+#endif
+          set_error(wcode, werr.empty() ? std::string("ERROR: async file write failed") : werr);
         }
       } else {
         outfile_p->closeWithMeta(dir->time[curfile], mode, apply_mode);
@@ -1505,9 +1569,10 @@ void PROCESS::ExtractDirBlockParallel (DIRECTORY_BLOCK *dirblock, bool use_async
 
   if (writer_pool) {
     std::string werr;
-    if (!writer_pool->wait_empty(&werr) && !st.has_error) {
+    int wcode = FREEARC_ERRCODE_WRITE;
+    if (!writer_pool->wait_empty(&werr, &wcode) && !st.has_error) {
       st.has_error = true;
-      st.error_code = FREEARC_ERRCODE_WRITE;
+      st.error_code = wcode;
       st.error_msg = werr;
     }
   }
@@ -1607,10 +1672,17 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
 
   if (writer_pool) {
     std::string werr;
-    bool ok = writer_pool->wait_empty(&werr);
+    int wcode = FREEARC_ERRCODE_WRITE;
+    bool ok = writer_pool->wait_empty(&werr, &wcode);
     writer_pool->stop();
     delete writer_pool;
     writer_pool = NULL;
+#ifdef FREEARC_LIBRARY
+    if (!ok) {
+      freearc_dll_set_errcode(wcode);
+      cmd->ok = FALSE;
+    }
+#endif
     CHECK(ok, (s, "%s", werr.empty() ? "ERROR: async write failed" : werr.c_str()));
   }
 
