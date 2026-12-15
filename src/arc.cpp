@@ -148,6 +148,8 @@ static const char *g_usage =
     "  l, list            display archive listing (delegates to unarc)\n"
     "  v                  display verbose archive listing with Unix "
     "attributes\n"
+    "  lt                 display technical archive listing (files, CRC-32, "
+    "blocks, ratios)\n"
     "  t, test            test archive integrity\n"
     "  e                  extract files without pathnames\n"
     "  x, extract         extract files with pathnames\n"
@@ -820,6 +822,8 @@ static bool is_unpacker_cmd(const char *s) {
   if (strcasecmp(s, "l") == 0 || strcasecmp(s, "list") == 0)
     return true;
   if (strcasecmp(s, "v") == 0 || strcasecmp(s, "view") == 0)
+    return true;
+  if (strcasecmp(s, "lt") == 0)
     return true;
   if (strcasecmp(s, "t") == 0 || strcasecmp(s, "test") == 0)
     return true;

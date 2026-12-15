@@ -295,7 +295,7 @@ public:
 
   COMMAND (int argc, char *argv[]);
   void Prepare();
-  bool list_cmd()  {return cmd=='l' || cmd=='v';}
+  bool list_cmd()  {return cmd=='l' || cmd=='v' || cmd=='L';}
   BOOL accept_file (DIRECTORY_BLOCK *dirblock, int i);
   void add_exclude (const char *pat);
   void add_include (const char *pat);
@@ -412,6 +412,7 @@ COMMAND::COMMAND (int argc, char *argv[])
       else if (strcasecmp(argv[i], "t") == 0 || strcasecmp(argv[i], "test") == 0) { detected_cmd = 't'; detected_cmd_word = argv[i]; break; }
       else if (strcasecmp(argv[i], "l") == 0 || strcasecmp(argv[i], "list") == 0) { detected_cmd = 'l'; detected_cmd_word = argv[i]; break; }
       else if (strcasecmp(argv[i], "v") == 0 || strcasecmp(argv[i], "view") == 0) { detected_cmd = 'v'; detected_cmd_word = argv[i]; break; }
+      else if (strcasecmp(argv[i], "lt") == 0) { detected_cmd = 'L'; detected_cmd_word = argv[i]; break; }
       else if (strcasecmp(argv[i], "p") == 0) { detected_cmd = 'p'; detected_cmd_word = argv[i]; break; }
     }
   }
@@ -754,6 +755,7 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (strcasecmp(argv[0], "t") == 0 || strcasecmp(argv[0], "test") == 0) cmd = 't';
         else if (strcasecmp(argv[0], "l") == 0 || strcasecmp(argv[0], "list") == 0) cmd = 'l';
         else if (strcasecmp(argv[0], "v") == 0 || strcasecmp(argv[0], "view") == 0) cmd = 'v';
+        else if (strcasecmp(argv[0], "lt") == 0) cmd = 'L';
         else if (strcasecmp(argv[0], "p") == 0) cmd = 'p';
         else ok = FALSE;
       }
@@ -766,7 +768,7 @@ COMMAND::COMMAND (int argc, char *argv[])
 
     filenames = argv;            // the rest of arguments are filenames
     if (cmd == 'p') to_stdout = TRUE;
-    ok = ok && strchr("lvtexp",cmd) && arcname;
+    ok = ok && strchr("lvLtexp",cmd) && arcname;
   }
   if (ok) {
     while (*argv) {
@@ -785,6 +787,7 @@ COMMAND::COMMAND (int argc, char *argv[])
          "Available commands:\n"
          "  l - display archive listing\n"
          "  v - display verbose archive listing\n"
+         "  lt - display technical archive listing\n"
          "  e - extract files into current directory\n"
          "  x - extract files with pathnames\n"
          "  t - test archive integrity\n"

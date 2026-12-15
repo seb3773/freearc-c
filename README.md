@@ -252,6 +252,10 @@ unarc l backup.arc
 # Verbose listing with Unix permissions, packed sizes, and CRC32
 unarc v backup.arc
 
+# Technical listing (block index, CRC32, compression method, solid blocks & ratios; filterable by patterns)
+unarc lt backup.arc
+arc lt backup.arc "*.txt"
+
 # Test archive integrity
 unarc t backup.arc
 
@@ -427,7 +431,7 @@ See [`src/unarc.h`](src/unarc.h) for the full C interface, supporting two APIs:
    const char *unarc_error_string(int errcode);
    void        unarc_cleanup(void);
    ```
-   Supported callback events (`what`): `"total"`, `"read"`, `"write"`, `"filename"`, `"overwrite?"`, `"password?"`, `"error"`, `"total_files"`, `"origsize"`, `"compsize"`, and `"list_item"` (modern API `l`/`v` listing).
+   Supported callback events (`what`): `"total"`, `"read"`, `"write"`, `"filename"`, `"overwrite?"`, `"password?"`, `"error"`, `"total_files"`, `"origsize"`, `"compsize"`, and `"list_item"` (modern API `l`/`v`/`lt` listing).
 
 ### Linking Examples
 

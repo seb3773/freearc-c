@@ -2,6 +2,8 @@
 
 #include <stdio.h>
 #include <stdarg.h>
+#include <string>
+#include <vector>
 #include "WinCompat.h"
 
 extern FILE *g_logfile;
@@ -24,8 +26,21 @@ static inline void cui_printf (const char *fmt, ...)
 class CUI : public BASEUI
 {
 private:
+  struct LtBlockInfo {
+    uint64 index;
+    uint64 pos;
+    uint64 raw_bytes;
+    uint64 compsize;
+    uint64 block_files;
+    uint64 matched_files;
+    bool   encrypted;
+    bool   packed_counted;
+    std::string compressor;
+  };
   char outdir[MY_FILENAME_MAX*4];  //unicode: utf-8 encoding
   uint64 total_files, total_bytes, total_packed;
+  uint64 lt_block_base;
+  std::vector<LtBlockInfo> lt_blocks;
   char cur_cmd;
   int silent_mode;
 public:
@@ -93,7 +108,7 @@ bool CUI::AllowProcessing (char cmd, int silent, FILENAME arcname, char* comment
   if (cmd != 'p') {
     if (g_logfile) {
       fprintf(g_logfile, ". %s archive: %s\n",
-        cmd=='l'||cmd=='v'? "Listing" : cmd=='t' ? "Testing" : "Extracting", drop_dirname(arcname));
+        (cmd=='l'||cmd=='v'||cmd=='L')? "Listing" : cmd=='t' ? "Testing" : "Extracting", drop_dirname(arcname));
       if (cmtsize > 0) {
         fprintf(g_logfile, "%*.*s\n", cmtsize, cmtsize, comment);
       }
@@ -101,7 +116,7 @@ bool CUI::AllowProcessing (char cmd, int silent, FILENAME arcname, char* comment
     }
     if (silent == 0) {
       printf (". %s archive: %s\n",
-        cmd=='l'||cmd=='v'? "Listing" : cmd=='t' ? "Testing" : "Extracting", drop_dirname(arcname));
+        (cmd=='l'||cmd=='v'||cmd=='L')? "Listing" : cmd=='t' ? "Testing" : "Extracting", drop_dirname(arcname));
       if (cmtsize>0)
 #ifdef FREEARC_WIN
       {
@@ -165,19 +180,86 @@ static inline void format_mode(uint32 mode, char *buf) {
   buf[10] = '\0';
 }
 
+static inline bool is_encrypted_compressor(const char *c) {
+  if (!c) return false;
+  static const char *const kEncPrefixes[] = {"aes-", "serpent-", "blowfish-", "twofish-"};
+  for (const char *p = c; *p; ) {
+    for (size_t k = 0; k < sizeof(kEncPrefixes) / sizeof(kEncPrefixes[0]); k++) {
+      size_t plen = strlen(kEncPrefixes[k]);
+      if (strncmp(p, kEncPrefixes[k], plen) == 0)
+        return true;
+    }
+    const char *plus = strchr(p, '+');
+    if (!plus) break;
+    p = plus + 1;
+  }
+  return false;
+}
+
 void CUI::ListHeader (COMMAND &command)
 {
-  if (command.cmd=='l')
+  if (command.cmd=='L')
+      cui_printf ("  Blk          Size    CRC32  Filename [Method]\n"
+                  "---------------------------------------------------------------------------------\n");
+  else if (command.cmd=='l')
       cui_printf ("Date/time                  Size Filename\n"
                   "----------------------------------------\n");
   else
       cui_printf ("Date/time            Attr               Size          Packed      CRC Filename\n"
                   "---------------------------------------------------------------------------------\n");
   total_files=total_bytes=total_packed=0;
+  lt_block_base=0;
+  lt_blocks.clear();
 }
 
 void CUI::ListFooter (COMMAND &command)
 {
+  if (command.cmd=='L') {
+      bool filtered = !command.file_patterns.empty() || !command.includes.empty() ||
+                      !command.excludes.empty() || !command.arcprefix.empty();
+      cui_printf ("---------------------------------------------------------------------------------\n"
+                  "\nSolid blocks summary:\n"
+                  "  Blk            Pos           Raw        Packed   Ratio   Files Enc Method\n"
+                  "---------------------------------------------------------------------------------\n");
+      for (size_t i = 0; i < lt_blocks.size(); i++) {
+        const LtBlockInfo &blk = lt_blocks[i];
+        if (filtered && blk.matched_files == 0)
+          continue;
+        char ratio_buf[16];
+        if (blk.raw_bytes > 0)
+          snprintf (ratio_buf, sizeof(ratio_buf), "%6.2f%%", 100.0 * (double)blk.compsize / (double)blk.raw_bytes);
+        else
+          snprintf (ratio_buf, sizeof(ratio_buf), "    ---");
+        char files_buf[32];
+        if (filtered && blk.matched_files != blk.block_files)
+          snprintf (files_buf, sizeof(files_buf), "%llu/%llu",
+                    (unsigned long long)blk.matched_files, (unsigned long long)blk.block_files);
+        else
+          snprintf (files_buf, sizeof(files_buf), "%llu", (unsigned long long)blk.block_files);
+        cui_printf ("%5llu %14llu %13llu %13llu %s %7s %-3s %s\n",
+                    (unsigned long long)blk.index,
+                    (unsigned long long)blk.pos,
+                    (unsigned long long)blk.raw_bytes,
+                    (unsigned long long)blk.compsize,
+                    ratio_buf,
+                    files_buf,
+                    blk.encrypted ? "yes" : "no",
+                    blk.compressor.c_str());
+      }
+      cui_printf ("---------------------------------------------------------------------------------\n");
+      if (total_bytes > 0)
+        cui_printf ("%llu files, %llu bytes, %llu compressed (%.2f%%)",
+                    (unsigned long long)total_files,
+                    (unsigned long long)total_bytes,
+                    (unsigned long long)total_packed,
+                    100.0 * (double)total_packed / (double)total_bytes);
+      else
+        cui_printf ("%llu files, %llu bytes, %llu compressed",
+                    (unsigned long long)total_files,
+                    (unsigned long long)total_bytes,
+                    (unsigned long long)total_packed);
+      return;
+  }
   if (command.cmd=='l')
       cui_printf ("----------------------------------------\n");
   else
@@ -190,22 +272,78 @@ void CUI::ListFiles (DIRECTORY_BLOCK *dirblock, COMMAND &command)
   int  b=0;                // current_data_block
   bool Encrypted = FALSE;  // текущий солид-блок зашифрован?
   uint64 packed=0;
+  size_t dir_blk_base = lt_blocks.size();
+  if (command.cmd=='L') {
+    lt_blocks.reserve (dir_blk_base + (size_t)dirblock->num_of_blocks);
+    for (int j = 0; j < dirblock->num_of_blocks; j++) {
+      LtBlockInfo info;
+      info.index = lt_block_base + (uint64)j + 1;
+      info.pos = (uint64)dirblock->data_block[j].pos;
+      info.raw_bytes = 0;
+      info.compsize = (uint64)dirblock->data_block[j].compsize;
+      info.block_files = 0;
+      info.matched_files = 0;
+      const char *mc = dirblock->data_block[j].compressor;
+      info.compressor = (mc && mc[0]) ? mc : "storing";
+      info.encrypted = is_encrypted_compressor(info.compressor.c_str());
+      info.packed_counted = false;
+      lt_blocks.push_back(info);
+    }
+  }
   iterate_var (i, dirblock->total_files) {
     // Увеличим номер солид-блока если мы вышли за последний принадлежащий ему файл
-    if (i >= dirblock->block_end(b))
+    while (b + 1 < dirblock->num_of_blocks && i >= dirblock->block_end(b))
       b++;
     // Если это первый файл в солид-блоке - соберём block-related информацию
     if (i == dirblock->block_start(b))
     { // Запишем на первый файл в блоке весь его упакованный размер
       packed = dirblock->data_block[b].compsize;
       // Запомним информацию о солид-блоке для использования её со всеми файлами из этого солид-блока
-      char *c = dirblock->data_block[b].compressor;
-      Encrypted = strstr (c, "+aes-")!=NULL || strstr (c, "+serpent-")!=NULL || strstr (c, "+blowfish-")!=NULL || strstr (c, "+twofish-")!=NULL;
+      Encrypted = is_encrypted_compressor(dirblock->data_block[b].compressor);
     }
 
+    if (command.cmd=='L' && dirblock->num_of_blocks > 0) {
+      LtBlockInfo &blk = lt_blocks[dir_blk_base + (size_t)b];
+      blk.raw_bytes += (uint64)dirblock->size[i];
+      blk.block_files++;
+    }
 
     if (command.accept_file (dirblock, i)) { //   Если этот файл требуется обработать
       unsigned long long filesize = dirblock->size[i];
+      if (command.cmd=='L') {
+        static char filename[MY_FILENAME_MAX*4];
+        dirblock->fullname (i, filename);
+        static MYFILE file;  file.setname (filename);
+        const char *mth = dirblock->issymlink[i] ? "symlink"
+                        : dirblock->isdir[i]     ? "dir"
+                        : (dirblock->data_block[b].compressor && dirblock->data_block[b].compressor[0]
+                           ? dirblock->data_block[b].compressor : "storing");
+        uint64 blk_idx = (dirblock->num_of_blocks > 0) ? lt_blocks[dir_blk_base + (size_t)b].index : 0;
+        if (dirblock->issymlink[i])
+          cui_printf ("%5llu         -lnk- %08x%c", (unsigned long long)blk_idx, dirblock->crc[i], Encrypted? '*':' ');
+        else if (dirblock->isdir[i])
+          cui_printf ("%5llu         -dir- %08x%c", (unsigned long long)blk_idx, dirblock->crc[i], Encrypted? '*':' ');
+        else
+          cui_printf ("%5llu %13llu %08x%c", (unsigned long long)blk_idx, filesize, dirblock->crc[i], Encrypted? '*':' ');
+
+        if (dirblock->issymlink[i] && dirblock->symlink_target[i] && dirblock->symlink_target[i][0])
+          cui_printf ("%s -> %s [%s]\n", file.displayname(), dirblock->symlink_target[i], mth);
+        else
+          cui_printf ("%s [%s]\n", file.displayname(), mth);
+
+        total_files++;
+        total_bytes += filesize;
+        if (dirblock->num_of_blocks > 0) {
+          LtBlockInfo &blk = lt_blocks[dir_blk_base + (size_t)b];
+          blk.matched_files++;
+          if (!blk.packed_counted) {
+            total_packed += blk.compsize;
+            blk.packed_counted = true;
+          }
+        }
+        continue;
+      }
+
       char timestr[100];  FormatDateTime (timestr, 100, dirblock->time[i]);
 
       char modestr[16];
@@ -237,5 +375,7 @@ void CUI::ListFiles (DIRECTORY_BLOCK *dirblock, COMMAND &command)
       total_packed += packed;    packed = 0;
     }
   }
+  if (command.cmd=='L')
+    lt_block_base += (uint64)dirblock->num_of_blocks;
 }
 
