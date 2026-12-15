@@ -83,13 +83,14 @@ arc.sfx         [options]               [filenames | @listfile ...]
 | `s` | *(none)* | `arc` | Convert an existing `.arc` archive into a standalone SFX executable (`arc s in.arc [out.sfx]`). |
 | `l` | `list` | `unarc` *(delegated by `arc`)* | Compact listing of archive entries (names, sizes, packed info). |
 | `v` | `view` | `unarc` *(delegated by `arc`)* | Verbose listing including Unix mode bits/permissions, symlinks, compressed size, CRC32, block details. |
+| `lt` | *(none)* | `unarc` *(delegated by `arc`)* | Technical listing: per-file table (full paths, sizes, CRC32, solid block index, method) and per-block table (exact pipeline, raw/packed sizes, ratio %, file count, encryption). |
 | `t` | `test` | `unarc` *(delegated by `arc`)* | Decompress every entry in memory and verify CRC32 integrity without writing files. |
 | `x` | `extract` | `unarc` *(delegated by `arc`)* | Extract files preserving their stored directory hierarchy. |
 | `e` | *(none)* | `unarc` *(delegated by `arc`)* | Extract files flat into the destination path (stripping stored directory paths). |
 | `p` | *(none)* | `unarc` *(delegated by `arc`)* | Decompress matching files directly to standard output (`stdout`). |
 
 > [!NOTE]
-> **`arc` -> `unarc` Delegation:** Running `arc l`, `arc v`, `arc t`, `arc e`, `arc x`, `arc p`, or passing `-so` to `arc` directly `exec`s/`spawn`s the sibling `unarc` binary before expanding `arc` `[Default options]` (and `unarc` parses its own `[Default options]` from `arc.ini`). Legacy `-l`, `-v`, `-e`, `-x`, `-t`, `-p` option-style command flags are also accepted directly by `unarc`.
+> **`arc` -> `unarc` Delegation:** Running `arc l`, `arc v`, `arc lt`, `arc t`, `arc e`, `arc x`, `arc p`, or passing `-so` to `arc` directly `exec`s/`spawn`s the sibling `unarc` binary before expanding `arc` `[Default options]` (and `unarc` parses its own `[Default options]` from `arc.ini`). Legacy `-l`, `-v`, `-e`, `-x`, `-t`, `-p` option-style command flags are also accepted directly by `unarc`.
 
 ---
 
@@ -136,7 +137,7 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
 | `bmp`, `bmpfast`, `bmpfastest` | Bitmap presets (`mm+grzip:m1:l2048:a`, `mm+grzip:m4:l:a`, `mm:d1+<1binary>:t0`). |
 | `bcj`, `exe` | x86/x64 branch target preprocessor (`exe`). |
 | `rep` | Long-range repetition filter (`rep:64m` bare; `1rep`..`9rep` scale from `96m:256:c256` up to `2040m`). |
-| `srep` | Built-in huge-dictionary SREP `v1`–`v4` deduplication preprocessor (`-msrep:m0..m5`/`o`/`f`, `-l`, `-c`, `-a`, `-b`, `-d*`, `-hash=md5`/`sha1`/`siphash`/`-hash-`). Standalone filter flag `-srep` also available. |
+| `srep` | Built-in huge-dictionary SREP `v1`–`v4` deduplication preprocessor (`-msrep:m0..m5`/`o`/`f`, `-l`, `-c`, `-a`, `-b`, `-d*`, `-hash=md5`/`sha1`/`siphash`/`-hash-`). Standalone filter flags `-srep` / `-srep:OPTS` also available. |
 | `delta` | Multi-byte differential filter. |
 | `dict` | Text dictionary preprocessor. |
 | `lzp` | Lempel-Ziv + Prediction filter. |
@@ -183,6 +184,7 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
 | `-m<METHOD>`, `-m <METHOD>` | `arc` | `storing` *(or `lzma:8m` if filters set)* | Set preset (`-m0`..`-m9`, `-mx`, `-m1x`..`-m9x`, `-mex1`..`-mex9`, `-m1d`..`-m9d`), raw codec/chain (`+`), or slash group rule (`/`). |
 | `-bcj`, `--bcj`, `-exe`, `--exe` | `arc` | Off | Prepend x86/x64 `exe` branch filter. |
 | `-rep`, `--rep` | `arc` | Off | Prepend `rep:64m` repetition filter. |
+| `-srep[:OPTS]`, `--srep[:OPTS]`, `--srep=OPTS` | `arc` | Off | Prepend built-in SREP deduplication filter (`srep` or `srep:OPTS`, e.g. `-srep:m3f:l512`). |
 | `-delta`, `--delta` | `arc` | Off | Prepend `delta` differential filter. |
 | `-dict`, `--dict` | `arc` | Off | Prepend `dict` text dictionary filter. |
 | `-lzp`, `--lzp` | `arc` | Off | Prepend `lzp` filter. |
@@ -283,6 +285,7 @@ For drop-in compatibility with legacy FreeArc `0.67` scripts and `arc.ini` prese
    * Put `arc = -nobitexact -m5` in `arc.ini`, then run `arc a -nobitexact- -m9 out.arc src/` -> `-nobitexact-` cancels `-nobitexact` and `-m9` overrides `-m5`.
    * Repeated toggles follow **last-wins** semantics: `-s` then `-s-` -> non-solid; `-r-` then `-r` -> recursive; `-o+` then `-o-` (`unarc`) -> skip existing; `-nobitexact` then `-nobitexact-` -> Bit-Exact.
 3. **Method alias resolution:** Named aliases in `arc.ini` `[Compression methods]` are resolved before `map_method()`, filter prepending, and `-ld`/`-lc` memory clamping.
+4. **External tool binary lookup (`[External compressor:NAME]`):** Relative command names in `packcmd` / `unpackcmd` (e.g. `lolz_x64`, `xtool`) resolve `<active arc.ini dir>` -> `<arc/unarc/unarc.dll module dir>` -> `<temp working dir>` -> `PATH` (`System32`/`CWD` on Windows; no forced `./` on Unix). Note: legacy `cls-*.dll` CLS plugins are not loaded by 64-bit `unarc.dll` (use standalone `.exe` helpers via `[External compressor:NAME]` in `arc.ini`).
 
 ### Important Option Interactions, Incompatibilities & Gotchas
 
@@ -297,8 +300,8 @@ For drop-in compatibility with legacy FreeArc `0.67` scripts and `arc.ini` prese
 | **`-s-` / `-s<size>` + `-ds` (sorting)** | Under Bit-Exact: without explicit `-ds`, sorting is automatically skipped for `storing`, `-s-` (non-solid), and very fast methods (`tor:1..4`); passing `-ds` / `-ds+` explicitly forces `gerpn` sorting anyway. Under `-nobitexact`: `file_sort_smart` runs whenever `-ds-` is not set (unless explicit `-ds<spec>` overrides it). |
 | **`--groups-` vs `-ma0` / `-ma-`** | `--groups-` skips loading external `arc.groups` (built-in extension rules still remain); `-ma0` / `-ma-` keeps extension rules active while disabling content-sniffing I/O; `--groups <file>` loads custom rules (and custom `-m $group=.../...` bypasses preset tables). |
 | **`-ld<MEM>` in `arc` vs `unarc`** | `-ld` at **compression** (`arc`) actively shrinks block dictionaries/buffers to respect `<MEM>`; `-ld` at **extraction** (`unarc`) only checks whether the already-compressed archive fits within `<MEM>` and aborts safely if it exceeds it. For built-in **SREP** decompression, `-ld` caps active decoder RAM (`limit_decomp_mem`), spilling decoded history to a temporary file automatically unless an individual block header itself exceeds the cap. |
-| **Built-in `srep` vs `arc.ini`** | `arc` (`-msrep:...`, `-srep`) and `unarc` / `unarc.dll` / `libunarc` / `arc.sfx` encode and decode `srep` (`v1`–`v4`) natively without `arc.ini` or an external `srep` binary, taking precedence over `[External compressor:srep]` unless `--external-srep` is explicitly passed. During compression, `[Compression methods]` aliases (e.g. `maxsrep`) and any `[External compressor:srep]` `default` / fixed `packcmd` switches from active `arc.ini` are automatically inherited. Standard `0x01`-framed streams are emitted and `-lc` is honored via OS-cleaned temporary spooling when exceeding RAM budget. |
-| **`-s` in `arc` vs `unarc`** | Context-dependent! In `arc` (`a`/`u`/`f`/`m`), `-s` means **solid blocks**. In `unarc` / `arc.sfx` (and `arc l`/`v`/`t`/`e`/`x`/`p` delegated to `unarc`), `-s` / `-s1` means **silent mode**! Always use **`-q`** for quiet logging across both `arc` and `unarc`. |
+| **Built-in `srep` vs `arc.ini`** | `arc` (`-msrep:...`, `-srep[:OPTS]`) and `unarc` / `unarc.dll` / `libunarc` / `arc.sfx` encode and decode `srep` (`v1`–`v4`) natively without `arc.ini` or an external `srep` binary, taking precedence over `[External compressor:srep]` unless `--external-srep` is explicitly passed. During compression, `[Compression methods]` aliases (e.g. `maxsrep`) and any `[External compressor:srep]` `default` / fixed `packcmd` switches from active `arc.ini` are automatically inherited. Standard `0x01`-framed streams are emitted and `-lc` is honored via OS-cleaned temporary spooling when exceeding RAM budget. |
+| **`-s` in `arc` vs `unarc`** | Context-dependent! In `arc` (`a`/`u`/`f`/`m`), `-s` means **solid blocks**. In `unarc` / `arc.sfx` (and `arc l`/`v`/`lt`/`t`/`e`/`x`/`p` delegated to `unarc`), `-s` / `-s1` means **silent mode**! Always use **`-q`** for quiet logging across both `arc` and `unarc`. |
 | **`-d<DIR>` in `arc` vs `unarc`** | In `unarc` / `arc.sfx`, `-d<DIR>` sets output destination (alias for `-dp<DIR>`). In `arc`, **`d`** (without dash) is the `delete` command; always use **`-dp<DIR>`** (`--diskpath=DIR`) for `arc`. |
 | **`-o+`/`-o-`/`-y`/`-n` in `arc` vs `unarc`** | Active overwrite policy in `unarc` (`-y`/`-o+` and `-n`/`-o-`) and `arc.sfx` (`-y`/`-n`). Parsed as **compatibility no-ops** in `arc` (`a`/`u`/`f`/`d`/`m`). |
 | **`-so` / `p` with `--logfile`** | Writing extracted file payloads to `stdout` (`-so` or `p`) suppresses normal interactive console chatter on `stdout`; keep log diagnostics out of `stdout` pipelines by omitting `-so` or routing `--logfile` carefully. |
