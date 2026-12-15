@@ -6,13 +6,22 @@ CC_WIN64 ?= x86_64-w64-mingw32-gcc
 CC_ARM64 ?= aarch64-linux-gnu-gcc
 # C flags for the vendored LZMA SDK 25.01 decoder (separate translation unit)
 FASTDEC_SRC = Compression/LZMA2/sdk25/lzma_fastdec.c
-# x86-64 assembly LZMA decoder loop (LzmaDecOpt from LZMA SDK 25.01, GNU as syntax).
-# Enabled by default on x86-64 hosts; LZMA_ASM=0 forces the portable C loop.
-LZMA_ASM ?= $(if $(filter x86_64 amd64,$(shell uname -m)),1,0)
+# x86-64 / ARM64 assembly LZMA decoder loop (LzmaDecOpt from LZMA SDK, GNU as syntax).
+# Enabled by default on x86-64 and ARM64 hosts (and ARM64 cross builds); LZMA_ASM=0 / LZMA_ASM_ARM64=0 forces C loop.
+HOST_ARCH := $(shell uname -m)
+LZMA_ASM ?= $(if $(filter x86_64 amd64 aarch64 arm64,$(HOST_ARCH)),1,0)
+LZMA_ASM_HOST_SRC = $(if $(filter aarch64 arm64,$(HOST_ARCH)),Compression/LZMA2/sdk25/asm/LzmaDecOpt_arm64.S,Compression/LZMA2/sdk25/asm/LzmaDecOpt.S)
+LZMA_ASM_ARM64 ?= 1
 ifeq ($(LZMA_ASM),1)
   FASTDEC_DEFS = -DZ7_LZMA_DEC_OPT
   LZMA_ASM_DEC = $(DEC_OBJDIR)/LzmaDecOpt.o
   LZMA_ASM_ENC = $(ENC_OBJDIR)/LzmaDecOpt.o
+endif
+ifeq ($(LZMA_ASM_ARM64),1)
+  FASTDEC_ARM64_DEFS = -DZ7_LZMA_DEC_OPT
+  LZMA_ASM_DEC_ARM64 = $(DEC_ARM64_OBJDIR)/LzmaDecOpt_arm64.o
+  LZMA_ASM_ENC_ARM64 = $(ENC_ARM64_OBJDIR)/LzmaDecOpt_arm64.o
+  LIB_ARM64_ASM_OBJ  = $(DEC_LIB_ARM64_OBJDIR)/LzmaDecOpt_arm64.o
 endif
 # x86-64 assembly match finders for the ENCODER (bit-exact LZMA BT/HT match finder in
 # LzFind.c, the LZMA SDK 25.01 BT match finder of the -nobitexact encoder - single-thread
@@ -182,21 +191,21 @@ ENC_WIN64_LINKOBJ = $(ENC_WIN64_OBJDIR)/arc.o $(ENC_WIN64_OBJDIR)/nbx_feat.o $(E
                     $(ENC_WIN64_OBJDIR)/C_GRZip.o $(ENC_WIN64_OBJDIR)/C_4x4.o $(ENC_WIN64_OBJDIR)/C_Encryption.o
 
 DEC_ARM64_LINKOBJ = $(DEC_ARM64_OBJDIR)/unarc.o $(DEC_ARM64_OBJDIR)/Environment.o $(DEC_ARM64_OBJDIR)/Common.o \
-                    $(DEC_ARM64_OBJDIR)/CompressionLibrary.o $(DEC_ARM64_OBJDIR)/C_LZMA.o $(DEC_ARM64_OBJDIR)/lzma_fastdec.o $(DEC_ARM64_OBJDIR)/C_BCJ.o \
+                    $(DEC_ARM64_OBJDIR)/CompressionLibrary.o $(DEC_ARM64_OBJDIR)/C_LZMA.o $(DEC_ARM64_OBJDIR)/lzma_fastdec.o $(LZMA_ASM_DEC_ARM64) $(DEC_ARM64_OBJDIR)/C_BCJ.o \
                     $(DEC_ARM64_OBJDIR)/C_Dict.o $(DEC_ARM64_OBJDIR)/C_Delta.o $(DEC_ARM64_OBJDIR)/C_REP.o $(DEC_ARM64_OBJDIR)/C_SREP.o $(DEC_ARM64_OBJDIR)/srep_dec.o \
                     $(DEC_ARM64_OBJDIR)/C_LZP.o $(DEC_ARM64_OBJDIR)/C_PPMD.o $(DEC_ARM64_OBJDIR)/C_External.o \
                     $(DEC_ARM64_OBJDIR)/C_MM.o $(DEC_ARM64_OBJDIR)/C_TTA.o $(DEC_ARM64_OBJDIR)/C_Tornado.o \
                     $(DEC_ARM64_OBJDIR)/C_GRZip.o $(DEC_ARM64_OBJDIR)/C_4x4.o $(DEC_ARM64_OBJDIR)/C_Encryption.o
 
 SFX_ARM64_LINKOBJ = $(DEC_ARM64_OBJDIR)/unarc_sfx.o $(DEC_ARM64_OBJDIR)/Environment.o $(DEC_ARM64_OBJDIR)/Common.o \
-                    $(DEC_ARM64_OBJDIR)/CompressionLibrary.o $(DEC_ARM64_OBJDIR)/C_LZMA.o $(DEC_ARM64_OBJDIR)/lzma_fastdec.o $(DEC_ARM64_OBJDIR)/C_BCJ.o \
+                    $(DEC_ARM64_OBJDIR)/CompressionLibrary.o $(DEC_ARM64_OBJDIR)/C_LZMA.o $(DEC_ARM64_OBJDIR)/lzma_fastdec.o $(LZMA_ASM_DEC_ARM64) $(DEC_ARM64_OBJDIR)/C_BCJ.o \
                     $(DEC_ARM64_OBJDIR)/C_Dict.o $(DEC_ARM64_OBJDIR)/C_Delta.o $(DEC_ARM64_OBJDIR)/C_REP.o $(DEC_ARM64_OBJDIR)/C_SREP.o $(DEC_ARM64_OBJDIR)/srep_dec.o \
                     $(DEC_ARM64_OBJDIR)/C_LZP.o $(DEC_ARM64_OBJDIR)/C_PPMD.o $(DEC_ARM64_OBJDIR)/C_External.o \
                     $(DEC_ARM64_OBJDIR)/C_MM.o $(DEC_ARM64_OBJDIR)/C_TTA.o $(DEC_ARM64_OBJDIR)/C_Tornado.o \
                     $(DEC_ARM64_OBJDIR)/C_GRZip.o $(DEC_ARM64_OBJDIR)/C_4x4.o $(DEC_ARM64_OBJDIR)/C_Encryption.o
 
 ENC_ARM64_LINKOBJ = $(ENC_ARM64_OBJDIR)/arc.o $(ENC_ARM64_OBJDIR)/nbx_feat.o $(ENC_ARM64_OBJDIR)/Environment.o $(ENC_ARM64_OBJDIR)/Common.o \
-                    $(ENC_ARM64_OBJDIR)/CompressionLibrary.o $(ENC_ARM64_OBJDIR)/C_LZMA.o $(ENC_ARM64_OBJDIR)/lzma_fastdec.o $(ENC_ARM64_OBJDIR)/lzma_fastenc.o $(ENC_ARM64_OBJDIR)/C_BCJ.o \
+                    $(ENC_ARM64_OBJDIR)/CompressionLibrary.o $(ENC_ARM64_OBJDIR)/C_LZMA.o $(ENC_ARM64_OBJDIR)/lzma_fastdec.o $(ENC_ARM64_OBJDIR)/lzma_fastenc.o $(LZMA_ASM_ENC_ARM64) $(ENC_ARM64_OBJDIR)/C_BCJ.o \
                     $(ENC_ARM64_OBJDIR)/C_Dict.o $(ENC_ARM64_OBJDIR)/C_Delta.o $(ENC_ARM64_OBJDIR)/C_REP.o $(ENC_ARM64_OBJDIR)/C_SREP.o $(ENC_ARM64_OBJDIR)/srep_dec.o $(ENC_ARM64_OBJDIR)/srep_enc.o \
                     $(ENC_ARM64_OBJDIR)/C_LZP.o $(ENC_ARM64_OBJDIR)/C_PPMD.o $(ENC_ARM64_OBJDIR)/C_External.o \
                     $(ENC_ARM64_OBJDIR)/C_MM.o $(ENC_ARM64_OBJDIR)/C_TTA.o $(ENC_ARM64_OBJDIR)/C_Tornado.o \
@@ -579,9 +588,9 @@ $(ENC_OBJDIR)/lzma_fastdec.o: $(FASTDEC_DEPS) | $(ENC_OBJDIR)
 	$(CC) -c -w $(MODE_CFLAGS) $(FASTDEC_DEFS) -o $@ $(FASTDEC_SRC)
 $(ENC_OBJDIR)/lzma_fastenc.o: $(FASTENC_DEPS) | $(ENC_OBJDIR)
 	$(CC) -c -w $(MODE_CFLAGS) $(MF_ASM_DEFS) -o $@ $(FASTENC_SRC)
-$(DEC_OBJDIR)/LzmaDecOpt.o: Compression/LZMA2/sdk25/asm/LzmaDecOpt.S | $(DEC_OBJDIR)
+$(DEC_OBJDIR)/LzmaDecOpt.o: $(LZMA_ASM_HOST_SRC) | $(DEC_OBJDIR)
 	$(CC) -c -o $@ $<
-$(ENC_OBJDIR)/LzmaDecOpt.o: Compression/LZMA2/sdk25/asm/LzmaDecOpt.S | $(ENC_OBJDIR)
+$(ENC_OBJDIR)/LzmaDecOpt.o: $(LZMA_ASM_HOST_SRC) | $(ENC_OBJDIR)
 	$(CC) -c -o $@ $<
 $(DEC_WIN64_OBJDIR)/lzma_fastdec.o: $(FASTDEC_DEPS) | $(DEC_WIN64_OBJDIR)
 	$(CC_WIN64) -c -w -O3 -DZ7_LZMA_DEC_OPT -o $@ $(FASTDEC_SRC)
@@ -764,9 +773,13 @@ $(ENC_ARM64_OBJDIR)/C_Encryption.o: Compression/_Encryption/C_Encryption.cpp Com
 	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS) -ICompression -ICompression/_Encryption -ICompression/_Encryption/headers -o $@ $<
 
 $(DEC_ARM64_OBJDIR)/lzma_fastdec.o: $(FASTDEC_DEPS) | $(DEC_ARM64_OBJDIR)
-	$(CC_ARM64) -c -w -O3 -o $@ $(FASTDEC_SRC)
+	$(CC_ARM64) -c -w -O3 $(FASTDEC_ARM64_DEFS) -o $@ $(FASTDEC_SRC)
 $(ENC_ARM64_OBJDIR)/lzma_fastdec.o: $(FASTDEC_DEPS) | $(ENC_ARM64_OBJDIR)
-	$(CC_ARM64) -c -w -O3 -o $@ $(FASTDEC_SRC)
+	$(CC_ARM64) -c -w -O3 $(FASTDEC_ARM64_DEFS) -o $@ $(FASTDEC_SRC)
+$(DEC_ARM64_OBJDIR)/LzmaDecOpt_arm64.o: Compression/LZMA2/sdk25/asm/LzmaDecOpt_arm64.S Compression/LZMA2/sdk25/asm/7zAsm_arm64.S | $(DEC_ARM64_OBJDIR)
+	$(CC_ARM64) -c -o $@ $<
+$(ENC_ARM64_OBJDIR)/LzmaDecOpt_arm64.o: Compression/LZMA2/sdk25/asm/LzmaDecOpt_arm64.S Compression/LZMA2/sdk25/asm/7zAsm_arm64.S | $(ENC_ARM64_OBJDIR)
+	$(CC_ARM64) -c -o $@ $<
 $(ENC_ARM64_OBJDIR)/lzma_fastenc.o: $(FASTENC_DEPS) | $(ENC_ARM64_OBJDIR)
 	$(CC_ARM64) -c -w -O3 -o $@ $(FASTENC_SRC)
 
@@ -875,7 +888,7 @@ DEC_LIB_LINKOBJ = $(call LIB_DEC_OBJECTS,$(DEC_LIB_OBJDIR),$(LIB_X64_ASM_OBJ))
 $(eval $(call FREEARC_CODEC_RULES,$(DEC_LIB_OBJDIR),$(CXX),$(CC),$(LIB_UNIX_CFLAGS),$(LIB_UNIX_CFLAGS_NO_SA),-O3 -fPIC $(FASTDEC_DEFS)))
 $(DEC_LIB_OBJDIR)/unarc_dll.o: unarc_dll.cpp unarc.h $(UNARC_HEADERS) | $(DEC_LIB_OBJDIR)
 	$(CXX) -c $(call AS_OWNED,$(LIB_UNIX_CFLAGS)) -o $@ $<
-$(DEC_LIB_OBJDIR)/LzmaDecOpt.o: Compression/LZMA2/sdk25/asm/LzmaDecOpt.S | $(DEC_LIB_OBJDIR)
+$(DEC_LIB_OBJDIR)/LzmaDecOpt.o: $(LZMA_ASM_HOST_SRC) | $(DEC_LIB_OBJDIR)
 	$(CC) -c -o $@ $<
 
 libunarc.so: $(DEC_LIB_LINKOBJ)
@@ -915,11 +928,13 @@ dll lib-win64: unarc.dll libunarc.dll.a
 	@ls -lh ../build/win64/unarc.dll ../build/win64/libunarc.dll.a ../build/win64/unarc.h
 
 # --- Linux ARM64 Library ---
-DEC_LIB_ARM64_LINKOBJ = $(call LIB_DEC_OBJECTS,$(DEC_LIB_ARM64_OBJDIR),)
+DEC_LIB_ARM64_LINKOBJ = $(call LIB_DEC_OBJECTS,$(DEC_LIB_ARM64_OBJDIR),$(LIB_ARM64_ASM_OBJ))
 
-$(eval $(call FREEARC_CODEC_RULES,$(DEC_LIB_ARM64_OBJDIR),$(CXX_ARM64),$(CC_ARM64),$(LIB_ARM64_CFLAGS),$(LIB_ARM64_CFLAGS_NO_SA),-O3 -fPIC))
+$(eval $(call FREEARC_CODEC_RULES,$(DEC_LIB_ARM64_OBJDIR),$(CXX_ARM64),$(CC_ARM64),$(LIB_ARM64_CFLAGS),$(LIB_ARM64_CFLAGS_NO_SA),-O3 -fPIC $(FASTDEC_ARM64_DEFS)))
 $(DEC_LIB_ARM64_OBJDIR)/unarc_dll.o: unarc_dll.cpp unarc.h $(UNARC_HEADERS) | $(DEC_LIB_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(call AS_OWNED,$(LIB_ARM64_CFLAGS)) -o $@ $<
+$(DEC_LIB_ARM64_OBJDIR)/LzmaDecOpt_arm64.o: Compression/LZMA2/sdk25/asm/LzmaDecOpt_arm64.S Compression/LZMA2/sdk25/asm/7zAsm_arm64.S | $(DEC_LIB_ARM64_OBJDIR)
+	$(CC_ARM64) -c -fPIC -o $@ $<
 
 libunarc-arm64.so: $(DEC_LIB_ARM64_LINKOBJ)
 	$(CXX_ARM64) $(DEC_LIB_ARM64_LINKOBJ) $(LIB_UNIX_SO_FLAGS) -o $@
