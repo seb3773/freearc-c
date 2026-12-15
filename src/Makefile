@@ -153,9 +153,9 @@ DEC_ARM64_OBJDIR = dec_arm64
 ENC_ARM64_OBJDIR = enc_arm64
 
 HEADERS       = Compression/Compression.h Compression/Common.h
-UNARC_HEADERS = ArcStructure.h ArcCommand.h ArcProcess.h CUI.h WinCompat.h ArcIni.h $(HEADERS)
+UNARC_HEADERS = ArcStructure.h ArcCommand.h ArcProcess.h CUI.h WinCompat.h ArcIni.h Checksum.h $(HEADERS)
 
-DEC_LINKOBJ = $(DEC_OBJDIR)/unarc.o $(DEC_OBJDIR)/Environment.o $(DEC_OBJDIR)/Common.o \
+DEC_LINKOBJ = $(DEC_OBJDIR)/unarc.o $(DEC_OBJDIR)/Environment.o $(DEC_OBJDIR)/Common.o $(DEC_OBJDIR)/Checksum.o \
               $(DEC_OBJDIR)/CompressionLibrary.o $(DEC_OBJDIR)/C_LZMA.o $(DEC_OBJDIR)/lzma_fastdec.o $(LZMA_ASM_DEC) $(DEC_OBJDIR)/C_BCJ.o \
               $(DEC_OBJDIR)/C_Dict.o $(DEC_OBJDIR)/C_Delta.o $(DEC_OBJDIR)/C_REP.o $(DEC_OBJDIR)/C_SREP.o $(DEC_OBJDIR)/srep_dec.o \
               $(DEC_OBJDIR)/C_LZP.o $(DEC_OBJDIR)/C_PPMD.o $(DEC_OBJDIR)/C_External.o \
@@ -169,28 +169,28 @@ SFX_LINKOBJ = $(DEC_OBJDIR)/unarc_sfx.o $(DEC_OBJDIR)/Environment.o $(DEC_OBJDIR
               $(DEC_OBJDIR)/C_MM.o $(DEC_OBJDIR)/C_TTA.o $(DEC_OBJDIR)/C_Tornado.o \
               $(DEC_OBJDIR)/C_GRZip.o $(DEC_OBJDIR)/C_4x4.o $(DEC_OBJDIR)/C_Encryption.o
 
-ENC_LINKOBJ = $(ENC_OBJDIR)/arc.o $(ENC_OBJDIR)/nbx_feat.o $(ENC_OBJDIR)/Environment.o $(ENC_OBJDIR)/Common.o \
+ENC_LINKOBJ = $(ENC_OBJDIR)/arc.o $(ENC_OBJDIR)/nbx_feat.o $(ENC_OBJDIR)/Environment.o $(ENC_OBJDIR)/Common.o $(ENC_OBJDIR)/Checksum.o \
               $(ENC_OBJDIR)/CompressionLibrary.o $(ENC_OBJDIR)/C_LZMA.o $(ENC_OBJDIR)/lzma_fastdec.o $(ENC_OBJDIR)/lzma_fastenc.o $(LZMA_ASM_ENC) $(MF_ASM_ENC) $(ENC_OBJDIR)/C_BCJ.o \
               $(ENC_OBJDIR)/C_Dict.o $(ENC_OBJDIR)/C_Delta.o $(ENC_OBJDIR)/C_REP.o $(ENC_OBJDIR)/C_SREP.o $(ENC_OBJDIR)/srep_dec.o $(ENC_OBJDIR)/srep_enc.o \
               $(ENC_OBJDIR)/C_LZP.o $(ENC_OBJDIR)/C_PPMD.o $(ENC_OBJDIR)/C_External.o \
               $(ENC_OBJDIR)/C_MM.o $(ENC_OBJDIR)/C_TTA.o $(ENC_OBJDIR)/C_Tornado.o \
               $(ENC_OBJDIR)/C_GRZip.o $(ENC_OBJDIR)/C_4x4.o $(ENC_OBJDIR)/C_Encryption.o
 
-DEC_WIN64_LINKOBJ = $(DEC_WIN64_OBJDIR)/unarc.o $(DEC_WIN64_OBJDIR)/Environment.o $(DEC_WIN64_OBJDIR)/Common.o \
+DEC_WIN64_LINKOBJ = $(DEC_WIN64_OBJDIR)/unarc.o $(DEC_WIN64_OBJDIR)/Environment.o $(DEC_WIN64_OBJDIR)/Common.o $(DEC_WIN64_OBJDIR)/Checksum.o \
                     $(DEC_WIN64_OBJDIR)/CompressionLibrary.o $(DEC_WIN64_OBJDIR)/C_LZMA.o $(DEC_WIN64_OBJDIR)/lzma_fastdec.o $(DEC_WIN64_OBJDIR)/LzmaDecOpt.o $(DEC_WIN64_OBJDIR)/C_BCJ.o \
                     $(DEC_WIN64_OBJDIR)/C_Dict.o $(DEC_WIN64_OBJDIR)/C_Delta.o $(DEC_WIN64_OBJDIR)/C_REP.o $(DEC_WIN64_OBJDIR)/C_SREP.o $(DEC_WIN64_OBJDIR)/srep_dec.o \
                     $(DEC_WIN64_OBJDIR)/C_LZP.o $(DEC_WIN64_OBJDIR)/C_PPMD.o $(DEC_WIN64_OBJDIR)/C_External.o \
                     $(DEC_WIN64_OBJDIR)/C_MM.o $(DEC_WIN64_OBJDIR)/C_TTA.o $(DEC_WIN64_OBJDIR)/C_Tornado.o \
                     $(DEC_WIN64_OBJDIR)/C_GRZip.o $(DEC_WIN64_OBJDIR)/C_4x4.o $(DEC_WIN64_OBJDIR)/C_Encryption.o
 
-ENC_WIN64_LINKOBJ = $(ENC_WIN64_OBJDIR)/arc.o $(ENC_WIN64_OBJDIR)/nbx_feat.o $(ENC_WIN64_OBJDIR)/Environment.o $(ENC_WIN64_OBJDIR)/Common.o \
+ENC_WIN64_LINKOBJ = $(ENC_WIN64_OBJDIR)/arc.o $(ENC_WIN64_OBJDIR)/nbx_feat.o $(ENC_WIN64_OBJDIR)/Environment.o $(ENC_WIN64_OBJDIR)/Common.o $(ENC_WIN64_OBJDIR)/Checksum.o \
                     $(ENC_WIN64_OBJDIR)/CompressionLibrary.o $(ENC_WIN64_OBJDIR)/C_LZMA.o $(ENC_WIN64_OBJDIR)/lzma_fastdec.o $(ENC_WIN64_OBJDIR)/lzma_fastenc.o $(ENC_WIN64_OBJDIR)/LzmaDecOpt.o $(MF_ASM_ENC_WIN64) $(ENC_WIN64_OBJDIR)/C_BCJ.o \
                     $(ENC_WIN64_OBJDIR)/C_Dict.o $(ENC_WIN64_OBJDIR)/C_Delta.o $(ENC_WIN64_OBJDIR)/C_REP.o $(ENC_WIN64_OBJDIR)/C_SREP.o $(ENC_WIN64_OBJDIR)/srep_dec.o $(ENC_WIN64_OBJDIR)/srep_enc.o \
                     $(ENC_WIN64_OBJDIR)/C_LZP.o $(ENC_WIN64_OBJDIR)/C_PPMD.o $(ENC_WIN64_OBJDIR)/C_External.o \
                     $(ENC_WIN64_OBJDIR)/C_MM.o $(ENC_WIN64_OBJDIR)/C_TTA.o $(ENC_WIN64_OBJDIR)/C_Tornado.o \
                     $(ENC_WIN64_OBJDIR)/C_GRZip.o $(ENC_WIN64_OBJDIR)/C_4x4.o $(ENC_WIN64_OBJDIR)/C_Encryption.o
 
-DEC_ARM64_LINKOBJ = $(DEC_ARM64_OBJDIR)/unarc.o $(DEC_ARM64_OBJDIR)/Environment.o $(DEC_ARM64_OBJDIR)/Common.o \
+DEC_ARM64_LINKOBJ = $(DEC_ARM64_OBJDIR)/unarc.o $(DEC_ARM64_OBJDIR)/Environment.o $(DEC_ARM64_OBJDIR)/Common.o $(DEC_ARM64_OBJDIR)/Checksum.o \
                     $(DEC_ARM64_OBJDIR)/CompressionLibrary.o $(DEC_ARM64_OBJDIR)/C_LZMA.o $(DEC_ARM64_OBJDIR)/lzma_fastdec.o $(LZMA_ASM_DEC_ARM64) $(DEC_ARM64_OBJDIR)/C_BCJ.o \
                     $(DEC_ARM64_OBJDIR)/C_Dict.o $(DEC_ARM64_OBJDIR)/C_Delta.o $(DEC_ARM64_OBJDIR)/C_REP.o $(DEC_ARM64_OBJDIR)/C_SREP.o $(DEC_ARM64_OBJDIR)/srep_dec.o \
                     $(DEC_ARM64_OBJDIR)/C_LZP.o $(DEC_ARM64_OBJDIR)/C_PPMD.o $(DEC_ARM64_OBJDIR)/C_External.o \
@@ -204,7 +204,7 @@ SFX_ARM64_LINKOBJ = $(DEC_ARM64_OBJDIR)/unarc_sfx.o $(DEC_ARM64_OBJDIR)/Environm
                     $(DEC_ARM64_OBJDIR)/C_MM.o $(DEC_ARM64_OBJDIR)/C_TTA.o $(DEC_ARM64_OBJDIR)/C_Tornado.o \
                     $(DEC_ARM64_OBJDIR)/C_GRZip.o $(DEC_ARM64_OBJDIR)/C_4x4.o $(DEC_ARM64_OBJDIR)/C_Encryption.o
 
-ENC_ARM64_LINKOBJ = $(ENC_ARM64_OBJDIR)/arc.o $(ENC_ARM64_OBJDIR)/nbx_feat.o $(ENC_ARM64_OBJDIR)/Environment.o $(ENC_ARM64_OBJDIR)/Common.o \
+ENC_ARM64_LINKOBJ = $(ENC_ARM64_OBJDIR)/arc.o $(ENC_ARM64_OBJDIR)/nbx_feat.o $(ENC_ARM64_OBJDIR)/Environment.o $(ENC_ARM64_OBJDIR)/Common.o $(ENC_ARM64_OBJDIR)/Checksum.o \
                     $(ENC_ARM64_OBJDIR)/CompressionLibrary.o $(ENC_ARM64_OBJDIR)/C_LZMA.o $(ENC_ARM64_OBJDIR)/lzma_fastdec.o $(ENC_ARM64_OBJDIR)/lzma_fastenc.o $(LZMA_ASM_ENC_ARM64) $(ENC_ARM64_OBJDIR)/C_BCJ.o \
                     $(ENC_ARM64_OBJDIR)/C_Dict.o $(ENC_ARM64_OBJDIR)/C_Delta.o $(ENC_ARM64_OBJDIR)/C_REP.o $(ENC_ARM64_OBJDIR)/C_SREP.o $(ENC_ARM64_OBJDIR)/srep_dec.o $(ENC_ARM64_OBJDIR)/srep_enc.o \
                     $(ENC_ARM64_OBJDIR)/C_LZP.o $(ENC_ARM64_OBJDIR)/C_PPMD.o $(ENC_ARM64_OBJDIR)/C_External.o \
@@ -316,6 +316,9 @@ $(DEC_OBJDIR)/CompressionLibrary.o: Compression/CompressionLibrary.cpp $(HEADERS
 $(DEC_OBJDIR)/Common.o: Compression/Common.cpp $(HEADERS) | $(DEC_OBJDIR)
 	$(CXX) -c $(CFLAGS) -o $@ $<
 
+$(DEC_OBJDIR)/Checksum.o: Checksum.cpp Checksum.h WinCompat.h | $(DEC_OBJDIR)
+	$(CXX) -c $(CFLAGS) -o $@ $<
+
 $(DEC_OBJDIR)/C_External.o: Compression/External/C_External.cpp Compression/External/C_External.h $(HEADERS) | $(DEC_OBJDIR)
 	$(CXX) -c $(CFLAGS) -o $@ $<
 
@@ -369,7 +372,7 @@ $(DEC_OBJDIR)/C_Encryption.o: Compression/_Encryption/C_Encryption.cpp Compressi
 $(ENC_OBJDIR):
 	mkdir -p $(ENC_OBJDIR)
 
-$(ENC_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h $(HEADERS) | $(ENC_OBJDIR)
+$(ENC_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h $(HEADERS) | $(ENC_OBJDIR)
 	$(CXX) -c $(call AS_OWNED,$(ENC_CFLAGS)) -o $@ $<
 
 $(ENC_OBJDIR)/nbx_feat.o: nbx_feat.cpp nbx_feat.h | $(ENC_OBJDIR)
@@ -382,6 +385,9 @@ $(ENC_OBJDIR)/CompressionLibrary.o: Compression/CompressionLibrary.cpp $(HEADERS
 	$(CXX) -c $(ENC_CFLAGS) -o $@ $<
 
 $(ENC_OBJDIR)/Common.o: Compression/Common.cpp $(HEADERS) | $(ENC_OBJDIR)
+	$(CXX) -c $(ENC_CFLAGS) -o $@ $<
+
+$(ENC_OBJDIR)/Checksum.o: Checksum.cpp Checksum.h WinCompat.h | $(ENC_OBJDIR)
 	$(CXX) -c $(ENC_CFLAGS) -o $@ $<
 
 $(ENC_OBJDIR)/C_External.o: Compression/External/C_External.cpp Compression/External/C_External.h $(HEADERS) | $(ENC_OBJDIR)
@@ -462,6 +468,9 @@ $(DEC_WIN64_OBJDIR)/CompressionLibrary.o: Compression/CompressionLibrary.cpp $(H
 $(DEC_WIN64_OBJDIR)/Common.o: Compression/Common.cpp $(HEADERS) | $(DEC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(WIN64_CFLAGS) -o $@ $<
 
+$(DEC_WIN64_OBJDIR)/Checksum.o: Checksum.cpp Checksum.h WinCompat.h | $(DEC_WIN64_OBJDIR)
+	$(CXX_WIN64) -c $(WIN64_CFLAGS) -o $@ $<
+
 $(DEC_WIN64_OBJDIR)/C_External.o: Compression/External/C_External.cpp Compression/External/C_External.h $(HEADERS) | $(DEC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(WIN64_CFLAGS) -o $@ $<
 
@@ -515,7 +524,7 @@ $(DEC_WIN64_OBJDIR)/C_Encryption.o: Compression/_Encryption/C_Encryption.cpp Com
 $(ENC_WIN64_OBJDIR):
 	mkdir -p $(ENC_WIN64_OBJDIR)
 
-$(ENC_WIN64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h $(HEADERS) | $(ENC_WIN64_OBJDIR)
+$(ENC_WIN64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h $(HEADERS) | $(ENC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_ENC_CFLAGS)) -o $@ $<
 
 $(ENC_WIN64_OBJDIR)/nbx_feat.o: nbx_feat.cpp nbx_feat.h | $(ENC_WIN64_OBJDIR)
@@ -528,6 +537,9 @@ $(ENC_WIN64_OBJDIR)/CompressionLibrary.o: Compression/CompressionLibrary.cpp $(H
 	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) -o $@ $<
 
 $(ENC_WIN64_OBJDIR)/Common.o: Compression/Common.cpp $(HEADERS) | $(ENC_WIN64_OBJDIR)
+	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) -o $@ $<
+
+$(ENC_WIN64_OBJDIR)/Checksum.o: Checksum.cpp Checksum.h WinCompat.h | $(ENC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) -o $@ $<
 
 $(ENC_WIN64_OBJDIR)/C_External.o: Compression/External/C_External.cpp Compression/External/C_External.h $(HEADERS) | $(ENC_WIN64_OBJDIR)
@@ -653,6 +665,9 @@ $(DEC_ARM64_OBJDIR)/CompressionLibrary.o: Compression/CompressionLibrary.cpp $(H
 $(DEC_ARM64_OBJDIR)/Common.o: Compression/Common.cpp $(HEADERS) | $(DEC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(ARM64_CFLAGS) -o $@ $<
 
+$(DEC_ARM64_OBJDIR)/Checksum.o: Checksum.cpp Checksum.h WinCompat.h | $(DEC_ARM64_OBJDIR)
+	$(CXX_ARM64) -c $(ARM64_CFLAGS) -o $@ $<
+
 $(DEC_ARM64_OBJDIR)/C_External.o: Compression/External/C_External.cpp Compression/External/C_External.h $(HEADERS) | $(DEC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(ARM64_CFLAGS) -o $@ $<
 
@@ -706,7 +721,7 @@ $(DEC_ARM64_OBJDIR)/C_Encryption.o: Compression/_Encryption/C_Encryption.cpp Com
 $(ENC_ARM64_OBJDIR):
 	mkdir -p $(ENC_ARM64_OBJDIR)
 
-$(ENC_ARM64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h $(HEADERS) | $(ENC_ARM64_OBJDIR)
+$(ENC_ARM64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h $(HEADERS) | $(ENC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_ENC_CFLAGS)) -o $@ $<
 
 $(ENC_ARM64_OBJDIR)/nbx_feat.o: nbx_feat.cpp nbx_feat.h | $(ENC_ARM64_OBJDIR)
@@ -719,6 +734,9 @@ $(ENC_ARM64_OBJDIR)/CompressionLibrary.o: Compression/CompressionLibrary.cpp $(H
 	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS) -o $@ $<
 
 $(ENC_ARM64_OBJDIR)/Common.o: Compression/Common.cpp $(HEADERS) | $(ENC_ARM64_OBJDIR)
+	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS) -o $@ $<
+
+$(ENC_ARM64_OBJDIR)/Checksum.o: Checksum.cpp Checksum.h WinCompat.h | $(ENC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS) -o $@ $<
 
 $(ENC_ARM64_OBJDIR)/C_External.o: Compression/External/C_External.cpp Compression/External/C_External.h $(HEADERS) | $(ENC_ARM64_OBJDIR)
@@ -833,6 +851,8 @@ $(1)/CompressionLibrary.o: Compression/CompressionLibrary.cpp $(HEADERS) | $(1)
 	$(2) -c $(4) -o $$@ $$<
 $(1)/Common.o: Compression/Common.cpp $(HEADERS) | $(1)
 	$(2) -c $(4) -o $$@ $$<
+$(1)/Checksum.o: Checksum.cpp Checksum.h WinCompat.h | $(1)
+	$(2) -c $(4) -o $$@ $$<
 $(1)/C_External.o: Compression/External/C_External.cpp Compression/External/C_External.h $(HEADERS) | $(1)
 	$(2) -c $(4) -o $$@ $$<
 $(1)/C_BCJ.o: Compression/LZMA2/C_BCJ.cpp Compression/LZMA2/C_BCJ.h Compression/LZMA2/C/Bra86.c Compression/LZMA2/C/Bra.h $(HEADERS) | $(1)
@@ -872,7 +892,7 @@ $(1)/lzma_fastdec.o: $(FASTDEC_DEPS) | $(1)
 endef
 
 define LIB_DEC_OBJECTS
-$(1)/unarc_dll.o $(1)/Environment.o $(1)/Common.o $(1)/CompressionLibrary.o \
+$(1)/unarc_dll.o $(1)/Environment.o $(1)/Common.o $(1)/Checksum.o $(1)/CompressionLibrary.o \
 $(1)/C_LZMA.o $(1)/lzma_fastdec.o $(2) $(1)/C_BCJ.o $(1)/C_Dict.o \
 $(1)/C_Delta.o $(1)/C_REP.o $(1)/C_SREP.o $(1)/srep_dec.o $(1)/C_LZP.o $(1)/C_PPMD.o $(1)/C_External.o \
 $(1)/C_MM.o $(1)/C_TTA.o $(1)/C_Tornado.o $(1)/C_GRZip.o $(1)/C_4x4.o \
@@ -954,7 +974,7 @@ lib-arm64: libunarc-arm64.so libunarc-arm64.a
 
 # --- Linux RISC-V 64 (riscv64) CLI & Libraries ---
 DEC_RISCV64_LINKOBJ = $(subst $(DEC_LIB_RISCV64_OBJDIR),$(DEC_RISCV64_OBJDIR),$(subst unarc_dll.o,unarc.o,$(call LIB_DEC_OBJECTS,$(DEC_LIB_RISCV64_OBJDIR),)))
-SFX_RISCV64_LINKOBJ = $(subst unarc.o,unarc_sfx.o,$(DEC_RISCV64_LINKOBJ))
+SFX_RISCV64_LINKOBJ = $(filter-out $(DEC_RISCV64_OBJDIR)/Checksum.o,$(subst unarc.o,unarc_sfx.o,$(DEC_RISCV64_LINKOBJ)))
 ENC_RISCV64_LINKOBJ = $(ENC_RISCV64_OBJDIR)/arc.o $(ENC_RISCV64_OBJDIR)/nbx_feat.o $(subst $(DEC_RISCV64_OBJDIR),$(ENC_RISCV64_OBJDIR),$(filter-out $(DEC_RISCV64_OBJDIR)/unarc.o,$(DEC_RISCV64_LINKOBJ))) $(ENC_RISCV64_OBJDIR)/lzma_fastenc.o $(ENC_RISCV64_OBJDIR)/srep_enc.o
 DEC_LIB_RISCV64_LINKOBJ = $(call LIB_DEC_OBJECTS,$(DEC_LIB_RISCV64_OBJDIR),)
 
@@ -965,7 +985,7 @@ $(DEC_RISCV64_OBJDIR)/unarc_sfx.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_RISCV64_OB
 	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_CFLAGS)) -DFREEARC_SFX -o $@ $<
 
 $(eval $(call FREEARC_CODEC_RULES,$(ENC_RISCV64_OBJDIR),$(CXX_RISCV64),$(CC_RISCV64),$(RISCV64_ENC_CFLAGS),$(RISCV64_ENC_CFLAGS_NO_SA),-O3))
-$(ENC_RISCV64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h $(HEADERS) | $(ENC_RISCV64_OBJDIR)
+$(ENC_RISCV64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h $(HEADERS) | $(ENC_RISCV64_OBJDIR)
 	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_ENC_CFLAGS)) -o $@ $<
 $(ENC_RISCV64_OBJDIR)/nbx_feat.o: nbx_feat.cpp nbx_feat.h | $(ENC_RISCV64_OBJDIR)
 	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_ENC_CFLAGS)) -o $@ $<

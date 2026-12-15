@@ -3,6 +3,9 @@
 #include <string>
 #include <limits.h>
 #include <unistd.h>
+#ifndef FREEARC_SFX
+#include "Checksum.h"
+#endif
 
 // SFX module is just unarc.cpp compiled with FREEARC_SFX defined
 #ifdef FREEARC_SFX
@@ -285,6 +288,7 @@ public:
   uint64 limit_decomp_mem;
   uint64 limit_comp_mem;
   int    custom_threads;
+  int    verify_checksum_mode;
   std::string logfile_path;
 #ifdef FREEARC_LIBRARY
   std::vector<char*> dll_alloc_argv;
@@ -460,6 +464,7 @@ COMMAND::COMMAND (int argc, char *argv[])
   limit_decomp_mem = 0;
   limit_comp_mem = 0;
   custom_threads = 0;
+  verify_checksum_mode = 0;
   logfile_path.clear();
 
 #ifndef FREEARC_SFX
@@ -560,6 +565,9 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (strequ(argv[0],"-s2"))      silent = 2;
         else if (strequ(argv[0],"--"))       nooptions=TRUE;
         else if (strcasecmp(argv[0],"--external-srep")==0) external_srep=TRUE;
+#ifndef FREEARC_SFX
+        else if (parse_verify_checksum_flag(argv[0], verify_checksum_mode)) {}
+#endif
         else if (is_limit_decomp_opt(argv[0], opt_val, opt_next)) {
           if (opt_next && argv[1] && argv[1][0] != '-') limit_decomp_mem = parse_mem_limit(*++argv);
           else limit_decomp_mem = parse_mem_limit(opt_val.c_str());
@@ -706,6 +714,9 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (start_with(argv[0],"-i") && argv[0][2]) add_include(argv[0]+2);
         else if (strequ(argv[0],"--"))       nooptions=TRUE;
         else if (strcasecmp(argv[0],"--external-srep")==0) external_srep=TRUE;
+#ifndef FREEARC_SFX
+        else if (parse_verify_checksum_flag(argv[0], verify_checksum_mode)) {}
+#endif
         else if (is_limit_decomp_opt(argv[0], opt_val, opt_next)) {
           if (opt_next && argv[1] && argv[1][0] != '-') limit_decomp_mem = parse_mem_limit(*++argv);
           else limit_decomp_mem = parse_mem_limit(opt_val.c_str());
@@ -808,6 +819,9 @@ COMMAND::COMMAND (int argc, char *argv[])
          "  --no-config - disable reading configuration file\n"
          "  --print-config - display definitions of compression methods\n"
          "  --external-srep - use external srep from arc.ini instead of built-in decoder\n"
+         "  --verify-checksum - require & verify .sha256/.md5 sidecar before unpack/test\n"
+         "  --verify-sha256   - require & verify .sha256 sidecar before unpack/test\n"
+         "  --verify-md5      - require & verify .md5 sidecar before unpack/test\n"
          "  --          - no more options\n");
 #endif
 #endif

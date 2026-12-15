@@ -1620,6 +1620,31 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
   int threads = (cmd->custom_threads > 0 ? cmd->custom_threads : GetProcessorsCount());
   SetCompressionThreads (threads);
 
+#ifndef FREEARC_SFX
+  if (cmd->verify_checksum_mode != CHECKSUM_VERIFY_NONE && !cmd->list_cmd()) {
+    ChecksumResultCode csum_status = CHECKSUM_OK;
+    std::string csum_summary, csum_err;
+    if (!verify_archive_checksum(cmd->arcname, cmd->verify_checksum_mode,
+                                 csum_status, csum_summary, csum_err)) {
+      int err_code = (csum_status == CHECKSUM_ERR_MISSING ||
+                      csum_status == CHECKSUM_ERR_READ)
+                         ? FREEARC_ERRCODE_READ
+                         : FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+#ifdef FREEARC_LIBRARY
+      freearc_dll_set_errcode(err_code);
+#else
+      (void)err_code;
+#endif
+      CHECK(false, (s, "%s", csum_err.c_str()));
+    }
+#ifndef FREEARC_LIBRARY
+    if (cmd->silent == 0 && !cmd->to_stdout && !csum_summary.empty()) {
+      printf("Checksum OK: %s\n", csum_summary.c_str());
+    }
+#endif
+  }
+#endif
+
   arcinfo.arcfile.open (cmd->arcname, READ_MODE);
   arcinfo.read_structure();
   if (!UI->AllowProcessing (cmd->cmd, cmd->to_stdout ? 2 : cmd->silent, MYFILE(cmd->arcname).displayname(), &arcinfo.arcComment[0], arcinfo.arcComment.size, cmd->outpath.utf8name)) {

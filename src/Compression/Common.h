@@ -304,8 +304,8 @@ static inline int rename_file (CFILENAME oldname, CFILENAME newname)  {return re
 static inline int dir_exists (const char *name)
 {
   struct stat st;
-  stat(name,&st);
-  return (st.st_mode & S_IFDIR) != 0;
+  if (stat(name,&st) != 0) return 0;
+  return S_ISDIR(st.st_mode);
 }
 #endif
 

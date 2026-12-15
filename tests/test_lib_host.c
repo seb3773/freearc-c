@@ -368,6 +368,21 @@ int main(int argc, char **argv) {
     CHECK_TEST(j1.rc == 0 && j2.rc == 0, "concurrent host threads succeeded");
   }
 
+  /* 8. Opt-in sidecar checksum check: missing sidecar fails with UNARC_ERR_READ before unpacking */
+  {
+    HostState st;
+    memset(&st, 0, sizeof(st));
+    const char *argv_cs[] = {"x", "-o+", dp_abort, "--verify-checksum", "--", plain_arc};
+    rc = fn_unarc_run(6, argv_cs, modern_cb, &st);
+    CHECK_TEST(rc == UNARC_ERR_READ && st.seen_write == 0 && st.seen_error > 0,
+               "unarc_run --verify-checksum fails with UNARC_ERR_READ when sidecar missing");
+
+    memset(&g_legacy_state, 0, sizeof(g_legacy_state));
+    rc = fn_FreeArcExtract(legacy_cb, "t", "--verify-checksum", "--", plain_arc, NULL);
+    CHECK_TEST(rc == UNARC_ERR_READ && g_legacy_state.seen_write == 0 && g_legacy_state.seen_error > 0,
+               "FreeArcExtract --verify-checksum fails with UNARC_ERR_READ when sidecar missing");
+  }
+
   fn_UnloadDLL();
   printf("ALL_LIB_HOST_TESTS_OK\n");
   return 0;

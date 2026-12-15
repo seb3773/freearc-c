@@ -212,6 +212,10 @@ arc a -m grzip data.arc files/
 
 # Encrypted archive (AES-256 with hidden directory listing)
 arc a -hp "MySecretPassword" private.arc finance/
+
+# Write standard SHA-256 / MD5 sidecar checksums (opt-in; also works as <stem>.sha256 with --checksum-stem)
+arc a --sha256 backup.arc documents/
+arc a --checksum=both --checksum-stem backup.arc documents/
 ```
 
 ### Updating & Managing Archives
@@ -258,6 +262,10 @@ arc lt backup.arc "*.txt"
 
 # Test archive integrity
 unarc t backup.arc
+
+# Verify .sha256 / .md5 sidecar before testing or extracting (strict opt-in; fails if sidecar is missing or mismatched)
+unarc t --verify-checksum backup.arc
+unarc x --verify-sha256 -dp /destination/path backup.arc
 
 # Extract with full directory tree
 unarc x -dp /destination/path backup.arc

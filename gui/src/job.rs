@@ -362,6 +362,9 @@ pub struct CompressOptions {
     pub path_mode: PathMode,
     pub archive_prefix: String,
     pub noarcext: bool,
+    pub gen_sha256: bool,
+    pub gen_md5: bool,
+    pub checksum_stem: bool,
     pub password: String,
     pub encrypt_headers: bool,
     pub encryption_algo: String,
@@ -407,6 +410,9 @@ impl Default for CompressOptions {
             path_mode: PathMode::Relative,
             archive_prefix: String::new(),
             noarcext: false,
+            gen_sha256: false,
+            gen_md5: false,
+            checksum_stem: false,
             password: String::new(),
             encrypt_headers: false,
             encryption_algo: String::new(),
@@ -616,6 +622,15 @@ impl CompressOptions {
         if self.noarcext {
             a.push("--noarcext".into());
         }
+        if self.gen_sha256 {
+            a.push("--sha256".into());
+        }
+        if self.gen_md5 {
+            a.push("--md5".into());
+        }
+        if (self.gen_sha256 || self.gen_md5) && self.checksum_stem {
+            a.push("--checksum-stem".into());
+        }
         attach(&mut a, "-lo", self.logfile.trim());
         if self.no_config {
             a.push("-cfg-".into());
@@ -639,6 +654,9 @@ impl CompressOptions {
         }
         if self.noarcext {
             a.push("--noarcext".into());
+        }
+        if self.gen_sha256 || self.gen_md5 {
+            a.push("--verify-checksum".into());
         }
         if self.no_config {
             a.push("-cfg-".into());
@@ -679,6 +697,7 @@ pub struct ExtractOptions {
     pub config: String,
     pub no_config: bool,
     pub noarcext: bool,
+    pub verify_checksum: bool,
     pub quiet: bool,
     pub verbose_list: bool,
     pub pipe_filter: String,
@@ -702,6 +721,7 @@ impl Default for ExtractOptions {
             config: String::new(),
             no_config: false,
             noarcext: false,
+            verify_checksum: false,
             quiet: false,
             verbose_list: false,
             pipe_filter: String::new(),
@@ -726,6 +746,9 @@ impl ExtractOptions {
         }
         if self.noarcext {
             a.push("--noarcext".into());
+        }
+        if self.verify_checksum {
+            a.push("--verify-checksum".into());
         }
         if include_output_opts {
             attach(a, "-lo", self.logfile.trim());
@@ -1931,6 +1954,28 @@ mod tests {
         assert!(!opt.filters.srep);
         assert!(opt.srep_mode.is_empty());
         assert!(opt.srep_opts.is_empty());
+    }
+
+    #[test]
+    fn checksum_flags_are_strictly_opt_in() {
+        let mut comp = CompressOptions::default();
+        let default_args = comp.arc_args("a.arc", &["file.txt".into()]);
+        assert!(!default_args.iter().any(|s| s.contains("sha256") || s.contains("md5") || s.contains("checksum")));
+
+        comp.gen_sha256 = true;
+        comp.gen_md5 = true;
+        comp.checksum_stem = true;
+        let cargs = comp.arc_args("a.arc", &["file.txt".into()]);
+        assert!(cargs.contains(&"--sha256".to_string()));
+        assert!(cargs.contains(&"--md5".to_string()));
+        assert!(cargs.contains(&"--checksum-stem".to_string()));
+        assert!(comp.test_args("a.arc").contains(&"--verify-checksum".to_string()));
+
+        let mut ext = ExtractOptions::default();
+        assert!(!ext.extract_args("a.arc").contains(&"--verify-checksum".to_string()));
+        ext.verify_checksum = true;
+        assert!(ext.extract_args("a.arc").contains(&"--verify-checksum".to_string()));
+        assert!(ext.test_args("a.arc").contains(&"--verify-checksum".to_string()));
     }
 
     #[test]

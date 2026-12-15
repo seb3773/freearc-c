@@ -35,6 +35,8 @@ arc = -nobitexact
 ; --- Extractor Default Options (unarc) ---
 ; Overwrite existing files by default during extraction:
 ;unarc = -o+
+; Require and verify .sha256 / .md5 sidecar before extracting or testing:
+;unarc = --verify-checksum
 
 [Compression methods]
 ; Built-in method definitions and aliases can be customized here:

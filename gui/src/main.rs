@@ -1536,6 +1536,13 @@ impl App {
                             );
                         });
                         ui.end_row();
+
+                        ui.label("Integrity check");
+                        ui.checkbox(
+                            &mut self.ext.verify_checksum,
+                            "Verify .sha256 / .md5 sidecar before extract/test (--verify-checksum)",
+                        );
+                        ui.end_row();
                     });
             });
 
@@ -2134,6 +2141,14 @@ impl App {
                 &mut self.comp.noarcext,
                 "Do not auto-append .arc extension (--noarcext)",
             );
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(&mut self.comp.gen_sha256, "Write .sha256 (--sha256)");
+                ui.checkbox(&mut self.comp.gen_md5, "Write .md5 (--md5)");
+                ui.add_enabled(
+                    self.comp.gen_sha256 || self.comp.gen_md5,
+                    egui::Checkbox::new(&mut self.comp.checksum_stem, "Stem filename (--checksum-stem)"),
+                );
+            });
         });
 
         egui::CollapsingHeader::new("Preprocessors / Filters").show(ui, |ui| {

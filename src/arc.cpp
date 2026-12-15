@@ -26,6 +26,7 @@ extern "C" {
 }
 #define FREEARC_WIN_POSIX_UTF8
 #include "ArcIni.h"
+#include "Checksum.h"
 #include "WinCompat.h"
 
 static ArcIni g_ini;
@@ -204,6 +205,10 @@ static const char *g_usage =
     "  -cfg-, --no-config disable configuration file\n"
     "  --print-config     display definitions of compression methods\n"
     "  --external-srep    force external [External compressor:srep] instead of built-in SREP\n"
+    "  --sha256, --md5    write SHA-256 / MD5 sidecar checksum file after archiving\n"
+    "  --checksum=<alg>   write sidecar checksum: sha256, md5, both, or none\n"
+    "  --checksum-stem    write <stem>.sha256/.md5 instead of <archive>.sha256/.md5\n"
+    "  --verify-checksum  (t/x/e/p) verify .sha256/.md5 sidecar before unpack/test\n"
     "  -nobitexact, --max-ratio   maximize ratio, format-compatible with "
     "legacy unarc\n"
     "  -mc=N                      set LZMA match finder search cycles "
@@ -8496,6 +8501,37 @@ struct LogFileGuard {
   ~LogFileGuard() { close_logfile(); }
 };
 
+static void emit_archive_checksums(const std::string &target_arc,
+                                   size_t expected_vols,
+                                   bool gen_md5,
+                                   bool gen_sha256,
+                                   bool stem_naming) {
+  if (!gen_md5 && !gen_sha256)
+    return;
+  std::vector<std::string> targets;
+  struct stat st;
+  std::string v1 = target_arc + ".001";
+  if ((expected_vols > 1 || stat(target_arc.c_str(), &st) != 0) &&
+      stat(v1.c_str(), &st) == 0) {
+    size_t limit = expected_vols > 1 ? expected_vols : 9999;
+    for (size_t i = 1; i <= limit; i++) {
+      char vbuf[MY_FILENAME_MAX * 4];
+      snprintf(vbuf, sizeof(vbuf), "%s.%03zu", target_arc.c_str(), i);
+      if (stat(vbuf, &st) != 0)
+        break;
+      targets.push_back(vbuf);
+    }
+  }
+  if (targets.empty())
+    targets.push_back(target_arc);
+  std::string summary, err;
+  CHECK(write_archive_checksums(target_arc, targets, gen_md5, gen_sha256,
+                                stem_naming, summary, err),
+        (s, "%s", err.c_str()));
+  if (!g_quiet && !summary.empty())
+    msg("%s\n", summary.c_str());
+}
+
 int main(int argc, char **argv) {
 #ifdef _WIN32
   WinUtf8CliGuard win_cli_guard(argc, argv);
@@ -8523,6 +8559,9 @@ int main(int argc, char **argv) {
   bool sort_files = true;
   bool include_dirs = true;
   bool create_sfx = false;
+  bool gen_md5 = false;
+  bool gen_sha256 = false;
+  bool checksum_stem = false;
   std::string sfx_stub_path;
   uint64 vol_size = 0;
   std::string comment;
@@ -8814,6 +8853,61 @@ int main(int argc, char **argv) {
         g_opt_nobitexact = false;
       } else if (strcasecmp(a, "--external-srep") == 0) {
         SetSrepExternalMode(1);
+      } else if (strcasecmp(a, "--sha256") == 0 ||
+                 strcasecmp(a, "--sha256+") == 0) {
+        gen_sha256 = true;
+      } else if (strcasecmp(a, "--sha256-") == 0) {
+        gen_sha256 = false;
+      } else if (strcasecmp(a, "--md5") == 0 || strcasecmp(a, "--md5+") == 0) {
+        gen_md5 = true;
+      } else if (strcasecmp(a, "--md5-") == 0) {
+        gen_md5 = false;
+      } else if (strcasecmp(a, "--checksum-") == 0) {
+        gen_md5 = false;
+        gen_sha256 = false;
+      } else if (strcasecmp(a, "--checksum-stem") == 0 ||
+                 strcasecmp(a, "--checksum-stem+") == 0) {
+        checksum_stem = true;
+      } else if (strcasecmp(a, "--checksum-stem-") == 0) {
+        checksum_stem = false;
+      } else if (strncasecmp(a, "--checksum=", 11) == 0 ||
+                 strcasecmp(a, "--checksum") == 0) {
+        const char *alg = NULL;
+        if (strncasecmp(a, "--checksum=", 11) == 0) {
+          alg = a + 11;
+        } else if (argi + 1 < argc) {
+          const char *nx = argv[argi + 1];
+          if (strcasecmp(nx, "sha256") == 0 || strcasecmp(nx, "md5") == 0 ||
+              strcasecmp(nx, "both") == 0 || strcasecmp(nx, "all") == 0 ||
+              strcasecmp(nx, "none") == 0 || strequ(nx, "-")) {
+            alg = argv[++argi];
+          }
+        }
+        if (!alg || !*alg) {
+          gen_sha256 = true;
+        } else if (strcasecmp(alg, "sha256") == 0) {
+          gen_sha256 = true;
+        } else if (strcasecmp(alg, "md5") == 0) {
+          gen_md5 = true;
+        } else if (strcasecmp(alg, "both") == 0 || strcasecmp(alg, "all") == 0) {
+          gen_sha256 = true;
+          gen_md5 = true;
+        } else if (strcasecmp(alg, "none") == 0 || strequ(alg, "-")) {
+          gen_sha256 = false;
+          gen_md5 = false;
+        } else {
+          err_msg("ERROR: unknown --checksum algorithm '%s' (expected sha256, md5, both, or none)\n", alg);
+          return FREEARC_EXIT_ERROR;
+        }
+      } else if (strcasecmp(a, "--verify-checksum") == 0 ||
+                 strcasecmp(a, "--verify-checksum+") == 0 ||
+                 strcasecmp(a, "--verify-checksum-") == 0 ||
+                 strcasecmp(a, "--no-verify-checksum") == 0 ||
+                 strcasecmp(a, "--verify-sha256") == 0 ||
+                 strcasecmp(a, "--verify-md5") == 0 ||
+                 strcasecmp(a, "--verify-hash") == 0 ||
+                 strcasecmp(a, "--check-sidecar") == 0) {
+        /* Handled on unarc / extraction commands */
       } else if (strequ(a, "--groups-")) {
         g_opt_groups_file = "";
       } else if (strncasecmp(a, "--groups=", 9) == 0) {
@@ -9061,6 +9155,7 @@ int main(int argc, char **argv) {
     unlink(sfx_dest.c_str());
     arc_rename(tmp_dest.c_str(), sfx_dest.c_str());
     chmod(sfx_dest.c_str(), 0755);
+    emit_archive_checksums(sfx_dest, 1, gen_md5, gen_sha256, checksum_stem);
     msg("Converted %s -> %s (%llu bytes)\nAll OK\n", arcname.c_str(),
         sfx_dest.c_str(), (unsigned long long)total_written);
     return 0;
@@ -9156,6 +9251,8 @@ int main(int argc, char **argv) {
       msg("Created %d volumes (%llu bytes total)\n", (int)out_vols.size(),
           (unsigned long long)total_w);
     }
+    emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
+                           checksum_stem);
     msg("Deleted %d file(s)\nAll OK\n", (int)to_delete.size());
     return 0;
   }
@@ -9200,6 +9297,7 @@ int main(int argc, char **argv) {
       }
     }
     if (to_update_from_disk.empty()) {
+      emit_archive_checksums(arcname, 0, gen_md5, gen_sha256, checksum_stem);
       msg("Archive is up to date, nothing to freshen.\nAll OK\n");
       return 0;
     }
@@ -9257,6 +9355,8 @@ int main(int argc, char **argv) {
       msg("Created %d volumes (%llu bytes total)\n", (int)out_vols.size(),
           (unsigned long long)total_w);
     }
+    emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
+                           checksum_stem);
     msg("Freshened %d file(s)\nAll OK\n", (int)to_update_from_disk.size());
     return 0;
   }
@@ -9305,6 +9405,7 @@ int main(int argc, char **argv) {
       }
     }
     if (to_update_from_disk.empty()) {
+      emit_archive_checksums(arcname, 0, gen_md5, gen_sha256, checksum_stem);
       msg("Archive is up to date, nothing to update.\nAll OK\n");
       return 0;
     }
@@ -9362,6 +9463,8 @@ int main(int argc, char **argv) {
       msg("Created %d volumes (%llu bytes total)\n", (int)out_vols.size(),
           (unsigned long long)total_w);
     }
+    emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
+                           checksum_stem);
     msg("Updated %d file(s), added %d new file(s)\nAll OK\n", updated_count,
         added_count);
     return 0;
@@ -9447,6 +9550,8 @@ int main(int argc, char **argv) {
       }
       msg("Moved %d file(s) into archive.\n", moved);
     }
+    emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
+                           checksum_stem);
     msg("All OK\n");
     return 0;
   }
@@ -9494,6 +9599,8 @@ int main(int argc, char **argv) {
     }
     msg("Moved %d file(s) into archive.\n", moved);
   }
+  emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
+                         checksum_stem);
   msg("All OK\n");
   return 0;
 }
