@@ -1802,13 +1802,15 @@ for ($idx = 0; $idx -lt $TotalTasks; $idx++) {
             $sgn = if ($dBytes -le 0) { "" } else { "+" }
             Write-Host ("     -> vs Legacy   : {0}{1:N2} MiB ({2}{3:N2}%) | Speed {4:N2}x | [{5}]" -f $sgn, $dMiB, $sgn, $dPct, $spd, $tag) -ForegroundColor $col
         } elseif ($t.Engine -eq "nobitexact") {
-            $okContract = $true
+            $ratioOk = $true
+            $speedOk = $true
             $parts = @()
             if ($refBit -and $refBit.archive_bytes -and $refBit.encode) {
                 $dB = $arcBytes - [int64]$refBit.archive_bytes
                 $dM = $dB / 1MB
                 $spdB = if ($encRes.wall_sec -gt 0) { [double]$refBit.encode.wall_sec / [double]$encRes.wall_sec } else { 0.0 }
-                if ($dB -ge 0 -or $spdB -le 1.0) { $okContract = $false }
+                if ($dB -ge 0) { $ratioOk = $false }
+                if ($spdB -le 1.0) { $speedOk = $false }
                 $sB = if ($dB -le 0) { "" } else { "+" }
                 $parts += ("vs BIT: {0}{1:N2} MiB ({2:N2}x)" -f $sB, $dM, $spdB)
             }
@@ -1816,13 +1818,22 @@ for ($idx = 0; $idx -lt $TotalTasks; $idx++) {
                 $dL = $arcBytes - [int64]$refLeg.archive_bytes
                 $dML = $dL / 1MB
                 $spdL = if ($encRes.wall_sec -gt 0) { [double]$refLeg.encode.wall_sec / [double]$encRes.wall_sec } else { 0.0 }
-                if ($dL -ge 0 -or $spdL -le 1.0) { $okContract = $false }
+                if ($dL -ge 0) { $ratioOk = $false }
+                if ($spdL -le 1.0) { $speedOk = $false }
                 $sL = if ($dL -le 0) { "" } else { "+" }
                 $parts += ("vs LEG: {0}{1:N2} MiB ({2:N2}x)" -f $sL, $dML, $spdL)
             }
             if ($parts.Count -gt 0) {
-                $col = if ($okContract) { "Green" } else { "Yellow" }
-                $tag = if ($okContract) { "CONTRACT OK" } else { "CONTRACT WARN" }
+                if (-not $ratioOk) {
+                    $col = "Yellow"
+                    $tag = "CONTRACT WARN"
+                } elseif (-not $speedOk) {
+                    $col = "Cyan"
+                    $tag = "RATIO WIN (SLOWER)"
+                } else {
+                    $col = "Green"
+                    $tag = "CONTRACT OK"
+                }
                 Write-Host ("     -> {0} | [{1}]" -f ($parts -join " | "), $tag) -ForegroundColor $col
             }
         }
