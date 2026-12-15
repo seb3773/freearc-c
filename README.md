@@ -379,6 +379,32 @@ Measured on an **11th Gen Intel® Core™ i3-1115G4 @ 3.00GHz** (2 cores / 4 thr
 | **7-Zip 26.02 Ultra (`-mx=9 -ms=on`)** | 3,652,676,518 B (3.402 GiB) | 36.53% | `82.19 min` (`4,931.5 s`) | `76.3 s` |
 | **Zstandard 1.5.4 (`--ultra -22 -T4`)** | 3,816,208,568 B (3.554 GiB) | 38.16% | `118.38 min` (`7,102.8 s`) | `27.7 s` |
 
+#### Multi-Core Windows Scaling (`v1.4.8`, `10C / 16T`)
+
+Independent Windows 11 Pro run reported in [Issue #9](https://github.com/seb3773/freearc-c/issues/9) by `sergey3695` using **FreeArc-c v1.4.8** (`win64`) on an **Intel® Core™ i7-12650H** (10 cores / 16 threads, 32 GiB DDR5, NVMe SSD, `79,431` files / `10,000,000,000 B` = `9.31 GiB`):
+
+| Profile | Engine | Archive Size | Ratio | Encoding Time (vs Legacy) | Decoding (`unarc` Modern / Legacy `0.67`) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`-m1`** | Legacy `0.67` | `4,298,703,957 B` | `42.99%` | `43.31 s` (`2.61T`) | `18.07 s` / `32.89 s` |
+| **`-m1`** | FreeArc-c Bit-Exact | `4,280,026,197 B` | `42.80%` | `38.21 s` (`2.16T`, `1.13×`) | `19.08 s` / `40.00 s` |
+| **`-m1`** | FreeArc-c `-nobitexact` | `4,262,635,300 B` | `42.63%` | `39.52 s` (`2.30T`, `1.10×`) | **`12.23 s`** / `24.28 s` |
+| **`-m3`** | Legacy `0.67` | `3,837,806,498 B` | `38.38%` | `218.93 s` (`2.37T`) | `27.35 s` / `69.57 s` |
+| **`-m3`** | FreeArc-c Bit-Exact | `3,832,903,982 B` | `38.33%` | `124.08 s` (`3.65T`, **`1.76×`**) | `34.62 s` / `84.75 s` |
+| **`-m3`** | FreeArc-c `-nobitexact` | `3,812,633,123 B` | `38.13%` | **`63.57 s`** (`9.70T`, **`3.44×`**) | **`23.04 s`** / `49.04 s` |
+| **`-m5`** | Legacy `0.67` | `3,641,735,068 B` | `36.42%` | `590.06 s` (`4.10T`) | `83.17 s` / `150.88 s` |
+| **`-m5`** | FreeArc-c Bit-Exact | `3,641,735,219 B` | `36.42%` | **`224.88 s`** (`14.32T`, **`2.62×`**) | **`39.02 s`** / `87.90 s` |
+| **`-m5`** | FreeArc-c `-nobitexact` | `3,546,466,488 B` | `35.46%` | `349.83 s` (`10.42T`, `1.69×`) | `61.35 s` / `99.80 s` |
+| **`-m9`** | Legacy `0.67` | `2,946,820,603 B` | `29.47%` | `5,525.22 s` (`92.09 min`, `1.12T`) | `170.81 s` / `454.63 s` |
+| **`-m9`** | FreeArc-c Bit-Exact | `2,940,623,345 B` | `29.41%` | `4,962.11 s` (`82.70 min`, `1.19T`, `1.11×`) | `115.68 s` / `337.84 s` |
+| **`-m9`** | FreeArc-c `-nobitexact` | **`2,924,686,580 B`** | **`29.25%`** | **`866.87 s`** (`14.45 min`, `8.67T`, **`6.37×`**) | **`61.09 s`** / `142.23 s` |
+| **`-mex9`** | Legacy `0.67` | `3,025,370,709 B` | `30.25%` | `2,091.27 s` (`34.85 min`, `2.34T`) | `42.63 s` / `101.52 s` |
+| **`-mex9`** | FreeArc-c Bit-Exact | `3,032,484,513 B` | `30.32%` | **`565.67 s`** (`9.43 min`, `13.20T`, **`3.70×`**) | **`40.47 s`** / `118.26 s` |
+| **`-mex9`** | FreeArc-c `-nobitexact` | `2,935,682,301 B` | `29.36%` | `799.89 s` (`13.33 min`, `9.16T`, `2.61×`) | `60.69 s` / `134.90 s` |
+
+*Benchmarks measured on FreeArc-c v1.4.8 by [`@sergey3695`](https://github.com/sergey3695) — see [Issue #9](https://github.com/seb3773/freearc-c/issues/9).*
+
+> **Key takeaways on 16 threads:** `-nobitexact -m9` shrinks the 10 GB corpus to **29.25% (`-22.13 MB` vs Legacy `-m9`)** in **`14.45 min` vs `92.09 min` (`6.37×` faster encode; `5.72×` faster than Bit-Exact `-m9`)**, and modern `unarc.exe` extracts it in **`61.09 s`** (**`7.44×` faster** than legacy `unarc 0.67` on Legacy `-m9` and **`2.33×` faster** on the same `-nobitexact` archive). `-nobitexact -m5` trims **`-95.27 MB`** over Bit-Exact `-m5` while remaining **`1.69×` faster** than Legacy `-m5` (whereas Bit-Exact `-m5` runs at **`2.62×`** Legacy speed with **`14.32T`** saturation).
+
 > [!NOTE]
 > **Architectural Note on Bit-Exact Parity vs 32-bit `Arc.exe 0.67`:**
 > - **100% Block-by-Block Parity (`-m5`: `289 / 289`, `-m9`: `281 / 283`):** Across the entire 10 GB Matt Mahoney corpus (`83,436` files, `10,000,000,000 B`), `FreeArc-c` Bit-Exact `-m5` matches `Arc.exe 0.67` identically on **all `289 / 289` solid blocks (`0` block diffs, `3,640,446,566 B == 3,640,446,566 B` compressed payload)**, including `$text` (`Dict` `qsort()` parity in [src/Compression/Dict/dict.cpp](src/Compression/Dict/dict.cpp)), `$obj`, `mm+grzip`, `tta`, `gerpn` / `reorder`, and `arc.groups` filtering. On `-m9`, **all `281 / 283` un-clamped blocks** match `Arc.exe 0.67` to the exact byte, and both `-m5` and `-m9` archives pass legacy `unarc.exe 0.67 t` cross-verification (`257.31 s` for `-m5`, `571.14 s` for `-m9`).
