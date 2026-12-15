@@ -20,6 +20,7 @@
 extern "C" {
   int AddExternalCompressor(char *params);
   void ClearExternalCompressorsTable(void);
+  void SetExternalToolDirs(const char *ini_dir, const char *exe_dir);
 }
 
 class ArcIni {
@@ -159,6 +160,43 @@ public:
     return "";
   }
 
+  static std::string make_abs_dir(const std::string &dir) {
+#ifdef _WIN32
+    std::string probe = dir.empty() ? "." : dir;
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, probe.c_str(), -1, NULL, 0);
+    if (wlen > 0) {
+      std::wstring wprobe((size_t)wlen, L'\0');
+      if (MultiByteToWideChar(CP_UTF8, 0, probe.c_str(), -1, &wprobe[0], wlen) > 0) {
+        WCHAR wfull[32768];
+        DWORD n = GetFullPathNameW(wprobe.c_str(), (DWORD)(sizeof(wfull) / sizeof(wfull[0])), wfull, NULL);
+        if (n > 0 && n < (DWORD)(sizeof(wfull) / sizeof(wfull[0]))) {
+          int ulen = WideCharToMultiByte(CP_UTF8, 0, wfull, -1, NULL, 0, NULL, NULL);
+          if (ulen > 0) {
+            std::string utf8((size_t)ulen - 1, '\0');
+            if (WideCharToMultiByte(CP_UTF8, 0, wfull, -1, &utf8[0], ulen, NULL, NULL) > 0) {
+              if (!utf8.empty() && utf8[utf8.size() - 1] != '\\' && utf8[utf8.size() - 1] != '/')
+                utf8 += '\\';
+              return utf8;
+            }
+          }
+        }
+      }
+    }
+    return dir;
+#else
+    if (!dir.empty() && dir[0] == '/') return dir;
+    char cwd[PATH_MAX];
+    if (getcwd(cwd, sizeof(cwd)) != NULL) {
+      std::string base(cwd);
+      if (base.empty() || base[base.size() - 1] != '/') base += '/';
+      if (dir.empty() || dir == "." || dir == "./") return base;
+      if (dir.size() >= 2 && dir[0] == '.' && dir[1] == '/') return base + dir.substr(2);
+      return base + dir;
+    }
+    return dir;
+#endif
+  }
+
   static std::string get_executable_dir(const char *argv0) {
 #ifdef FREEARC_LIBRARY
     std::string lib_dir = dir_from_path(argv0);
@@ -194,29 +232,47 @@ public:
   }
 
   static std::string find_arc_ini(const char *argv0, const std::string &custom_cfg, bool cfg_disabled) {
-    if (cfg_disabled) return "";
+    std::string exe_dir = make_abs_dir(get_executable_dir(argv0));
+    if (cfg_disabled) {
+      SetExternalToolDirs("", exe_dir.c_str());
+      return "";
+    }
     if (!custom_cfg.empty()) {
+      SetExternalToolDirs(make_abs_dir(dir_from_path(custom_cfg.c_str())).c_str(), exe_dir.c_str());
       return custom_cfg;
     }
 
     // 1. Next to executable (or DLL when built as FREEARC_LIBRARY)
-    std::string exe_dir = get_executable_dir(argv0);
-    std::string exe_ini = exe_dir + "arc.ini";
+    std::string raw_exe_dir = get_executable_dir(argv0);
+    std::string exe_ini = raw_exe_dir + "arc.ini";
     FILE *f = open_rb(exe_ini);
-    if (f) { fclose(f); return exe_ini; }
+    if (f) {
+      fclose(f);
+      SetExternalToolDirs(exe_dir.c_str(), exe_dir.c_str());
+      return exe_ini;
+    }
 
     // 2. Current working directory
     std::string cwd_ini = "arc.ini";
     f = open_rb(cwd_ini);
-    if (f) { fclose(f); return cwd_ini; }
+    if (f) {
+      fclose(f);
+      SetExternalToolDirs(make_abs_dir("").c_str(), exe_dir.c_str());
+      return cwd_ini;
+    }
 
     // 3. /etc/arc.ini on Unix
 #ifndef _WIN32
     std::string etc_ini = "/etc/arc.ini";
     f = open_rb(etc_ini);
-    if (f) { fclose(f); return etc_ini; }
+    if (f) {
+      fclose(f);
+      SetExternalToolDirs("/etc/", exe_dir.c_str());
+      return etc_ini;
+    }
 #endif
 
+    SetExternalToolDirs("", exe_dir.c_str());
     return "";
   }
 
@@ -373,6 +429,9 @@ public:
 
   void register_external_compressors() const {
     if (external_compressor_sections.empty()) return;
+    if (!filepath.empty()) {
+      SetExternalToolDirs(make_abs_dir(dir_from_path(filepath.c_str())).c_str(), NULL);
+    }
     ClearExternalCompressorsTable();
     for (size_t i = 0; i < external_compressor_sections.size(); i++) {
       std::string sec = external_compressor_sections[i];

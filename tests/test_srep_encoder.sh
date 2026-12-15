@@ -382,7 +382,7 @@ if command -v wine >/dev/null 2>&1 && [ -f "$WIN_ARC" ] && [ -f "$SREP067" ]; th
 packcmd   = srep {options} $$arcdatafile$$.tmp $$arcpackedfile$$.tmp
 unpackcmd = srep -d {options} $$arcpackedfile$$.tmp $$arcdatafile$$.tmp
 EOF
-  (cd "$TMP/data" && WINEDEBUG=-all WINEPATH="$(winepath -w "$TMP/ext_win")" \
+  (cd "$TMP/data" && WINEDEBUG=-all \
     wine "$WIN_ARC" a --external-srep "-cfg$TMP/ext_win/srep_ext.ini" -msrep:m3f "$TMP/ext_ok.arc" . >/dev/null)
   EXT_ARC_SZ=$(stat -c %s "$TMP/ext_ok.arc")
   [ "$EXT_ARC_SZ" -lt 1000000 ] || {

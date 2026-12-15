@@ -42,3 +42,22 @@ arc = -nobitexact
 ; max  = lzma:96m:max:128:mc256
 ; dna  = ppmd:16:256m
 
+; --- External compressors (e.g. for installers / unarc.dll wrappers) ---
+; FreeArc-c resolves relative tool names in this order:
+;   1. Directory of the active arc.ini (-cfg or auto-discovered)
+;   2. Directory of arc / unarc / unarc.dll (e.g. Inno Setup {tmp})
+;   3. PATH / current working directory
+; Note: SREP is already built into arc / unarc / unarc.dll and does not need
+; an [External compressor:srep] section unless --external-srep is passed.
+;
+;[External compressor:lolz]
+;header     = 0
+;packcmd    = lolz_x64 {options} $$arcdatafile$$.tmp $$arcpackedfile$$.tmp
+;unpackcmd  = lolz_x64 $$arcpackedfile$$.tmp $$arcdatafile$$.tmp
+;
+;[External compressor:xtool]
+;header     = 0
+;packcmd    = xtool precomp {options} -c32mb $$arcdatafile$$.tmp $$arcpackedfile$$.tmp
+;unpackcmd  = xtool decode {options} $$arcpackedfile$$.tmp $$arcdatafile$$.tmp
+
+

@@ -387,6 +387,55 @@ test_nobitexact_ini_support() {
 check "-nobitexact configuration via arc.ini and CLI override" test_nobitexact_ini_support
 
 # ------------------------------------------------------------------
+# Test 10: External compressor relative binary lookup (ini_dir, exe_dir, PATH)
+# ------------------------------------------------------------------
+test_external_tool_resolution() {
+    # 1. Binary placed alongside -cfg ext.ini (not on PATH, not in CWD)
+    local ini_dir="$T/ext_inidir"
+    local path_dir="$T/ext_pathdir"
+    local work_dir="$T/ext_workdir"
+    mkdir -p "$ini_dir" "$path_dir" "$work_dir"
+
+    cat << 'EOF' > "$ini_dir/mocktool"
+#!/bin/sh
+mode="$1"; src="$2"; dst="$3"
+if [ "$mode" = "e" ] || [ "$mode" = "d" ]; then
+  cp "$src" "$dst"
+  exit 0
+fi
+exit 1
+EOF
+    chmod +x "$ini_dir/mocktool"
+    cp "$ini_dir/mocktool" "$path_dir/pathtool"
+    chmod +x "$path_dir/pathtool"
+
+    cat << 'EOF' > "$ini_dir/ext.ini"
+[External compressor:mocktool]
+packcmd   = mocktool e $$arcdatafile$$.tmp $$arcpackedfile$$.tmp
+unpackcmd = mocktool d $$arcpackedfile$$.tmp $$arcdatafile$$.tmp
+
+[External compressor:pathtool]
+packcmd   = pathtool e $$arcdatafile$$.tmp $$arcpackedfile$$.tmp
+unpackcmd = pathtool d $$arcpackedfile$$.tmp $$arcdatafile$$.tmp
+EOF
+
+    local a1="$T/ext_ini.arc"
+    local a2="$T/ext_path.arc"
+    (cd "$work_dir" && "$ARC" a -ep "-cfg=$ini_dir/ext.ini" -mmocktool "$a1" "$T/corpus/hello.txt" >/dev/null 2>&1) || return 1
+    (cd "$work_dir" && PATH="$path_dir:$PATH" "$ARC" a -ep "-cfg=$ini_dir/ext.ini" -mpathtool "$a2" "$T/corpus/hello.txt" >/dev/null 2>&1) || return 1
+
+    local o1="$T/out_ext1" o2="$T/out_ext2"
+    mkdir -p "$o1" "$o2"
+    (cd "$work_dir" && "$UNARC" x "-cfg=$ini_dir/ext.ini" -dp"$o1" "$a1" >/dev/null 2>&1) || return 1
+    (cd "$work_dir" && PATH="$path_dir:$PATH" "$UNARC" x "-cfg=$ini_dir/ext.ini" -dp"$o2" "$a2" >/dev/null 2>&1) || return 1
+    diff -q "$T/corpus/hello.txt" "$o1/hello.txt" >/dev/null 2>&1 || return 1
+    diff -q "$T/corpus/hello.txt" "$o2/hello.txt" >/dev/null 2>&1 || return 1
+
+    return 0
+}
+check "External compressor resolution in arc.ini dir and PATH (no ./ prefix)" test_external_tool_resolution
+
+# ------------------------------------------------------------------
 # Summary
 # ------------------------------------------------------------------
 echo ""

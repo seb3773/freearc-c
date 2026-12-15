@@ -315,6 +315,7 @@ bool SetFileDateTimeHandle (int fd, time_t mtime);
 void RunProgram (const CFILENAME filename, const CFILENAME curdir, int wait_finish);  // Execute program `filename` in the directory `curdir` optionally waiting until it finished
 int  RunCommand (const CFILENAME command,  const CFILENAME curdir, int wait_finish);  // Execute `command` in the directory `curdir` optionally waiting until it finished
 void RunFile    (const CFILENAME filename, const CFILENAME curdir, int wait_finish);  // Execute file `filename` in the directory `curdir` optionally waiting until it finished
+void SetExternalToolDirs (const char *ini_dir, const char *exe_dir);
 void SetTempDir (const CFILENAME dir);     // Set temporary files directory
 CFILENAME GetTempDir (void);               // Return last value set or GetTempPath (%TEMP)
 void SetCompressionThreadPriority (void);

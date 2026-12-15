@@ -1,6 +1,10 @@
 #include <stdlib.h>
+#include <string>
+#include <vector>
 #ifdef FREEARC_UNIX
 #include <sys/resource.h>
+#include <pthread.h>
+#include <unistd.h>
 #endif
 #ifdef FREEARC_WIN
 #include <io.h>
@@ -364,6 +368,192 @@ CFILENAME GetTempDir (void)
 }
 
 
+// Thread-safe storage for active arc.ini directory and module/executable directory
+// so relative external compressors (e.g. lolz, xtool) placed next to arc.ini or unarc.dll
+// resolve even when RunCommand executes inside an isolated temp directory.
+static std::string g_ext_ini_dir;
+static std::string g_ext_exe_dir;
+
+#ifdef FREEARC_WIN
+static volatile LONG g_ext_dir_cs_init = 0;
+static CRITICAL_SECTION g_ext_dir_cs;
+static void ensure_ext_dir_cs() {
+  if (InterlockedCompareExchange(&g_ext_dir_cs_init, 0, 0) != 2) {
+    if (InterlockedCompareExchange(&g_ext_dir_cs_init, 1, 0) == 0) {
+      InitializeCriticalSection(&g_ext_dir_cs);
+      InterlockedExchange(&g_ext_dir_cs_init, 2);
+    } else {
+      while (InterlockedCompareExchange(&g_ext_dir_cs_init, 0, 0) != 2) {
+        Sleep(0);
+      }
+    }
+  }
+}
+struct ExtDirLock {
+  ExtDirLock() { ensure_ext_dir_cs(); EnterCriticalSection(&g_ext_dir_cs); }
+  ~ExtDirLock() { LeaveCriticalSection(&g_ext_dir_cs); }
+};
+#else
+static pthread_mutex_t g_ext_dir_mtx = PTHREAD_MUTEX_INITIALIZER;
+struct ExtDirLock {
+  ExtDirLock() { pthread_mutex_lock(&g_ext_dir_mtx); }
+  ~ExtDirLock() { pthread_mutex_unlock(&g_ext_dir_mtx); }
+};
+#endif
+
+void SetExternalToolDirs (const char *ini_dir, const char *exe_dir)
+{
+  ExtDirLock lock;
+  if (ini_dir)
+    g_ext_ini_dir = ini_dir;
+  if (exe_dir && *exe_dir)
+    g_ext_exe_dir = exe_dir;
+}
+
+static bool ext_is_abs_path(const std::string &p)
+{
+  if (p.empty()) return false;
+#ifdef FREEARC_WIN
+  if (p[0] == '\\' || p[0] == '/') return true;
+  if (p.size() >= 2 && isalpha((unsigned char)p[0]) && p[1] == ':') return true;
+  return false;
+#else
+  return p[0] == '/';
+#endif
+}
+
+static std::string ext_join_dir(const std::string &dir, const std::string &rel)
+{
+  if (dir.empty()) return rel;
+  char last = dir[dir.size() - 1];
+  if (last == '/' || last == '\\') return dir + rel;
+  return dir + STR_PATH_DELIMITER + rel;
+}
+
+#ifdef FREEARC_WIN
+static std::wstring ext_to_wide(const std::string &s)
+{
+  if (s.empty()) return std::wstring();
+  int len = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.c_str(), -1, NULL, 0);
+  UINT cp = CP_UTF8;
+  DWORD flags = MB_ERR_INVALID_CHARS;
+  if (len <= 0) {
+    cp = CP_ACP;
+    flags = 0;
+    len = MultiByteToWideChar(cp, flags, s.c_str(), -1, NULL, 0);
+  }
+  if (len <= 0) return std::wstring();
+  std::wstring out((size_t)len, L'\0');
+  if (MultiByteToWideChar(cp, flags, s.c_str(), -1, &out[0], len) <= 0)
+    return std::wstring();
+  if (!out.empty() && out.back() == L'\0') out.pop_back();
+  return out;
+}
+
+static bool ext_file_exists_win(const std::string &path)
+{
+  std::wstring w = ext_to_wide(path);
+  if (w.empty()) return false;
+  DWORD attr = GetFileAttributesW(w.c_str());
+  return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+#else
+static bool ext_file_exec_unix(const std::string &path)
+{
+  return file_exists((CFILENAME)path.c_str()) && !dir_exists(path.c_str()) &&
+         ::access(path.c_str(), X_OK) == 0;
+}
+
+static std::string ext_shell_quote_unix(const std::string &s)
+{
+  std::string out = "'";
+  for (size_t i = 0; i < s.size(); i++) {
+    if (s[i] == '\'')
+      out += "'\\''";
+    else
+      out += s[i];
+  }
+  out += "'";
+  return out;
+}
+#endif
+
+static std::string resolve_external_command(const char *command, const char *curdir)
+{
+  if (!command) return "";
+  const char *p = command;
+  while (*p == ' ' || *p == '\t') p++;
+  if (!*p) return "";
+
+  std::string exe;
+  const char *rest = p;
+  if (*p == '"') {
+    const char *q = strchr(p + 1, '"');
+    if (q) {
+      exe.assign(p + 1, q - (p + 1));
+      rest = q + 1;
+    } else {
+      exe = p + 1;
+      rest = p + strlen(p);
+    }
+  } else {
+    const char *sp = p;
+    while (*sp && *sp != ' ' && *sp != '\t') sp++;
+    exe.assign(p, sp - p);
+    rest = sp;
+  }
+
+  if (exe.empty() || ext_is_abs_path(exe))
+    return std::string(p);
+
+  std::vector<std::string> dirs;
+  {
+    ExtDirLock lock;
+    if (!g_ext_ini_dir.empty()) dirs.push_back(g_ext_ini_dir);
+    if (!g_ext_exe_dir.empty() && g_ext_exe_dir != g_ext_ini_dir)
+      dirs.push_back(g_ext_exe_dir);
+  }
+  if (curdir && *curdir) {
+    std::string cd(curdir);
+    bool dup = false;
+    for (size_t i = 0; i < dirs.size(); i++) {
+      if (dirs[i] == cd) { dup = true; break; }
+    }
+    if (!dup) dirs.push_back(cd);
+  }
+
+  for (size_t i = 0; i < dirs.size(); i++) {
+    std::string cand = ext_join_dir(dirs[i], exe);
+#ifdef FREEARC_WIN
+    std::string found;
+    if (ext_file_exists_win(cand)) {
+      found = cand;
+    } else {
+      size_t sl = cand.find_last_of("/\\");
+      std::string base = (sl == std::string::npos) ? cand : cand.substr(sl + 1);
+      bool has_win_ext = false;
+      size_t dot = base.find_last_of('.');
+      if (dot != std::string::npos) {
+        std::string ext = base.substr(dot);
+        for (size_t k = 0; k < ext.size(); k++)
+          ext[k] = (char)tolower((unsigned char)ext[k]);
+        if (ext == ".exe" || ext == ".bat" || ext == ".cmd" || ext == ".com")
+          has_win_ext = true;
+      }
+      if (!has_win_ext && ext_file_exists_win(cand + ".exe"))
+        found = cand + ".exe";
+    }
+    if (!found.empty())
+      return std::string("\"") + found + "\"" + rest;
+#else
+    if (ext_file_exec_unix(cand))
+      return ext_shell_quote_unix(cand) + rest;
+#endif
+  }
+
+  return std::string(p);
+}
+
 #ifdef FREEARC_WIN
 #include <sys/utime.h>
 
@@ -392,17 +582,17 @@ void SetFileDateTime (const CFILENAME Filename, time_t mtime)
 
 // Launch a Windows child process, suppressing spurious console windows when
 // the caller itself has no attached console (e.g. GUI hosts loading unarc.dll).
-static BOOL run_win_process (LPCSTR app, LPSTR cmd, const CFILENAME curdir,
-                             int wait_finish, DWORD *exit_code)
+static BOOL run_win_process_w (LPCWSTR app, LPWSTR cmd, LPCWSTR curdir,
+                               int wait_finish, DWORD *exit_code)
 {
-  STARTUPINFOA si;
+  STARTUPINFOW si;
   PROCESS_INFORMATION pi;
   ZeroMemory (&si, sizeof(si));
   si.cb = sizeof(si);
   ZeroMemory (&pi, sizeof(pi));
 
   DWORD flags = (GetConsoleWindow () == NULL) ? CREATE_NO_WINDOW : 0;
-  BOOL process_created = CreateProcessA (app, cmd, NULL, NULL, FALSE, flags,
+  BOOL process_created = CreateProcessW (app, cmd, NULL, NULL, FALSE, flags,
                                          NULL, curdir, &si, &pi);
   if (!process_created) {
     if (exit_code) {
@@ -427,7 +617,10 @@ static BOOL run_win_process (LPCSTR app, LPSTR cmd, const CFILENAME curdir,
 // Execute program `filename` in the directory `curdir` optionally waiting until it finished
 void RunProgram (const CFILENAME filename, const CFILENAME curdir, int wait_finish)
 {
-  run_win_process (filename, NULL, curdir, wait_finish, NULL);
+  std::wstring wfile = filename ? ext_to_wide(filename) : std::wstring();
+  std::wstring wdir  = curdir   ? ext_to_wide(curdir)   : std::wstring();
+  run_win_process_w (filename ? wfile.c_str() : NULL, NULL,
+                     curdir   ? wdir.c_str()  : NULL, wait_finish, NULL);
 }
 
 // Execute `command` in the directory `curdir` optionally waiting until it finished
@@ -435,10 +628,16 @@ int RunCommand (const CFILENAME command, const CFILENAME curdir, int wait_finish
 {
   if (!command)
     return 1;
-  DWORD ExitCode = 0;  // код возврата вызываемой программы
-  char cmd_buf[MY_FILENAME_MAX];
-  snprintf(cmd_buf, sizeof(cmd_buf), "%s", command);
-  run_win_process (NULL, cmd_buf, curdir, wait_finish, &ExitCode);
+  std::string resolved = resolve_external_command(command, curdir);
+  std::wstring wcmd = ext_to_wide(resolved);
+  if (wcmd.empty())
+    return 1;
+  std::vector<WCHAR> cmd_buf(wcmd.begin(), wcmd.end());
+  cmd_buf.push_back(L'\0');
+  std::wstring wdir = (curdir && *curdir) ? ext_to_wide(curdir) : std::wstring();
+  DWORD ExitCode = 0;
+  run_win_process_w (NULL, &cmd_buf[0],
+                     wdir.empty() ? NULL : wdir.c_str(), wait_finish, &ExitCode);
   return (int)ExitCode;
 }
 
@@ -493,16 +692,28 @@ void SetFileDateTime(const CFILENAME Filename, time_t mtime)
 // Execute `command` in the directory `curdir` optionally waiting until it finished
 int RunCommand (const CFILENAME command, const CFILENAME curdir, int wait_finish)
 {
-  char *olddir = (char*) malloc_msg (),
-       *cmd    = (char*) malloc_msg (strlen(command)+10);
-  getcwd(olddir, MY_FILENAME_MAX);
+  if (!command)
+    return 1;
+  std::string resolved = resolve_external_command(command, curdir);
+  if (resolved.empty())
+    return 1;
+  if (!wait_finish)
+    resolved += " &";
 
-  chdir(curdir);
-  sprintf(cmd, "./%s%s", command, wait_finish? "" : " &");
-  int ExitCode = system(cmd);
+  char *olddir = (char*) malloc_msg ();
+  bool have_old = (getcwd(olddir, MY_FILENAME_MAX) != NULL);
 
-  chdir(olddir);
-  free(cmd);
+  if (curdir && *curdir) {
+    if (chdir(curdir) != 0) {
+      free(olddir);
+      return 1;
+    }
+  }
+  int ExitCode = system(resolved.c_str());
+
+  if (have_old) {
+    if (chdir(olddir) != 0) { /* best effort restore */ }
+  }
   free(olddir);
   return ExitCode;
 }
