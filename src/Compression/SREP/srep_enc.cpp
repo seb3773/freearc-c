@@ -33,6 +33,7 @@
 #include <wchar.h>
 #include <windows.h>
 #else
+#include <pthread.h>
 #include <unistd.h>
 #endif
 
@@ -84,8 +85,15 @@ static inline void st32(uint8_t *p, uint32_t v) {
 }
 
 static inline uint32_t ld32(const uint8_t *p) {
+#if defined(FREEARC_INTEL_BYTE_ORDER) || \
+    (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+  uint32_t v;
+  memcpy(&v, p, sizeof(v));
+  return v;
+#else
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
          ((uint32_t)p[3] << 24);
+#endif
 }
 
 static inline uint32_t rotl32(uint32_t x, unsigned n) {
@@ -219,22 +227,6 @@ static bool eq_nocase(const char *a, const char *b) {
 /* =========================== Compact Crypto / Checksums =========================== */
 
 static void md5_compute(const void *data, size_t len, uint8_t out[16]) {
-  static const uint32_t K[64] = {
-    0xd76aa478u, 0xe8c7b756u, 0x242070dbu, 0xc1bdceeeu, 0xf57c0fafu, 0x4787c62au, 0xa8304613u, 0xfd469501u,
-    0x698098d8u, 0x8b44f7afu, 0xffff5bb1u, 0x895cd7beu, 0x6b901122u, 0xfd987193u, 0xa679438eu, 0x49b40821u,
-    0xf61e2562u, 0xc040b340u, 0x265e5a51u, 0xe9b6c7aau, 0xd62f105du, 0x02441453u, 0xd8a1e681u, 0xe7d3fbc8u,
-    0x21e1cde6u, 0xc33707d6u, 0xf4d50d87u, 0x455a14edu, 0xa9e3e905u, 0xfcefa3f8u, 0x676f02d9u, 0x8d2a4c8au,
-    0xfffa3942u, 0x8771f681u, 0x6d9d6122u, 0xfde5380cu, 0xa4beea44u, 0x4bdecfa9u, 0xf6bb4b60u, 0xbebfbc70u,
-    0x289b7ec6u, 0xeaa127fau, 0xd4ef3085u, 0x04881d05u, 0xd9d4d039u, 0xe6db99e5u, 0x1fa27cf8u, 0xc4ac5665u,
-    0xf4292244u, 0x432aff97u, 0xab9423a7u, 0xfc93a039u, 0x655b59c3u, 0x8f0ccc92u, 0xffeff47du, 0x85845dd1u,
-    0x6fa87e4fu, 0xfe2ce6e0u, 0xa3014314u, 0x4e0811a1u, 0xf7537e82u, 0xbd3af235u, 0x2ad7d2bbu, 0xeb86d391u
-  };
-  static const unsigned S[64] = {
-    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
-    5,  9, 14, 20, 5,  9, 14, 20, 5,  9, 14, 20, 5,  9, 14, 20,
-    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
-    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21
-  };
   uint32_t h0 = 0x67452301u, h1 = 0xefcdab89u, h2 = 0x98badcfeu, h3 = 0x10325476u;
   const uint8_t *msg = (const uint8_t *)data;
   uint64_t bitlen = (uint64_t)len * 8ull;
@@ -242,9 +234,21 @@ static void md5_compute(const void *data, size_t len, uint8_t out[16]) {
   size_t full_blocks = len / 64;
   size_t tail = len % 64;
   size_t total_blocks = full_blocks + ((tail + 9 <= 64) ? 1 : 2);
+
+#define MD5_STEP(F, a, b, c, d, x, s, ac) \
+  do {                                    \
+    (a) += F((b), (c), (d)) + (x) + (ac); \
+    (a) = rotl32((a), (s));               \
+    (a) += (b);                           \
+  } while (0)
+#define MD5_F(x, y, z) (((x) & (y)) | ((~(x)) & (z)))
+#define MD5_G(x, y, z) (((x) & (z)) | ((y) & (~(z))))
+#define MD5_H(x, y, z) ((x) ^ (y) ^ (z))
+#define MD5_I(x, y, z) ((y) ^ ((x) | (~(z))))
+
   for (size_t b = 0; b < total_blocks; b++) {
     const uint8_t *src = NULL;
-    if (b < full_blocks) {
+    if (SREP_LIKELY(b < full_blocks)) {
       src = msg + b * 64;
     } else {
       memset(blk, 0, sizeof(blk));
@@ -259,36 +263,92 @@ static void md5_compute(const void *data, size_t len, uint8_t out[16]) {
       }
       src = blk;
     }
-    uint32_t M[16];
-    for (int i = 0; i < 16; i++)
-      M[i] = ld32(src + i * 4);
+    const uint32_t m0 = ld32(src + 0), m1 = ld32(src + 4), m2 = ld32(src + 8), m3 = ld32(src + 12);
+    const uint32_t m4 = ld32(src + 16), m5 = ld32(src + 20), m6 = ld32(src + 24), m7 = ld32(src + 28);
+    const uint32_t m8 = ld32(src + 32), m9 = ld32(src + 36), m10 = ld32(src + 40), m11 = ld32(src + 44);
+    const uint32_t m12 = ld32(src + 48), m13 = ld32(src + 52), m14 = ld32(src + 56), m15 = ld32(src + 60);
+
     uint32_t A = h0, B = h1, C = h2, D = h3;
-    for (unsigned i = 0; i < 64; i++) {
-      uint32_t F, g;
-      if (i < 16) {
-        F = (B & C) | ((~B) & D);
-        g = i;
-      } else if (i < 32) {
-        F = (D & B) | ((~D) & C);
-        g = (5u * i + 1u) & 15u;
-      } else if (i < 48) {
-        F = B ^ C ^ D;
-        g = (3u * i + 5u) & 15u;
-      } else {
-        F = C ^ (B | (~D));
-        g = (7u * i) & 15u;
-      }
-      uint32_t temp = D;
-      D = C;
-      C = B;
-      B = B + rotl32(A + F + K[i] + M[g], S[i]);
-      A = temp;
-    }
+    MD5_STEP(MD5_F, A, B, C, D, m0, 7, 0xd76aa478u);
+    MD5_STEP(MD5_F, D, A, B, C, m1, 12, 0xe8c7b756u);
+    MD5_STEP(MD5_F, C, D, A, B, m2, 17, 0x242070dbu);
+    MD5_STEP(MD5_F, B, C, D, A, m3, 22, 0xc1bdceeeu);
+    MD5_STEP(MD5_F, A, B, C, D, m4, 7, 0xf57c0fafu);
+    MD5_STEP(MD5_F, D, A, B, C, m5, 12, 0x4787c62au);
+    MD5_STEP(MD5_F, C, D, A, B, m6, 17, 0xa8304613u);
+    MD5_STEP(MD5_F, B, C, D, A, m7, 22, 0xfd469501u);
+    MD5_STEP(MD5_F, A, B, C, D, m8, 7, 0x698098d8u);
+    MD5_STEP(MD5_F, D, A, B, C, m9, 12, 0x8b44f7afu);
+    MD5_STEP(MD5_F, C, D, A, B, m10, 17, 0xffff5bb1u);
+    MD5_STEP(MD5_F, B, C, D, A, m11, 22, 0x895cd7beu);
+    MD5_STEP(MD5_F, A, B, C, D, m12, 7, 0x6b901122u);
+    MD5_STEP(MD5_F, D, A, B, C, m13, 12, 0xfd987193u);
+    MD5_STEP(MD5_F, C, D, A, B, m14, 17, 0xa679438eu);
+    MD5_STEP(MD5_F, B, C, D, A, m15, 22, 0x49b40821u);
+
+    MD5_STEP(MD5_G, A, B, C, D, m1, 5, 0xf61e2562u);
+    MD5_STEP(MD5_G, D, A, B, C, m6, 9, 0xc040b340u);
+    MD5_STEP(MD5_G, C, D, A, B, m11, 14, 0x265e5a51u);
+    MD5_STEP(MD5_G, B, C, D, A, m0, 20, 0xe9b6c7aau);
+    MD5_STEP(MD5_G, A, B, C, D, m5, 5, 0xd62f105du);
+    MD5_STEP(MD5_G, D, A, B, C, m10, 9, 0x02441453u);
+    MD5_STEP(MD5_G, C, D, A, B, m15, 14, 0xd8a1e681u);
+    MD5_STEP(MD5_G, B, C, D, A, m4, 20, 0xe7d3fbc8u);
+    MD5_STEP(MD5_G, A, B, C, D, m9, 5, 0x21e1cde6u);
+    MD5_STEP(MD5_G, D, A, B, C, m14, 9, 0xc33707d6u);
+    MD5_STEP(MD5_G, C, D, A, B, m3, 14, 0xf4d50d87u);
+    MD5_STEP(MD5_G, B, C, D, A, m8, 20, 0x455a14edu);
+    MD5_STEP(MD5_G, A, B, C, D, m13, 5, 0xa9e3e905u);
+    MD5_STEP(MD5_G, D, A, B, C, m2, 9, 0xfcefa3f8u);
+    MD5_STEP(MD5_G, C, D, A, B, m7, 14, 0x676f02d9u);
+    MD5_STEP(MD5_G, B, C, D, A, m12, 20, 0x8d2a4c8au);
+
+    MD5_STEP(MD5_H, A, B, C, D, m5, 4, 0xfffa3942u);
+    MD5_STEP(MD5_H, D, A, B, C, m8, 11, 0x8771f681u);
+    MD5_STEP(MD5_H, C, D, A, B, m11, 16, 0x6d9d6122u);
+    MD5_STEP(MD5_H, B, C, D, A, m14, 23, 0xfde5380cu);
+    MD5_STEP(MD5_H, A, B, C, D, m1, 4, 0xa4beea44u);
+    MD5_STEP(MD5_H, D, A, B, C, m4, 11, 0x4bdecfa9u);
+    MD5_STEP(MD5_H, C, D, A, B, m7, 16, 0xf6bb4b60u);
+    MD5_STEP(MD5_H, B, C, D, A, m10, 23, 0xbebfbc70u);
+    MD5_STEP(MD5_H, A, B, C, D, m13, 4, 0x289b7ec6u);
+    MD5_STEP(MD5_H, D, A, B, C, m0, 11, 0xeaa127fau);
+    MD5_STEP(MD5_H, C, D, A, B, m3, 16, 0xd4ef3085u);
+    MD5_STEP(MD5_H, B, C, D, A, m6, 23, 0x04881d05u);
+    MD5_STEP(MD5_H, A, B, C, D, m9, 4, 0xd9d4d039u);
+    MD5_STEP(MD5_H, D, A, B, C, m12, 11, 0xe6db99e5u);
+    MD5_STEP(MD5_H, C, D, A, B, m15, 16, 0x1fa27cf8u);
+    MD5_STEP(MD5_H, B, C, D, A, m2, 23, 0xc4ac5665u);
+
+    MD5_STEP(MD5_I, A, B, C, D, m0, 6, 0xf4292244u);
+    MD5_STEP(MD5_I, D, A, B, C, m7, 10, 0x432aff97u);
+    MD5_STEP(MD5_I, C, D, A, B, m14, 15, 0xab9423a7u);
+    MD5_STEP(MD5_I, B, C, D, A, m5, 21, 0xfc93a039u);
+    MD5_STEP(MD5_I, A, B, C, D, m12, 6, 0x655b59c3u);
+    MD5_STEP(MD5_I, D, A, B, C, m3, 10, 0x8f0ccc92u);
+    MD5_STEP(MD5_I, C, D, A, B, m10, 15, 0xffeff47du);
+    MD5_STEP(MD5_I, B, C, D, A, m1, 21, 0x85845dd1u);
+    MD5_STEP(MD5_I, A, B, C, D, m8, 6, 0x6fa87e4fu);
+    MD5_STEP(MD5_I, D, A, B, C, m15, 10, 0xfe2ce6e0u);
+    MD5_STEP(MD5_I, C, D, A, B, m6, 15, 0xa3014314u);
+    MD5_STEP(MD5_I, B, C, D, A, m13, 21, 0x4e0811a1u);
+    MD5_STEP(MD5_I, A, B, C, D, m4, 6, 0xf7537e82u);
+    MD5_STEP(MD5_I, D, A, B, C, m11, 10, 0xbd3af235u);
+    MD5_STEP(MD5_I, C, D, A, B, m2, 15, 0x2ad7d2bbu);
+    MD5_STEP(MD5_I, B, C, D, A, m9, 21, 0xeb86d391u);
+
     h0 += A;
     h1 += B;
     h2 += C;
     h3 += D;
   }
+
+#undef MD5_STEP
+#undef MD5_F
+#undef MD5_G
+#undef MD5_H
+#undef MD5_I
+
   st32(out + 0, h0);
   st32(out + 4, h1);
   st32(out + 8, h2);
@@ -367,7 +427,14 @@ static void sha1_compute_20(const void *data, size_t len, uint8_t out[20]) {
 
 /* SipHash-2-4 (64-bit) used for keyed internal chunk collision protection in -m1..-m3 */
 static inline uint64_t ld64(const uint8_t *p) {
+#if defined(FREEARC_INTEL_BYTE_ORDER) || \
+    (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+  uint64_t v;
+  memcpy(&v, p, sizeof(v));
+  return v;
+#else
   return (uint64_t)ld32(p) | ((uint64_t)ld32(p + 4) << 32);
+#endif
 }
 
 #define SIPROUND            \
@@ -458,22 +525,104 @@ struct ChunkDigest {
 struct KeyedDigest {
   uint64_t k[6];
   void init() { fill_random_bytes(k, sizeof(k)); }
+
+  static inline void mum64(uint64_t a, uint64_t b, uint64_t &lo, uint64_t &hi) {
+#if defined(__SIZEOF_INT128__)
+    unsigned __int128 r = (unsigned __int128)a * (unsigned __int128)b;
+    lo = (uint64_t)r;
+    hi = (uint64_t)(r >> 64);
+#else
+    uint64_t al = (uint32_t)a, ah = a >> 32;
+    uint64_t bl = (uint32_t)b, bh = b >> 32;
+    uint64_t p00 = al * bl;
+    uint64_t p01 = al * bh;
+    uint64_t p10 = ah * bl;
+    uint64_t p11 = ah * bh;
+    uint64_t mid = (p00 >> 32) + (uint32_t)p01 + (uint32_t)p10;
+    lo = (p00 & 0xffffffffull) | (mid << 32);
+    hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);
+#endif
+  }
+
+  /* Single-pass keyed 160-bit hash (purely RAM-internal for HashTable; never serialized). */
+  inline uint64_t hash_core(const void *ptr, size_t len, uint64_t &h0, uint64_t &h1,
+                            uint32_t &h2) const {
+    const uint8_t *p = (const uint8_t *)ptr;
+    uint64_t v0 = 0x736f6d6570736575ULL ^ k[0] ^ (uint64_t)len;
+    uint64_t v1 = 0x646f72616e646f6dULL ^ k[1];
+    uint64_t v2 = 0x6c7967656e657261ULL ^ k[2];
+    uint64_t v3 = 0x7465646279746573ULL ^ k[3];
+    size_t rem = len;
+    while (rem >= 32) {
+      uint64_t a0 = ld64(p + 0) ^ k[0];
+      uint64_t a1 = ld64(p + 8) ^ k[1];
+      uint64_t b0 = ld64(p + 16) ^ k[2];
+      uint64_t b1 = ld64(p + 24) ^ k[3];
+      uint64_t lo0, hi0, lo1, hi1;
+      mum64(a0 ^ v0, a1 ^ v1, lo0, hi0);
+      mum64(b0 ^ v2, b1 ^ v3, lo1, hi1);
+      v0 = (v0 ^ lo0 ^ b0) + hi1;
+      v1 = rotl64(v1, 29) ^ hi0 ^ a0;
+      v2 = (v2 ^ lo1 ^ a1) + hi0;
+      v3 = rotl64(v3, 31) ^ hi1 ^ b1;
+      p += 32;
+      rem -= 32;
+    }
+    while (rem >= 8) {
+      uint64_t m = ld64(p);
+      v3 ^= m;
+      uint64_t lo, hi;
+      mum64(v0 ^ m, v1 ^ k[4], lo, hi);
+      v0 = (v0 ^ lo) + hi;
+      v1 = rotl64(v1, 23) ^ hi ^ m;
+      v2 += lo;
+      p += 8;
+      rem -= 8;
+    }
+    uint64_t b = ((uint64_t)len) << 56;
+    switch (rem) {
+    case 7: b |= ((uint64_t)p[6]) << 48; /* fallthrough */
+    case 6: b |= ((uint64_t)p[5]) << 40; /* fallthrough */
+    case 5: b |= ((uint64_t)p[4]) << 32; /* fallthrough */
+    case 4: b |= ((uint64_t)p[3]) << 24; /* fallthrough */
+    case 3: b |= ((uint64_t)p[2]) << 16; /* fallthrough */
+    case 2: b |= ((uint64_t)p[1]) << 8;  /* fallthrough */
+    case 1: b |= ((uint64_t)p[0]);       /* fallthrough */
+    case 0: break;
+    }
+    v3 ^= b;
+    v0 ^= k[4];
+    v1 ^= k[5];
+    SIPROUND;
+    SIPROUND;
+    v0 ^= b;
+    v2 ^= 0xff;
+    SIPROUND;
+    SIPROUND;
+    h0 = v0 ^ v2;
+    v1 ^= 0xdd;
+    SIPROUND;
+    SIPROUND;
+    h1 = v1 ^ v3;
+    h2 = (uint32_t)((v0 ^ v1 ^ v2 ^ v3) >> 17);
+    return h0 ^ rotl64((uint64_t)h2, 23);
+  }
+
   void compute_digest(const void *ptr, size_t len, ChunkDigest *out) const {
-    uint64_t h0 = siphash24(k[0], k[1], ptr, len);
-    uint64_t h1 = siphash24(k[2], k[3], ptr, len);
-    uint64_t h2 = siphash24(k[4], k[5], ptr, len);
+    uint64_t h0, h1;
+    uint32_t h2;
+    hash_core(ptr, len, h0, h1, h2);
     memcpy(out->bytes, &h0, 8);
     memcpy(out->bytes + 8, &h1, 8);
     memcpy(out->bytes + 16, &h2, 4);
   }
   void compute_cdc(const void *ptr, size_t len, ChunkDigest *dig_out, uint64_t *idx_out) const {
-    uint64_t h0 = siphash24(k[0], k[1], ptr, len);
-    uint64_t h1 = siphash24(k[2], k[3], ptr, len);
-    uint64_t h2 = siphash24(k[4], k[5], ptr, len);
+    uint64_t h0, h1;
+    uint32_t h2;
+    *idx_out = hash_core(ptr, len, h0, h1, h2);
     memcpy(dig_out->bytes, &h0, 8);
     memcpy(dig_out->bytes + 8, &h1, 8);
     memcpy(dig_out->bytes + 16, &h2, 4);
-    *idx_out = h0 ^ rotl64(h2, 23);
   }
 };
 
@@ -614,13 +763,29 @@ struct InputSpool {
   EncTmp file;
   bool on_file;
   const char *temp_dir;
+#if defined(_WIN32)
+  CRITICAL_SECTION fp_mu;
+#else
+  pthread_mutex_t fp_mu;
+#endif
 
-  InputSpool() : mem(NULL), len(0), cap(0), size(0), on_file(false), temp_dir(NULL) {}
+  InputSpool() : mem(NULL), len(0), cap(0), size(0), on_file(false), temp_dir(NULL) {
+#if defined(_WIN32)
+    InitializeCriticalSection(&fp_mu);
+#else
+    pthread_mutex_init(&fp_mu, NULL);
+#endif
+  }
   ~InputSpool() {
     if (mem) {
       free(mem);
       mem = NULL;
     }
+#if defined(_WIN32)
+    DeleteCriticalSection(&fp_mu);
+#else
+    pthread_mutex_destroy(&fp_mu);
+#endif
   }
 
   int spill_to_file() {
@@ -706,10 +871,20 @@ struct InputSpool {
       memcpy(dst, mem + off, n);
       return ENC_OK;
     }
+#if defined(_WIN32)
+    EnterCriticalSection(&fp_mu);
+#else
+    pthread_mutex_lock(&fp_mu);
+#endif
     int rc = seek64(file.fp, off);
-    if (rc)
-      return rc;
-    return read_all_fp(file.fp, (uint8_t *)dst, (uint64_t)n);
+    if (rc == ENC_OK)
+      rc = read_all_fp(file.fp, (uint8_t *)dst, (uint64_t)n);
+#if defined(_WIN32)
+    LeaveCriticalSection(&fp_mu);
+#else
+    pthread_mutex_unlock(&fp_mu);
+#endif
+    return rc;
   }
 };
 
@@ -1156,6 +1331,17 @@ static inline void dec_stat(const uint32_t *&s, bool round_matches, uint32_t L, 
 
 static inline const uint8_t *find_match_start(const uint8_t *p, const uint8_t *q,
                                               const uint8_t *start) {
+#if (defined(__GNUC__) || defined(__clang__)) && \
+    (defined(FREEARC_INTEL_BYTE_ORDER) || \
+     (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__))
+  while (q >= start + 8) {
+    uint64_t x = ld64(p - 8) ^ ld64(q - 8);
+    if (x)
+      return q - ((unsigned)__builtin_clzll(x) >> 3);
+    p -= 8;
+    q -= 8;
+  }
+#endif
   while (q > start) {
     if (*--p != *--q)
       return q + 1;
@@ -1165,6 +1351,17 @@ static inline const uint8_t *find_match_start(const uint8_t *p, const uint8_t *q
 
 static inline const uint8_t *find_match_end(const uint8_t *p, const uint8_t *q,
                                             const uint8_t *end) {
+#if (defined(__GNUC__) || defined(__clang__)) && \
+    (defined(FREEARC_INTEL_BYTE_ORDER) || \
+     (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__))
+  while (q + 8 <= end) {
+    uint64_t x = ld64(p) ^ ld64(q);
+    if (x)
+      return q + ((unsigned)__builtin_ctzll(x) >> 3);
+    p += 8;
+    q += 8;
+  }
+#endif
   while (q < end && *p == *q) {
     p++;
     q++;
@@ -1331,10 +1528,14 @@ struct SliceHash {
   }
 
   static inline uint32_t slice_hash(const uint8_t *ptr, uint32_t size) {
-    uint32_t v = 111222341u;
-    for (uint32_t k = 0; k < size; k++)
-      v = v * 123456791u + ptr[k];
-    return (v * 123456791u) >> (32u - kBits);
+    uint64_t v = 0x9e3779b185ebca87ULL;
+    uint32_t k = 0;
+    for (; k + 8 <= size; k += 8)
+      v = (v ^ ld64(ptr + k)) * 0xc2b2ae3d27d4eb4fULL;
+    for (; k < size; k++)
+      v = v * 0x9e3779b185ebca87ULL + ptr[k];
+    v ^= v >> 32;
+    return (uint32_t)((v * 0x9e3779b185ebca87ULL) >> (64u - kBits));
   }
 
   void prepare_buffer(uint64_t offset, const uint8_t *buf, size_t size) {
@@ -1672,10 +1873,7 @@ struct HashTable {
     }
 
     const uint8_t *q = buf + (old_offset - offset);
-    while (p < last_p && *p == *q) {
-      p++;
-      q++;
-    }
+    p = find_match_end(q, p, last_p);
     return (uint32_t)(p - start_p + *add_len);
   }
 
@@ -1837,7 +2035,9 @@ static void compress_fixed(bool round_matches, uint32_t L, uint32_t min_match, u
             hash1.update(buf[i0 + offset], buf[i0 + L]);
             h.prefetch_bitarr<ACCEL>(hash1.value);
             *h1p++ = hash1.value;
-            if (cycles > 1) {
+            if (ACCEL == 4) {
+              hash1.update_n<3>(buf + i0 + 1 + offset);
+            } else if (cycles > 1) {
               for (int step = 1; step < cycles; step++)
                 hash1.update(buf[i0 + step + offset], buf[i0 + step + L]);
             }
@@ -2217,6 +2417,265 @@ static void dispatch_compress(uint32_t accelerator, bool round_matches, uint32_t
   }
 }
 
+static void compute_block_digest(HashKind hk, uint64_t sip_k0, uint64_t sip_k1, const uint8_t *buf,
+                                 uint32_t blen, uint8_t out[20]) {
+  memset(out, 0, 20);
+  if (hk == HASH_MD5)
+    md5_compute(buf, blen, out);
+  else if (hk == HASH_SHA1)
+    sha1_compute_20(buf, blen, out);
+  else if (hk == HASH_SIPHASH) {
+    uint64_t tag = siphash24(sip_k0, sip_k1, buf, blen);
+    memcpy(out, &tag, 8);
+  }
+}
+
+struct PrepSlot {
+  uint8_t *own_buf;
+  const uint8_t *data;
+  uint64_t pos;
+  uint64_t done_block;
+  uint32_t blen;
+  int rc;
+  bool ready;
+  uint8_t hash_digest[20];
+  PrepSlot()
+      : own_buf(NULL), data(NULL), pos(0), done_block(0), blen(0), rc(ENC_OK), ready(false) {
+    memset(hash_digest, 0, sizeof(hash_digest));
+  }
+};
+
+struct PrepPool {
+  enum { kMaxSlots = 4, kMaxWorkers = 3 };
+  PrepSlot slots[kMaxSlots];
+  int nslots;
+  int nworkers;
+  bool zero_copy;
+  bool can_parallel_ht;
+  uint32_t bufsize;
+  uint64_t filesize;
+  uint64_t nblocks;
+  HashKind hash_kind;
+  uint64_t sip_k0, sip_k1;
+  InputSpool *spool;
+  HashTable *ht;
+
+  uint64_t next_assign;
+  uint64_t next_consume;
+  bool stop;
+  bool sync_init;
+
+#if defined(_WIN32)
+  CRITICAL_SECTION mu;
+  CONDITION_VARIABLE cv;
+  HANDLE threads[kMaxWorkers];
+#else
+  pthread_mutex_t mu;
+  pthread_cond_t cv;
+  pthread_t threads[kMaxWorkers];
+#endif
+
+  PrepPool()
+      : nslots(0), nworkers(0), zero_copy(false), can_parallel_ht(false), bufsize(0), filesize(0),
+        nblocks(0), hash_kind(HASH_MD5), sip_k0(0), sip_k1(0), spool(NULL), ht(NULL),
+        next_assign(0), next_consume(0), stop(false), sync_init(false) {
+    for (int i = 0; i < kMaxWorkers; i++)
+      threads[i] = 0;
+  }
+
+  void lock_mu() {
+#if defined(_WIN32)
+    EnterCriticalSection(&mu);
+#else
+    pthread_mutex_lock(&mu);
+#endif
+  }
+  void unlock_mu() {
+#if defined(_WIN32)
+    LeaveCriticalSection(&mu);
+#else
+    pthread_mutex_unlock(&mu);
+#endif
+  }
+  void wait_cv() {
+#if defined(_WIN32)
+    SleepConditionVariableCS(&cv, &mu, INFINITE);
+#else
+    pthread_cond_wait(&cv, &mu);
+#endif
+  }
+  void wake_all() {
+#if defined(_WIN32)
+    WakeAllConditionVariable(&cv);
+#else
+    pthread_cond_broadcast(&cv);
+#endif
+  }
+
+  void worker_loop() {
+    for (;;) {
+      lock_mu();
+      while (!stop && (next_assign >= nblocks || next_assign - next_consume >= (uint64_t)nslots))
+        wait_cv();
+      if (stop || next_assign >= nblocks) {
+        unlock_mu();
+        return;
+      }
+      uint64_t b = next_assign++;
+      unlock_mu();
+
+      PrepSlot *s = &slots[b % (uint64_t)nslots];
+      uint64_t pos = b * (uint64_t)bufsize;
+      uint32_t blen = (uint32_t)std::min<uint64_t>(bufsize, filesize - pos);
+      int rc = ENC_OK;
+      const uint8_t *cur = NULL;
+      if (zero_copy) {
+        cur = spool->mem + pos;
+      } else {
+        rc = spool->read_at(pos, s->own_buf, blen);
+        cur = s->own_buf;
+      }
+      if (rc == ENC_OK) {
+        compute_block_digest(hash_kind, sip_k0, sip_k1, cur, blen, s->hash_digest);
+        if (can_parallel_ht)
+          ht->prepare_buffer(pos, cur, blen);
+      }
+
+      lock_mu();
+      s->data = cur;
+      s->pos = pos;
+      s->blen = blen;
+      s->rc = rc;
+      s->done_block = b;
+      s->ready = true;
+      wake_all();
+      unlock_mu();
+    }
+  }
+
+#if defined(_WIN32)
+  static DWORD WINAPI thread_entry(LPVOID arg) {
+    ((PrepPool *)arg)->worker_loop();
+    return 0;
+  }
+#else
+  static void *thread_entry(void *arg) {
+    ((PrepPool *)arg)->worker_loop();
+    return NULL;
+  }
+#endif
+
+  bool start(int want_slots, bool _zero_copy, bool _can_parallel_ht, uint32_t _bufsize,
+             uint64_t _filesize, HashKind _hk, uint64_t _sk0, uint64_t _sk1, InputSpool *_sp,
+             HashTable *_ht) {
+    if (want_slots < 2)
+      return false;
+    if (want_slots > kMaxSlots)
+      want_slots = kMaxSlots;
+    nslots = want_slots;
+    zero_copy = _zero_copy;
+    can_parallel_ht = _can_parallel_ht;
+    bufsize = _bufsize;
+    filesize = _filesize;
+    nblocks = (filesize + bufsize - 1) / bufsize;
+    hash_kind = _hk;
+    sip_k0 = _sk0;
+    sip_k1 = _sk1;
+    spool = _sp;
+    ht = _ht;
+
+    if (!zero_copy) {
+      for (int i = 0; i < nslots; i++) {
+        slots[i].own_buf = (uint8_t *)malloc((size_t)bufsize + 1);
+        if (!slots[i].own_buf) {
+          cleanup();
+          return false;
+        }
+      }
+    }
+
+#if defined(_WIN32)
+    InitializeCriticalSection(&mu);
+    InitializeConditionVariable(&cv);
+#else
+    pthread_mutex_init(&mu, NULL);
+    pthread_cond_init(&cv, NULL);
+#endif
+    sync_init = true;
+
+    int want_workers = std::min<int>(nslots - 1, kMaxWorkers);
+    for (int i = 0; i < want_workers; i++) {
+#if defined(_WIN32)
+      HANDLE h = CreateThread(NULL, 0, thread_entry, this, 0, NULL);
+      if (!h)
+        break;
+      threads[nworkers++] = h;
+#else
+      if (pthread_create(&threads[nworkers], NULL, thread_entry, this) != 0)
+        break;
+      nworkers++;
+#endif
+    }
+    if (nworkers == 0) {
+      cleanup();
+      return false;
+    }
+    return true;
+  }
+
+  const PrepSlot *acquire_block(uint64_t b) {
+    PrepSlot *s = &slots[b % (uint64_t)nslots];
+    lock_mu();
+    while (!s->ready || s->done_block != b)
+      wait_cv();
+    unlock_mu();
+    return s;
+  }
+
+  void release_block(uint64_t b) {
+    PrepSlot *s = &slots[b % (uint64_t)nslots];
+    lock_mu();
+    s->ready = false;
+    next_consume = b + 1;
+    wake_all();
+    unlock_mu();
+  }
+
+  void cleanup() {
+    if (sync_init) {
+      lock_mu();
+      stop = true;
+      wake_all();
+      unlock_mu();
+      for (int i = 0; i < nworkers; i++) {
+#if defined(_WIN32)
+        if (threads[i]) {
+          WaitForSingleObject(threads[i], INFINITE);
+          CloseHandle(threads[i]);
+          threads[i] = 0;
+        }
+#else
+        pthread_join(threads[i], NULL);
+#endif
+      }
+      nworkers = 0;
+#if defined(_WIN32)
+      DeleteCriticalSection(&mu);
+#else
+      pthread_cond_destroy(&cv);
+      pthread_mutex_destroy(&mu);
+#endif
+      sync_init = false;
+    }
+    for (int i = 0; i < kMaxSlots; i++) {
+      free(slots[i].own_buf);
+      slots[i].own_buf = NULL;
+    }
+  }
+
+  ~PrepPool() { cleanup(); }
+};
+
 } // namespace
 
 int srep_parse_enc_method(const char *method, uint64_t *mem_hint_out, uint64_t *dict_out) {
@@ -2426,12 +2885,36 @@ int srep_compress(SrepEncCallback *cb, void *aux, const SrepEncConfig *cfg) {
   if (rc != ENC_OK)
     return rc;
 
-  /* Allocate work buffers cleanly (one ring buffer of dict_bufsize bytes, or single p.bufsize). */
+  /* Zero-copy directly from spool.mem when entire input fits in RAM and no dict ring is needed. */
+  const bool zero_copy_spool = (!spool.on_file && p.dictsize == 0);
+  const int req_threads = std::min(4, std::max(1, p.threads > 0 ? p.threads : (cfg->threads > 0 ? cfg->threads : 1)));
+  const uint64_t nblocks = (filesize + p.bufsize - 1) / p.bufsize;
+  const bool can_parallel_ht = (!ht.cdc && (p.bufsize % p.L == 0));
+
+  int want_slots = 1;
+  if (req_threads >= 2 && p.dictsize == 0 && nblocks >= 2) {
+    int target_slots = (int)std::min<uint64_t>((uint64_t)req_threads, nblocks);
+    if (zero_copy_spool || !has_explicit_limit) {
+      want_slots = target_slots;
+    } else {
+      uint64_t ht_mem = HashTable::plan_mem(compare_digests, inmem_only, cdc, filesize, p.L,
+                                            p.min_match, p.io_accelerator, p.accel * 8u);
+      uint64_t base_used = ht_mem + p.bufsize;
+      uint64_t avail = (mem_budget > base_used) ? (mem_budget - base_used) : 0;
+      int extra = (int)std::min<uint64_t>((uint64_t)(target_slots - 1), avail / p.bufsize);
+      want_slots = 1 + std::max(0, extra);
+    }
+  }
+
+  PrepPool prep_pool;
+  const bool use_pool = prep_pool.start(want_slots, zero_copy_spool, can_parallel_ht, p.bufsize,
+                                        filesize, p.hash_kind, sip_k0, sip_k1, &spool, &ht);
+
   size_t dict_ring_size = p.dictsize
                               ? (size_t)roundup_mult(p.dictsize, p.bufsize) + (size_t)p.bufsize
                               : (size_t)p.bufsize;
-  uint8_t *ring_buf = (uint8_t *)malloc(dict_ring_size + 1);
-  if (!ring_buf)
+  uint8_t *ring_buf = (zero_copy_spool || use_pool) ? NULL : (uint8_t *)malloc(dict_ring_size + 1);
+  if (!zero_copy_spool && !use_pool && !ring_buf)
     return ENC_MEM;
 
   static const uint32_t kInmemPrefetch = 100;
@@ -2445,29 +2928,38 @@ int srep_compress(SrepEncCallback *cb, void *aux, const SrepEncConfig *cfg) {
   /* ---------------- PASS 1 ---------------- */
   uint64_t pos = 0;
   size_t buf_off = 0;
+  uint64_t block_idx = 0;
   while (pos < filesize) {
     uint32_t blen = (uint32_t)std::min<uint64_t>(p.bufsize, filesize - pos);
-    uint8_t *cur_buf = ring_buf + buf_off;
-    rc = spool.read_at(pos, cur_buf, blen);
-    if (rc != ENC_OK) {
-      free(ring_buf);
-      return rc;
-    }
-
+    const uint8_t *cur_buf = NULL;
     uint8_t hash_digest[20];
-    memset(hash_digest, 0, sizeof(hash_digest));
-    if (p.hash_kind == HASH_MD5)
-      md5_compute(cur_buf, blen, hash_digest);
-    else if (p.hash_kind == HASH_SHA1)
-      sha1_compute_20(cur_buf, blen, hash_digest);
-    else if (p.hash_kind == HASH_SIPHASH) {
-      uint64_t tag = siphash24(sip_k0, sip_k1, cur_buf, blen);
-      memcpy(hash_digest, &tag, 8);
+    if (use_pool) {
+      const PrepSlot *slot = prep_pool.acquire_block(block_idx);
+      if (slot->rc != ENC_OK) {
+        free(ring_buf);
+        return slot->rc;
+      }
+      cur_buf = slot->data;
+      memcpy(hash_digest, slot->hash_digest, sizeof(hash_digest));
+      if (!can_parallel_ht)
+        ht.prepare_buffer(pos, cur_buf, blen);
+    } else {
+      if (zero_copy_spool) {
+        cur_buf = spool.mem + pos;
+      } else {
+        uint8_t *dst_buf = ring_buf + buf_off;
+        rc = spool.read_at(pos, dst_buf, blen);
+        if (rc != ENC_OK) {
+          free(ring_buf);
+          return rc;
+        }
+        cur_buf = dst_buf;
+      }
+      compute_block_digest(p.hash_kind, sip_k0, sip_k1, cur_buf, blen, hash_digest);
+      ht.prepare_buffer(pos, cur_buf, blen);
+      if (p.dictsize > 0)
+        inmem.prepare(inmem_hashptr.data(), cur_buf, blen, kInmemPrefetch);
     }
-
-    ht.prepare_buffer(pos, cur_buf, blen);
-    if (p.dictsize > 0)
-      inmem.prepare(inmem_hashptr.data(), cur_buf, blen, kInmemPrefetch);
 
     uint32_t literal_bytes = blen;
     inmem.compress_block(ring_buf, dict_ring_size, cur_buf, blen, inmem_hashptr.data(),
@@ -2516,10 +3008,15 @@ int srep_compress(SrepEncCallback *cb, void *aux, const SrepEncConfig *cfg) {
       lz_matches_count += statbuf.size() / spm;
     }
 
+    if (use_pool)
+      prep_pool.release_block(block_idx);
+
     pos += blen;
+    block_idx++;
     buf_off = (buf_off + p.bufsize) % dict_ring_size;
   }
 
+  prep_pool.cleanup();
   free(ring_buf);
   ring_buf = NULL;
 
@@ -2554,7 +3051,7 @@ int srep_compress(SrepEncCallback *cb, void *aux, const SrepEncConfig *cfg) {
     if (p.index_lz)
       statsize_buf.reserve(blocks.size());
     std::vector<uint8_t> pass2_inbuf;
-    if (p.future_lz)
+    if (p.future_lz && !zero_copy_spool)
       pass2_inbuf.resize(p.bufsize);
     uint64_t total_stat_size = 0;
 
@@ -2590,10 +3087,11 @@ int srep_compress(SrepEncCallback *cb, void *aux, const SrepEncConfig *cfg) {
         rc = emit_cb(cb, aux, blk.header.data(), block_header_size);
         if (rc == ENC_OK && stat2_bytes > 0)
           rc = emit_cb(cb, aux, stat2.data(), stat2_bytes);
-        if (rc == ENC_OK)
+        const uint8_t *p2buf = zero_copy_spool ? (spool.mem + blk.start) : pass2_inbuf.data();
+        if (rc == ENC_OK && !zero_copy_spool)
           rc = spool.read_at(blk.start, pass2_inbuf.data(), blk.size);
         if (rc == ENC_OK)
-          rc = emit_literals(cb, aux, pass2_inbuf.data(), blk.size, blk.stat, round_matches,
+          rc = emit_literals(cb, aux, p2buf, blk.size, blk.stat, round_matches,
                              base_len, outbuf);
         if (rc != ENC_OK)
           return rc;

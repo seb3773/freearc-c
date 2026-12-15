@@ -273,17 +273,85 @@ struct MatchList {
     m[n++] = x;
     return DEC_OK;
   }
+  int heap_push(Match x, uint64_t limit) {
+    int rc = reserve(n + 1, limit);
+    if (rc)
+      return rc;
+    uint32_t i = n++;
+    while (i > 0) {
+      uint32_t p = (i - 1) >> 1;
+      if (m[p].dest <= x.dest)
+        break;
+      m[i] = m[p];
+      i = p;
+    }
+    m[i] = x;
+    return DEC_OK;
+  }
+  Match heap_pop() {
+    Match top = m[0];
+    Match x = m[--n];
+    if (n > 0) {
+      uint32_t i = 0;
+      for (;;) {
+        uint32_t l = (i << 1) + 1;
+        if (l >= n)
+          break;
+        uint32_t r = l + 1;
+        uint32_t best = (r < n && m[r].dest < m[l].dest) ? r : l;
+        if (x.dest <= m[best].dest)
+          break;
+        m[i] = m[best];
+        i = best;
+      }
+      m[i] = x;
+    }
+    return top;
+  }
+};
+
+struct HistChunk {
+  uint8_t *p;
+  uint64_t off;
+  uint64_t len;
 };
 
 struct Hist {
-  Buf storage;
+  HistChunk *chunks;
+  uint32_t nchunks, capchunks;
+  uint64_t chunks_bytes;
+  uint64_t uniform_sz;
   Tmp file;
   int spilled;
   uint64_t committed;
   const char *temp_dir;
   uint64_t *ram;
   uint32_t *temp_count;
-  Hist() : spilled(0), committed(0), temp_dir(0), ram(0), temp_count(0) {}
+  Hist()
+      : chunks(0), nchunks(0), capchunks(0), chunks_bytes(0), uniform_sz(0), spilled(0),
+        committed(0), temp_dir(0), ram(0), temp_count(0) {}
+  Hist(const Hist &) = delete;
+  Hist &operator=(const Hist &) = delete;
+  void free_chunks() {
+    if (chunks) {
+      for (uint32_t i = 0; i < nchunks; i++) {
+        if (chunks[i].p) {
+          free(chunks[i].p);
+          if (ram)
+            *ram -= chunks[i].len;
+        }
+      }
+      free(chunks);
+      if (ram)
+        *ram -= chunks_bytes;
+    }
+    chunks = 0;
+    nchunks = 0;
+    capchunks = 0;
+    chunks_bytes = 0;
+    uniform_sz = 0;
+  }
+  ~Hist() { free_chunks(); }
 };
 
 static int hist_spill(Hist *h) {
@@ -293,13 +361,26 @@ static int hist_spill(Hist *h) {
     int rc = tmp_open_at(&h->file, h->temp_dir, h->temp_count);
     if (rc)
       return rc;
+  } else {
+    int rc = seek64(h->file.fp, 0);
+    if (rc)
+      return rc;
   }
-  int rc = write_all(h->file.fp, h->storage.p, h->committed);
-  if (rc)
-    return rc;
+  for (uint32_t i = 0; i < h->nchunks; i++) {
+    if (h->chunks[i].len) {
+      int rc = write_all(h->file.fp, h->chunks[i].p, h->chunks[i].len);
+      if (rc)
+        return rc;
+    }
+    free(h->chunks[i].p);
+    if (h->ram)
+      *h->ram -= h->chunks[i].len;
+    h->chunks[i].p = 0;
+    h->chunks[i].len = 0;
+  }
   if (fflush(h->file.fp) != 0)
     return DEC_IO;
-  h->storage.reset();
+  h->free_chunks();
   h->spilled = 1;
   return DEC_OK;
 }
@@ -321,47 +402,97 @@ static int hist_read(Hist *h, uint64_t off, uint8_t *dst, uint64_t n) {
   if (off > h->committed || n > h->committed - off)
     return DEC_DATA;
   if (!h->spilled) {
-    memcpy(dst, h->storage.p + off, (size_t)n);
+    uint32_t idx = 0;
+    if (h->uniform_sz) {
+      uint64_t q = off / h->uniform_sz;
+      if (q < h->nchunks && h->chunks[q].off <= off && off < h->chunks[q].off + h->chunks[q].len)
+        idx = (uint32_t)q;
+      else
+        goto bsearch_chunk;
+    } else {
+    bsearch_chunk:
+      uint32_t lo = 0, hi = h->nchunks;
+      while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2;
+        if (h->chunks[mid].off + h->chunks[mid].len <= off)
+          lo = mid + 1;
+        else
+          hi = mid;
+      }
+      idx = lo;
+    }
+    uint64_t rem = n;
+    uint64_t cur = off;
+    while (rem) {
+      if (idx >= h->nchunks)
+        return DEC_DATA;
+      const HistChunk *c = &h->chunks[idx];
+      if (cur < c->off || cur >= c->off + c->len)
+        return DEC_DATA;
+      uint64_t in_off = cur - c->off;
+      uint64_t take = c->len - in_off;
+      if (take > rem)
+        take = rem;
+      memcpy(dst, c->p + in_off, (size_t)take);
+      dst += take;
+      cur += take;
+      rem -= take;
+      idx++;
+    }
     return DEC_OK;
   }
-  if (fflush(h->file.fp) != 0)
-    return DEC_IO;
   int rc = seek64(h->file.fp, off);
   if (rc)
     return rc;
   return read_all(h->file.fp, dst, n);
 }
 
+static int hist_push_chunk(Hist *h, Buf *block, uint64_t limit) {
+  if (h->nchunks == h->capchunks) {
+    uint32_t ncap = h->capchunks ? h->capchunks * 2 : 16;
+    if (ncap < h->capchunks || ncap > 0x7fffffffu)
+      return DEC_MEM;
+    uint64_t nbytes = (uint64_t)ncap * sizeof(HistChunk);
+    uint64_t delta = nbytes - h->chunks_bytes;
+    if (!h->ram || nbytes > limit || *h->ram + delta > limit)
+      return DEC_MEM;
+    HistChunk *nc = (HistChunk *)malloc((size_t)nbytes);
+    if (!nc)
+      return DEC_MEM;
+    if (h->nchunks)
+      memcpy(nc, h->chunks, (size_t)h->nchunks * sizeof(HistChunk));
+    free(h->chunks);
+    *h->ram += delta;
+    h->chunks = nc;
+    h->capchunks = ncap;
+    h->chunks_bytes = nbytes;
+  }
+  uint64_t n = block->n;
+  if (h->nchunks == 0)
+    h->uniform_sz = n ? n : 0;
+  else if (h->uniform_sz && h->chunks[h->nchunks - 1].len != h->uniform_sz)
+    h->uniform_sz = 0;
+  HistChunk *c = &h->chunks[h->nchunks++];
+  c->p = block->p;
+  c->off = h->committed;
+  c->len = n;
+  block->p = 0;
+  block->n = 0;
+  block->ram = 0;
+  h->committed += n;
+  return DEC_OK;
+}
+
 static int hist_commit(Hist *h, Buf *block, uint64_t max_output, uint64_t limit) {
   uint64_t n = block->n;
   if (h->committed > max_output || n > max_output - h->committed)
     return DEC_MEM;
-  if (!h->spilled && h->committed == 0) {
-    h->storage.p = block->p;
-    h->storage.n = block->n;
-    h->storage.ram = block->ram;
-    block->p = 0;
-    block->n = 0;
-    block->ram = 0;
-    h->committed = n;
+  if (!h->spilled && hist_push_chunk(h, block, limit) == DEC_OK)
     return DEC_OK;
-  }
-  uint64_t newn = h->committed + n;
-  if (!h->spilled && h->ram && *h->ram + newn <= limit) {
-    uint8_t *np = (uint8_t *)malloc(newn ? (size_t)newn : 1);
-    if (!np)
-      return DEC_MEM;
-    if (h->committed)
-      memcpy(np, h->storage.p, (size_t)h->committed);
-    if (n)
-      memcpy(np + h->committed, block->p, (size_t)n);
-    *h->ram = *h->ram - h->storage.n + newn;
-    free(h->storage.p);
-    h->storage.p = np;
-    h->storage.n = newn;
-    h->storage.ram = h->ram;
-    h->committed = newn;
-    return DEC_OK;
+  if (!h->spilled) {
+    int rc = hist_spill(h);
+    if (rc)
+      return rc;
   }
   if (!h->file.fp) {
     int rc = tmp_open_at(&h->file, h->temp_dir, h->temp_count);
@@ -370,29 +501,18 @@ static int hist_commit(Hist *h, Buf *block, uint64_t max_output, uint64_t limit)
   }
   /* MSVCRT requires a seek between read and write on an update stream.
      hist_read() leaves the position inside the dictionary. */
-  if (!h->spilled && h->committed) {
-    int rc = seek64(h->file.fp, 0);
-    if (rc)
-      return rc;
-    rc = write_all(h->file.fp, h->storage.p, h->committed);
-    if (rc)
-      return rc;
-    h->storage.reset();
-  }
-  {
-    int rc = seek64(h->file.fp, h->committed);
-    if (rc)
-      return rc;
-  }
+  int rc = seek64(h->file.fp, h->committed);
+  if (rc)
+    return rc;
   if (n) {
-    int rc = write_all(h->file.fp, block->p, n);
+    rc = write_all(h->file.fp, block->p, n);
     if (rc)
       return rc;
   }
   if (fflush(h->file.fp) != 0)
     return DEC_IO;
   h->spilled = 1;
-  h->committed = newn;
+  h->committed += n;
   return DEC_OK;
 }
 
@@ -423,11 +543,19 @@ static int copy_match(uint8_t *out, uint64_t orig, uint64_t block_start, uint64_
       if (rel + left <= d && rel + left <= orig) {
         memcpy(out + d, out + rel, (size_t)left);
       } else {
-        for (uint64_t i = 0; i < left; i++) {
-          uint64_t from = rel + i;
-          if (from >= orig || d + i >= orig)
-            return DEC_DATA;
-          out[d + i] = out[from];
+        uint64_t dist = d - rel;
+        if (dist == 1) {
+          memset(out + d, out[rel], (size_t)left);
+        } else {
+          uint64_t copied = dist;
+          memcpy(out + d, out + rel, (size_t)copied);
+          while (copied < left) {
+            uint64_t chunk = left - copied;
+            if (chunk > copied)
+              chunk = copied;
+            memcpy(out + d + copied, out + d, (size_t)chunk);
+            copied += chunk;
+          }
         }
       }
       break;
@@ -436,20 +564,126 @@ static int copy_match(uint8_t *out, uint64_t orig, uint64_t block_start, uint64_
   return DEC_OK;
 }
 
-static int match_cmp(const void *a, const void *b) {
-  const Match *x = (const Match *)a;
-  const Match *y = (const Match *)b;
-  if (x->dest < y->dest)
-    return -1;
-  if (x->dest > y->dest)
-    return 1;
-  return 0;
+static void sift_down_match(Match *m, uint32_t root, uint32_t n) {
+  Match x = m[root];
+  uint32_t i = root;
+  for (;;) {
+    uint32_t l = (i << 1) + 1;
+    if (l >= n)
+      break;
+    uint32_t r = l + 1;
+    uint32_t big = (r < n && m[r].dest > m[l].dest) ? r : l;
+    if (x.dest >= m[big].dest)
+      break;
+    m[i] = m[big];
+    i = big;
+  }
+  m[i] = x;
+}
+
+static void sort_matches(Match *m, uint32_t n) {
+  if (n <= 1)
+    return;
+  bool sorted = true;
+  for (uint32_t i = 1; i < n; i++) {
+    if (m[i].dest < m[i - 1].dest) {
+      sorted = false;
+      break;
+    }
+  }
+  if (sorted)
+    return;
+  if (n <= 24) {
+    for (uint32_t i = 1; i < n; i++) {
+      Match x = m[i];
+      uint32_t j = i;
+      while (j > 0 && m[j - 1].dest > x.dest) {
+        m[j] = m[j - 1];
+        j--;
+      }
+      m[j] = x;
+    }
+    return;
+  }
+  /* Iterative quicksort + heapsort fallback (O(N log N) worst-case, no callback) */
+  uint32_t lo_stk[64], hi_stk[64], depth_stk[64];
+  int sp = 0;
+  lo_stk[sp] = 0;
+  hi_stk[sp] = n;
+  depth_stk[sp] = 64;
+  sp++;
+  while (sp > 0) {
+    sp--;
+    uint32_t lo = lo_stk[sp];
+    uint32_t hi = hi_stk[sp];
+    uint32_t depth = depth_stk[sp];
+    while (hi - lo > 24) {
+      if (depth == 0) {
+        uint32_t cnt = hi - lo;
+        Match *a = m + lo;
+        for (uint32_t i = cnt / 2; i > 0; i--)
+          sift_down_match(a, i - 1, cnt);
+        for (uint32_t i = cnt - 1; i > 0; i--) {
+          Match tmp = a[0];
+          a[0] = a[i];
+          a[i] = tmp;
+          sift_down_match(a, 0, i);
+        }
+        lo = hi;
+        break;
+      }
+      depth--;
+      uint32_t mid = lo + ((hi - lo) >> 1);
+      if (m[mid].dest < m[lo].dest) { Match t = m[lo]; m[lo] = m[mid]; m[mid] = t; }
+      if (m[hi - 1].dest < m[lo].dest) { Match t = m[lo]; m[lo] = m[hi - 1]; m[hi - 1] = t; }
+      if (m[hi - 1].dest < m[mid].dest) { Match t = m[mid]; m[mid] = m[hi - 1]; m[hi - 1] = t; }
+      uint64_t pivot = m[mid].dest;
+      uint32_t i = lo, j = hi;
+      for (;;) {
+        while (m[++i].dest < pivot) {}
+        while (m[--j].dest > pivot) {}
+        if (i >= j)
+          break;
+        Match t = m[i];
+        m[i] = m[j];
+        m[j] = t;
+      }
+      uint32_t left_sz = j + 1 - lo;
+      uint32_t right_sz = hi - (j + 1);
+      if (left_sz < right_sz) {
+        if (right_sz > 1 && sp < 64) {
+          lo_stk[sp] = j + 1;
+          hi_stk[sp] = hi;
+          depth_stk[sp] = depth;
+          sp++;
+        }
+        hi = j + 1;
+      } else {
+        if (left_sz > 1 && sp < 64) {
+          lo_stk[sp] = lo;
+          hi_stk[sp] = j + 1;
+          depth_stk[sp] = depth;
+          sp++;
+        }
+        lo = j + 1;
+      }
+    }
+    for (uint32_t i = lo + 1; i < hi; i++) {
+      Match x = m[i];
+      uint32_t j = i;
+      while (j > lo && m[j - 1].dest > x.dest) {
+        m[j] = m[j - 1];
+        j--;
+      }
+      m[j] = x;
+    }
+  }
 }
 
 static int apply_matches(uint8_t *out, uint64_t orig, const uint8_t *lits, uint64_t lit_n,
                          Match *ms, uint32_t nmatch, uint64_t block_start, Hist *h) {
   if (nmatch > 1)
-    qsort(ms, nmatch, sizeof(Match), match_cmp);
+    sort_matches(ms, nmatch);
   uint64_t op = 0, lp = 0;
   for (uint32_t i = 0; i < nmatch; i++) {
     if (ms[i].dest < block_start + op)
@@ -477,8 +711,9 @@ static int apply_matches(uint8_t *out, uint64_t orig, const uint8_t *lits, uint6
   return DEC_OK;
 }
 
-static int parse_stats(const uint8_t *st, uint32_t st_len, int future, int round, uint32_t L,
-                       uint64_t block_start, uint64_t block_end, MatchList *out, uint64_t limit) {
+static int parse_stats_split(const uint8_t *st, uint32_t st_len, int future, int round, uint32_t L,
+                             uint64_t block_start, uint64_t block_end, MatchList *now,
+                             MatchList *pending, uint64_t limit) {
   uint32_t rec = round ? 12u : 16u;
   uint64_t L1 = round ? (uint64_t)L : 1ull;
   uint64_t basic = block_start;
@@ -546,7 +781,7 @@ static int parse_stats(const uint8_t *st, uint32_t st_len, int future, int round
       m.len = len;
       basic = src;
     }
-    int rc = out->push(m, limit);
+    int rc = (future && m.dest >= block_end) ? pending->heap_push(m, limit) : now->push(m, limit);
     if (rc)
       return rc;
     off += rec;
@@ -643,45 +878,22 @@ static int decode_loaded(uint64_t *ram, uint64_t limit, uint64_t max_output, His
     return DEC_DATA;
   uint64_t block_end = block_start + orig;
 
-  MatchList local;
-  local.ram = ram;
-  int rc = parse_stats(stats, stat_n, future, round, L, block_start, block_end, &local, limit);
-  if (rc)
-    return rc;
-
   MatchList now;
   now.ram = ram;
-  MatchList later;
-  later.ram = ram;
-  if (!future) {
-    for (uint32_t i = 0; i < local.n; i++) {
-      rc = now.push(local.m[i], limit);
+  int rc;
+  if (future) {
+    if (pending->n && pending->m[0].dest < block_start)
+      return DEC_DATA;
+    while (pending->n && pending->m[0].dest < block_end) {
+      rc = now.push(pending->heap_pop(), limit);
       if (rc)
         return rc;
     }
-  } else {
-    for (uint32_t i = 0; i < local.n; i++) {
-      if (local.m[i].dest >= block_end) {
-        rc = later.push(local.m[i], limit);
-        if (rc)
-          return rc;
-      } else {
-        rc = now.push(local.m[i], limit);
-        if (rc)
-          return rc;
-      }
-    }
-    for (uint32_t i = 0; i < pending->n; i++) {
-      if (pending->m[i].dest < block_start)
-        return DEC_DATA;
-      if (pending->m[i].dest < block_end) {
-        rc = now.push(pending->m[i], limit);
-        if (rc)
-          return rc;
-      }
-    }
   }
-  local.reset();
+  rc = parse_stats_split(stats, stat_n, future, round, L, block_start, block_end, &now, pending,
+                         limit);
+  if (rc)
+    return rc;
 
   Buf out;
   rc = out.alloc(ram, limit, orig);
@@ -695,24 +907,7 @@ static int decode_loaded(uint64_t *ram, uint64_t limit, uint64_t max_output, His
   rc = emit_buf(cb, aux, out.p, orig);
   if (rc)
     return rc;
-  rc = hist_commit(hist, &out, max_output, limit);
-  if (rc)
-    return rc;
-
-  if (future) {
-    uint32_t w = 0;
-    for (uint32_t i = 0; i < pending->n; i++) {
-      if (pending->m[i].dest >= block_end)
-        pending->m[w++] = pending->m[i];
-    }
-    pending->n = w;
-    for (uint32_t i = 0; i < later.n; i++) {
-      rc = pending->push(later.m[i], limit);
-      if (rc)
-        return rc;
-    }
-  }
-  return DEC_OK;
+  return hist_commit(hist, &out, max_output, limit);
 }
 
 struct Blob {
@@ -783,12 +978,9 @@ static int blob_append(Blob *b, const uint8_t *data, int n, uint64_t limit, uint
       }
       if (ncap > limit || *b->ram - b->accounted + ncap > limit)
         return DEC_MEM;
-      uint8_t *np = (uint8_t *)malloc((size_t)ncap);
+      uint8_t *np = (uint8_t *)realloc(b->mem, (size_t)ncap);
       if (!np)
         return DEC_MEM;
-      if (b->len)
-        memcpy(np, b->mem, (size_t)b->len);
-      free(b->mem);
       *b->ram = *b->ram - b->accounted + ncap;
       b->mem = np;
       b->cap = ncap;
@@ -810,8 +1002,6 @@ static int blob_read(Blob *b, uint64_t off, void *dst, uint64_t n) {
     memcpy(dst, b->mem + off, (size_t)n);
     return DEC_OK;
   }
-  if (fflush(b->file.fp) != 0)
-    return DEC_IO;
   int rc = seek64(b->file.fp, off);
   if (rc)
     return rc;
@@ -1008,8 +1198,11 @@ static int spool_rest(Rd *rd, Blob *blob, uint64_t limit, uint64_t max_input, co
     int rc = rd_read(rd, buf, (int)sizeof buf, &got);
     if (rc)
       return rc;
-    if (got == 0)
+    if (got == 0) {
+      if (blob->on_file && fflush(blob->file.fp) != 0)
+        return DEC_IO;
       return DEC_OK;
+    }
     rc = blob_append(blob, buf, got, limit, max_input, temp_dir, spool_cap, opened);
     if (rc)
       return rc;
