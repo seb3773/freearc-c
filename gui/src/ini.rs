@@ -7,23 +7,16 @@ use std::process::{Command, Stdio};
 pub enum ExtPreset {
     Custom,
     Lolz,
-    Srep,
     Ztool,
 }
 
 impl ExtPreset {
-    pub const ALL: [ExtPreset; 4] = [
-        ExtPreset::Custom,
-        ExtPreset::Lolz,
-        ExtPreset::Srep,
-        ExtPreset::Ztool,
-    ];
+    pub const ALL: [ExtPreset; 3] = [ExtPreset::Custom, ExtPreset::Lolz, ExtPreset::Ztool];
 
     pub fn label(self) -> &'static str {
         match self {
             ExtPreset::Custom => "Custom",
             ExtPreset::Lolz => "lolz (high-ratio LZ/context)",
-            ExtPreset::Srep => "srep (SuperREP deduplicator)",
             ExtPreset::Ztool => "ztool / precomp",
         }
     }
@@ -85,15 +78,6 @@ impl ExternalCompressorDraft {
                 self.io_mode = ExtIoMode::TempFiles;
                 self.pack_args = "{options} $$arcdatafile$$.tmp $$arcpackedfile$$.tmp".into();
                 self.unpack_args = "$$arcpackedfile$$.tmp $$arcdatafile$$.tmp".into();
-                self.mem_mb.clear();
-                self.solid = true;
-            }
-            ExtPreset::Srep => {
-                self.name = "srep".into();
-                self.tool_path = "srep".into();
-                self.io_mode = ExtIoMode::TempFiles;
-                self.pack_args = "{options} $$arcdatafile$$.tmp $$arcpackedfile$$.tmp".into();
-                self.unpack_args = "-d $$arcpackedfile$$.tmp $$arcdatafile$$.tmp".into();
                 self.mem_mb.clear();
                 self.solid = true;
             }
@@ -324,24 +308,24 @@ mod tests {
     #[test]
     fn external_section_and_upsert_work() {
         let mut draft = ExternalCompressorDraft::default();
-        draft.apply_preset(ExtPreset::Srep);
+        draft.apply_preset(ExtPreset::Lolz);
         draft.mem_mb = "512".into();
         let (name, block) = draft.build_section();
-        assert_eq!(name, "srep");
-        assert!(block.contains("[External compressor:srep]"));
+        assert_eq!(name, "lolz");
+        assert!(block.contains("[External compressor:lolz]"));
         assert!(block.contains("mem        = 512"));
-        assert!(block.contains("packcmd    = srep"));
-        assert!(block.contains("unpackcmd  = srep -d"));
+        assert!(block.contains("packcmd    = lolz"));
+        assert!(block.contains("unpackcmd  = lolz"));
 
         let initial = "[Default options]\narc = -nobitexact\n";
         let updated = upsert_external_compressor(initial, &name, &block);
-        assert!(updated.contains("[External compressor:srep]"));
+        assert!(updated.contains("[External compressor:lolz]"));
 
         // Re-upserting replaces existing section cleanly instead of duplicating it.
         draft.mem_mb = "1024".into();
         let (_, block2) = draft.build_section();
         let updated2 = upsert_external_compressor(&updated, &name, &block2);
-        assert_eq!(updated2.matches("[External compressor:srep]").count(), 1);
+        assert_eq!(updated2.matches("[External compressor:lolz]").count(), 1);
         assert!(updated2.contains("mem        = 1024"));
         assert!(!updated2.contains("mem        = 512"));
     }

@@ -433,6 +433,14 @@ if command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARM64_ARC" ] && [ -x "$ARM6
   pass_case "Linux ARM64 arc compresses -msrep:m3f+lzma under QEMU and unarc-arm64 extracts cleanly"
 fi
 
+# ------------------------------------------------------------------
+# 6. CLI -srep[:OPTS] filter flag combined with preset (-m4)
+# ------------------------------------------------------------------
+(cd "$TMP/data" && PATH="$CLEAN_PATH" "$ARC" a --no-config -m4 -srep:m3f:l512 "$TMP/flag_srep_opts.arc" . >/dev/null)
+verify_extract "$TMP/flag_srep_opts.arc" "CLI -srep:m3f:l512 filter flag"
+"$ARC" lt "$TMP/flag_srep_opts.arc" | grep -q "srep:m3f:l512+"
+pass_case "CLI -srep:m3f:l512 combines with -m4 preset and extracts cleanly"
+
 echo "=================================================================="
 echo " SREP Encoder Tests Summary: $PASS passed, $FAIL failed"
 echo "=================================================================="

@@ -319,6 +319,7 @@ impl ArchiveAction {
 pub struct Filters {
     pub bcj: bool,
     pub dict: bool,
+    pub srep: bool,
     pub rep: bool,
     pub delta: bool,
     pub lzp: bool,
@@ -335,6 +336,10 @@ pub struct CompressOptions {
     /// Free-form `-m` expression, overrides level/codec when non-empty.
     pub method_expr: String,
     pub filters: Filters,
+    /// Built-in SREP mode token when `filters.srep` is enabled (e.g. `""` = m3 default, `"m3f"`, `"m5"`).
+    pub srep_mode: String,
+    /// Extra colon-separated SREP parameters when `filters.srep` is enabled (e.g. `"l512:a4"`).
+    pub srep_opts: String,
     /// `-lc<mem>` compression memory limit.
     pub comp_mem: String,
     /// `-ld<mem>` decompression memory limit.
@@ -383,6 +388,8 @@ impl Default for CompressOptions {
             codec: Codec::Auto,
             method_expr: String::new(),
             filters: Filters::default(),
+            srep_mode: String::new(),
+            srep_opts: String::new(),
             comp_mem: String::new(),
             decomp_mem: String::new(),
             threads: String::new(),
@@ -427,6 +434,8 @@ impl CompressOptions {
         self.lzma_mc.clear();
         self.lzma_fb.clear();
         self.filters = Filters::default();
+        self.srep_mode.clear();
+        self.srep_opts.clear();
         self.level = match profile {
             QuickProfile::Fast => Level::M2,
             QuickProfile::Balanced => Level::M5,
@@ -442,6 +451,7 @@ impl CompressOptions {
             || !self.lzma_fb.trim().is_empty()
             || self.filters.bcj
             || self.filters.dict
+            || self.filters.srep
             || self.filters.rep
             || self.filters.delta
             || self.filters.lzp
@@ -455,6 +465,29 @@ impl CompressOptions {
             Level::M5 => Some(QuickProfile::Balanced),
             Level::Mx => Some(QuickProfile::MaxRatio),
             _ => None,
+        }
+    }
+
+    pub fn srep_flag(&self) -> String {
+        let mode = self.srep_mode.trim().trim_start_matches(':');
+        let raw_opts = self.srep_opts.trim();
+        let opts = raw_opts
+            .strip_prefix("-srep:")
+            .or_else(|| raw_opts.strip_prefix("srep:"))
+            .or_else(|| {
+                if raw_opts.eq_ignore_ascii_case("srep") || raw_opts.eq_ignore_ascii_case("-srep") {
+                    Some("")
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(raw_opts)
+            .trim_start_matches(':');
+        match (mode.is_empty(), opts.is_empty()) {
+            (true, true) => "-srep".to_string(),
+            (false, true) => format!("-srep:{mode}"),
+            (true, false) => format!("-srep:{opts}"),
+            (false, false) => format!("-srep:{mode}:{opts}"),
         }
     }
 
@@ -485,6 +518,9 @@ impl CompressOptions {
                 if on {
                     a.push(flag.to_string());
                 }
+            }
+            if self.filters.srep {
+                a.push(self.srep_flag());
             }
 
             attach(&mut a, "-lc", self.comp_mem.trim());
@@ -1866,6 +1902,35 @@ mod tests {
         assert!(args.contains(&"-cfg-".to_string()));
         assert!(args.contains(&"-q".to_string()));
         assert_eq!(args.last().unwrap(), "src");
+    }
+
+    #[test]
+    fn srep_filter_flag_formats_mode_and_opts() {
+        let mut opt = CompressOptions::default();
+        opt.filters.srep = true;
+        assert!(opt.arc_args("a.arc", &[]).contains(&"-srep".to_string()));
+        assert_eq!(opt.active_profile(), None);
+
+        opt.srep_mode = "m3f".into();
+        assert!(opt.arc_args("a.arc", &[]).contains(&"-srep:m3f".to_string()));
+
+        opt.srep_opts = "l512:a4".into();
+        assert!(
+            opt.arc_args("a.arc", &[])
+                .contains(&"-srep:m3f:l512:a4".to_string())
+        );
+
+        opt.srep_mode.clear();
+        opt.srep_opts = "srep:m5:mem256mb".into();
+        assert!(
+            opt.arc_args("a.arc", &[])
+                .contains(&"-srep:m5:mem256mb".to_string())
+        );
+
+        opt.apply_profile(QuickProfile::Balanced);
+        assert!(!opt.filters.srep);
+        assert!(opt.srep_mode.is_empty());
+        assert!(opt.srep_opts.is_empty());
     }
 
     #[test]

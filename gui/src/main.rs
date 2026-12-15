@@ -1334,6 +1334,9 @@ impl App {
         if self.comp.solid == Solid::Continuous {
             warnings.push("--solid forces continuous single-stream mode and disables 4x4 multi-core chunking.");
         }
+        if self.comp.filters.srep || self.comp.method_expr.to_ascii_lowercase().contains("srep") {
+            warnings.push("Built-in SREP (-srep): packed & unpacked natively by FreeArc-c; legacy 0.67 unarc/unarc.dll require an external srep binary.");
+        }
         for w in warnings {
             ui.label(RichText::new(format!("[!] {w}")).small().color(WARN_AMBER));
         }
@@ -2138,11 +2141,60 @@ impl App {
                 ui.checkbox(&mut self.comp.filters.bcj, "x86/x64 BCJ (-bcj)");
                 ui.checkbox(&mut self.comp.filters.dict, "Dictionary (-dict)");
                 ui.checkbox(&mut self.comp.filters.rep, "Repetition (-rep)");
+                ui.checkbox(&mut self.comp.filters.srep, "SuperREP (-srep)")
+                    .on_hover_text("Built-in long-range deduplication (internal FreeArc-c SREP engine)");
                 ui.checkbox(&mut self.comp.filters.delta, "Delta (-delta)");
                 ui.checkbox(&mut self.comp.filters.lzp, "LZP (-lzp)");
                 ui.checkbox(&mut self.comp.filters.mm, "Multimedia (-mm)");
                 ui.checkbox(&mut self.comp.filters.tta, "TTA audio (-tta)");
             });
+            if self.comp.filters.srep {
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("SREP mode:");
+                    let mode_label = match self.comp.srep_mode.as_str() {
+                        "" => "Default (m3)",
+                        "m3f" => "m3f (Future-LZ, 1-pass unpack)",
+                        "m3o" => "m3o (Streaming)",
+                        "m4" => "m4 (Exact, slower)",
+                        "m5" => "m5 (Max ratio)",
+                        "m5f" => "m5f (Max + Future-LZ)",
+                        other => other,
+                    };
+                    egui::ComboBox::from_id_salt("srep_mode")
+                        .selected_text(mode_label)
+                        .width(210.0)
+                        .show_ui(ui, |ui| {
+                            for (val, lbl) in [
+                                ("", "Default (m3)"),
+                                ("m3f", "m3f (Future-LZ, 1-pass unpack)"),
+                                ("m3o", "m3o (Streaming)"),
+                                ("m4", "m4 (Exact, slower)"),
+                                ("m5", "m5 (Max ratio)"),
+                                ("m5f", "m5f (Max + Future-LZ)"),
+                            ] {
+                                ui.selectable_value(
+                                    &mut self.comp.srep_mode,
+                                    val.to_string(),
+                                    lbl,
+                                );
+                            }
+                        });
+                    ui.label("Options:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.comp.srep_opts)
+                            .hint_text("e.g. l512:c512:a4:mem512mb:hash-")
+                            .desired_width(220.0),
+                    );
+                });
+                ui.label(
+                    RichText::new(
+                        "[!] Uses the hardened built-in SREP engine (no external binary required with FreeArc-c unarc/libunarc). Legacy unarc.exe / unarc.dll 0.67 still require external srep to unpack.",
+                    )
+                    .small()
+                    .color(WARN_AMBER),
+                );
+            }
         });
 
         egui::CollapsingHeader::new("Encryption").show(ui, |ui| {
@@ -2342,9 +2394,17 @@ impl App {
     }
 
     fn ui_adv_arc_ini(&mut self, ui: &mut egui::Ui) {
-        egui::CollapsingHeader::new("External Compressor Helper (lolz, srep, ztool, ...)")
+        egui::CollapsingHeader::new("External Compressor Helper (lolz, ztool, ...)")
             .default_open(true)
             .show(ui, |ui| {
+                ui.label(
+                    RichText::new(
+                        "SREP is built into FreeArc-c (see Preprocessors / Filters -> -srep). Add Custom [External compressor:srep] and pass --external-srep in Extra flags only to override with an external srep binary.",
+                    )
+                    .small()
+                    .color(MUTED),
+                );
+                ui.add_space(4.0);
                 egui::Grid::new("ext_helper")
                     .num_columns(2)
                     .spacing([10.0, 6.0])
@@ -2369,7 +2429,7 @@ impl App {
                         ui.label("Method name");
                         ui.add(
                             egui::TextEdit::singleline(&mut self.ext_draft.name)
-                                .hint_text("e.g. lolz, srep")
+                                .hint_text("e.g. lolz, ztool")
                                 .desired_width(160.0),
                         );
                         ui.end_row();

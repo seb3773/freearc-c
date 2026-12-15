@@ -164,7 +164,7 @@ static const char *g_usage =
     "etc.\n"
     "  -bcj               activate x86 executable filter (alias: -exe)\n"
     "  -rep               activate repetition filter (rep:64m)\n"
-    "  -srep              activate built-in SREP deduplication preprocessor\n"
+    "  -srep[:OPTS]       activate built-in SREP deduplication preprocessor\n"
     "  -delta             activate delta filter\n"
     "  -dict              activate dictionary filter\n"
     "  -lzp               activate LZP filter\n"
@@ -8677,6 +8677,12 @@ int main(int argc, char **argv) {
         g_opt_solid_raw = "";
       } else if (strcasecmp(a, "-srep") == 0 || strcasecmp(a, "--srep") == 0) {
         filters.push_back("srep");
+      } else if (strncasecmp(a, "-srep:", 6) == 0 ||
+                 strncasecmp(a, "--srep:", 7) == 0 ||
+                 strncasecmp(a, "--srep=", 7) == 0) {
+        const char *opts = (a[1] == '-') ? (a + 7) : (a + 6);
+        filters.push_back(*opts ? (std::string("srep:") + opts)
+                                : std::string("srep"));
       } else if (strequ(a, "--solid") || strequ(a, "-solid") ||
                  strequ(a, "-s+")) {
         solid = 1;
