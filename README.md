@@ -446,7 +446,7 @@ As noted in the disclaimer below, I am not Bulat Ziganshin, and I have no intent
 
 The built-in **SREP** integration follows the same spirit: it introduces **zero format changes** and **zero regressions** to standard FreeArc behavior, while making a very common `arc` + `srep` workflow completely self-contained. Both compression (`arc` / `arc.exe` via `-msrep:...` or `-srep`) and decompression (`unarc`, `unarc.dll`, `libunarc`, `arc.sfx`, and `arc`) run natively across SREP `v1`–`v4` streams with no side-by-side `srep.exe` / `cls-srep` or `arc.ini` required. Legacy `arc.ini` setups (`[Compression methods]` aliases and `[External compressor:srep]` `default` / `packcmd` switches) and CLI switches (`-m0`..`-m5`/`o`/`f`, `-l`, `-c`, `-a`, `-b`, `-d*`, `-hash=*`, `-lc`, `-ld`) work in full parity, standard `0x01`-framed streams stay extractable by legacy `unarc 0.67 + srep`, and `--external-srep` always lets you invoke an external binary explicitly. Because SREP was also written by Bulat Ziganshin within the same ecosystem and C++ architecture as FreeArc, integrating it natively seems to me a very natural fit.
 
-Shipping clean-room native SREP codecs ([`src/Compression/SREP/srep_enc.cpp`](src/Compression/SREP/srep_enc.cpp) and [`src/Compression/SREP/srep_dec.cpp`](src/Compression/SREP/srep_dec.cpp)) keeps decoder-only builds (`unarc`, `unarc.dll`, `libunarc`, `arc.sfx`) strictly `FREEARC_DECOMPRESS_ONLY` with zero encoder bloat, adds strict `-lc` RAM/spill control on compression, and hardens extraction against malformed or untrusted archives: strict 64-bit bounds and overflow checks on match lengths and offsets, pre-allocation memory enforcement under `-ld` (preventing header-driven OOM DoS), and OS-cleaned temporary window spill instead of fixed-path `srep-virtual-memory.tmp` files.
+Shipping clean-room native SREP codecs ([`src/Compression/SREP/srep_enc.cpp`](src/Compression/SREP/srep_enc.cpp) and [`src/Compression/SREP/srep_dec.cpp`](src/Compression/SREP/srep_dec.cpp)) keeps decoder-only builds (`unarc`, `unarc.dll`, `libunarc`, `arc.sfx`) strictly `FREEARC_DECOMPRESS_ONLY` with zero encoder bloat, adds strict `-lc` RAM/spill control on compression, and optimizes throughput on both encoding and decoding (in-memory stream piping without intermediate temporary archive passes, threaded Pass 1 hashing, single-pass `KeyedDigest` / unrolled MD5, `O(1)` chunked history, and min-heap pending matches in `Future-LZ` / `v4`), while hardening extraction against malformed or untrusted archives: strict 64-bit bounds and overflow checks on match lengths and offsets, pre-allocation memory enforcement under `-ld` (preventing header-driven OOM DoS), and OS-cleaned temporary window spill instead of fixed-path `srep-virtual-memory.tmp` files.
 
 ---
 
@@ -556,7 +556,7 @@ sudo dpkg -i freearc_1.4.8_amd64.deb
 * **Native C/C++ Implementation**: [seb3773](https://github.com/seb3773)
 * **Special Thanks & Contributions**:
   * [@ant-sh](https://github.com/ant-sh) for rigorous stress-testing on large real-world multi-gigabyte datasets, valuable edge-case bug reports, and validating extraction parity against the reference engine.
-  * [@sergey3695](https://github.com/sergey3695) for detailed bug reports and proposed valuable code fixes.
+  * [@sergey3695](https://github.com/sergey3695) for detailed bug reports, proposed code fixes, and multi-core corpus benchmarking 
 
 ### Disclaimer & Author's Note
 
