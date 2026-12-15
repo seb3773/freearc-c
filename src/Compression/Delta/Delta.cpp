@@ -224,6 +224,9 @@ Old list:
 #if !defined(FREEARC_DELTA_NO_SIMD) && (defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64))
 #include <emmintrin.h>
 #define DELTA_SSE2 1
+#elif !defined(FREEARC_DELTA_NO_SIMD) && (defined(__aarch64__) || defined(_M_ARM64))
+#include <arm_neon.h>
+#define DELTA_NEON 1
 #endif
 
 struct Buffer
@@ -363,6 +366,17 @@ template <int N> static void diff_table_lanes (BYTE *t, int rows)
         __m128i r = N==1? _mm_sub_epi8 (v, w) : N==2? _mm_sub_epi16 (v, w) : N==4? _mm_sub_epi32 (v, w) : _mm_sub_epi64 (v, w);
         _mm_storeu_si128 ((__m128i*)(t + j), r);
     }
+#elif defined(DELTA_NEON)
+    while (j >= (size_t)N + 16) {         // 16-byte block [j-16, j); reads [j-16-N, j) are not modified yet
+        j -= 16;
+        uint8x16_t v = vld1q_u8 (t + j);
+        uint8x16_t w = vld1q_u8 (t + j - N);
+        uint8x16_t r = (N==1) ? vsubq_u8 (v, w)
+                     : (N==2) ? vreinterpretq_u8_u16 (vsubq_u16 (vreinterpretq_u16_u8 (v), vreinterpretq_u16_u8 (w)))
+                     : (N==4) ? vreinterpretq_u8_u32 (vsubq_u32 (vreinterpretq_u32_u8 (v), vreinterpretq_u32_u8 (w)))
+                              : vreinterpretq_u8_u64 (vsubq_u64 (vreinterpretq_u64_u8 (v), vreinterpretq_u64_u8 (w)));
+        vst1q_u8 (t + j, r);
+    }
 #endif
     // Remaining head elements, highest first
     while (j > (size_t)N) {
@@ -390,8 +404,8 @@ static void diff_table_bytes (int N, BYTE *t, size_t X, bool doDiff[])
     }
 }
 
-#ifdef DELTA_SSE2
-// Generic case (any N <= MAX_ELEMENT_SIZE, any doDiff[] pattern), SSE2.
+#if defined(DELTA_SSE2) || defined(DELTA_NEON)
+// Generic case (any N <= MAX_ELEMENT_SIZE, any doDiff[] pattern), SIMD (SSE2 / NEON).
 // Byte j of the table (j >= N) becomes  t[j] - t[j-N] - c[j]  where the borrow c[j] comes
 // from byte j-1 when both bytes belong to the same run of adjacent diffed columns.
 // Borrows are resolved for 64 byte positions at once with the carry-lookahead identity of
@@ -407,6 +421,7 @@ static void diff_table_bytes (int N, BYTE *t, size_t X, bool doDiff[])
 // Blocks are processed from the end of the table downwards (in place: every read is below
 // the bytes already written), and the G/P bits of the lower half of a window are reused as
 // the upper half of the next one. The bytes below the last full block use the byte loop.
+#ifdef DELTA_SSE2
 static inline uint32 delta_movemask32 (__m128i lo, __m128i hi)
 {
     return (uint32)_mm_movemask_epi8 (lo) | ((uint32)_mm_movemask_epi8 (hi) << 16);
@@ -430,6 +445,59 @@ static inline void delta_gp32 (const BYTE *p, int N, uint32 &G, uint32 &P)
     G = ~delta_movemask32 (_mm_cmpeq_epi8 (_mm_subs_epu8 (b0, a0), z), _mm_cmpeq_epi8 (_mm_subs_epu8 (b1, a1), z));
     P =  delta_movemask32 (_mm_cmpeq_epi8 (a0, b0), _mm_cmpeq_epi8 (a1, b1));
 }
+
+static inline void delta_apply_diff32 (BYTE *q, int N, uint32 C, uint32 D)
+{
+    __m128i a0 = _mm_loadu_si128 ((const __m128i*)(q)),      b0 = _mm_loadu_si128 ((const __m128i*)(q - N));
+    __m128i a1 = _mm_loadu_si128 ((const __m128i*)(q + 16)), b1 = _mm_loadu_si128 ((const __m128i*)(q + 16 - N));
+    __m128i c0 = delta_expand16 (C & 0xFFFF), c1 = delta_expand16 (C >> 16);   // 0xFF == -1
+    __m128i d0 = delta_expand16 (D & 0xFFFF), d1 = delta_expand16 (D >> 16);
+    __m128i r0 = _mm_add_epi8 (_mm_sub_epi8 (a0, b0), c0);
+    __m128i r1 = _mm_add_epi8 (_mm_sub_epi8 (a1, b1), c1);
+    r0 = _mm_or_si128 (_mm_and_si128 (d0, r0), _mm_andnot_si128 (d0, a0));
+    r1 = _mm_or_si128 (_mm_and_si128 (d1, r1), _mm_andnot_si128 (d1, a1));
+    _mm_storeu_si128 ((__m128i*)(q),      r0);
+    _mm_storeu_si128 ((__m128i*)(q + 16), r1);
+}
+#else
+static inline uint32 delta_movemask32 (uint8x16_t lo, uint8x16_t hi)
+{
+    static const uint8_t kBitSel[16] = {1,2,4,8,16,32,64,128, 1,2,4,8,16,32,64,128};
+    const uint8x16_t sel = vld1q_u8 (kBitSel);
+    uint8x16_t p1 = vpaddq_u8 (vandq_u8 (lo, sel), vandq_u8 (hi, sel));
+    uint8x16_t p2 = vpaddq_u8 (p1, p1);
+    uint8x16_t p3 = vpaddq_u8 (p2, p2);
+    return vgetq_lane_u32 (vreinterpretq_u32_u8 (p3), 0);
+}
+
+static inline uint8x16_t delta_expand16 (uint32 m)
+{
+    static const uint8_t kBitSel[16] = {1,2,4,8,16,32,64,128, 1,2,4,8,16,32,64,128};
+    const uint8x16_t sel = vld1q_u8 (kBitSel);
+    uint8x16_t v = vcombine_u8 (vdup_n_u8 ((uint8_t)(m & 0xFF)), vdup_n_u8 ((uint8_t)(m >> 8)));
+    return vtstq_u8 (v, sel);
+}
+
+static inline void delta_gp32 (const BYTE *p, int N, uint32 &G, uint32 &P)
+{
+    uint8x16_t a0 = vld1q_u8 (p),      b0 = vld1q_u8 (p - N);
+    uint8x16_t a1 = vld1q_u8 (p + 16), b1 = vld1q_u8 (p + 16 - N);
+    G = delta_movemask32 (vcgtq_u8 (b0, a0), vcgtq_u8 (b1, a1));
+    P = delta_movemask32 (vceqq_u8 (a0, b0), vceqq_u8 (a1, b1));
+}
+
+static inline void delta_apply_diff32 (BYTE *q, int N, uint32 C, uint32 D)
+{
+    uint8x16_t a0 = vld1q_u8 (q),      b0 = vld1q_u8 (q - N);
+    uint8x16_t a1 = vld1q_u8 (q + 16), b1 = vld1q_u8 (q + 16 - N);
+    uint8x16_t c0 = delta_expand16 (C & 0xFFFF), c1 = delta_expand16 (C >> 16);
+    uint8x16_t d0 = delta_expand16 (D & 0xFFFF), d1 = delta_expand16 (D >> 16);
+    uint8x16_t r0 = vaddq_u8 (vsubq_u8 (a0, b0), c0);
+    uint8x16_t r1 = vaddq_u8 (vsubq_u8 (a1, b1), c1);
+    vst1q_u8 (q,      vbslq_u8 (d0, r0, a0));
+    vst1q_u8 (q + 16, vbslq_u8 (d1, r1, a1));
+}
+#endif
 
 static void diff_table_simd (int N, BYTE *t, int rows, bool doDiff[])
 {
@@ -463,19 +531,7 @@ static void diff_table_simd (int N, BYTE *t, int rows, bool doDiff[])
             uint64 P = (uint64(Plo) | (uint64(Pup) << 32)) & ~cut[phw];
             uint64 A = G | P;
             uint32 C = (uint32)((((A + G) ^ A ^ G)) >> 32);  // borrows into bytes j0..j0+31
-            uint32 D = dif[ph];
-
-            BYTE *q = t + j0;
-            __m128i a0 = _mm_loadu_si128 ((const __m128i*)(q)),      b0 = _mm_loadu_si128 ((const __m128i*)(q - N));
-            __m128i a1 = _mm_loadu_si128 ((const __m128i*)(q + 16)), b1 = _mm_loadu_si128 ((const __m128i*)(q + 16 - N));
-            __m128i c0 = delta_expand16 (C & 0xFFFF), c1 = delta_expand16 (C >> 16);   // 0xFF == -1
-            __m128i d0 = delta_expand16 (D & 0xFFFF), d1 = delta_expand16 (D >> 16);
-            __m128i r0 = _mm_add_epi8 (_mm_sub_epi8 (a0, b0), c0);
-            __m128i r1 = _mm_add_epi8 (_mm_sub_epi8 (a1, b1), c1);
-            r0 = _mm_or_si128 (_mm_and_si128 (d0, r0), _mm_andnot_si128 (d0, a0));
-            r1 = _mm_or_si128 (_mm_and_si128 (d1, r1), _mm_andnot_si128 (d1, a1));
-            _mm_storeu_si128 ((__m128i*)(q),      r0);
-            _mm_storeu_si128 ((__m128i*)(q + 16), r1);
+            delta_apply_diff32 (t + j0, N, C, dif[ph]);
 
             X = j0;
             Gup = Glo;  Pup = Plo;  ph = phw;
@@ -501,7 +557,7 @@ inline static void diff_table (int N, BYTE *table_start, int table_len, bool doD
         case 4: diff_table_lanes<4> (table_start, table_len);  return;
         case 8: diff_table_lanes<8> (table_start, table_len);  return;
     }
-#ifdef DELTA_SSE2
+#if defined(DELTA_SSE2) || defined(DELTA_NEON)
     diff_table_simd  (N, table_start, table_len, doDiff);
 #else
     diff_table_bytes (N, table_start, (size_t)N*table_len, doDiff);
@@ -581,6 +637,26 @@ static void reorder_table_ssse3 (int N, BYTE *t, int rows, const int *imm, int n
         for (int k=0; k<nm; k++)  *pm++ = q[mut[k]];
     }
 }
+#elif defined(DELTA_NEON) && !defined(FREEARC_DECOMPRESS_ONLY)
+#define DELTA_NEON_REORDER 1
+static void reorder_table_neon (int N, BYTE *t, int rows, const int *imm, int ni, const int *mut, int nm, const BYTE *q)
+{
+    uint8_t si[16], sm[16];
+    for (int k=0; k<16; k++)  si[k] = k<ni? (uint8_t)imm[k] : 0xFF,  sm[k] = k<nm? (uint8_t)mut[k] : 0xFF;
+    const uint8x16_t SI = vld1q_u8 (si), SM = vld1q_u8 (sm);
+    BYTE *pi = t,  *pm = t + (size_t)ni*rows;
+    BYTE *imm_end = pm,  *mut_end = t + (size_t)N*rows;
+    int i = 0;
+    for (; i < rows  &&  pi+16 <= imm_end  &&  pm+16 <= mut_end; i++, q+=N, pi+=ni, pm+=nm) {
+        uint8x16_t row = vld1q_u8 (q);
+        vst1q_u8 (pi, vqtbl1q_u8 (row, SI));
+        vst1q_u8 (pm, vqtbl1q_u8 (row, SM));
+    }
+    for (; i < rows; i++, q+=N) {
+        for (int k=0; k<ni; k++)  *pi++ = q[imm[k]];
+        for (int k=0; k<nm; k++)  *pm++ = q[mut[k]];
+    }
+}
 #endif
 
 // Same result as reorder_table_legacy(). When all columns are mutable (always the case for
@@ -602,6 +678,11 @@ static inline void reorder_table (int N, BYTE *table_start, int table_len, bool 
 #ifdef DELTA_SSSE3_DISPATCH
     if (N <= 16  &&  delta_has_ssse3()) {
         reorder_table_ssse3 (N, table_start, table_len, imm, ni, mut, nm, tempbuf.buf);
+        return;
+    }
+#elif defined(DELTA_NEON_REORDER)
+    if (N <= 16) {
+        reorder_table_neon (N, table_start, table_len, imm, ni, mut, nm, tempbuf.buf);
         return;
     }
 #endif
@@ -691,6 +772,30 @@ static void count_column_changes (int N, const BYTE *t, int rows, uint32 neq[])
             periods += chunk;
         }
         // Every period holds 16 positions of each column
+        for (size_t q=0; q<P; q++)  neq[q % N] -= eqpos[q];
+        for (int k=0; k<N; k++)     neq[k] += 16*periods;
+    }
+#elif defined(DELTA_NEON)
+    const size_t P = 16*(size_t)N;
+    if (M >= P) {
+        uint32 eqpos[16*MAX_ELEMENT_SIZE];  memset (eqpos, 0, sizeof(uint32)*P);
+        uint8x16_t acc[MAX_ELEMENT_SIZE];
+        size_t periods = 0;
+        while (j + P <= M) {
+            size_t chunk = mymin ((M - j) / P, (size_t)255);
+            for (int v=0; v<N; v++)  acc[v] = vdupq_n_u8 (0);
+            for (size_t c=0; c<chunk; c++, j+=P)
+                for (int v=0; v<N; v++) {
+                    uint8x16_t a = vld1q_u8 (t + j + 16*v);
+                    uint8x16_t b = vld1q_u8 (t + j + 16*v + N);
+                    acc[v] = vsubq_u8 (acc[v], vceqq_u8 (a, b));
+                }
+            for (int v=0; v<N; v++) {
+                BYTE tmp[16];  vst1q_u8 (tmp, acc[v]);
+                for (int l=0; l<16; l++)  eqpos[16*v+l] += tmp[l];
+            }
+            periods += chunk;
+        }
         for (size_t q=0; q<P; q++)  neq[q % N] -= eqpos[q];
         for (int k=0; k<N; k++)     neq[k] += 16*periods;
     }

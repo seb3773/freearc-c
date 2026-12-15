@@ -34,6 +34,8 @@ void print_match (int pos, int len, int dist)
 
 #if defined(__SSE2__)
 #include <emmintrin.h>
+#elif defined(__aarch64__) || defined(_M_ARM64)
+#include <arm_neon.h>
 #endif
 
 // Settings for 4-byte hashing
@@ -444,7 +446,7 @@ struct CachingMatchFinder : BaseMatchFinder
         return value32(p+N-1);
     }
 
-#if defined(__SSE2__)
+#if defined(__SSE2__) || defined(__aarch64__) || defined(_M_ARM64)
     // PERF: rows of 8 {ptr,key} pairs (tor:6 / -m2) use a vectorized,
     // branch-reduced version of the search below (see find_matchlen_v).
     // The row width must be a compile-time constant (template parameter W) so that
@@ -461,6 +463,7 @@ struct CachingMatchFinder : BaseMatchFinder
         else       update_hash1_scalar (p);
     }
 
+#if defined(__SSE2__)
     template <int V>
     static inline void shift_row (PtrVal *row, const __m128i *r, __m128i head)
     {
@@ -497,6 +500,60 @@ struct CachingMatchFinder : BaseMatchFinder
         PtrVal x[2*V];
         for (int j=0; j<2*V; j++)  x[j] = row[2*j];
         shift_row<V> (row, r, _mm_unpacklo_epi32 (_mm_cvtsi32_si128 (fromPtr(p)), _mm_cvtsi32_si128 (K)));
+#else
+    template <int V>
+    static inline void shift_row (PtrVal *row, const uint32x4_t *r, uint32x2_t head)
+    {
+        vst1q_u32 (row, vcombine_u32 (head, vget_low_u32 (r[0])));
+        for (int k=1; k<V; k++)
+            vst1q_u32 (row+4*k, vextq_u32 (r[k-1], r[k], 2));
+    }
+
+    static inline uint32x2_t make_pair_u32 (PtrVal ptr, UINT k)
+    {
+        return vset_lane_u32 (k, vdup_n_u32 (ptr), 1);
+    }
+
+    template <int V>
+    void update_hash1_v (BYTE *p)
+    {
+        PtrVal *row = HTable + hash(value(p));
+        uint32x4_t r[V];
+        for (int k=0; k<V; k++)  r[k] = vld1q_u32 (row+4*k);
+        shift_row<V> (row, r, make_pair_u32 (fromPtr(p), key(p)));
+    }
+
+    template <int V>
+    uint find_matchlen_v (byte *p, void *bufend)
+    {
+        PtrVal *row = HTable + hash(value(p));
+        const UINT K = key(p);
+        static const uint8_t kBitSel[16] = {1,2,4,8,16,32,64,128, 1,2,4,8,16,32,64,128};
+        const uint8x16_t sel = vld1q_u8 (kBitSel);
+        const uint8x16_t kv  = vreinterpretq_u8_u32 (vdupq_n_u32 (K));
+        uint32x4_t r[V];
+        uint8x16_t eq[V];
+        for (int k=0; k<V; k++) {
+            r[k] = vld1q_u32 (row+4*k);
+            eq[k] = vceqq_u8 (vreinterpretq_u8_u32 (r[k]), kv);
+        }
+        uint64 Z = 0;
+        for (int k=0; k+1<V; k+=2) {
+            uint8x16_t p1 = vpaddq_u8 (vandq_u8 (eq[k], sel), vandq_u8 (eq[k+1], sel));
+            uint8x16_t p2 = vpaddq_u8 (p1, p1);
+            uint8x16_t p3 = vpaddq_u8 (p2, p2);
+            Z |= uint64 (vgetq_lane_u32 (vreinterpretq_u32_u8 (p3), 0)) << (16*k);
+        }
+        if (V & 1) {
+            uint8x16_t p1 = vpaddq_u8 (vandq_u8 (eq[V-1], sel), vdupq_n_u8 (0));
+            uint8x16_t p2 = vpaddq_u8 (p1, p1);
+            uint8x16_t p3 = vpaddq_u8 (p2, p2);
+            Z |= uint64 (vgetq_lane_u16 (vreinterpretq_u16_u8 (p3), 0)) << (16*(V-1));
+        }
+        PtrVal x[2*V];
+        for (int j=0; j<2*V; j++)  x[j] = row[2*j];
+        shift_row<V> (row, r, make_pair_u32 (fromPtr(p), K));
+#endif
 
         const uint64 M = 0x1010101010101010ull & ((uint64(1) << (16*V-1) << 1) - 1);   // bit 4 of every pair
         uint64 c1 = Z & M, c2 = c1 & (Z>>1), c3 = c2 & (Z>>2), c4 = c3 & (Z>>3);
@@ -675,6 +732,28 @@ static inline PtrVal* cmf_skip (PtrVal *t, PtrVal *lim, UINT K, UINT mask)
         b = _mm_cmpeq_epi32 (_mm_and_si128 (_mm_xor_si128 (b, kv), mv), z);
         int m = _mm_movemask_ps (_mm_castsi128_ps (a)) | (_mm_movemask_ps (_mm_castsi128_ps (b)) << 4);
         if (m)  return t + ((__builtin_ctz(m) >> 1) << 1);
+        t += 8;
+    }
+    for (; t < lim; t += 2)
+        if (t[0]==0 || ((t[1]^K)&mask)==0)  return t;
+    return t;
+}
+#elif defined(__aarch64__) || defined(_M_ARM64)
+static inline PtrVal* cmf_skip (PtrVal *t, PtrVal *lim, UINT K, UINT mask)
+{
+    static const uint32_t kLo[4] = {1u, 2u, 4u, 8u};
+    static const uint32_t kHi[4] = {16u, 32u, 64u, 128u};
+    const uint32x4_t lo = vld1q_u32 (kLo);
+    const uint32x4_t hi = vld1q_u32 (kHi);
+    const uint32_t kv_arr[4] = {0u, K, 0u, K};
+    const uint32_t mv_arr[4] = {0xFFFFFFFFu, mask, 0xFFFFFFFFu, mask};
+    const uint32x4_t kv = vld1q_u32 (kv_arr);
+    const uint32x4_t mv = vld1q_u32 (mv_arr);
+    while (lim - t >= 8) {
+        uint32x4_t a = vceqzq_u32 (vandq_u32 (veorq_u32 (vld1q_u32 (t),     kv), mv));
+        uint32x4_t b = vceqzq_u32 (vandq_u32 (veorq_u32 (vld1q_u32 (t + 4), kv), mv));
+        uint32_t m = vaddvq_u32 (vorrq_u32 (vandq_u32 (a, lo), vandq_u32 (b, hi)));
+        if (m)  return t + ((__builtin_ctz (m) >> 1) << 1);
         t += 8;
     }
     for (; t < lim; t += 2)

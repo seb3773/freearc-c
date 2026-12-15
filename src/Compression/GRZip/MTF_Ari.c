@@ -1,5 +1,7 @@
 #if defined(__SSE2__)
 #include <emmintrin.h>
+#elif defined(__aarch64__) || defined(_M_ARM64)
+#include <arm_neon.h>
 #endif
 /*-------------------------------------------------*/
 /* GRZipII/libGRZip compressor           MTF_Ari.c */
@@ -233,9 +235,9 @@ sint32 GRZip_MTF_Ari_Encode(uint8* Input,sint32 Size,uint8* Output)
 
   Init_Models();
 
-#if defined(__SSE2__)
+#if defined(__SSE2__) || defined(__aarch64__) || defined(_M_ARM64)
   /* PERF: MTF list in bytes (aligned, 16-byte guard prefix): rank found by
-     pcmpeqb/pmovmskb, shift using 16-byte blocks (loadu at -1) from top to bottom.
+     SIMD eq search, shift using 16-byte blocks (loadu at -1) from top to bottom.
      Same list, same rank as scalar MTF_List/MTF_Pos implementation. */
   uint8 MTFL_Buf[16+ARI_MaxByte] __attribute__((aligned(16)));
   uint8* MTFL=MTFL_Buf+16;
@@ -278,6 +280,32 @@ sint32 GRZip_MTF_Ari_Encode(uint8* Input,sint32 Size,uint8* Output)
         _mm_store_si128((__m128i*)(MTFL+kk),_mm_or_si128(_mm_and_si128(msk,nw),_mm_andnot_si128(msk,od)));
         for (kk-=16; kk>=0; kk-=16)
           _mm_store_si128((__m128i*)(MTFL+kk),_mm_loadu_si128((const __m128i*)(MTFL+kk-1)));
+      }
+    }
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    {
+      const uint8x16_t vc=vdupq_n_u8((uint8_t)Char);
+      uint32 k=0;
+      uint64_t lo=0, hi=0;
+      for (;; k+=16) {
+        uint64x2_t eq64=vreinterpretq_u64_u8(vceqq_u8(vld1q_u8(MTFL+k),vc));
+        lo=vgetq_lane_u64(eq64,0);
+        hi=vgetq_lane_u64(eq64,1);
+        if (lo|hi) break;
+      }
+      WFCMTF_Rank = k + (lo ? (uint32)(__builtin_ctzll(lo)>>3) : (8u+(uint32)(__builtin_ctzll(hi)>>3)));
+      if (WFCMTF_Rank)
+      {
+        static const int8_t kIota[16]={0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15};
+        MTFL[-1]=(uint8)Char;
+        const int8x16_t iota=vld1q_s8(kIota);
+        sint32 kk=(sint32)(WFCMTF_Rank&~15u);
+        uint8x16_t msk=vcltq_s8(iota,vdupq_n_s8((int8_t)(WFCMTF_Rank-kk+1)));
+        uint8x16_t nw=vld1q_u8(MTFL+kk-1);
+        uint8x16_t od=vld1q_u8(MTFL+kk);
+        vst1q_u8(MTFL+kk,vbslq_u8(msk,nw,od));
+        for (kk-=16; kk>=0; kk-=16)
+          vst1q_u8(MTFL+kk,vld1q_u8(MTFL+kk-1));
       }
     }
 #else

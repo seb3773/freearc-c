@@ -278,6 +278,8 @@
  * single O(1) key store instead of a list shift with Char2Index scatter. */
 #if defined(__SSE2__)
 #include <emmintrin.h>
+#elif defined(__aarch64__) || defined(_M_ARM64)
+#include <arm_neon.h>
 #endif
 #if defined(__GNUC__) && (defined(__x86_64__) || defined(__i386__)) && !defined(FREEARC_NO_AVX2)
 #include <immintrin.h>
@@ -320,6 +322,18 @@ static uint32 WFCK_CountGreater_Base(const unsigned long long* K,unsigned long l
   a0=_mm_add_epi64(_mm_add_epi64(a0,a1),_mm_add_epi64(a2,a3));
   a0=_mm_add_epi64(a0,_mm_unpackhi_epi64(a0,a0));
   return (uint32)_mm_cvtsi128_si32(a0);
+#elif defined(__aarch64__) || defined(_M_ARM64)
+  const uint64x2_t v=vdupq_n_u64((uint64_t)kc);
+  uint64x2_t a0=vdupq_n_u64(0),a1=a0,a2=a0,a3=a0;
+  for (int i=0;i<256;i+=8)
+  {
+    a0=vsubq_u64(a0,vcgtq_u64(vld1q_u64((const uint64_t*)(K+i  )),v));
+    a1=vsubq_u64(a1,vcgtq_u64(vld1q_u64((const uint64_t*)(K+i+2)),v));
+    a2=vsubq_u64(a2,vcgtq_u64(vld1q_u64((const uint64_t*)(K+i+4)),v));
+    a3=vsubq_u64(a3,vcgtq_u64(vld1q_u64((const uint64_t*)(K+i+6)),v));
+  }
+  a0=vaddq_u64(vaddq_u64(a0,a1),vaddq_u64(a2,a3));
+  return (uint32)vaddvq_u64(a0);
 #else
   uint32 n=0; for (int i=0;i<256;i++) n+=(K[i]>kc); return n;
 #endif

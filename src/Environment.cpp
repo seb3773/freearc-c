@@ -424,6 +424,79 @@ static uint32 crc32_sse42_simd_(const unsigned char *buf, size_t len, uint32 crc
 
   return (uint32)_mm_extract_epi32(x1, 1);
 }
+#elif (defined(__aarch64__) || defined(_M_ARM64)) && (defined(__GNUC__) || defined(__clang__))
+#include <stdint.h>
+#include <arm_acle.h>
+#if defined(__linux__)
+#include <sys/auxv.h>
+#ifndef AT_HWCAP
+#define AT_HWCAP 16
+#endif
+#ifndef HWCAP_CRC32
+#define HWCAP_CRC32 (1UL << 7)
+#endif
+#elif defined(__APPLE__)
+#include <sys/sysctl.h>
+#endif
+
+static inline bool crc32_arm64_supported_() {
+  static int s_has_crc32 = -1;
+  int v = __atomic_load_n(&s_has_crc32, __ATOMIC_RELAXED);
+  if (__builtin_expect(v < 0, 0)) {
+#if defined(__ARM_FEATURE_CRC32)
+    v = 1;
+#elif defined(__linux__)
+    v = (getauxval(AT_HWCAP) & HWCAP_CRC32) ? 1 : 0;
+#elif defined(__APPLE__)
+    int val = 0;
+    size_t sz = sizeof(val);
+    v = (sysctlbyname("hw.optional.armv8_crc32", &val, &sz, NULL, 0) == 0 && val) ? 1 : 0;
+#else
+    v = 0;
+#endif
+    __atomic_store_n(&s_has_crc32, v, __ATOMIC_RELAXED);
+  }
+  return v != 0;
+}
+
+__attribute__((__target__("+crc")))
+static uint32 crc32_arm64_hw_(const unsigned char *buf, size_t len, uint32 crc) {
+  while (len && (((uintptr_t)buf & 7u) != 0)) {
+    crc = __crc32b(crc, *buf++);
+    len--;
+  }
+  while (len >= 32) {
+    uint64_t a, b, c, d;
+    memcpy(&a, buf, 8);
+    memcpy(&b, buf + 8, 8);
+    memcpy(&c, buf + 16, 8);
+    memcpy(&d, buf + 24, 8);
+    crc = __crc32d(crc, a);
+    crc = __crc32d(crc, b);
+    crc = __crc32d(crc, c);
+    crc = __crc32d(crc, d);
+    buf += 32;
+    len -= 32;
+  }
+  while (len >= 8) {
+    uint64_t v;
+    memcpy(&v, buf, 8);
+    crc = __crc32d(crc, v);
+    buf += 8;
+    len -= 8;
+  }
+  if (len >= 4) {
+    uint32_t v;
+    memcpy(&v, buf, 4);
+    crc = __crc32w(crc, v);
+    buf += 4;
+    len -= 4;
+  }
+  while (len--) {
+    crc = __crc32b(crc, *buf++);
+  }
+  return crc;
+}
 #endif
 
 uint UpdateCRC( void *Addr, uint Size, uint StartCRC)
@@ -442,6 +515,10 @@ uint UpdateCRC( void *Addr, uint Size, uint StartCRC)
     StartCRC = crc32_sse42_simd_(Data, chunk_size, StartCRC);
     Data += chunk_size;
     Size -= (uint)chunk_size;
+  }
+#elif (defined(__aarch64__) || defined(_M_ARM64)) && (defined(__GNUC__) || defined(__clang__))
+  if (Size >= 8 && crc32_arm64_supported_()) {
+    return crc32_arm64_hw_(Data, Size, StartCRC);
   }
 #endif
 
