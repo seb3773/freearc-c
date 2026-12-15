@@ -556,7 +556,8 @@ sudo dpkg -i freearc_1.4.8_amd64.deb
 * **Native C/C++ Implementation**: [seb3773](https://github.com/seb3773)
 * **Special Thanks & Contributions**:
   * [@ant-sh](https://github.com/ant-sh) for rigorous stress-testing on large real-world multi-gigabyte datasets, valuable edge-case bug reports, and validating extraction parity against the reference engine.
-  * [@sergey3695](https://github.com/sergey3695) for detailed bug reports, proposed code fixes, and multi-core corpus benchmarking 
+  * [@sergey3695](https://github.com/sergey3695) for detailed bug reports, proposed code fixes, and multi-core corpus benchmarking.
+  * [@audiofeel](https://github.com/audiofeel) for real-world `unarc.dll` integration feedback and building [`FAExtract`](https://github.com/audiofeel/FAExtract), an Inno Setup extraction wrapper powered by FreeArc-c's `unarc.dll`.
 
 ### Disclaimer & Author's Note
 
