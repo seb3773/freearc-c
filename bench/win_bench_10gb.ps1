@@ -36,6 +36,7 @@ param(
     [string[]]$Engines = @("legacy", "bitexact", "nobitexact"),
     [ValidateSet("ByProfile", "ByEngine")]
     [string]$Order = "ByProfile",
+    [Alias("mt")]
     [int]$Threads = 0,
     [ValidateSet("Normal", "AboveNormal", "High")]
     [string]$Priority = "High",
@@ -48,11 +49,27 @@ param(
     [ValidateSet("None", "Legacy", "Modern", "Both")]
     [string]$TestDll = "None",
     [switch]$SelfElevate,
-    [switch]$NonInteractive
+    [switch]$NonInteractive,
+    [Parameter(ValueFromRemainingArguments = $true)]
+    [string[]]$RemainingArgs = @()
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+
+$threadsExplicit = $PSBoundParameters.ContainsKey("Threads")
+foreach ($rem in @($RemainingArgs)) {
+    if ($rem -match '^(?i)-mt:?(\d+)$') {
+        $parsedMt = [int]$Matches[1]
+        if ($threadsExplicit -and $Threads -ne $parsedMt) {
+            throw "Conflicting thread flags specified: -Threads $Threads and $rem"
+        }
+        $Threads = $parsedMt
+        $threadsExplicit = $true
+    } else {
+        throw "Unknown parameter or argument '$rem'. Supported thread flags: -Threads <N>, -mt <N>, or -mt<N> (e.g. -mt10)."
+    }
+}
 
 $ScriptVersion = "1.3.0"
 $CorpusZpaqUrl = "https://mattmahoney.net/dc/10gb.zpaq"
@@ -77,7 +94,7 @@ if ($SelfElevate -and -not (Test-IsAdmin)) {
     Write-Host "[INFO] Relaunching PowerShell with Administrator privileges..." -ForegroundColor Cyan
     $argList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSCommandPath`"")
     foreach ($kv in $PSBoundParameters.GetEnumerator()) {
-        if ($kv.Key -eq "SelfElevate") { continue }
+        if ($kv.Key -eq "SelfElevate" -or $kv.Key -eq "RemainingArgs" -or $kv.Key -eq "Threads") { continue }
         if ($kv.Value -is [switch]) {
             if ($kv.Value.IsPresent) { $argList += "-$($kv.Key)" }
         } elseif ($kv.Value -is [array]) {
@@ -88,6 +105,10 @@ if ($SelfElevate -and -not (Test-IsAdmin)) {
             $escVal = ([string]$kv.Value) -replace '"', '\"'
             $argList += "`"$escVal`""
         }
+    }
+    if ($threadsExplicit) {
+        $argList += "-Threads"
+        $argList += "$Threads"
     }
     Start-Process -FilePath "powershell.exe" -ArgumentList $argList -Verb RunAs
     exit 0
@@ -396,8 +417,8 @@ if (($PSBoundParameters.Count -eq 0) -and (-not $NonInteractive)) {
     if ($inOrd.Trim() -eq "2") { $Order = "ByEngine" } else { $Order = "ByProfile" }
 
     $inThr = Read-Host "7) Thread limit (-mtN) [Enter = auto all cores]"
-    if (-not [string]::IsNullOrWhiteSpace($inThr) -and ($inThr -match '^\d+$')) {
-        $Threads = [int]$inThr
+    if (-not [string]::IsNullOrWhiteSpace($inThr) -and ($inThr.Trim() -match '^(?i)(?:-mt:?)?(\d+)$')) {
+        $Threads = [int]$Matches[1]
     }
 
     $workFull = [System.IO.Path]::GetFullPath($WorkDir)
