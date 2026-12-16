@@ -145,7 +145,10 @@ static uint64_t roundup_mult(uint64_t n, uint64_t m) {
   if (m == 0)
     return n;
   uint64_t rem = n % m;
-  return rem ? (n + (m - rem)) : n;
+  if (rem == 0)
+    return n;
+  uint64_t add = m - rem;
+  return (n > UINT64_MAX - add) ? UINT64_MAX : (n + add);
 }
 
 static int parse_size_tok(const char *s, char default_unit, uint64_t *out) {
@@ -700,8 +703,10 @@ static int tmp_open(EncTmp *t, const char *dir) {
       n = MultiByteToWideChar(CP_ACP, 0, dir, -1, wdir, MAX_PATH);
     if (n <= 0)
       return ENC_IO;
-  } else if (!GetTempPathW(MAX_PATH, wdir)) {
-    return ENC_IO;
+  } else {
+    DWORD wlen = GetTempPathW(MAX_PATH, wdir);
+    if (wlen == 0 || wlen >= MAX_PATH)
+      return ENC_IO;
   }
   if (!GetTempFileNameW(wdir, L"sre", 0, wpath))
     return ENC_IO;
@@ -1078,12 +1083,12 @@ static int parse_params(const char *method_str, SrepParams *p) {
         p->io_accelerator = 1;
       } else if (tolower((unsigned char)tok[0]) == 'l' && isdigit((unsigned char)tok[1])) {
         uint64_t v = 0;
-        if (parse_size_tok(tok + 1, 'b', &v) != 0 || v == 0 || v > UINT32_MAX)
+        if (parse_size_tok(tok + 1, 'b', &v) != 0 || v == 0 || v > (64ull << 20))
           return ENC_METHOD;
         p->min_match = (uint32_t)v;
       } else if (tolower((unsigned char)tok[0]) == 'c' && isdigit((unsigned char)tok[1])) {
         uint64_t v = 0;
-        if (parse_size_tok(tok + 1, 'b', &v) != 0 || v == 0 || v > UINT32_MAX)
+        if (parse_size_tok(tok + 1, 'b', &v) != 0 || v == 0 || v > (64ull << 20))
           return ENC_METHOD;
         p->L = (uint32_t)v;
       } else if (tolower((unsigned char)tok[0]) == 'b' && isdigit((unsigned char)tok[1])) {
@@ -1184,6 +1189,8 @@ static int parse_params(const char *method_str, SrepParams *p) {
     p->L = rounddown_pow2_u32(p->L);
     if (p->L < 16)
       p->L = 16;
+  } else if (p->min_match < kMinMatchFloor) {
+    p->min_match = kMinMatchFloor;
   }
   if (p->min_match < p->L && !cdc && p->method != 5)
     p->min_match = p->L;
@@ -1381,14 +1388,24 @@ struct DictCompressor {
   DictCompressor()
       : max_dist(0), min_match(512), L(64), base_len(512), hashsize_bytes(0),
         hasharr(NULL), hashmask(0) {}
-  ~DictCompressor() { free(hasharr); }
+  ~DictCompressor() { release(); }
+
+  void release() {
+    free(hasharr);
+    hasharr = NULL;
+    hashmask = 0;
+    hashsize_bytes = 0;
+  }
 
   static uint64_t estimate_mem(uint64_t _max_dist, uint64_t _hashsize, uint32_t _L) {
-    if (!_max_dist)
+    if (!_max_dist || _L == 0)
       return 0;
-    uint64_t min_h = ((sizeof(size_t) * (_max_dist / _L)) / 4 + 1) * 5;
+    uint64_t q = _max_dist / _L;
+    if (q > (UINT64_MAX / 8u) / sizeof(size_t))
+      return UINT64_MAX;
+    uint64_t min_h = ((sizeof(size_t) * q) / 4 + 1) * 5;
     uint64_t hs = roundup_pow2(_hashsize ? _hashsize : std::max<uint64_t>(min_h, 4096));
-    return hs;
+    return hs ? hs : UINT64_MAX;
   }
 
   int init(uint64_t _max_dist, uint64_t _hashsize, uint32_t _min_match, uint32_t _L,
@@ -1500,7 +1517,13 @@ struct SliceHash {
   static const uint32_t kOnes = (1u << kBits) - 1u;
 
   SliceHash() : h(NULL), memreq(0), check_slices(0), L(0), slices_in_block(0), slice_size(0) {}
-  ~SliceHash() { free(h); }
+  ~SliceHash() { release(); }
+
+  void release() {
+    free(h);
+    h = NULL;
+    memreq = 0;
+  }
 
   void plan(uint64_t filesize, uint32_t _L, uint32_t min_match, int io_accel) {
     L = _L;
@@ -1610,12 +1633,21 @@ struct HashTable {
         hash_mask(0), hs(0), hashsize(0), hashsize1(0), chunkarr(NULL), hasharr(NULL),
         startarr(NULL), digestarr(NULL), bitarr(NULL), bitarrsize(0), bitshift(0) {}
 
-  ~HashTable() {
+  ~HashTable() { release(); }
+
+  void release() {
     free(digestarr);
     free(startarr);
     free(hasharr);
     free(chunkarr);
     free(bitarr);
+    digestarr = NULL;
+    startarr = NULL;
+    hasharr = NULL;
+    chunkarr = NULL;
+    bitarr = NULL;
+    slicehash.release();
+    std::vector<uint8_t>().swap(scratch_old);
   }
 
   static uint64_t plan_mem(bool _compare_digests, bool _inmem, bool _cdc, uint64_t _filesize,
@@ -1633,16 +1665,26 @@ struct HashTable {
       return UINT64_MAX;
     uint64_t min_hs = ((tc / 4) + 1) * 5;
     uint64_t hs_plan = roundup_pow2(min_hs);
-    if (hs_plan == 0 || hs_plan > (uint64_t)SIZE_MAX / 2)
+    if (hs_plan == 0 || hs_plan > ((uint64_t)SIZE_MAX / 2) / sizeof(uint32_t))
+      return UINT64_MAX;
+    uint64_t chunk_elem_sz = _cdc ? sizeof(uint64_t) : sizeof(uint32_t);
+    if (tc > ((uint64_t)SIZE_MAX / 2) / chunk_elem_sz)
+      return UINT64_MAX;
+    if (_compare_digests && tc > ((uint64_t)SIZE_MAX / 2) / sizeof(ChunkDigest))
       return UINT64_MAX;
     uint64_t ba = (_bitarr_accel == 0 || _cdc)
                       ? 0
                       : roundup_pow2(std::max<uint64_t>((tc / 8) * _bitarr_accel, 2));
+    if (_bitarr_accel != 0 && !_cdc && (ba == 0 || ba > (uint64_t)SIZE_MAX / 2))
+      return UINT64_MAX;
     SliceHash sh;
     sh.plan(fs, _L, _min_match, _io_accel);
-    uint64_t mem = hs_plan * sizeof(uint32_t) +
-                   tc * (_cdc ? sizeof(uint64_t) : sizeof(uint32_t)) +
-                   (_compare_digests ? tc * sizeof(ChunkDigest) : 0) + ba + sh.memreq;
+    uint64_t ht_bytes = hs_plan * sizeof(uint32_t);
+    uint64_t tc_bytes = tc * chunk_elem_sz;
+    uint64_t dg_bytes = _compare_digests ? (tc * sizeof(ChunkDigest)) : 0;
+    uint64_t mem = ht_bytes + tc_bytes + dg_bytes + ba + sh.memreq;
+    if (mem < ht_bytes || mem > (uint64_t)SIZE_MAX / 2)
+      return UINT64_MAX;
     return mem;
   }
 
@@ -1670,10 +1712,16 @@ struct HashTable {
     if (total_chunks >= 0xFFFFFFFEULL)
       return ENC_MEM;
 
+    uint64_t chunk_elem_sz = cdc ? sizeof(uint64_t) : sizeof(uint32_t);
+    if (total_chunks > ((uint64_t)SIZE_MAX / 2) / chunk_elem_sz)
+      return ENC_MEM;
+    if (compare_digests && total_chunks > ((uint64_t)SIZE_MAX / 2) / sizeof(ChunkDigest))
+      return ENC_MEM;
+
     chunknum_mask = (uint32_t)(roundup_pow2(total_chunks + 2) - 1);
     hash_mask = ~chunknum_mask;
     hs = roundup_pow2(((total_chunks / 4) + 1) * 5);
-    if (hs == 0 || hs > (uint64_t)SIZE_MAX / 2)
+    if (hs == 0 || hs > ((uint64_t)SIZE_MAX / 2) / sizeof(uint32_t))
       return ENC_MEM;
     hashsize = (size_t)hs;
     hashsize1 = hashsize - 1;
@@ -1681,7 +1729,7 @@ struct HashTable {
     uint64_t ba = (_bitarr_accel == 0 || cdc)
                       ? 0
                       : roundup_pow2(std::max<uint64_t>((total_chunks / 8) * _bitarr_accel, 2));
-    if (ba > (uint64_t)SIZE_MAX / 2)
+    if ((_bitarr_accel != 0 && !cdc && ba == 0) || ba > (uint64_t)SIZE_MAX / 2)
       return ENC_MEM;
     bitarrsize = (size_t)ba;
     bitshift = bitarrsize ? (64u - log2_pow2(bitarrsize)) : 0;
@@ -1950,7 +1998,7 @@ static void compress_fixed(bool round_matches, uint32_t L, uint32_t min_match, u
     pull_inmatch();
   }
 
-  if (2 * (int)L <= block_size) {
+  if (block_size > 0 && (uint64_t)block_size >= 2ull * (uint64_t)L) {
     PolyRollHash<uint64_t> hash1;
     PolyRollHash<uint64_t> hash2;
     hash1.init(L - (uint32_t)offset, kPrime1);
@@ -2268,7 +2316,7 @@ static void compress_fixed_dyn(unsigned accel, bool round_matches, uint32_t L, u
     pull_inmatch();
   }
 
-  if (2 * (int)L <= block_size) {
+  if (block_size > 0 && (uint64_t)block_size >= 2ull * (uint64_t)L) {
     PolyRollHash<uint64_t> hash1;
     PolyRollHash<uint64_t> hash2;
     hash1.init(L - (uint32_t)offset, kPrime1);
@@ -2327,7 +2375,7 @@ static void compress_fixed_dyn(unsigned accel, bool round_matches, uint32_t L, u
         } else {
           for (; SREP_LIKELY(i + X <= next_i); i += X) {
             for (int step = 0; step < X; step++)
-              hash1.update(buf[i + offset + step], buf[i + offset + step + L]);
+              hash1.update(buf[i + offset + step], buf[i + step + L]);
           }
         }
 
@@ -2811,10 +2859,20 @@ int srep_compress(SrepEncCallback *cb, void *aux, const SrepEncConfig *cfg) {
     }
   }
 
-  /* Ensure bufsize >= 2 * L and >= 2 * dict_chunk so matching always runs cleanly. */
-  uint32_t min_buf = std::max<uint32_t>(65536u, p.L * 4u);
-  if (p.bufsize < min_buf)
-    p.bufsize = min_buf;
+  /* Ensure bufsize >= 4 * L, and align fixed-chunk bufsize to a multiple of L
+     so HashTable chunk index k = pos / L stays exact across block boundaries. */
+  uint64_t min_buf64 = std::max<uint64_t>(65536ull, (uint64_t)p.L * 4ull);
+  uint64_t b64 = std::max<uint64_t>(p.bufsize, min_buf64);
+  if (!cdc) {
+    b64 = roundup_mult(b64, p.L);
+    if (b64 > (512ull << 20))
+      b64 = ((512ull << 20) / p.L) * p.L;
+    if (b64 < (uint64_t)p.L * 2ull)
+      return ENC_METHOD;
+  } else if (b64 > (512ull << 20)) {
+    b64 = (512ull << 20);
+  }
+  p.bufsize = (uint32_t)b64;
   p.accelerator = clamp_accelerator(std::min(p.accelerator, p.L / 2u));
 
   const uint32_t base_len = p.dictsize ? std::min(p.min_match, p.dict_min_match) : p.min_match;
@@ -2910,10 +2968,19 @@ int srep_compress(SrepEncCallback *cb, void *aux, const SrepEncConfig *cfg) {
   const bool use_pool = prep_pool.start(want_slots, zero_copy_spool, can_parallel_ht, p.bufsize,
                                         filesize, p.hash_kind, sip_k0, sip_k1, &spool, &ht);
 
-  size_t dict_ring_size = p.dictsize
-                              ? (size_t)roundup_mult(p.dictsize, p.bufsize) + (size_t)p.bufsize
-                              : (size_t)p.bufsize;
-  uint8_t *ring_buf = (zero_copy_spool || use_pool) ? NULL : (uint8_t *)malloc(dict_ring_size + 1);
+  uint64_t ring64 = p.dictsize ? roundup_mult(p.dictsize, p.bufsize) : 0;
+  if (ring64 > (uint64_t)SIZE_MAX / 2 - p.bufsize)
+    return ENC_MEM;
+  size_t dict_ring_size = (size_t)ring64 + (size_t)p.bufsize;
+  struct FreeGuard {
+    uint8_t *ptr;
+    FreeGuard(uint8_t *x = NULL) : ptr(x) {}
+    ~FreeGuard() { free(ptr); }
+    void reset(uint8_t *x = NULL) { free(ptr); ptr = x; }
+  };
+  FreeGuard ring_guard((zero_copy_spool || use_pool) ? NULL
+                                                    : (uint8_t *)malloc(dict_ring_size + 1));
+  uint8_t *ring_buf = ring_guard.ptr;
   if (!zero_copy_spool && !use_pool && !ring_buf)
     return ENC_MEM;
 
@@ -2935,10 +3002,8 @@ int srep_compress(SrepEncCallback *cb, void *aux, const SrepEncConfig *cfg) {
     uint8_t hash_digest[20];
     if (use_pool) {
       const PrepSlot *slot = prep_pool.acquire_block(block_idx);
-      if (slot->rc != ENC_OK) {
-        free(ring_buf);
+      if (slot->rc != ENC_OK)
         return slot->rc;
-      }
       cur_buf = slot->data;
       memcpy(hash_digest, slot->hash_digest, sizeof(hash_digest));
       if (!can_parallel_ht)
@@ -2949,10 +3014,8 @@ int srep_compress(SrepEncCallback *cb, void *aux, const SrepEncConfig *cfg) {
       } else {
         uint8_t *dst_buf = ring_buf + buf_off;
         rc = spool.read_at(pos, dst_buf, blen);
-        if (rc != ENC_OK) {
-          free(ring_buf);
+        if (rc != ENC_OK)
           return rc;
-        }
         cur_buf = dst_buf;
       }
       compute_block_digest(p.hash_kind, sip_k0, sip_k1, cur_buf, blen, hash_digest);
@@ -2988,10 +3051,8 @@ int srep_compress(SrepEncCallback *cb, void *aux, const SrepEncConfig *cfg) {
         rc = emit_cb(cb, aux, statbuf.data(), stat_bytes);
       if (rc == ENC_OK)
         rc = emit_literals(cb, aux, cur_buf, blen, statbuf, round_matches, base_len, outbuf);
-      if (rc != ENC_OK) {
-        free(ring_buf);
+      if (rc != ENC_OK)
         return rc;
-      }
     }
 
     if (p.future_lz || p.index_lz) {
@@ -3017,15 +3078,32 @@ int srep_compress(SrepEncCallback *cb, void *aux, const SrepEncConfig *cfg) {
   }
 
   prep_pool.cleanup();
-  free(ring_buf);
+  ring_guard.reset();
   ring_buf = NULL;
+
+  /* Free Pass 1 tables before Pass 2 allocations so peak RAM stays under -lc. */
+  ht.release();
+  inmem.release();
+  std::vector<size_t>().swap(inmem_hashptr);
+  std::vector<uint32_t>().swap(aux_stat);
+  std::vector<uint32_t>().swap(statbuf);
 
   /* ---------------- PASS 2 (FUTURE_LZ / INDEX_LZ) ---------------- */
   if (p.future_lz || p.index_lz) {
-    std::vector<LzMatch> lz_matches(lz_matches_count + 1);
+    if (lz_matches_count > ((uint64_t)SIZE_MAX / 2) / sizeof(LzMatch) - 1u)
+      return ENC_MEM;
+    struct MatchArrGuard {
+      LzMatch *ptr;
+      MatchArrGuard(LzMatch *x = NULL) : ptr(x) {}
+      ~MatchArrGuard() { free(ptr); }
+    };
+    MatchArrGuard lzm_guard((LzMatch *)malloc((size_t)(lz_matches_count + 1u) * sizeof(LzMatch)));
+    LzMatch *lz_matches = lzm_guard.ptr;
+    if (!lz_matches)
+      return ENC_MEM;
     size_t mi = 0;
     for (size_t bi = 0; bi < blocks.size(); bi++) {
-      const CompBlock &blk = blocks[bi];
+      CompBlock &blk = blocks[bi];
       uint64_t bpos = blk.start;
       const uint32_t *sp = blk.stat.data();
       const uint32_t *send = sp + blk.stat.size();
@@ -3037,8 +3115,10 @@ int srep_compress(SrepEncCallback *cb, void *aux, const SrepEncConfig *cfg) {
         lz_matches[mi++] = m;
         bpos += lit_len + m.len;
       }
+      if (!p.future_lz)
+        std::vector<uint32_t>().swap(blk.stat);
     }
-    std::sort(lz_matches.begin(), lz_matches.begin() + (ptrdiff_t)mi,
+    std::sort(lz_matches, lz_matches + (ptrdiff_t)mi,
               [](const LzMatch &a, const LzMatch &b) {
                 if (a.src != b.src)
                   return a.src < b.src;
@@ -3050,9 +3130,10 @@ int srep_compress(SrepEncCallback *cb, void *aux, const SrepEncConfig *cfg) {
     std::vector<uint32_t> statsize_buf;
     if (p.index_lz)
       statsize_buf.reserve(blocks.size());
-    std::vector<uint8_t> pass2_inbuf;
-    if (p.future_lz && !zero_copy_spool)
-      pass2_inbuf.resize(p.bufsize);
+    FreeGuard p2_guard((p.future_lz && !zero_copy_spool) ? (uint8_t *)malloc(p.bufsize) : NULL);
+    if (p.future_lz && !zero_copy_spool && !p2_guard.ptr)
+      return ENC_MEM;
+    uint8_t *pass2_inbuf = p2_guard.ptr;
     uint64_t total_stat_size = 0;
 
     size_t idx = 0;
@@ -3087,9 +3168,9 @@ int srep_compress(SrepEncCallback *cb, void *aux, const SrepEncConfig *cfg) {
         rc = emit_cb(cb, aux, blk.header.data(), block_header_size);
         if (rc == ENC_OK && stat2_bytes > 0)
           rc = emit_cb(cb, aux, stat2.data(), stat2_bytes);
-        const uint8_t *p2buf = zero_copy_spool ? (spool.mem + blk.start) : pass2_inbuf.data();
+        const uint8_t *p2buf = zero_copy_spool ? (spool.mem + blk.start) : pass2_inbuf;
         if (rc == ENC_OK && !zero_copy_spool)
-          rc = spool.read_at(blk.start, pass2_inbuf.data(), blk.size);
+          rc = spool.read_at(blk.start, pass2_inbuf, blk.size);
         if (rc == ENC_OK)
           rc = emit_literals(cb, aux, p2buf, blk.size, blk.stat, round_matches,
                              base_len, outbuf);

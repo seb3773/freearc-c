@@ -441,6 +441,50 @@ verify_extract "$TMP/flag_srep_opts.arc" "CLI -srep:m3f:l512 filter flag"
 "$ARC" lt "$TMP/flag_srep_opts.arc" | grep -q "srep:m3f:l512+"
 pass_case "CLI -srep:m3f:l512 combines with -m4 preset and extracts cleanly"
 
+# ------------------------------------------------------------------
+# 7. Edge-case & safety regressions (alignment, >1G -l/-c, CDC small -l, accel=2)
+# ------------------------------------------------------------------
+mkdir -p "$TMP/edge_data"
+python3 - "$TMP/edge_data/multi.bin" << 'PY'
+import sys
+blk_a = (b"REGRESSION_PATTERN_0123456789ABCDEF_" * 2048)[:65536]
+blk_b = (b"SECOND_UNIQUE_REGION_9876543210FEDC_" * 2048)[:65536]
+data = blk_a + blk_b + b"MID" + blk_a + b"TAIL" + blk_b + blk_a
+open(sys.argv[1], "wb").write(data)
+PY
+
+(cd "$TMP/edge_data" && PATH="$CLEAN_PATH" "$ARC" a --no-config -msrep:m3:b100k:l8k "$TMP/edge_align.arc" . >/dev/null)
+OUT_ALIGN="$TMP/out_edge_align"
+mkdir -p "$OUT_ALIGN"
+PATH="$CLEAN_PATH" "$UNARC" x --no-config "-dp$OUT_ALIGN" "$TMP/edge_align.arc" >/dev/null
+diff -qr "$TMP/edge_data" "$OUT_ALIGN" >/dev/null
+
+(cd "$TMP/edge_data" && PATH="$CLEAN_PATH" "$ARC" a --no-config -msrep:m1:c4096:l8 "$TMP/edge_cdc1.arc" . >/dev/null)
+OUT_CDC1="$TMP/out_edge_cdc1"
+mkdir -p "$OUT_CDC1"
+PATH="$CLEAN_PATH" "$UNARC" x --no-config "-dp$OUT_CDC1" "$TMP/edge_cdc1.arc" >/dev/null
+diff -qr "$TMP/edge_data" "$OUT_CDC1" >/dev/null
+
+(cd "$TMP/edge_data" && PATH="$CLEAN_PATH" "$ARC" a --no-config -msrep:m2:c4096:l12 "$TMP/edge_cdc2.arc" . >/dev/null)
+OUT_CDC2="$TMP/out_edge_cdc2"
+mkdir -p "$OUT_CDC2"
+PATH="$CLEAN_PATH" "$UNARC" x --no-config "-dp$OUT_CDC2" "$TMP/edge_cdc2.arc" >/dev/null
+diff -qr "$TMP/edge_data" "$OUT_CDC2" >/dev/null
+
+(cd "$TMP/edge_data" && PATH="$CLEAN_PATH" "$ARC" a --no-config -msrep:m3:l64:a2 "$TMP/edge_a2.arc" . >/dev/null)
+OUT_A2="$TMP/out_edge_a2"
+mkdir -p "$OUT_A2"
+PATH="$CLEAN_PATH" "$UNARC" x --no-config "-dp$OUT_A2" "$TMP/edge_a2.arc" >/dev/null
+diff -qr "$TMP/edge_data" "$OUT_A2" >/dev/null
+
+if (cd "$TMP/edge_data" && PATH="$CLEAN_PATH" "$ARC" a --no-config -msrep:c1g "$TMP/bad_c1g.arc" . >/dev/null 2>&1); then
+  fail_case "srep:c1g should have been rejected cleanly"
+fi
+if (cd "$TMP/edge_data" && PATH="$CLEAN_PATH" "$ARC" a --no-config -msrep:l1g "$TMP/bad_l1g.arc" . >/dev/null 2>&1); then
+  fail_case "srep:l1g should have been rejected cleanly"
+fi
+pass_case "SREP encoder regressions (b100k:l8k alignment, >64M -l/-c reject, CDC small -l, a2 dyn hash)"
+
 echo "=================================================================="
 echo " SREP Encoder Tests Summary: $PASS passed, $FAIL failed"
 echo "=================================================================="

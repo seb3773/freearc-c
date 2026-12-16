@@ -318,6 +318,7 @@ void RunFile    (const CFILENAME filename, const CFILENAME curdir, int wait_fini
 void SetExternalToolDirs (const char *ini_dir, const char *exe_dir);
 void SetTempDir (const CFILENAME dir);     // Set temporary files directory
 CFILENAME GetTempDir (void);               // Return last value set or GetTempPath (%TEMP)
+CFILENAME GetExplicitTempDir (void);       // Return explicitly configured -w dir, or NULL if unset
 void SetCompressionThreadPriority (void);
 
 

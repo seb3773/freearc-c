@@ -124,8 +124,10 @@ static int tmp_open_at(Tmp *t, const char *dir, uint32_t *opened) {
       n = MultiByteToWideChar(CP_ACP, 0, dir, -1, wdir, MAX_PATH);
     if (n <= 0)
       return DEC_IO;
-  } else if (!GetTempPathW(MAX_PATH, wdir)) {
-    return DEC_IO;
+  } else {
+    DWORD wlen = GetTempPathW(MAX_PATH, wdir);
+    if (wlen == 0 || wlen >= MAX_PATH)
+      return DEC_IO;
   }
   if (!GetTempFileNameW(wdir, L"srd", 0, wpath))
     return DEC_IO;
@@ -394,6 +396,28 @@ static int ensure_room(uint64_t *ram, uint64_t limit, Hist *h, uint64_t need) {
   if (*ram + need <= limit)
     return DEC_OK;
   return DEC_MEM;
+}
+
+static int push_match_spill(MatchList *ml, Match x, uint64_t limit, Hist *hist, int heap) {
+  int rc = heap ? ml->heap_push(x, limit) : ml->push(x, limit);
+  if (rc == DEC_MEM && hist && !hist->spilled) {
+    int src = hist_spill(hist);
+    if (src)
+      return src;
+    rc = heap ? ml->heap_push(x, limit) : ml->push(x, limit);
+  }
+  return rc;
+}
+
+static int alloc_buf_spill(Buf *b, uint64_t *ram, uint64_t limit, uint64_t need, Hist *hist) {
+  int rc = b->alloc(ram, limit, need);
+  if (rc == DEC_MEM && hist && !hist->spilled) {
+    int src = hist_spill(hist);
+    if (src)
+      return src;
+    rc = b->alloc(ram, limit, need);
+  }
+  return rc;
 }
 
 static int hist_read(Hist *h, uint64_t off, uint8_t *dst, uint64_t n) {
@@ -713,7 +737,7 @@ static int apply_matches(uint8_t *out, uint64_t orig, const uint8_t *lits, uint6
 
 static int parse_stats_split(const uint8_t *st, uint32_t st_len, int future, int round, uint32_t L,
                              uint64_t block_start, uint64_t block_end, MatchList *now,
-                             MatchList *pending, uint64_t limit) {
+                             MatchList *pending, uint64_t limit, Hist *hist) {
   uint32_t rec = round ? 12u : 16u;
   uint64_t L1 = round ? (uint64_t)L : 1ull;
   uint64_t basic = block_start;
@@ -781,7 +805,9 @@ static int parse_stats_split(const uint8_t *st, uint32_t st_len, int future, int
       m.len = len;
       basic = src;
     }
-    int rc = (future && m.dest >= block_end) ? pending->heap_push(m, limit) : now->push(m, limit);
+    int rc = (future && m.dest >= block_end)
+                 ? push_match_spill(pending, m, limit, hist, 1)
+                 : push_match_spill(now, m, limit, hist, 0);
     if (rc)
       return rc;
     off += rec;
@@ -885,18 +911,18 @@ static int decode_loaded(uint64_t *ram, uint64_t limit, uint64_t max_output, His
     if (pending->n && pending->m[0].dest < block_start)
       return DEC_DATA;
     while (pending->n && pending->m[0].dest < block_end) {
-      rc = now.push(pending->heap_pop(), limit);
+      rc = push_match_spill(&now, pending->heap_pop(), limit, hist, 0);
       if (rc)
         return rc;
     }
   }
   rc = parse_stats_split(stats, stat_n, future, round, L, block_start, block_end, &now, pending,
-                         limit);
+                         limit, hist);
   if (rc)
     return rc;
 
   Buf out;
-  rc = out.alloc(ram, limit, orig);
+  rc = alloc_buf_spill(&out, ram, limit, orig, hist);
   if (rc)
     return rc;
   rc = apply_matches(out.p, orig, lits, lit_n, now.m, now.n, block_start, hist);
@@ -1337,9 +1363,7 @@ int srep_decompress(SrepCallback *cb, void *aux, const SrepDecConfig *cfg) {
     return rc;
   uint64_t limit = cfg->limit_decomp_mem;
   if (limit == 0)
-    limit = hinted;
-  if (limit == 0)
-    limit = kDefaultLimit;
+    limit = (hinted && hinted < kDefaultLimit) ? hinted : kDefaultLimit;
   limit = clamp_ram(limit);
   /* 0 means unbounded. Solid FreeArc blocks are often multi-gigabyte; a hidden
      256 MiB default would reject them. RAM stays capped by limit_decomp_mem. */

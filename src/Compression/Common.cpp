@@ -335,36 +335,81 @@ char *oem_to_utf8 (const char  *oem, char *utf8)
 
 // Directory for temporary files
 static char *TempDir = 0;
+static bool TempDirExplicit = false;
+
+#ifdef FREEARC_WIN
+static volatile LONG g_temp_dir_cs_init = 0;
+static CRITICAL_SECTION g_temp_dir_cs;
+static void ensure_temp_dir_cs() {
+  if (InterlockedCompareExchange(&g_temp_dir_cs_init, 0, 0) != 2) {
+    if (InterlockedCompareExchange(&g_temp_dir_cs_init, 1, 0) == 0) {
+      InitializeCriticalSection(&g_temp_dir_cs);
+      InterlockedExchange(&g_temp_dir_cs_init, 2);
+    } else {
+      while (InterlockedCompareExchange(&g_temp_dir_cs_init, 0, 0) != 2) {
+        Sleep(0);
+      }
+    }
+  }
+}
+struct TempDirLock {
+  TempDirLock()  { ensure_temp_dir_cs(); EnterCriticalSection(&g_temp_dir_cs); }
+  ~TempDirLock() { LeaveCriticalSection(&g_temp_dir_cs); }
+};
+#else
+static pthread_mutex_t g_temp_dir_mtx = PTHREAD_MUTEX_INITIALIZER;
+struct TempDirLock {
+  TempDirLock()  { pthread_mutex_lock(&g_temp_dir_mtx); }
+  ~TempDirLock() { pthread_mutex_unlock(&g_temp_dir_mtx); }
+};
+#endif
 
 // Set temporary files directory
 void SetTempDir (const CFILENAME dir)
 {
-  if (dir && TempDir && strcmp(dir,TempDir)==0)
+  TempDirLock lock;
+  if (dir && TempDir && strcmp(dir,TempDir)==0) {
+    TempDirExplicit = (*dir != '\0');
     return;  // the same string
+  }
   if (TempDir) { free(TempDir); TempDir = NULL; }
+  TempDirExplicit = false;
   if (dir && *dir)
   {
     TempDir = strdup(dir);
+    TempDirExplicit = (TempDir != NULL);
   }
 }
 
 // Return last value set or OS-default temporary directory
 CFILENAME GetTempDir (void)
 {
+  TempDirLock lock;
   if (!TempDir)
   {
 #ifdef FREEARC_WIN
-    TempDir = (char*) malloc_msg();
-    GetTempPathA(MY_FILENAME_MAX, TempDir);
-    TempDir = (char*) realloc (TempDir, (strlen(TempDir)+1));
+    char *tmp = (char*) malloc_msg();
+    GetTempPathA(MY_FILENAME_MAX, tmp);
+    char *shrunk = (char*) realloc (tmp, (strlen(tmp)+1));
+    TempDir = shrunk ? shrunk : tmp;
 #else
-    TempDir = tempnam(NULL,NULL);
-    CFILENAME basename = drop_dirname(TempDir);
-    if (basename > TempDir)
-      basename[-1] = '\0';
+    char *tmp = tempnam(NULL,NULL);
+    if (tmp) {
+      CFILENAME basename = drop_dirname(tmp);
+      if (basename > tmp)
+        basename[-1] = '\0';
+    }
+    TempDir = tmp;
 #endif
   }
   return TempDir;
+}
+
+// Return explicitly configured -w temp directory, or NULL when unset
+CFILENAME GetExplicitTempDir (void)
+{
+  TempDirLock lock;
+  return (TempDirExplicit && TempDir && *TempDir) ? TempDir : NULL;
 }
 
 

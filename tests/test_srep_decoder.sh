@@ -304,6 +304,10 @@ write_arc(os.path.join(tmp, "big_srep.arc"), b"srep:m3o", b"\x01" + big_hdr + bi
 bad_hdr = struct.pack("<IIII", 0x26351817, 0x50455253, 2 | (240 << 24), 512)
 bad_blk = struct.pack("<III", 10, 0xFFFFFFFF, 0) + b"0123456789"
 write_arc(os.path.join(tmp, "hostile_srep.arc"), b"srep:m3o", b"\x01" + bad_hdr + bad_blk, [(b"", b"evil.bin", b"A" * 16)])
+
+# Hostile forged srep:mem100g header-driven OOM DoS vector (must be capped by default limit)
+dos_blk = struct.pack("<III", 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF) + b"0123456789"
+write_arc(os.path.join(tmp, "hostile_mem100g.arc"), b"srep:m3o:mem100g", b"\x01" + bad_hdr + dos_blk, [(b"", b"dos.bin", b"A" * 16)])
 EOF
 pass_case "Crafted standalone SREP v1/v3/v4/0x01/0x00/raw & hostile .arc archives"
 
@@ -344,6 +348,12 @@ if PATH="/bin:/usr/bin" "$CLEAN_BIN/unarc" t --no-config "$TMP/hostile_srep.arc"
   fail_case "hostile_srep.arc should fail integrity check"
 else
   pass_case "Linux unarc rejects hostile/malformed SREP block cleanly"
+fi
+
+if PATH="/bin:/usr/bin" "$CLEAN_BIN/unarc" t --no-config "$TMP/hostile_mem100g.arc" >/dev/null 2>&1; then
+  fail_case "hostile_mem100g.arc should fail without OOM"
+else
+  pass_case "Linux unarc rejects forged srep:mem100g OOM header cleanly under default cap"
 fi
 
 # Priority rule + --external-srep + -ld enforcement

@@ -35,7 +35,7 @@ SREP_METHOD::SREP_METHOD() {
 
 uint64 SREP_METHOD::GetDecompressionMem64(void) {
   uint64 base = HintedMem ? mymin(HintedMem, (uint64)(64ull * mb))
-                          : (uint64)(16ull * mb);
+                          : (uint64)(64ull * mb);
   uint64 limit = DecompMemLimit;
   uint64 rlim = GetSrepRuntimeDecompLimit();
   if (rlim > 0 && (limit == 0 || rlim < limit))
@@ -53,11 +53,11 @@ int SREP_METHOD::decompress(CALLBACK_FUNC *callback, void *auxdata) {
 
   SrepDecConfig cfg;
   memset(&cfg, 0, sizeof(cfg));
-  cfg.limit_decomp_mem = limit;
+  cfg.limit_decomp_mem = limit ? limit : GetDecompressionMem64();
   cfg.max_output = 0; /* Unbounded: solid blocks can exceed 256 MiB */
   cfg.max_input = 0;
   cfg.method = MethodStr;
-  cfg.temp_dir = GetTempDir();
+  cfg.temp_dir = GetExplicitTempDir();
   return srep_decompress((SrepCallback *)callback, auxdata, &cfg);
 }
 
@@ -97,7 +97,7 @@ int SREP_METHOD::compress(CALLBACK_FUNC *callback, void *auxdata) {
   memset(&cfg, 0, sizeof(cfg));
   cfg.limit_comp_mem = limit;
   cfg.method = MethodStr;
-  cfg.temp_dir = GetTempDir();
+  cfg.temp_dir = GetExplicitTempDir();
   cfg.threads = GetCompressionThreads();
   cfg.no_prefix = 0;
   return srep_compress((SrepEncCallback *)callback, auxdata, &cfg);
