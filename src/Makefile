@@ -128,7 +128,7 @@ ENC_CFLAGS_NO_SA = $(CODE_FLAGS) $(MODE_CFLAGS) $(DEFINES) -ICompression -fno-st
 
 # --- Win64 configuration ---
 WIN64_DEFINES    = -DFREEARC_WIN -DFREEARC_INTEL_BYTE_ORDER -DFREEARC_64BIT
-WIN64_OPT_FLAGS  = -O3 -fstrict-aliasing -ffunction-sections -fdata-sections \
+WIN64_OPT_FLAGS  = -O3 -fstrict-aliasing -ffunction-sections \
                    -fomit-frame-pointer -fno-math-errno -fmerge-all-constants \
                    -DNDEBUG -fno-threadsafe-statics
 WIN64_CFLAGS           = $(CODE_FLAGS) $(WIN64_OPT_FLAGS) $(WIN64_DEFINES) $(Extractor_DEFINES) -I. -ICompression
@@ -825,7 +825,7 @@ LIB_DEFS = -DFREEARC_DECOMPRESS_ONLY -D_NO_EXCEPTIONS -DUNARC -DFREEARC_LIBRARY 
 
 LIB_UNIX_CFLAGS       = $(CODE_FLAGS) $(LIB_MODE_CFLAGS) $(DEFINES) $(LIB_DEFS) -I. -ICompression
 LIB_UNIX_CFLAGS_NO_SA = $(LIB_UNIX_CFLAGS) -fno-strict-aliasing
-LIB_WIN64_CFLAGS      = $(CODE_FLAGS) -O3 -fstrict-aliasing -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-math-errno -fmerge-all-constants -DNDEBUG $(WIN64_DEFINES) $(LIB_DEFS) -I. -ICompression
+LIB_WIN64_CFLAGS      = $(CODE_FLAGS) -O3 -fstrict-aliasing -ffunction-sections -fomit-frame-pointer -fno-math-errno -fmerge-all-constants -DNDEBUG $(WIN64_DEFINES) $(LIB_DEFS) -I. -ICompression
 LIB_WIN64_CFLAGS_NO_SA = $(LIB_WIN64_CFLAGS) -fno-strict-aliasing
 LIB_ARM64_CFLAGS      = $(CODE_FLAGS) -O3 -fPIC -ffunction-sections -fdata-sections -fvisibility=hidden $(ARM64_DEFINES) $(LIB_DEFS) -I. -ICompression
 LIB_ARM64_CFLAGS_NO_SA = $(LIB_ARM64_CFLAGS) -fno-strict-aliasing
