@@ -580,6 +580,17 @@ sudo dpkg -i freearc_1.4.8_amd64.deb
   * [@ant-sh](https://github.com/ant-sh) for rigorous stress-testing on large real-world multi-gigabyte datasets, valuable edge-case bug reports, and validating extraction parity against the reference engine.
   * [@sergey3695](https://github.com/sergey3695) for detailed bug reports, proposed code fixes, and multi-core corpus benchmarking.
   * [@audiofeel](https://github.com/audiofeel) for real-world `unarc.dll` integration feedback and building [`FAExtract`](https://github.com/audiofeel/FAExtract), an Inno Setup extraction wrapper powered by FreeArc-c's `unarc.dll`.
+* **Bundled 64-Bit CLS Plugins (`cls/`) Upstream Libraries**:
+  * `cls-zstd`: [facebook/zstd](https://github.com/facebook/zstd) (v1.5.7, BSD-3-Clause)
+  * `cls-lz4`: [lz4/lz4](https://github.com/lz4/lz4) (v1.11.1, BSD-2-Clause)
+  * `cls-zpaq`: [zpaq/zpaq](https://github.com/zpaq/zpaq) / [mattmahoney.net/zpaq](https://mattmahoney.net/zpaq/) (`libzpaq` v7.12 by Matt Mahoney, Public Domain / Unlicense)
+  * `cls-brotli`: [google/brotli](https://github.com/google/brotli) (v1.2.1, MIT)
+  * `cls-bzip3`: [iczelia/bzip3](https://github.com/iczelia/bzip3) (v1.5.5, LGPL-3.0-or-later)
+  * `cls-lizard`: [inikep/lizard](https://github.com/inikep/lizard) (v1.0, BSD-2-Clause)
+  * `cls-lzav`: [avaneev/lzav](https://github.com/avaneev/lzav) (v7.0 by Aleksey Vaneev, MIT)
+  * `cls-bcm`: [encode84/bcm](https://github.com/encode84/bcm) (by Ilya Muravyov, Apache-2.0) & [IlyaGrebnov/libsais](https://github.com/IlyaGrebnov/libsais) (Apache-2.0 with LLVM Exceptions)
+  * `cls-bitshuffle`: [kiyo-masui/bitshuffle](https://github.com/kiyo-masui/bitshuffle) (by Kiyoshi Masui, MIT)
+  * `cls-reflate`: [madler/zlib](https://github.com/madler/zlib) (v1.3.1, zlib) & [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) (v1.24, MIT)
 
 ### Disclaimer & Author's Note
 
