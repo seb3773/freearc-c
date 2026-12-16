@@ -41,8 +41,11 @@ arc a -mbrotli:11:t archive.arc folder/
 # Large-window Brotli (64 MiB window) + SREP
 arc a -msrep+brotli:q=9:w=26 archive.arc folder/
 
-# Group routing via arc.ini ($text = brotli:11:t)
-arc a -m5 -cfg=cls/cls-brotli/arc.ini archive.arc folder/
+# Group routing via named method alias in arc.ini (brotli_mix = $text=brotli:11:t / $code=brotli:11:t / lzma)
+arc a -mbrotli_mix -cfg=cls/cls-brotli/arc.ini archive.arc folder/
+
+# Or direct CLI group routing without modifying arc.ini:
+arc a -m '$text=brotli:11:t/$code=brotli:11:t/lzma' archive.arc folder/
 
 # Extract (cls-brotli beside unarc / unarc.dll / arc.sfx)
 unarc x archive.arc -dpout/

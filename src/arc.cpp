@@ -3044,7 +3044,8 @@ static bool compute_simhash64(const BYTE *b, size_t n, uint64 &out_hash) {
 }
 
 static std::string detect_file_datatype(FileRec &f, int detect_level,
-                                        bool nbx_hi = false) {
+                                        bool nbx_hi = false,
+                                        bool allow_nbx_extra = false) {
   f.content_sig = 0;
   f.has_sig = false;
   f.simhash = 0;
@@ -3128,7 +3129,7 @@ static std::string detect_file_datatype(FileRec &f, int detect_level,
       exec_magic = detect_x86_exec_magic((const BYTE *)&buf[0], got);
       if (defaultType == "$exe" && exec_magic == -1)
         defaultType.clear();
-      if (detect_level >= 5 && got >= 4096 && exec_magic == 0 &&
+      if (allow_nbx_extra && got >= 4096 && exec_magic == 0 &&
           (defaultType.empty() || defaultType == "$iso")) {
         size_t take = got > 32768u ? 32768u : got;
         head32k.assign((const unsigned char *)&buf[0],
@@ -3149,8 +3150,8 @@ static std::string detect_file_datatype(FileRec &f, int detect_level,
   if (g_opt_nobitexact && exec_magic == 1 && res == "default" &&
       (defaultType.empty() || defaultType == "$iso"))
     return "$exe";
-  if (g_opt_nobitexact && detect_level >= 5 && exec_magic == 0 &&
-      !head32k.empty() && (res == "default" || res.empty())) {
+  if (allow_nbx_extra && exec_magic == 0 && !head32k.empty() &&
+      (res == "default" || res.empty())) {
     NbxFeat feat;
     nbx_analyze(&head32k[0], head32k.size(), &feat);
     if (feat.mm_word > 0) {
@@ -3177,6 +3178,7 @@ struct DetectTypesCtx {
   std::vector<FileRec> *files;
   int detect_level;
   bool nbx_hi;
+  bool allow_nbx_extra;
   volatile long next;
 };
 
@@ -3188,14 +3190,15 @@ static ARC_THREAD_CALL detect_types_worker(void *arg) {
     if (i >= (long)files.size())
       break;
     if (files[i].datatype.empty())
-      files[i].datatype =
-          detect_file_datatype(files[i], ctx->detect_level, ctx->nbx_hi);
+      files[i].datatype = detect_file_datatype(
+          files[i], ctx->detect_level, ctx->nbx_hi, ctx->allow_nbx_extra);
   }
   return ARC_THREAD_RET_VAL;
 }
 
 static void detect_file_types(std::vector<FileRec> &files, int detect_level,
-                              bool nbx_hi = false) {
+                              bool nbx_hi = false,
+                              bool allow_nbx_extra = false) {
   int threads = GetCompressionThreads();
   size_t pending = 0;
   for (size_t i = 0; i < files.size(); i++)
@@ -3206,6 +3209,7 @@ static void detect_file_types(std::vector<FileRec> &files, int detect_level,
     ctx.files = &files;
     ctx.detect_level = detect_level;
     ctx.nbx_hi = nbx_hi;
+    ctx.allow_nbx_extra = allow_nbx_extra;
     ctx.next = 0;
     int nw = (int)std::min((size_t)threads, pending);
     std::vector<ArcThread> workers;
@@ -3219,7 +3223,8 @@ static void detect_file_types(std::vector<FileRec> &files, int detect_level,
   }
   for (size_t i = 0; i < files.size(); i++) {
     if (files[i].datatype.empty())
-      files[i].datatype = detect_file_datatype(files[i], detect_level, nbx_hi);
+      files[i].datatype = detect_file_datatype(files[i], detect_level, nbx_hi,
+                                               allow_nbx_extra);
   }
 }
 
@@ -7340,6 +7345,23 @@ static bool write_archive(
           if (files[i].isdir || files[i].is_symlink || files[i].size == 0 ||
               files[i].path.empty())
             continue;
+          if (!legacy_groups.loaded_from_file) {
+            std::string nbx_dt = group_type_from_name(files[i].name, nbx_hi_auto);
+            if (nbx_dt == "$code" || nbx_dt == "$dna" ||
+                nbx_dt == "$compressed_img") {
+              bool in_auto = false;
+              for (size_t ag = 0; ag < auto_groups.size(); ag++) {
+                if (auto_groups[ag].first == nbx_dt) {
+                  in_auto = true;
+                  break;
+                }
+              }
+              if (in_auto) {
+                files[i].datatype = nbx_dt;
+                continue;
+              }
+            }
+          }
           int gi = legacy_groups.find_group(files[i]);
           if (gi < 0 || (size_t)gi >= gnames.size())
             continue;
@@ -7355,6 +7377,11 @@ static bool write_archive(
       int cur_auto_lvl = auto_method_level(method);
       int detect_lvl =
           (g_opt_autodetect >= 0) ? g_opt_autodetect : cur_auto_lvl;
+      bool nbx_extra_eligible =
+          (g_opt_nobitexact && !has_slash_groups &&
+           !legacy_groups.loaded_from_file && extra_filters.empty() &&
+           limit_decomp_mem == 0 && limit_comp_mem == 0 &&
+           is_standard_or_x_auto(method) && cur_auto_lvl >= 5);
       if (cur_auto_lvl <= 1 && g_opt_autodetect < 0) {
         for (size_t i = 0; i < files.size(); i++) {
           if (files[i].datatype.empty()) {
@@ -7381,12 +7408,9 @@ static bool write_archive(
             }
           }
         }
-        detect_file_types(files, detect_lvl, nbx_hi_auto);
+        detect_file_types(files, detect_lvl, nbx_hi_auto, nbx_extra_eligible);
       }
-      if (g_opt_nobitexact && !strchr(method, '/') &&
-          !legacy_groups.loaded_from_file && extra_filters.empty() &&
-          limit_decomp_mem == 0 && limit_comp_mem == 0 &&
-          is_standard_or_x_auto(method) && cur_auto_lvl >= 5) {
+      if (nbx_extra_eligible) {
         nbx_fold_small_groups(files);
       }
       int code_gi = -1;
@@ -7403,7 +7427,9 @@ static bool write_archive(
       }
       std::string text_method = auto_method_for_type(auto_groups, "$text");
       bool text_uses_ppmd = text_method.find("ppmd") != std::string::npos;
-      if (text_uses_ppmd && (code_gi < 0 || code_bytes < 64ull * mb)) {
+      if (text_uses_ppmd &&
+          (code_gi < 0 || (!has_slash_groups && !legacy_groups.loaded_from_file &&
+                           code_bytes < 64ull * mb))) {
         // Below 64 MB (small/sparse source sets), merging into $text PPMd
         // shares cross-file words better. At >= 64 MB, dedicated $code
         // (rep:256m+lzma:192m:pb0:lc4 without dict) wins hugely & decodes ~15x
@@ -8615,15 +8641,14 @@ static void emit_archive_checksums(const std::string &target_arc,
   if (!gen_md5 && !gen_sha256)
     return;
   std::vector<std::string> targets;
-  struct stat st;
   std::string v1 = target_arc + ".001";
-  if ((expected_vols > 1 || stat(target_arc.c_str(), &st) != 0) &&
-      stat(v1.c_str(), &st) == 0) {
+  if ((expected_vols > 1 || access(target_arc.c_str(), 0) != 0) &&
+      access(v1.c_str(), 0) == 0) {
     size_t limit = expected_vols > 1 ? expected_vols : 9999;
     for (size_t i = 1; i <= limit; i++) {
       char vbuf[MY_FILENAME_MAX * 4];
       snprintf(vbuf, sizeof(vbuf), "%s.%03zu", target_arc.c_str(), i);
-      if (stat(vbuf, &st) != 0)
+      if (access(vbuf, 0) != 0)
         break;
       targets.push_back(vbuf);
     }
@@ -9097,8 +9122,12 @@ int main(int argc, char **argv) {
         password = a + 2;
       else if (strequ(a, "-ae") && argi + 1 < argc)
         algorithm = argv[++argi];
-      else if (start_with(a, "-ae"))
-        algorithm = a + 3;
+      else if (start_with(a, "-ae")) {
+        const char *v = a + 3;
+        if (*v == '=')
+          v++;
+        algorithm = v;
+      }
       else {
         err_msg("WARNING: unrecognized legacy option '%s' ignored\n", a);
       }

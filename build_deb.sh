@@ -52,6 +52,15 @@ fi
 if [ -f "${SCRIPT_DIR}/CLI_REFERENCE.md" ]; then
     cp "${SCRIPT_DIR}/CLI_REFERENCE.md" "${PKG_DIR}/usr/share/doc/freearc/"
 fi
+if [ -f "${SCRIPT_DIR}/CLS_64BITS.md" ]; then
+    cp "${SCRIPT_DIR}/CLS_64BITS.md" "${PKG_DIR}/usr/share/doc/freearc/"
+fi
+if [ -f "${SCRIPT_DIR}/FORMAT.md" ]; then
+    cp "${SCRIPT_DIR}/FORMAT.md" "${PKG_DIR}/usr/share/doc/freearc/"
+fi
+if [ -f "${SCRIPT_DIR}/arc.ini.example" ]; then
+    cp "${SCRIPT_DIR}/arc.ini.example" "${PKG_DIR}/usr/share/doc/freearc/"
+fi
 if [ -f "${SCRIPT_DIR}/LICENSE" ]; then
     cp "${SCRIPT_DIR}/LICENSE" "${PKG_DIR}/usr/share/doc/freearc/copyright"
 fi
@@ -71,12 +80,13 @@ Description: Modern native C/C++ archiver, unpacker, and SFX engine
  This is a 100% native C/C++ modern rewrite, completely independent
  of Haskell/GHC and Wine, delivering ultra-compact, standalone Linux binaries.
  Features:
-  - arc: full archive manager (create, update, freshen, delete, move, SFX conversion)
-  - unarc: standalone unpacker, lister, and integrity tester
-  - arc.sfx: self-extracting executable stub for autonomous .sfx / .run packages
+  - arc: full archive manager (create, update, freshen, delete, move, lt, SFX)
+  - unarc: standalone unpacker, technical lister (l/v/lt), and integrity tester
+  - arc.sfx: self-extracting executable stub for autonomous .sfx packages
   - Advanced codecs: LZMA, PPMD, GRZip, Tornado, TTA
-  - Smart preprocessors: REP, DICT, DELTA, BCJ/EXE, MM
-  - Strong encryption: AES-128/256, Blowfish, Twofish, Serpent
+  - Smart preprocessors: REP, built-in SREP, DICT, DELTA, BCJ/EXE, MM, LZP, 4x4
+  - Strong encryption: AES-128/192/256, Blowfish, Twofish, Serpent
+  - Checksum sidecars (--sha256 / --md5 / --verify-checksum) and 64-bit CLS v0.10 plugins
   - Native POSIX permissions, symlinks, directory traversal, and Unix pipes.
 CTRL_EOF
 

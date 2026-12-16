@@ -17,6 +17,9 @@ Display archive file listing.
 .B v
 Display verbose archive file listing with file attributes and CRCs.
 .TP
+.B lt
+Display technical listing (per-file table + per-block pipeline and ratio table).
+.TP
 .B t
 Test archive integrity.
 .TP
@@ -56,6 +59,21 @@ Exclude (\fB-x\fR) or include only (\fB-i\fR) files matching pattern (\fB@listfi
 .TP
 .B \-so\fR, \fB\-\-noarcext
 Write extracted file contents to stdout (\fB-so\fR) or avoid appending \fB.arc\fR (\fB--noarcext\fR).
+.TP
+.BI \-ld \ MEM\fR,\ \fB\-lc \ MEM
+Clamp decompression memory (\fB-ld\fR) or acknowledge compression limit (\fB-lc\fR).
+.TP
+.BI \-mt \ NUM\fR,\ \fB\-\-multithreaded= NUM
+Set number of worker threads.
+.TP
+.BI \-lo \ FILE\fR,\ \fB\-\-logfile= FILE
+Mirror console output, progress, and errors to \fIFILE\fR.
+.TP
+.B \-\-verify-checksum\fR,\ \fB\-\-verify-sha256\fR,\ \fB\-\-verify-md5
+Verify matching \fI.sha256\fR / \fI.md5\fR sidecar before unpacking or testing.
+.TP
+.B \-\-external-srep
+Delegate \fBsrep\fR decoding to \fBarc.ini\fR instead of built-in SREP decoder.
 .TP
 .BI \-cfg FILE\fR,\ \fB\-\-no-config\fR,\ \fB\-\-print-config
 Specify, disable, or inspect active \fBarc.ini\fR configuration.

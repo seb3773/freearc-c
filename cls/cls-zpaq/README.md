@@ -44,8 +44,11 @@ arc a -msrep+zpaq:4 archive.arc folder/
 # Multi-threaded 4x4 chunking across CPU cores
 arc a -mt4 -m4x4:b8m:zpaq:3 archive.arc folder/
 
-# Group routing via arc.ini ($text = zpaq:4)
-arc a -m5 -cfg=cls/cls-zpaq/arc.ini archive.arc folder/
+# Group routing via named method alias in arc.ini (zpaq_mix = $text=zpaq:4 / $code=zpaq:4 / lzma)
+arc a -mzpaq_mix -cfg=cls/cls-zpaq/arc.ini archive.arc folder/
+
+# Or direct CLI group routing without modifying arc.ini:
+arc a -m '$text=zpaq:4/$code=zpaq:4/lzma' archive.arc folder/
 
 # Extract (cls-zpaq beside unarc / unarc.dll / arc.sfx)
 unarc x archive.arc -dpout/

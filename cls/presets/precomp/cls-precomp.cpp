@@ -1,6 +1,6 @@
 /*
  * cls-precomp.cpp - Reference ~30-line CLS v0.10 stdio bridge for external `precomp` CLI.
- * Delegates stdin -> stdout filtering to `precomp -c` / `precomp -d` via cls_stdio_bridge.hpp.
+ * Delegates stdin -> stdout filtering to `precomp -cn -o- --` / `precomp -r -o- --` via cls_stdio_bridge.hpp.
  */
 
 #include "cls.h"

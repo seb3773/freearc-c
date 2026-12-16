@@ -22,7 +22,7 @@ See [**`CLS_64BITS.md`**](../CLS_64BITS.md) for the full 64-bit CLS architecture
 | [`cls-uharc/`](cls-uharc/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Chunked UHARC 0.6b (`ALZ` `m1`–`m3`, `PPM-II` `mx`, `LZP` `mz`, `b=`, `md=`, `exe+`/`mm+`) + `arc.ini` |
 | [`presets/precomp/`](presets/precomp/) | `cls_stdio_bridge.hpp` + `arc.ini` | Win64 / Linux CLI wrapper | ~30-line CLS stdio wrapper & preset for external `precomp` CLI binary |
 | [`presets/lolz/`](presets/lolz/) | `arc.ini` preset (`header = 0`) | Win64 CLI (+ future Linux CLI) | Drop-in `[External compressor:lolz]` config for `lolz_x64.exe` / `cls-lolz_x64.exe` |
-| [`third_party/`](third_party/) | Vendored BSD C sources | — | Official LZ4 v1.11.1 (`BSD-2-Clause`) & Zstandard v1.5.7 (`BSD-3-Clause`) for offline self-contained builds |
+| [`third_party/`](third_party/) | Vendored upstream codec sources | — | Self-contained sources for all 11 plugins (`lz4` BSD-2-Clause, `zstd` BSD-3-Clause, `zpaq` Public Domain, `brotli` MIT, `bzip3` LGPL-3.0-or-later, `lizard` BSD-2-Clause, `lzav` MIT, `bcm`/`libsais` Apache-2.0, `bitshuffle` MIT, `zlib` zlib, `libdeflate` MIT, `uharc` MIT) |
 
 ## Quick Build
 
@@ -32,4 +32,8 @@ make -C cls all-platforms
 ```
 
 Outputs are written to `cls/build/linux/`, `cls/build/win64/`, and `cls/build/linux-arm64/`. Copy the desired `cls-*.so` or `cls-*.dll` beside `arc` / `unarc` / `unarc.dll` (or into your `arc.ini` directory) and use e.g. `arc a -mzstd:l=15 archive.arc folder/`.
+
+## Licensing Note
+
+The core FreeArc-c binaries and libraries (`arc`, `unarc`, `arc.sfx`, `libunarc`) are licensed under **GPL-2.0**. Bundled `cls-*.so` / `cls-*.dll` plugins are optional, independently compiled dynamic libraries loaded at runtime over the CLS v0.10 ABI (`ClsMain`), each carrying the license of its respective upstream codec (see [`third_party/`](third_party/) and individual plugin READMEs).
 

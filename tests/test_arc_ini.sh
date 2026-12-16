@@ -462,10 +462,10 @@ EOF
     mkdir -p "$o0"
     "$ARC" a -ep "-cfg=$ini_dir/hdr0.ini" -mmockhdr0 "$a0" "$T/corpus/hello.txt" >/dev/null 2>&1 || return 1
     "$ARC" a -ep "-cfg=$ini_dir/hdr1.ini" -mmockhdr0 "$a1" "$T/corpus/hello.txt" >/dev/null 2>&1 || return 1
-    local sz0 sz1
-    sz0=$(wc -c < "$a0")
-    sz1=$(wc -c < "$a1")
-    [ $((sz1 - sz0)) -eq 1 ] || return 1
+    local p0 p1
+    p0=$("$UNARC" lt "-cfg=$ini_dir/hdr0.ini" "$a0" 2>/dev/null | awk '/^    1[[:space:]]+[0-9]+[[:space:]]+[0-9]+[[:space:]]+[0-9]+/ {p=$4} END{print p}')
+    p1=$("$UNARC" lt "-cfg=$ini_dir/hdr1.ini" "$a1" 2>/dev/null | awk '/^    1[[:space:]]+[0-9]+[[:space:]]+[0-9]+[[:space:]]+[0-9]+/ {p=$4} END{print p}')
+    [ -n "$p0" ] && [ -n "$p1" ] && [ "$p0" -eq 25 ] && [ $((p1 - p0)) -eq 1 ] || return 1
 
     "$UNARC" x "-cfg=$ini_dir/hdr0.ini" -dp"$o0" "$a0" >/dev/null 2>&1 || return 1
     diff -q "$T/corpus/hello.txt" "$o0/hello.txt" >/dev/null 2>&1 || return 1

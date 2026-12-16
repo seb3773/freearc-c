@@ -153,5 +153,45 @@ mkdir -p "$TMP/out_lib_bad"
 [ -z "$(ls -A "$TMP/out_lib_bad")" ] || fail "libunarc wrote file despite checksum mismatch!"
 ok "libunarc.so return codes (0 / -7 / -6) and pre-extract abort"
 
+echo "=== 10. Conflicting duplicate checksum entries are rejected ==="
+cp "$TMP/plain.arc" "$TMP/dup.arc"
+sha_real=$(sha256sum "$TMP/dup.arc" | awk '{print $1}')
+cat > "$TMP/dup.arc.sha256" <<EOF
+0000000000000000000000000000000000000000000000000000000000000000  dup.arc
+$sha_real  dup.arc
+EOF
+if "$UNARC" t -q --verify-sha256 "$TMP/dup.arc" >/dev/null 2>&1; then
+  fail "conflicting duplicate SHA-256 entries should be rejected"
+fi
+md5_real=$(md5sum "$TMP/dup.arc" | awk '{print $1}')
+cat > "$TMP/dup.arc.md5" <<EOF
+00000000000000000000000000000000  dup.arc
+$md5_real  dup.arc
+EOF
+if "$UNARC" t -q --verify-md5 "$TMP/dup.arc" >/dev/null 2>&1; then
+  fail "conflicting duplicate MD5 entries should be rejected"
+fi
+ok "Conflicting duplicate SHA-256 and MD5 entries rejected"
+
+if command -v wine >/dev/null 2>&1 && [ -f "$ROOT/build/win64/arc.exe" ] && [ -f "$ROOT/build/win64/unarc.exe" ]; then
+  echo "=== 11. Win64 UTF-8 multi-volume checksum sidecar under Wine ==="
+  mkdir -p "$TMP/utf8_win" "$TMP/utf8_win_out"
+  (
+    cd "$TMP/utf8_win" && \
+    WINEDEBUG=-all wine "$ROOT/build/win64/arc.exe" a -q -ep -m0 -v64k --sha256 \
+      "tést_archivë.arc" "$(winepath -w "$TMP/payload/binary.bin")" >/dev/null
+  )
+  [ -f "$TMP/utf8_win/tést_archivë.arc.001" ] || fail "Win64 UTF-8 volume .001 missing"
+  [ -f "$TMP/utf8_win/tést_archivë.arc.sha256" ] || fail "Win64 UTF-8 .sha256 sidecar missing"
+  (
+    cd "$TMP/utf8_win" && \
+    WINEDEBUG=-all wine "$ROOT/build/win64/unarc.exe" t -q --verify-sha256 "tést_archivë.arc" >/dev/null && \
+    WINEDEBUG=-all wine "$ROOT/build/win64/unarc.exe" x -q -y --verify-sha256 \
+      "-dp$(winepath -w "$TMP/utf8_win_out")" "tést_archivë.arc" >/dev/null
+  )
+  cmp -s "$TMP/payload/binary.bin" "$TMP/utf8_win_out/binary.bin"
+  ok "Win64 UTF-8 multi-volume --sha256 + --verify-sha256 under Wine"
+fi
+
 echo "ALL CHECKSUM TESTS PASSED ($PASS/$PASS)"
 

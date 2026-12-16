@@ -11,6 +11,7 @@ FASTDEC_SRC = Compression/LZMA2/sdk25/lzma_fastdec.c
 HOST_ARCH := $(shell uname -m)
 LZMA_ASM ?= $(if $(filter x86_64 amd64 aarch64 arm64,$(HOST_ARCH)),1,0)
 LZMA_ASM_HOST_SRC = $(if $(filter aarch64 arm64,$(HOST_ARCH)),Compression/LZMA2/sdk25/asm/LzmaDecOpt_arm64.S,Compression/LZMA2/sdk25/asm/LzmaDecOpt.S)
+LZMA_ASM_HOST_DEPS = $(if $(filter aarch64 arm64,$(HOST_ARCH)),Compression/LZMA2/sdk25/asm/7zAsm_arm64.S,)
 LZMA_ASM_ARM64 ?= 1
 ifeq ($(LZMA_ASM),1)
   FASTDEC_DEFS = -DZ7_LZMA_DEC_OPT
@@ -626,9 +627,9 @@ $(ENC_OBJDIR)/lzma_fastdec.o: $(FASTDEC_DEPS) | $(ENC_OBJDIR)
 	$(CC) -c -w $(MODE_CFLAGS) $(FASTDEC_DEFS) -o $@ $(FASTDEC_SRC)
 $(ENC_OBJDIR)/lzma_fastenc.o: $(FASTENC_DEPS) | $(ENC_OBJDIR)
 	$(CC) -c -w $(MODE_CFLAGS) $(MF_ASM_DEFS) -o $@ $(FASTENC_SRC)
-$(DEC_OBJDIR)/LzmaDecOpt.o: $(LZMA_ASM_HOST_SRC) | $(DEC_OBJDIR)
+$(DEC_OBJDIR)/LzmaDecOpt.o: $(LZMA_ASM_HOST_SRC) $(LZMA_ASM_HOST_DEPS) | $(DEC_OBJDIR)
 	$(CC) -c -o $@ $<
-$(ENC_OBJDIR)/LzmaDecOpt.o: $(LZMA_ASM_HOST_SRC) | $(ENC_OBJDIR)
+$(ENC_OBJDIR)/LzmaDecOpt.o: $(LZMA_ASM_HOST_SRC) $(LZMA_ASM_HOST_DEPS) | $(ENC_OBJDIR)
 	$(CC) -c -o $@ $<
 $(DEC_WIN64_OBJDIR)/lzma_fastdec.o: $(FASTDEC_DEPS) | $(DEC_WIN64_OBJDIR)
 	$(CC_WIN64) -c -w -O3 -DZ7_LZMA_DEC_OPT -o $@ $(FASTDEC_SRC)
@@ -942,8 +943,8 @@ DEC_LIB_LINKOBJ = $(call LIB_DEC_OBJECTS,$(DEC_LIB_OBJDIR),$(LIB_X64_ASM_OBJ))
 $(eval $(call FREEARC_CODEC_RULES,$(DEC_LIB_OBJDIR),$(CXX),$(CC),$(LIB_UNIX_CFLAGS),$(LIB_UNIX_CFLAGS_NO_SA),-O3 -fPIC $(FASTDEC_DEFS)))
 $(DEC_LIB_OBJDIR)/unarc_dll.o: unarc_dll.cpp unarc.h $(UNARC_HEADERS) | $(DEC_LIB_OBJDIR)
 	$(CXX) -c $(call AS_OWNED,$(LIB_UNIX_CFLAGS)) -o $@ $<
-$(DEC_LIB_OBJDIR)/LzmaDecOpt.o: $(LZMA_ASM_HOST_SRC) | $(DEC_LIB_OBJDIR)
-	$(CC) -c -o $@ $<
+$(DEC_LIB_OBJDIR)/LzmaDecOpt.o: $(LZMA_ASM_HOST_SRC) $(LZMA_ASM_HOST_DEPS) | $(DEC_LIB_OBJDIR)
+	$(CC) -c -fPIC -o $@ $<
 
 libunarc.so: $(DEC_LIB_LINKOBJ)
 	$(CXX) $(DEC_LIB_LINKOBJ) $(LIB_UNIX_SO_FLAGS) -o $@

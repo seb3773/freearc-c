@@ -35,7 +35,7 @@ See also: [README.md](README.md) (overview, benchmarks, `arc.ini`, C library API
 | **Legacy FreeArc 0.67 byte-for-byte parity** | `arc a -m5 out.arc files/` *(omit `-nobitexact`)* | Reproduces historical FreeArc `0.67` (`Arc.exe`) binary `DATA` & `DIR` output for reproducibility/verification. |
 | **Encrypted private archive (hidden headers)** | `arc a -nobitexact -m5 -hp "Secret" priv.arc dir/` | Encrypts both directory headers and data blocks (`aes-256/ctr` by default; filename list stays hidden without password). |
 | **Split into fixed-size volumes** | `arc a -nobitexact -m5 -v1g out.arc bigdir/` | Splits output across sequential volumes (`.arc.001`, `.arc.002`, ...; minimum volume size `10240` bytes). |
-| **Standalone Linux self-extractor** | `arc a -nobitexact -m5 -sfx setup.run app/` | Embeds `arc.sfx` stub; recipients extract via `./setup.run -d /target`. |
+| **Standalone SFX self-extractor (`arc.sfx` / `.exe`)** | `arc a -nobitexact -m5 -sfx setup app/` | Embeds `arc.sfx` stub; produces `setup.sfx` on Linux (`./setup.sfx -d/target`) or `setup.exe` on Windows (`setup.exe -dC:\target`). |
 
 ---
 
@@ -90,7 +90,7 @@ arc.sfx         [options]               [filenames | @listfile ...]
 | `p` | *(none)* | `unarc` *(delegated by `arc`)* | Decompress matching files directly to standard output (`stdout`). |
 
 > [!NOTE]
-> **`arc` -> `unarc` Delegation:** Running `arc l`, `arc v`, `arc lt`, `arc t`, `arc e`, `arc x`, `arc p`, or passing `-so` to `arc` directly `exec`s/`spawn`s the sibling `unarc` binary before expanding `arc` `[Default options]` (and `unarc` parses its own `[Default options]` from `arc.ini`). Legacy `-l`, `-v`, `-e`, `-x`, `-t`, `-p` option-style command flags are also accepted directly by `unarc`.
+> **`arc` -> `unarc` Delegation:** Running `arc l`, `arc v`, `arc lt`, `arc t`, `arc e`, `arc x`, `arc p`, or passing `-so` to `arc` directly `exec`s/`spawn`s the sibling `unarc` binary before expanding `arc` `[Default options]` (and `unarc` parses its own `[Default options]` from `arc.ini`). Legacy `-l`, `-v`, `-e`, `-x`, `-t`, `-p` option-style command flags are accepted by `arc.sfx` / `arc.sfx.exe` (autonomous SFX stubs, not `unarc`).
 
 ---
 
@@ -239,7 +239,7 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
 
 | Option & Syntax | Binary | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `-p<PASS>`, `-p <PASS>` | `arc`, `unarc`, `arc.sfx` | *(none)* | Encrypt `DATA_BLOCK`s (`arc`) or supply password for decryption (`unarc`/`arc.sfx`). File directory remains readable when creating with `-p` alone. |
+| `-p<PASS>`, `-p <PASS>` *(only `-p<PASS>` in `arc.sfx`)* | `arc`, `unarc`, `arc.sfx` | *(none)* | Encrypt `DATA_BLOCK`s (`arc`) or supply password for decryption (`unarc`/`arc.sfx`). File directory remains readable when creating with `-p` alone. |
 | `-hp<PASS>`, `-hp <PASS>` | `arc` | *(none)* | Encrypt **both headers/directory (`DIR_BLOCK`) and data blocks** (hides filenames and metadata without password). |
 | `-ae <ALG>`, `-ae=<ALG>`, `-ae<ALG>` | `arc` | `aes` (`aes-256/ctr`) | Cipher algorithm when `-p` or `-hp` is active: `aes` (= `aes-256`), `aes-256`, `aes-192`, `aes-128`, `blowfish`, `twofish`, `serpent` (all in `/ctr` mode unless raw `<alg>/<mode>` is passed). |
 | `-v<SIZE>`, `-v <SIZE>` | `arc` | Single file | Split archive into volumes (`k`/`m`/`g`/`b`; minimum `10240` bytes). E.g., `-v10m`, `-v4700m`. |
@@ -291,7 +291,7 @@ For drop-in compatibility with legacy FreeArc `0.67` scripts and `arc.ini` prese
    * Put `arc = -nobitexact -m5` in `arc.ini`, then run `arc a -nobitexact- -m9 out.arc src/` -> `-nobitexact-` cancels `-nobitexact` and `-m9` overrides `-m5`.
    * Repeated toggles follow **last-wins** semantics: `-s` then `-s-` -> non-solid; `-r-` then `-r` -> recursive; `-o+` then `-o-` (`unarc`) -> skip existing; `-nobitexact` then `-nobitexact-` -> Bit-Exact.
 3. **Method alias resolution:** Named aliases in `arc.ini` `[Compression methods]` are resolved before `map_method()`, filter prepending, and `-ld`/`-lc` memory clamping.
-4. **External tool binary lookup (`[External compressor:NAME]`):** Relative command names in `packcmd` / `unpackcmd` (e.g. `lolz_x64`, `xtool`) resolve `<active arc.ini dir>` -> `<arc/unarc/unarc.dll module dir>` -> `<temp working dir>` -> `PATH` (`System32`/`CWD` on Windows; no forced `./` on Unix). Note: legacy `cls-*.dll` CLS plugins are not loaded by 64-bit `unarc.dll` (use standalone `.exe` helpers via `[External compressor:NAME]` in `arc.ini`).
+4. **External tool binary lookup (`[External compressor:NAME]`):** Relative command names in `packcmd` / `unpackcmd` (e.g. `lolz_x64`, `xtool`) resolve `<active arc.ini dir>` -> `<arc/unarc/unarc.dll module dir>` -> `<temp working dir>` -> `PATH` (`System32`/`CWD` on Windows; no forced `./` on Unix). Note: legacy **32-bit** `cls-*.dll` CLS plugins cannot be loaded in-process by 64-bit `unarc.dll` (use native 64-bit `cls-*.dll` / `cls-*.so` plugins or standalone `.exe` helpers via `[External compressor:NAME]` in `arc.ini` — see [CLS_64BITS.md](CLS_64BITS.md)).
 
 ### Important Option Interactions, Incompatibilities & Gotchas
 

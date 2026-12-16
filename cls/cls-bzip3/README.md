@@ -40,8 +40,11 @@ arc a -mbzip3:b=64m archive.arc folder/
 # Multi-threaded 4x4 chunking across CPU cores
 arc a -mt4 -m4x4:b4m:bzip3:b=4m archive.arc folder/
 
-# Group routing via arc.ini ($text = bzip3:b=32m)
-arc a -m5 -cfg=cls/cls-bzip3/arc.ini archive.arc folder/
+# Group routing via named method alias in arc.ini (bz3_mix = $text=bzip3:b=32m / $code=bzip3:b=32m / lzma)
+arc a -mbz3_mix -cfg=cls/cls-bzip3/arc.ini archive.arc folder/
+
+# Or direct CLI group routing without modifying arc.ini:
+arc a -m '$text=bzip3:b=32m/$code=bzip3:b=32m/lzma' archive.arc folder/
 
 # Extract (cls-bzip3 beside unarc / unarc.dll / arc.sfx)
 unarc x archive.arc -dpout/

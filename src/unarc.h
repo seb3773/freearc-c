@@ -112,12 +112,12 @@ UNARC_API void UNARC_CALL UnloadDLL(void);
  *                   write NUL-terminated UTF-8 password into str (< str_cap bytes)
  *                   return: 'y', 'n', or 'q'
  *   "error"       : param1 = Errcode,           param2 = 0,              str = ErrorMessage
- *   "total_files" : param1 = TotalFiles,        param2 = 0               (during 'l'/'v')
- *   "origsize"    : param1 = OrigSize,          param2 = 0               (during 'l'/'v')
- *   "compsize"    : param1 = CompSize,          param2 = 0               (during 'l'/'v')
+ *   "total_files" : param1 = TotalFiles,        param2 = 0               (during 'l'/'v'/'L')
+ *   "origsize"    : param1 = OrigSize,          param2 = 0               (during 'l'/'v'/'L')
+ *   "compsize"    : param1 = CompSize,          param2 = 0               (during 'l'/'v'/'L')
  *   "list_item"   : param1 = FileSize,
  *                   param2 = ((int64_t)(isdir ? 1 : 0) << 32) | (uint32_t)crc32,
- *                   str    = FullPath                                    (during 'l'/'v')
+ *                   str    = FullPath                                    (during 'l'/'v'/'L')
  *
  * argv[0..argc-1] start directly with the command/options (e.g. {"x", "-o+", "-dpout", "--", "a.arc"});
  * do NOT pass a dummy program name as argv[0].

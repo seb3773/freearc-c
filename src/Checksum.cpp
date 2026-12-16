@@ -10,10 +10,10 @@
 #include <cstring>
 #include <stdint.h>
 
-#if defined(__x86_64__) || defined(_M_X64)
+#if (defined(__x86_64__) || defined(_M_X64)) && (defined(__GNUC__) || defined(__clang__))
 #include <cpuid.h>
 #include <immintrin.h>
-#elif defined(__aarch64__) || defined(_M_ARM64)
+#elif (defined(__aarch64__) || defined(_M_ARM64)) && (defined(__GNUC__) || defined(__clang__))
 #include <arm_neon.h>
 #if defined(__linux__)
 #include <sys/auxv.h>
@@ -325,10 +325,10 @@ static void sha256_blocks_scalar(uint32_t state[8], const uint8_t *blocks, size_
   }
 }
 
-#if defined(__x86_64__) || defined(_M_X64)
+#if (defined(__x86_64__) || defined(_M_X64)) && (defined(__GNUC__) || defined(__clang__))
 static bool cpu_has_shani() {
   static int cached = -1;
-  int v = cached;
+  int v = __atomic_load_n(&cached, __ATOMIC_RELAXED);
   if (v >= 0) return v != 0;
   unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
   bool ok = false;
@@ -339,7 +339,7 @@ static bool cpu_has_shani() {
       ok = (ebx & (1U << 29)) != 0;                /* SHA */
     }
   }
-  cached = ok ? 1 : 0;
+  __atomic_store_n(&cached, ok ? 1 : 0, __ATOMIC_RELAXED);
   return ok;
 }
 
@@ -411,10 +411,10 @@ static void sha256_blocks_shani(uint32_t state[8], const uint8_t *blocks, size_t
   state[6] = (uint32_t)_mm_extract_epi32(STATE1, 1);
   state[7] = (uint32_t)_mm_extract_epi32(STATE1, 0);
 }
-#elif defined(__aarch64__) || defined(_M_ARM64)
+#elif (defined(__aarch64__) || defined(_M_ARM64)) && (defined(__GNUC__) || defined(__clang__))
 static bool cpu_has_arm64_sha2() {
   static int cached = -1;
-  int v = cached;
+  int v = __atomic_load_n(&cached, __ATOMIC_RELAXED);
   if (v >= 0) return v != 0;
   bool ok = false;
 #if defined(__linux__)
@@ -422,7 +422,7 @@ static bool cpu_has_arm64_sha2() {
 #elif defined(__ARM_FEATURE_CRYPTO) || defined(__ARM_FEATURE_SHA2)
   ok = true;
 #endif
-  cached = ok ? 1 : 0;
+  __atomic_store_n(&cached, ok ? 1 : 0, __ATOMIC_RELAXED);
   return ok;
 }
 
@@ -488,12 +488,12 @@ static void sha256_blocks_arm64(uint32_t state[8], const uint8_t *blocks, size_t
 
 static void sha256_blocks(uint32_t state[8], const uint8_t *blocks, size_t nblocks) {
   if (nblocks == 0) return;
-#if defined(__x86_64__) || defined(_M_X64)
+#if (defined(__x86_64__) || defined(_M_X64)) && (defined(__GNUC__) || defined(__clang__))
   if (cpu_has_shani()) {
     sha256_blocks_shani(state, blocks, nblocks);
     return;
   }
-#elif defined(__aarch64__) || defined(_M_ARM64)
+#elif (defined(__aarch64__) || defined(_M_ARM64)) && (defined(__GNUC__) || defined(__clang__))
   if (cpu_has_arm64_sha2()) {
     sha256_blocks_arm64(state, blocks, nblocks);
     return;
@@ -1058,9 +1058,21 @@ bool verify_archive_checksum(const std::string &arcname,
         checks.push_back(tc);
       }
       if (is_sha) {
+        if (checks[idx].has_sha256 && checks[idx].exp_sha256 != matched[i].hex) {
+          status_out = CHECKSUM_ERR_CORRUPT;
+          err_out = std::string("ERROR: conflicting SHA-256 entries for ") +
+                    target_path + " in " + sidecar;
+          return false;
+        }
         checks[idx].has_sha256 = true;
         checks[idx].exp_sha256 = matched[i].hex;
       } else {
+        if (checks[idx].has_md5 && checks[idx].exp_md5 != matched[i].hex) {
+          status_out = CHECKSUM_ERR_CORRUPT;
+          err_out = std::string("ERROR: conflicting MD5 entries for ") +
+                    target_path + " in " + sidecar;
+          return false;
+        }
         checks[idx].has_md5 = true;
         checks[idx].exp_md5 = matched[i].hex;
       }

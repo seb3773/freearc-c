@@ -477,18 +477,15 @@ impl CompressOptions {
     pub fn srep_flag(&self) -> String {
         let mode = self.srep_mode.trim().trim_start_matches(':');
         let raw_opts = self.srep_opts.trim();
-        let opts = raw_opts
-            .strip_prefix("-srep:")
-            .or_else(|| raw_opts.strip_prefix("srep:"))
+        let lower = raw_opts.to_ascii_lowercase();
+        let opts = ["--srep:", "--srep=", "-srep:", "-srep=", "srep:", "srep="]
+            .iter()
+            .find_map(|pfx| lower.starts_with(pfx).then(|| &raw_opts[pfx.len()..]))
             .or_else(|| {
-                if raw_opts.eq_ignore_ascii_case("srep") || raw_opts.eq_ignore_ascii_case("-srep") {
-                    Some("")
-                } else {
-                    None
-                }
+                (lower == "--srep" || lower == "-srep" || lower == "srep").then_some("")
             })
             .unwrap_or(raw_opts)
-            .trim_start_matches(':');
+            .trim_start_matches(|c| c == ':' || c == '=');
         match (mode.is_empty(), opts.is_empty()) {
             (true, true) => "-srep".to_string(),
             (false, true) => format!("-srep:{mode}"),
@@ -2180,5 +2177,22 @@ mod tests {
             &args[dd + 1..],
             &["-out.arc".to_string(), "-file.txt".to_string()]
         );
+    }
+
+    #[test]
+    fn srep_flag_strips_prefixes_case_insensitively() {
+        let mut opt = CompressOptions::default();
+        opt.filters.srep = true;
+        for (mode, raw, exp) in [
+            ("m3f", "--srep:m5", "-srep:m3f:m5"),
+            ("m3f", "-SREP:m5", "-srep:m3f:m5"),
+            ("", "--srep=m3:l512", "-srep:m3:l512"),
+            ("m3f", "--srep", "-srep:m3f"),
+            ("", "srep=l256", "-srep:l256"),
+        ] {
+            opt.srep_mode = mode.into();
+            opt.srep_opts = raw.into();
+            assert_eq!(opt.srep_flag(), exp);
+        }
     }
 }

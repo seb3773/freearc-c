@@ -272,7 +272,11 @@ int main(int argc, char **argv) {
     return rc == 0 ? 0 : 4;
 }
 EOF
-gcc -O2 -I"$ROOT_DIR/src" "$TMP/lin_lib_host.c" -ldl -o "$TMP/lin_host_dir/host_lib"
+HOST_ASAN_FLAGS=""
+if ldd "$LIBUNARC_SO" 2>/dev/null | grep -q "libasan\.so"; then
+  HOST_ASAN_FLAGS="-fsanitize=address"
+fi
+gcc -O2 $HOST_ASAN_FLAGS -I"$ROOT_DIR/src" "$TMP/lin_lib_host.c" -ldl -o "$TMP/lin_host_dir/host_lib"
 "$TMP/lin_host_dir/host_lib" "$TMP/lin_lib_dir/libunarc.so" "-dp$TMP/lin_out_lib" "$TMP/lin_norm.arc"
 diff -qr "$TMP/payload" "$TMP/lin_out_lib"
 pass_case "Linux libunarc.so resolves cls-test.so alongside libunarc.so via dladdr"
@@ -1324,6 +1328,17 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-bzip3.so" \
   "$ROOT_DIR/cls/build/linux/cls-lz4.so"
 pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4 malformed reject)"
+
+# 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
+mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"
+printf 'int helper_fn(int x) { return x * 42 + 1; }\n' > "$TMP/code_route_in/sample.c"
+cat "$TMP/grp_payload/README_TEXT" > "$TMP/code_route_in/notes.txt"
+"$TMP/lin_bin/arc" a -cfg- -nobitexact '-m$code=zstd:1/$text=ppmd/lzma' "$TMP/code_route.arc" -dp"$TMP/code_route_in" -r . >/dev/null
+"$TMP/lin_bin/arc" lt -cfg- "$TMP/code_route.arc" > "$TMP/code_route_lt.txt"
+grep -q 'zstd:1' "$TMP/code_route_lt.txt"
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/code_route_out" "$TMP/code_route.arc" >/dev/null
+diff -qr "$TMP/code_route_in" "$TMP/code_route_out"
+pass_case "Explicit -m\$code=... route preserved under -nobitexact (< 64 MiB)"
 
 echo "=================================================================="
 echo " CLS Host Integration Tests Summary: $PASS passed, 0 failed"

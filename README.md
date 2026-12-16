@@ -27,37 +27,27 @@ Consequently, to create or maintain FreeArc archives on Linux, users and develop
 2. Set up an antiquated 32-bit Linux VM or chroot with a 2008-era **GHC 6** Haskell environment.
 
 ### The Solution: A Pure C/C++ Native Re-engineering
-This project fills this 15-year gap by providing a **100% native C/C++ suite** that is modern, autonomous, and fast:
-* **Zero Haskell, Zero GHC, Zero Wine**: Pure standard C/C++ that compiles cleanly with standard GCC or Clang on any modern Linux system.
-* **Zero External Dependencies**: Produces self-contained, stripped executables for Linux x86_64 (`arc` 1.51 MiB, `unarc` 837 KiB, `arc.sfx` 837 KiB), Linux ARM64, Linux RISC-V 64, and Windows x64.
-* **Total Binary Format Parity**: Strictly generates standard compliant blocks (`HEADER_BLOCK`, `DATA_BLOCK`, `DIR_BLOCK`, `FOOTER_BLOCK`) with 100% bit-exact DATA and DIR parity vs original Windows FreeArc 0.67 (`Arc.exe`) across all codecs and auto-profiles (`-m0` to `-m9`, `-mx`, `-m1x` to `-m9x`).
-* **True 64-bit Architecture (No 2 GB RAM Ceiling)**: Fully breaks the 32-bit architectural barrier of legacy FreeArc 0.67 (which was strictly capped at 2 GB of virtual address space, causing notorious `Out of memory` and `data compression failed (-11)` crashes when handling large datasets, high thread counts `-mt`, or heavy dictionaries like `-ld3600m`). `freearc-c` natively supports 8 GB, 16 GB, 32 GB, 64 GB+ RAM allocations, enabling massive multi-gigabyte dictionaries and multi-core throughput on modern hardware.
-* **True Intra-Stream Multithreading (4x4)**: High-performance multi-core compression of single solid streams without breaking solid compression ratios, splitting streams into in-memory chunks processed concurrently.
-* **Historical 64-bit Bug Fixes & Codec Hardening**: Porting and running the codecs on modern 64-bit Linux addressed critical issues present in legacy FreeArc:
-  * 64-bit pointer truncations in **LZP** and **GRZip**.
-  * `unsigned long` 64-bit struct member alignment errors in the **Multimedia (MM)** filter WAVE headers.
-  * PPMD LP64 sub-allocator unit sizing (12-byte unit indexation) ensuring exact model parity on 64-bit platforms.
-  * Tornado Hash3 14-bit log table alignment matching Haskell `tor:5`/`tor:6`.
-  * Uninitialized prefix tree pointers causing segmentation faults in **LZMA**.
-  * Modernized memory management and strict alignment handling across all compression engines.
-* **Integrated Native Cryptography**: Native C++ implementations of AES (128/256-bit), Blowfish, Twofish, and Serpent with header encryption (`-hp`) and data block encryption (`-p`).
-* **Standalone SFX (`arc.sfx` / `arc.sfx.exe`)**: Autonomous self-extracting executable engine producing `.sfx`/`.run` on Linux and `.exe` on Windows x64 without external dependencies.
+This project fills this 15-year gap with a **100% native C/C++ suite** built directly with modern GCC or Clang:
+* **Zero Haskell, Zero GHC, Zero Wine**: Compiles natively on Linux (`x86_64`, `aarch64`, `riscv64`) and Windows x64 (`MinGW-w64`) with zero external runtime dependencies.
+* **100% Bit-Exact Format Parity**: Generates compliant `HEADER_BLOCK` / `DATA_BLOCK` / `DIR_BLOCK` / `FOOTER_BLOCK` streams with bit-exact parity against legacy FreeArc 0.67 (`Arc.exe`) across `-m0`..`-m9x`, while lifting the legacy 32-bit 2 GiB virtual address ceiling.
+* **True 64-bit Architecture & Intra-Stream `4x4` MT**: Scales cleanly to multi-gigabyte dictionaries and multi-core `4x4` chunked solid compression without breaking stream continuity.
+* **Hardened 64-bit Codecs & Integrated Ecosystem**: Fixes legacy LP64 pointer/struct/allocator bugs across LZMA, PPMD, GRZip, LZP, and MM, adds integrated PBKDF2/AES/Blowfish/Twofish/Serpent cryptography, standalone `arc.sfx` / `arc.sfx.exe` stubs, built-in SREP `v1`–`v4`, and 64-bit CLS v0.10 plugins.
 
 ---
 
 ## Highlights
 
-* **100% Native C/C++**: Zero Haskell, zero GHC, zero Wine, zero external library dependencies. Compiles cleanly with standard GCC/Clang on modern Linux and MinGW on Windows 64-bit.
-* **100% Bit-Exact Legacy Parity**: Full bit-for-bit parity on compressed payload (`DATA`) and directory block metadata (`DIR`) against original Windows FreeArc 0.67 (`Arc.exe`) across all codecs, filters, and auto-profiles (`-m0` through `-m9x` / `-mx`).
-* **True 64-bit Memory Freedom (No 2 GB Barrier)**: Unlike legacy 32-bit FreeArc (which failed with error `-11` or out-of-memory when RAM approached ~1.8 GB), `freearc-c` runs on a native 64-bit flat address space, allowing massive dictionaries (e.g. `-ld3600m`, `-lc8g`) and high concurrency (`-mt14`, `-mt32`) on multi-gigabyte/terabyte workloads.
-* **Intra-Stream Multithreading (4x4)**: Multi-core parallel compression inside single solid streams (`4x4:lzma`, `4x4:tor`), scaling linearly across CPU cores without creating separate solid block boundaries.
-* **Intelligent Auto-Profiles & File Grouping**: Built-in `arc.groups` classification (`$text`, `$code`, `$compressed`, `$exe`, `$iso`, `$precomp`, `$obj`, `$bmp`, `$wav`, plus `$dna` and `$compressed_img` in `-nobitexact`) with content-based detection and PE/ELF magic verification routing files to optimal compression pipelines.
-* **Full Archive Management**: Complete command set — add (`a`), update (`u`), freshen (`f`), delete (`d`), move (`m`), list (`l`/`v`), test (`t`), extract (`x`/`e`), and pipe (`p`/`-so`).
+* **100% Native C/C++**: Zero Haskell, zero GHC, zero Wine, zero external library dependencies across Linux and Windows x64.
+* **100% Bit-Exact Legacy Parity**: Full bit-for-bit parity on `DATA` and `DIR` blocks against original Windows FreeArc 0.67 (`Arc.exe`) across all codecs, filters, and auto-profiles (`-m0` through `-m9x` / `-mx`).
+* **True 64-bit Memory Freedom (No 2 GB Barrier)**: Runs in a flat 64-bit address space, supporting multi-gigabyte dictionaries (e.g. `-ld3600m`, `-lc8g`) and high concurrency (`-mt14`, `-mt32`).
+* **Intra-Stream Multithreading (`4x4`)**: Multi-core parallel compression inside single solid streams (`4x4:lzma`, `4x4:tor`) without creating extra solid block boundaries.
+* **Intelligent Auto-Profiles & File Grouping**: Built-in `arc.groups` classification (`$text`, `$code`, `$compressed`, `$exe`, `$iso`, `$precomp`, `$obj`, `$bmp`, `$wav`, plus `$dna` and `$compressed_img` in `-nobitexact`) with content-based detection and PE/ELF verification.
+* **Full Archive Management**: Complete command set — add (`a`), update (`u`), freshen (`f`), delete (`d`), move (`m`), list (`l`/`v`/`lt`), test (`t`), extract (`x`/`e`), and pipe (`p`/`-so`).
 * **High-Ratio Codecs**: Full suite of FreeArc compression algorithms:
-  * **LZMA** (fast to maximum levels: `-m1` to `-m9x` / `-mx`, with `4x4` multi-threading, plus vendored LZMA SDK 25.01 fast encoder/decoder & x86-64 ASM kernels)
-  * **Tornado** (ultra-fast LZ77 variant with 64-bit CTZ and x86-64 AVX2/SSE2 match-extension kernels)
+  * **LZMA** (fast to maximum levels: `-m1` to `-m9x` / `-mx`, with `4x4` multi-threading, plus vendored LZMA SDK 25.01 fast encoder/decoder & x86-64/ARM64 ASM decode kernels)
+  * **Tornado** (ultra-fast LZ77 variant with 64-bit CTZ and AVX2/SSE2 match-extension kernels)
   * **PPMD** (high-order prediction by partial matching, 64-bit allocator, parallel `4x4` decompression with transparent hugepage & arena reuse)
-  * **GRZip** (Burrows-Wheeler transform compression with adaptive block mode and $O(1)$ MTF rank table)
+  * **GRZip** (Burrows-Wheeler transform compression with adaptive block mode and `O(1)` MTF rank table)
   * **TTA** (lossless true audio compression with SIMD vectorization)
   * **4x4** (intra-stream chunked multi-threaded compression wrapper)
   * **Storing** (uncompressed store)
@@ -68,7 +58,7 @@ This project fills this 15-year gap by providing a **100% native C/C++ suite** t
   * **DICT**: Text dictionary preprocessor (`-dict`) with thread-safe parallel encoding and early abort for incompressible blocks
   * **LZP**: Lempel-Ziv + Prediction filter (`-lzp`)
   * **MM**: Multimedia 8/16/24/32-bit channel interleaved preprocessor (`-mm`)
-  * **SREP (Built-in Encoder & Decoder)**: Native SREP `v1`–`v4` encoding (`arc` / `arc.exe` `-msrep:...` or `-srep`, supporting `-m0`..`-m5`, `-mx`, `-m*o` I/O-LZ, `-m*f` Future-LZ, default Index-LZ, `-l`, `-c`, `-a`, `-ia-`, `-b`, `-d*`, `-hash=md5`/`sha1`/`siphash`/`-hash-`, strict `-lc` memory limits with OS-cleaned temp spill) and autonomous, bounds-hardened native decoding (`unarc`, `unarc.dll`, `libunarc`, `arc.sfx`, and `arc`). Works out of the box with no `arc.ini` or external `srep` executable, maintains full CLI & `arc.ini` parity (`[Compression methods]` aliases plus automatic inheritance of `[External compressor:srep]` `default` / `packcmd` flags), emits standard `0x01`-framed streams extractable by legacy `unarc 0.67 + srep`, and falls back to an external binary only when `--external-srep` is passed.
+  * **SREP (Built-in Encoder & Decoder)**: Native SREP `v1`–`v4` deduplication (`-msrep:...` / `-srep`) with full `arc.ini` parity and hardened decoding — see [Built-in SREP Integration](#built-in-srep-integration-experimental-companion) below.
 * **Strong Encryption**:
   * AES (128/192/256-bit), Blowfish, Twofish, and Serpent (CTR/CFB modes with PKCS#5 PBKDF2 HMAC-SHA-512).
   * Encrypt data blocks (`-p`) or full header + data (`-hp`).
@@ -92,42 +82,42 @@ Binaries are stripped production builds organized cleanly by target platform (`v
 ### Linux (x86_64) — `./build/linux/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/linux/arc` | 1.24 MiB (`1,301,432 B`) | Full archiver and archive manager (create, update, freshen, delete, move, SFX conversion) |
-| `build/linux/unarc` | 385 KiB (`393,912 B`) | Standalone unpacker, lister, and integrity tester |
-| `build/linux/arc.sfx` | 385 KiB (`393,912 B`) | Standalone Linux ELF stub for self-extracting packages (`.sfx` / `.run`) |
-| `build/linux/libunarc.so` | 435 KiB (`445,760 B`) | Shared C/C++ decoder library (`dlopen` / `-lunarc`) |
-| `build/linux/libunarc.a` | 984 KiB (`1,007,268 B`) | Static C/C++ decoder archive (link with `-lstdc++ -lpthread -lm`) |
-| `build/linux/unarc.h` | 6.1 KiB (`6,211 B`) | Public C header (legacy `FreeArcExtract` + modern `unarc_run` API) |
+| `build/linux/arc` | 1.39 MiB (`1,461,176 B`) | Full archiver and archive manager (create, update, freshen, delete, move, lt, SFX conversion) |
+| `build/linux/unarc` | 465 KiB (`475,832 B`) | Standalone unpacker, lister, and integrity tester |
+| `build/linux/arc.sfx` | 429 KiB (`438,968 B`) | Standalone Linux ELF stub for self-extracting packages (`.sfx` / `.run`) |
+| `build/linux/libunarc.so` | 527 KiB (`539,968 B`) | Shared C/C++ decoder library (`dlopen` / `-lunarc`) |
+| `build/linux/libunarc.a` | 1.15 MiB (`1,202,486 B`) | Static C/C++ decoder archive (link with `-lstdc++ -lpthread -lm`) |
+| `build/linux/unarc.h` | 6.1 KiB (`6,227 B`) | Public C header (legacy `FreeArcExtract` + modern `unarc_run` API) |
 
 ### Linux ARM64 (aarch64) — `./build/linux-arm64/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/linux-arm64/arc` | 1.26 MiB (`1,324,344 B`) | Full archiver and archive manager compiled natively for Linux ARM64 (AArch64) |
-| `build/linux-arm64/unarc` | 519 KiB (`531,928 B`) | Standalone unpacker, lister, and integrity tester for Linux ARM64 |
-| `build/linux-arm64/arc.sfx` | 519 KiB (`531,928 B`) | Standalone Linux ARM64 ELF stub for self-extracting packages (`.sfx` / `.run`) |
-| `build/linux-arm64/libunarc.so` | 643 KiB (`658,768 B`) | Shared C/C++ decoder library for Linux ARM64 |
-| `build/linux-arm64/libunarc.a` | 995 KiB (`1,018,474 B`) | Static C/C++ decoder archive for Linux ARM64 |
-| `build/linux-arm64/unarc.h` | 6.1 KiB (`6,211 B`) | Public C header |
+| `build/linux-arm64/arc` | 1.45 MiB (`1,521,112 B`) | Full archiver and archive manager compiled natively for Linux ARM64 (AArch64) |
+| `build/linux-arm64/unarc` | 648 KiB (`663,160 B`) | Standalone unpacker, lister, and integrity tester for Linux ARM64 |
+| `build/linux-arm64/arc.sfx` | 584 KiB (`597,608 B`) | Standalone Linux ARM64 ELF stub for self-extracting packages (`.sfx` / `.run`) |
+| `build/linux-arm64/libunarc.so` | 707 KiB (`724,320 B`) | Shared C/C++ decoder library for Linux ARM64 |
+| `build/linux-arm64/libunarc.a` | 1.15 MiB (`1,202,594 B`) | Static C/C++ decoder archive for Linux ARM64 |
+| `build/linux-arm64/unarc.h` | 6.1 KiB (`6,227 B`) | Public C header |
 
 ### Windows (x86_64) — `./build/win64/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/win64/arc.exe` | 1.65 MiB (`1,726,976 B`) | Standalone Windows 64-bit archiver (static MinGW-w64, zero runtime DLL dependencies) |
-| `build/win64/unarc.exe` | 751 KiB (`768,512 B`) | Standalone Windows 64-bit unpacker and integrity tester |
-| `build/win64/arc.sfx.exe` | 694 KiB (`710,656 B`) | Standalone Windows 64-bit SFX stub for self-extracting `.exe` installers |
-| `build/win64/unarc.dll` | 745 KiB (`762,880 B`) | Windows 64-bit decoder DLL (static C/C++ runtime, OS DLLs only) |
+| `build/win64/arc.exe` | 1.68 MiB (`1,757,696 B`) | Standalone Windows 64-bit archiver (static MinGW-w64, zero runtime DLL dependencies) |
+| `build/win64/unarc.exe` | 772 KiB (`790,528 B`) | Standalone Windows 64-bit unpacker and integrity tester |
+| `build/win64/arc.sfx.exe` | 713 KiB (`730,112 B`) | Standalone Windows 64-bit SFX stub for self-extracting `.exe` installers |
+| `build/win64/unarc.dll` | 766 KiB (`784,896 B`) | Windows 64-bit decoder DLL (static C/C++ runtime, OS DLLs only) |
 | `build/win64/libunarc.dll.a` | 5.2 KiB (`5,298 B`) | MinGW-w64 import library for `unarc.dll` |
-| `build/win64/unarc.h` | 6.1 KiB (`6,211 B`) | Public C header |
+| `build/win64/unarc.h` | 6.1 KiB (`6,227 B`) | Public C header |
 
 ### Linux RISC-V 64 (`riscv64`) — `./build/linux-riscv64/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/linux-riscv64/arc` | 981 KiB (`1,005,040 B`) | Full archiver and archive manager cross-compiled for Linux RISC-V 64 |
-| `build/linux-riscv64/unarc` | 368 KiB (`376,496 B`) | Standalone unpacker, lister, and integrity tester for Linux RISC-V 64 |
-| `build/linux-riscv64/arc.sfx` | 368 KiB (`376,496 B`) | Standalone Linux RISC-V 64 ELF stub for `.sfx` / `.run` self-extractors |
-| `build/linux-riscv64/libunarc.so` | 341 KiB (`348,960 B`) | Shared C/C++ decoder library for Linux RISC-V 64 |
-| `build/linux-riscv64/libunarc.a` | 1.67 MiB (`1,751,732 B`) | Static C/C++ decoder archive for Linux RISC-V 64 |
-| `build/linux-riscv64/unarc.h` | 6.1 KiB (`6,211 B`) | Public C header |
+| `build/linux-riscv64/arc` | 1.10 MiB (`1,156,752 B`) | Full archiver and archive manager cross-compiled for Linux RISC-V 64 |
+| `build/linux-riscv64/unarc` | 436 KiB (`446,312 B`) | Standalone unpacker, lister, and integrity tester for Linux RISC-V 64 |
+| `build/linux-riscv64/arc.sfx` | 396 KiB (`405,320 B`) | Standalone Linux RISC-V 64 ELF stub for `.sfx` / `.run` self-extractors |
+| `build/linux-riscv64/libunarc.so` | 405 KiB (`414,768 B`) | Shared C/C++ decoder library for Linux RISC-V 64 |
+| `build/linux-riscv64/libunarc.a` | 2.00 MiB (`2,094,078 B`) | Static C/C++ decoder archive for Linux RISC-V 64 |
+| `build/linux-riscv64/unarc.h` | 6.1 KiB (`6,227 B`) | Public C header |
 
 ---
 
@@ -162,6 +152,9 @@ make lib-arm64    # ./build/linux-arm64/{libunarc.so,libunarc.a,unarc.h}
 make lib-riscv64  # ./build/linux-riscv64/{libunarc.so,libunarc.a,unarc.h}
 make lib-all      # all of the above (plus riscv64 if cross-compiler is installed)
 
+# Compile 64-bit CLS v0.10 plugins across all available platforms
+make -C cls all-platforms
+
 # Run the automated CLI validation suites
 make test         # Linux x86_64 CLI suite
 make test-arm64   # Linux ARM64 CLI suite (via QEMU)
@@ -169,7 +162,11 @@ make test-win64   # Windows 64-bit CLI suite (under Wine)
 make test-riscv64 # Linux RISC-V 64 CLI suite (via QEMU)
 make test-all     # Standard CLI suites (Linux, Win64, ARM64)
 
-# Run the decoder library / DLL validation suites
+# Run dedicated subsystem & sanitizer suites
+make test-cls      # 64-bit CLS v0.10 host & all 11 plugins (Linux, Win64, ARM64)
+make test-checksum # SHA-256 / MD5 sidecar generation & verification
+make test-security # Hostile archive & path/symlink hardening suite
+make test-asan     # Core + security suites under ASan+UBSan (restores release binaries)
 make test-lib
 make test-lib-win64
 make test-lib-arm64
@@ -238,15 +235,15 @@ arc m archive.arc old_logs/
 ### Self-Extracting Executables (SFX)
 
 ```bash
-# Create a standalone self-extracting executable directly (setup.run on Linux, setup.exe on Windows)
+# Create a standalone self-extracting executable directly (setup.sfx on Linux, setup.exe on Windows)
 arc a -sfx setup app_payload/
 
 # Run the installer anywhere (extracts autonomously)
-./setup.run -d /opt/my_app
+./setup.sfx -d /opt/my_app
 # (or on Windows: setup.exe -dC:\my_app)
 
 # Convert an existing .arc archive to an SFX executable
-arc s package.arc package.run
+arc s package.arc package.sfx
 ```
 
 ### Extracting & Listing
@@ -343,28 +340,27 @@ cd gui && cargo build --release
 The native C/C++ engine incorporates a multi-tier multithreading architecture and targeted hardware optimizations while preserving strict 100% bit-exact output determinism:
 
 * **True Intra-Stream Multithreading (`4x4` Codec)**:
-  * For single solid streams (`arc a archive.arc ...`), FreeArc does **not** compromise compression ratio by splitting archives into independent non-solid blocks.
-  * Instead, the `4x4` codec wraps backend compressors (e.g. `4x4:lzma`, `4x4:tor`, `4x4:ppmd`), chunking the stream in memory and compressing/decompressing chunks in parallel across $N$ worker threads into a single continuous solid `DATA_BLOCK`.
-  * Automatically deployed in auto-profiles (`-m4`..`-m9` and `-mx` / `-m4x`..`-m9x` in `-nobitexact` where `4x4` chunking applies) whenever $\ge 3$ CPU cores are detected.
-* **x86-64 Assembly Kernels (`MF_ASM=1` / `LZMA_ASM=1`)**:
-  * Hand-written x86-64 match finders for bit-exact LZMA (`LzFind_x86_64.S`), `-nobitexact` LZMA SDK 25 (`LzFind25_x86_64.S`), and Tornado (`tor_match_x86_64.S`) using shared System V / Win64 ABI macros and runtime `CPUID`/`XGETBV` AVX2/SSE2 match-extension dispatch (`fa_cpu_x86_64.S`), alongside the `LzmaDecOpt.S` x86-64 assembly LZMA decoder loop.
-  * Branchless binary-tree descent (`cmov`), ahead-of-time node prefetching, and AVX2/SSE2 match extension with C fallback (`MF_ASM=0` / `LZMA_ASM=0`) for portability and ARM64 builds.
+  * For single solid streams (`arc a archive.arc ...`), FreeArc compresses/decompresses chunks in parallel across `N` worker threads into a single continuous solid `DATA_BLOCK` without breaking solid ratios.
+  * Automatically deployed in auto-profiles (`-m4`..`-m9` and `-mx` / `-m4x`..`-m9x` in `-nobitexact`) whenever `>= 3` CPU cores are detected.
+* **x86-64 / ARM64 Assembly Kernels (`MF_ASM=1` / `LZMA_ASM=1`)**:
+  * Hand-written x86-64 match finders for bit-exact LZMA (`LzFind_x86_64.S`), `-nobitexact` LZMA SDK 25 (`LzFind25_x86_64.S`), and Tornado (`tor_match_x86_64.S`) using shared System V / Win64 ABI macros and runtime `CPUID`/`XGETBV` AVX2/SSE2 match-extension dispatch (`fa_cpu_x86_64.S`), alongside `LzmaDecOpt.S` (x86-64) and `LzmaDecOpt_arm64.S` (ARM64) LZMA decoder kernels.
+  * Branchless binary-tree descent (`cmov`), ahead-of-time node prefetching, and AVX2/SSE2 match extension with C fallback (`MF_ASM=0` / `LZMA_ASM=0`) for portability.
 * **Multi-Threaded Codec Internals & Fast Extraction**:
   * **LZMA2 SDK 25 Optimal Parser (`-nobitexact`)**: AVX2/SSE2 vectorized match extension inside `GetOptimum` paired with adaptive BT4 pruning (`stagnation abort` and `good-match` cutoffs).
   * **Parallel `4x4` PPMd & Fast Range Coding**: Multi-threaded `Dict` (`DictEncode`) + `LZP` + `PPMd` compression/decompression across CPU cores, per-thread arena reuse, 2 MB transparent hugepage (`THP`) sub-allocator hints, write coalescing, and division-free range coding.
   * **REP & DICT Vectorization**: Multi-threaded `REP` hasher with vectorized forward/backward match extensions, and early-abort skip logic in `DICT` for incompressible blocks.
 * **True 64-bit Address Space & Memory Scaling**:
-  * Legacy FreeArc 0.67 was a 32-bit application limited to 2 GB of virtual memory, making it prone to crashes on mixed-datatype datasets, high thread counts, or dictionary sizes $> 1\text{ GB}$.
-  * `freearc-c` operates with native 64-bit pointer and allocation models across Linux (`x86_64`, `aarch64`) and Windows (`win64`), effortlessly scaling to multi-gigabyte dictionaries on modern hardware.
+  * Legacy FreeArc 0.67 was constrained by 32-bit virtual memory limits on large datasets, high thread counts, or dictionaries `> 1 GB`.
+  * `freearc-c` operates with native 64-bit pointers across Linux (`x86_64`, `aarch64`, `riscv64`) and Windows (`win64`), scaling cleanly to multi-gigabyte dictionaries.
 * **Overlapping Asynchronous I/O Pipeline & Multi-Block Engine**:
   * Dual-buffering background reader with on-the-fly SIMD CRC-32 and background block writer/worker pool for multi-block modes (`-s-`, `-s<size>`, `-s<N>f`) with deterministic sequential flushing.
 * **Bit-Exact Auto-Profiles & File Routing**:
   * Faithful emulation of original FreeArc Haskell auto-presets (`-m0` to `-m9`, `-mx`, `-m1x` to `-m9x`) and built-in `arc.groups` classification (`$text`, `$code`, `$compressed`, `$exe`, `$iso`, `$precomp`, `$obj`, `$bmp`, `$wav`, plus `$dna` and `$compressed_img` in `-nobitexact`).
   * Multi-threaded content-based datatype detection routing audio to `TTA`, bitmaps to `MM+GRZip/LZMA`, and object files to `DELTA+LZMA`, with standard EPN (*Extension, Path, Name*) ordering (`file_sort_epn`).
-* **Hardware-Accelerated CRC-32 (PCLMULQDQ SIMD)**:
-  * Carry-less multiplication (`_mm_clmulepi64_si128`) with 64-byte parallel folding and Barrett reduction (`__builtin_cpu_supports("pclmul")`), reaching ~9.5 GB/s in streaming (~6× faster than scalar slice-by-8/16) and > 300 GB/s in cache, with scalar fallback.
-* **Vectorized TTA & $O(1)$ GRZip MTF**:
-  * Single-pass stereo deinterleaving/decorrelation and SIMD polynomial prediction in TTA, and $O(1)$ inverse rank table (`MTF_Pos[256]`) in GRZip.
+* **Hardware-Accelerated CRC-32 (PCLMULQDQ / ARMv8 CRC32x)**:
+  * Carry-less multiplication (`_mm_clmulepi64_si128`) on x86-64 and hardware `__crc32d`/`__crc32b` on ARM64, with slicing-by-8 scalar fallback elsewhere.
+* **Vectorized TTA & `O(1)` GRZip MTF**:
+  * Single-pass stereo deinterleaving/decorrelation and SIMD polynomial prediction in TTA, and `O(1)` inverse rank table (`MTF_Pos[256]`) in GRZip.
 * **Compiler & Link-Time Optimization**:
   * Linux x86_64 production builds use `-O3`, Link-Time Optimization (`-flto=auto`), dead code elimination (`-Wl,--gc-sections`), and stripping (`sstrip` / `strip --strip-all`); Windows x64 and Linux ARM64 builds compile with `-O3` and `-s`.
 
@@ -374,13 +370,7 @@ The native C/C++ engine incorporates a multi-tier multithreading architecture an
 
 The primary goal of this project is a faithful reimplementation of FreeArc in C/C++, reproducing the exact behavior of the historical 0.67 binary so archives remain bit-for-bit identical with it. While building `freearc-c`, several opportunities emerged to push ratios and throughput further where parameters or heuristics were previously throttled for 32-bit constraints or historical bit-exactness.
 
-Specifying **`-nobitexact`** (alias: **`--max-ratio`**) lifts those legacy bit-exactness caps during **archive creation** while keeping the resulting container and streams **100% compatible with the FreeArc 0.6x format** and extractable by legacy Windows `unarc.exe 0.67`.
-
-Importantly, `-nobitexact` does **not** introduce any new compression methods, filters, or format extensions. It works exclusively with the algorithms and decoding mechanisms already supported by the original FreeArc 0.67 decoder.
-
-The difference lies entirely in how these existing components are configured, combined, ordered, and applied to the input data. This allows FreeArc-c to explore compression strategies that the original encoder did not use, or deliberately avoided, while preserving full backward compatibility.
-
-In other words, the encoder is free to evolve, but the format and its legacy decoder remain untouched.
+Specifying **`-nobitexact`** (alias: **`--max-ratio`**) lifts those legacy bit-exactness caps during **archive creation** while keeping the resulting container and streams **100% compatible with the FreeArc 0.6x format** and extractable by legacy Windows `unarc.exe 0.67`. It adds no proprietary codecs or format changes—gains come strictly from smarter file sorting, group routing, parameter selection, and MDL probing over existing standard algorithms.
 
 ### Benchmark Results on Matt Mahoney 10 GB Corpus (`10,000,000,000 B` / `9.313 GiB` payload)
 
@@ -457,15 +447,13 @@ Independent Windows 11 Pro run reported in [Issue #9](https://github.com/seb3773
   * `$exe`: PE/ELF magic verification (`detect_x86_exec_magic`) isolates x86/x86_64 binaries while keeping non-x86 executables separate; on `-m6..-m9`, `$obj` forms its own solid block separate from `default`.
   * `$compressed`, `$compressed_img` & `$precomp`: Fast routing bypasses disk entropy probing for compressed containers (`rep+4x4:tor:8m:c3`), applies entropy-checked `4x4:b64m:r0:lzma` to JPEG/PNG/GIF/WebP in `-m6..-m9`, and `rep+4x4:lzma` to PDF/SWF containers.
   * **Custom `arc.groups` / `--groups` & `-m$group=.../` Precedence**: When an on-disk `arc.groups` file, `--groups=<FILE>`, or an explicit slash group route (`-m$group=.../`) is active under `-nobitexact`, non-`$default` group rules match first (case-insensitively on `$group` names) and bypass `-nobitexact` content probing for those matched files, while preserving small custom groups instead of folding them into `$default`. Unmatched files still benefit from full `-nobitexact` content-based auto-detection (`$text`, `$code`, `$exe`, `$bmp`, etc.), making it seamless to route specific extensions to custom or CLS pipelines alongside `-nobitexact`.
-* **Fast 4 MiB MDL Block Selection**: Probes distributed 4×1 MiB windows (`tor:8m:c3`, `delta+lzma:4m` vs `lzma:4m`, `ppmd`, explicit `mm:3*8/1*8/4*8` + `grzip:m1/m2`, and LZMA `lc/lp/pb` modes) on blocks $\ge 12\text{ MiB}$ ($\ge 2\text{ MiB}$ for `$bmp`) to skip ineffective filters or switch straight to Tornado on incompressible payloads.
+* **Fast 4 MiB MDL Block Selection**: Probes distributed 4×1 MiB windows (`tor:8m:c3`, `delta+lzma:4m` vs `lzma:4m`, `ppmd`, explicit `mm:3*8/1*8/4*8` + `grzip:m1/m2`, and LZMA `lc/lp/pb` modes) on blocks `>= 12 MiB` (`>= 2 MiB` for `$bmp`) to skip ineffective filters or switch straight to Tornado on incompressible payloads.
 
 ### Built-in SREP Integration (Experimental Companion)
 
-As noted in the disclaimer below, I am not Bulat Ziganshin, and I have no intention of speculating on how he might have taken FreeArc further. I have deep respect for his work and no wish to dilute the primary goal of `freearc-c`: remaining a faithful, modern C/C++ port of the original FreeArc 0.67. Bit-exact parity stays the default contract, while `-nobitexact` is simply an experiment in what can be gained within the same container and legacy decoder by tuning parameters and heuristics further.
+As noted in the disclaimer below, I am not Bulat Ziganshin, and bit-exact parity remains the default contract of `freearc-c`. However, because SREP was authored by Bulat within the same ecosystem and C++ architecture, integrating it natively is a natural convenience with zero format changes: `-msrep:...` / `-srep` encodes and decodes SREP `v1`–`v4` out of the box with no side-by-side `srep.exe` or `arc.ini`, while preserving CLI & `arc.ini` switch parity (see [`CLI_REFERENCE.md`](CLI_REFERENCE.md#option-precedence-combinations--compatibility-matrix)), producing standard `0x01`-framed streams compatible with legacy `unarc 0.67 + srep`, and honoring `--external-srep`.
 
-The built-in **SREP** integration follows the same spirit: it introduces **zero format changes** and **zero regressions** to standard FreeArc behavior, while making a very common `arc` + `srep` workflow completely self-contained. Both compression (`arc` / `arc.exe` via `-msrep:...` or `-srep`) and decompression (`unarc`, `unarc.dll`, `libunarc`, `arc.sfx`, and `arc`) run natively across SREP `v1`–`v4` streams with no side-by-side `srep.exe` / `cls-srep` or `arc.ini` required. Legacy `arc.ini` setups (`[Compression methods]` aliases and `[External compressor:srep]` `default` / `packcmd` switches) and CLI switches (`-m0`..`-m5`/`o`/`f`, `-l`, `-c`, `-a`, `-b`, `-d*`, `-hash=*`, `-lc`, `-ld`) work in full parity, standard `0x01`-framed streams stay extractable by legacy `unarc 0.67 + srep`, and `--external-srep` always lets you invoke an external binary explicitly. Because SREP was also written by Bulat Ziganshin within the same ecosystem and C++ architecture as FreeArc, integrating it natively seems to me a very natural fit.
-
-Shipping clean-room native SREP codecs ([`src/Compression/SREP/srep_enc.cpp`](src/Compression/SREP/srep_enc.cpp) and [`src/Compression/SREP/srep_dec.cpp`](src/Compression/SREP/srep_dec.cpp)) keeps decoder-only builds (`unarc`, `unarc.dll`, `libunarc`, `arc.sfx`) strictly `FREEARC_DECOMPRESS_ONLY` with zero encoder bloat, adds strict `-lc` RAM/spill control on compression, and optimizes throughput on both encoding and decoding (in-memory stream piping without intermediate temporary archive passes, threaded Pass 1 hashing, single-pass `KeyedDigest` / unrolled MD5, `O(1)` chunked history, and min-heap pending matches in `Future-LZ` / `v4`), while hardening extraction against malformed or untrusted archives: strict 64-bit bounds and overflow checks on match lengths and offsets, pre-allocation memory enforcement under `-ld` (preventing header-driven OOM DoS), and OS-cleaned temporary window spill instead of fixed-path `srep-virtual-memory.tmp` files.
+Shipping clean-room native SREP codecs ([`src/Compression/SREP/srep_enc.cpp`](src/Compression/SREP/srep_enc.cpp) and [`src/Compression/SREP/srep_dec.cpp`](src/Compression/SREP/srep_dec.cpp)) keeps decoder-only builds strictly `FREEARC_DECOMPRESS_ONLY`, optimizes both encode and decode throughput (zero-temp-archive in-memory piping, threaded Pass 1 hashing, single-pass `KeyedDigest`/unrolled MD5, `O(1)` chunked history, and min-heap `Future-LZ` pending matches), and hardens decoding with 64-bit bounds checks, strict `-lc`/`-ld` RAM caps, and OS-cleaned temporary window spill.
 
 ---
 
@@ -488,7 +476,7 @@ See [`src/unarc.h`](src/unarc.h) for the full C interface, supporting two APIs:
    const char *unarc_error_string(int errcode);
    void        unarc_cleanup(void);
    ```
-   Supported callback events (`what`): `"total"`, `"read"`, `"write"`, `"filename"`, `"overwrite?"`, `"password?"`, `"error"`, `"total_files"`, `"origsize"`, `"compsize"`, and `"list_item"` (modern API `l`/`v`/`lt` listing).
+   Supported callback events (`what`): `"total"`, `"read"`, `"write"`, `"filename"`, `"overwrite?"`, `"password?"`, `"error"`, `"total_files"`, `"origsize"`, `"compsize"`, and `"list_item"` (modern API `l`/`v`/`lt` listing; legacy `FreeArcExtract` also emits `"timer"`).
 
 ### Linking Examples
 
@@ -513,18 +501,18 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── linux/           # Linux x86_64 binaries & libs (arc, unarc, arc.sfx, libunarc.so/.a, unarc.h)
 │   ├── linux-arm64/     # Linux ARM64 binaries & libs (arc, unarc, arc.sfx, libunarc.so/.a, unarc.h)
 │   ├── linux-riscv64/   # Linux RISC-V 64 binaries & libs (arc, unarc, arc.sfx, libunarc.so/.a, unarc.h)
-│   └── win64/           # Windows 64-bit binaries & DLL (arc.exe, unarc.exe, unarc.dll, libunarc.dll.a, unarc.h)
+│   └── win64/           # Windows 64-bit binaries & DLL (arc.exe, unarc.exe, arc.sfx.exe, unarc.dll, libunarc.dll.a, unarc.h)
 ├── build.sh             # Fast multi-mode Linux build script
 ├── build_deb.sh         # Complete Linux build + test + Debian .deb packager
 ├── arc.ini.example      # Annotated sample configuration file
-├── Makefile             # Root Makefile (CLI, lib/dll, riscv64, test*, deb, install, clean targets)
+├── Makefile             # Root Makefile (CLI, lib/dll, riscv64, cls, test*, deb, install, clean targets)
 ├── README.md            # Project documentation
 ├── CLS_64BITS.md        # 64-bit CLS v0.10 guide (Windows DLL & Linux .so plugins, dev examples)
 ├── CLI_REFERENCE.md     # Complete CLI reference, profiles, methods & option matrix
 ├── FORMAT.md            # FreeArc .arc container technical specification
 ├── LICENSE              # GPL-2.0 License
 ├── man/                 # Standard roff manual pages (arc.1, unarc.1)
-├── src/                 # Native C/C++ & x86-64 ASM source code
+├── src/                 # Native C/C++ & x86-64/ARM64 ASM source code
 │   ├── arc.cpp          # Archiver CLI, routing, sorting & management logic
 │   ├── unarc.cpp        # Unpacker CLI & extraction logic
 │   ├── unarc.h          # Public C library & Win64 DLL header
@@ -533,23 +521,31 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── ArcProcess.h     # High-level archive processing routines
 │   ├── ArcCommand.h     # CLI options parser & dispatcher
 │   ├── ArcIni.h         # arc.ini discovery and configuration parser
+│   ├── CUI.h            # Console UI helpers and technical lt block/file table formatting
+│   ├── Checksum.h/.cpp  # Accelerated MD5 & SHA-256 sidecar generation/verification
+│   ├── Environment.h/.cpp # Hardware detection, CRC-32, SIMD and platform helpers
+│   ├── nbx_feat.h/.cpp  # Fast -nobitexact content feature & multimedia/incompressibility analyzer
 │   ├── WinCompat.h      # Windows 64-bit POSIX compatibility shims
-│   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, SREP enc/dec, Filters, asm/)
-├── cls/                 # Native 64-bit CLS v0.10 plugins (cls-zstd, cls-lz4) & external presets (lolz)
+│   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, SREP enc/dec, CLS, Filters, asm/)
+├── cls/                 # 11 native 64-bit CLS v0.10 plugins (zstd, lz4, zpaq, brotli, bzip3, lizard, lzav, bcm, bitshuffle, reflate, uharc), common/cls_stdio_bridge.hpp & presets (lolz, precomp)
 ├── gui/                 # Optional lightweight Rust (eframe) CLI wrapper GUI for quick testing
 ├── bench/               # Decoder & encoder A/B benchmark harnesses and fuzzers
 ├── tests/
-│   ├── run_tests.sh        # Linux x86_64 automated test suite (26 tests)
-│   ├── run_tests_win64.sh  # Windows 64-bit & Wine interoperability test suite (26 tests)
-│   ├── run_tests_arm64.sh  # Linux ARM64 QEMU conformance test suite (23 tests)
+│   ├── run_tests.sh        # Linux x86_64 automated test suite
+│   ├── run_tests_win64.sh  # Windows 64-bit & Wine interoperability test suite
+│   ├── run_tests_arm64.sh  # Linux ARM64 QEMU conformance test suite
 │   ├── run_tests_riscv64.sh # Linux RISC-V 64 QEMU test suite
 │   ├── run_tests_lib.sh    # Decoder library/DLL test runner (Linux, Win64, ARM64, RISC-V 64)
 │   ├── test_lib_host.c     # C host test harness (FreeArcExtract, unarc_run, static & dlopen/LoadLibrary)
-│   ├── test_bitexact.sh    # Bit-exact parity (20) & crypto roundtrip (7) checker
-│   ├── test_parity_067.sh  # Direct 0.67 Wine parity across -m1..-m9, -mx, -m1x..-m9x, multi-chunk dict, MT 4x4:lzma & sort orders (30 checks)
-│   ├── test_arc_ini.sh     # arc.ini configuration parity suite (9 checks)
-│   ├── test_cls.sh         # CLS v0.10 cross-platform plugin host & cls-zstd/cls-lz4 suite
-│   └── test_compat_modes.sh # Compatibility modes & legacy 0.67 Wine parity suite (24 checks)
+│   ├── test_bitexact.sh    # Bit-exact parity & crypto roundtrip checker
+│   ├── test_parity_067.sh  # Direct 0.67 Wine parity across -m1..-m9x, multi-chunk dict, MT 4x4:lzma & sort orders
+│   ├── test_arc_ini.sh     # arc.ini configuration parity & external compressor safety suite
+│   ├── test_checksum.sh    # MD5 / SHA-256 sidecar generation & pre-extraction verification suite
+│   ├── test_cls.sh         # CLS v0.10 cross-platform host & all 11 bundled plugins test suite
+│   ├── test_srep_decoder.sh # Built-in SREP v1..v4 decoder conformance & fuzz suite
+│   ├── test_srep_encoder.sh # Built-in SREP encoder, -lc spill & 0.67 interop suite
+│   ├── test_security.sh    # Adversarial archive, path traversal & bounds-hardening suite
+│   └── test_compat_modes.sh # Compatibility modes & legacy 0.67 Wine parity suite
 └── tests_files/         # Test artifacts
     ├── corpus/          # Standard test corpus (binaries, text, code, nested dirs)
     └── samples_legacy/  # Legacy FreeArc .arc archives (example.arc, data2.arc)
@@ -591,7 +587,8 @@ sudo dpkg -i freearc_1.4.8_amd64.deb
   * `cls-bcm`: [encode84/bcm](https://github.com/encode84/bcm) (by Ilya Muravyov, Apache-2.0) & [IlyaGrebnov/libsais](https://github.com/IlyaGrebnov/libsais) (Apache-2.0 with LLVM Exceptions)
   * `cls-bitshuffle`: [kiyo-masui/bitshuffle](https://github.com/kiyo-masui/bitshuffle) (by Kiyoshi Masui, MIT)
   * `cls-reflate`: [madler/zlib](https://github.com/madler/zlib) (v1.3.1, zlib) & [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) (v1.24, MIT)
-  * `cls-uharc`: [seb3773/uharc](https://github.com/seb3773/uharc) (pure C99 UHARC 0.6b ALZ/PPM/LZP reimplementation)
+  * `cls-uharc`: [seb3773/uharc](https://github.com/seb3773/uharc) (pure C99 UHARC 0.6b ALZ/PPM/LZP reimplementation, MIT)
+* **Licensing**: The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed under **GPL-2.0**. Bundled `cls-*.so` / `cls-*.dll` plugins are optional, independently compiled dynamic libraries loaded via the CLS v0.10 ABI (`ClsMain`), each remaining under its upstream codec license above.
 
 ### Disclaimer & Author's Note
 

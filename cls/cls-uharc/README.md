@@ -1,6 +1,6 @@
 # cls-uharc (64-bit CLS v0.10 — Windows x64 & Linux)
 
-Native in-process **UHARC 0.6b** ([`seb3773/uharc`](https://github.com/seb3773/uharc), pure C99 reimplementation) CLS plugin for FreeArc-c (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`).
+Native in-process **UHARC 0.6b** ([`seb3773/uharc`](https://github.com/seb3773/uharc), pure C99 reimplementation, MIT License — based on original UHARC concepts by Uwe Herklotz and `roytam1`'s `unuharc_recon`) CLS plugin for FreeArc-c (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`).
 
 Uses a bounded-memory chunked framing format (`UHAC`) with per-chunk CRC-32 verification and automatic uncompressed fallback (`UHAC_FLAG_STORED`), supporting **ALZ** (`m1`/`m2`/`m3`), **PPM-II** (`mx`), **LZP** (`mz`), **RLE** (`mr`), and **LZ78** (`mw`), plus UHARC's x86/PE/ELF (`exe+`) and BMP/WAV/VOC multimedia (`mm+`) pre-filters.
 
@@ -51,4 +51,6 @@ arc a -msrep+uharc:m=m3:b=16m:md=16m out.arc payload/
 unarc t out.arc
 unarc x -dpout/ out.arc
 ```
+
+See [arc.ini](arc.ini) in this directory for optional `[Compression methods]` aliases, and [../../CLS_64BITS.md](../../CLS_64BITS.md) for full CLS deployment & development details.
 

@@ -88,6 +88,10 @@ test-cls: all lib cls
 	@chmod +x tests/test_cls.sh
 	./tests/test_cls.sh
 
+test-checksum: all lib
+	@chmod +x tests/test_checksum.sh
+	./tests/test_checksum.sh
+
 test-lib-arm64: lib-arm64
 	@chmod +x tests/run_tests_lib.sh
 	./tests/run_tests_lib.sh arm64
@@ -133,9 +137,10 @@ uninstall:
 help:
 	@echo "FreeArc Native build targets:"
 	@echo "  make             - Build Linux x86_64 production binaries (./build/linux/arc, unarc, arc.sfx)"
-	@echo "  make win64       - Build Windows 64-bit production binaries (./build/win64/arc.exe, unarc.exe)"
+	@echo "  make win64       - Build Windows 64-bit production binaries (./build/win64/arc.exe, unarc.exe, arc.sfx.exe)"
 	@echo "  make arm64       - Build Linux ARM64 production binaries (./build/linux-arm64/arc, unarc, arc.sfx)"
 	@echo "  make riscv64     - Build Linux RISC-V 64 binaries (./build/linux-riscv64/arc, unarc, arc.sfx)"
+	@echo "  make cls         - Build 64-bit CLS v0.10 plugins for Linux (cls/build/linux/)"
 	@echo "  make lib         - Build Linux x86_64 decoder libraries (libunarc.so, libunarc.a, unarc.h)"
 	@echo "  make dll         - Build Windows 64-bit decoder DLL (unarc.dll, libunarc.dll.a, unarc.h)"
 	@echo "  make lib-arm64   - Build Linux ARM64 decoder libraries (libunarc.so, libunarc.a, unarc.h)"
@@ -145,13 +150,18 @@ help:
 	@echo "  make all-platforms - Build all targets (Linux x86_64, Windows Win64, Linux ARM64)"
 	@echo "  make debug       - Build Linux debug binaries with symbols enabled"
 	@echo "  make test        - Run Linux automated test suite"
+	@echo "  make test-cls    - Run 64-bit CLS v0.10 plugin integration test suite"
+	@echo "  make test-srep   - Run built-in SREP encoder/decoder test suites"
+	@echo "  make test-checksum - Run MD5/SHA-256 archive sidecar test suite"
 	@echo "  make test-security - Run hostile archive & security regression suite"
 	@echo "  make test-asan   - Run security & core test suite under ASan+UBSan, then restore release binaries"
 	@echo "  make test-win64  - Run Windows 64-bit automated test suite (bit-for-bit exact & cross-platform via Wine)"
 	@echo "  make test-arm64  - Run Linux ARM64 automated test suite (QEMU user-mode execution & cross-platform)"
+	@echo "  make test-riscv64 - Run Linux RISC-V 64 automated test suite (QEMU)"
 	@echo "  make test-lib    - Test Linux x86_64 libunarc.so and libunarc.a"
 	@echo "  make test-lib-win64 - Test Windows 64-bit unarc.dll via Wine"
 	@echo "  make test-lib-arm64 - Test Linux ARM64 libunarc.so/.a via QEMU"
+	@echo "  make test-lib-riscv64 - Test Linux RISC-V 64 libunarc.so/.a via QEMU"
 	@echo "  make test-all    - Run all CLI test suites (Linux, Win64, ARM64)"
 	@echo "  make win-bench-kit   - Build portable Windows 10 GB bench kit (./bench_portable/)"
 	@echo "  make linux-bench-kit - Build portable Linux bench kit (./bench_portable_linux/)"

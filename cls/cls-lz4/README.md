@@ -1,13 +1,13 @@
 # cls-lz4 (64-bit CLS v0.10 — Windows x64 & Linux)
 
-Native in-process **LZ4** (`lz4frame` streaming, **LZ4 v1.11.1**) CLS plugin for FreeArc-c (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`).
+Native in-process **LZ4** (`lz4frame` streaming, **LZ4 v1.11.1**, BSD-2-Clause License) CLS plugin for FreeArc-c (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`).
 
 - **Windows x64**: `cls-lz4.dll` (zero external runtime DLLs)
 - **Linux x86_64 / ARM64**: `cls-lz4.so` (zero external `.so` dependencies)
 
 ## Build
 
-From `cls/`:
+From workspace root:
 
 ```bash
 make -C cls all-platforms
@@ -22,8 +22,8 @@ Outputs:
 
 | Parameter | Values | Default | Description |
 |---|---|---|---|
-| `m=` | `default` (`fast`), `hc` | `default` | Compression mode (fast LZ4 vs LZ4-HC) |
-| `l=` | `1`–`12` | `9` | Compression level (`>=2` automatically enables HC) |
+| `m=` | `default`, `hc` *(or bare `fast`/`default`/`hc`)* | `default` | Compression mode (fast LZ4 vs LZ4-HC) |
+| `l=` | `1`–`12` | `0` (fast); `9` when `hc` is used without `l=` | Compression level (`>=2` automatically enables HC) |
 | `b=` | `64k`, `256k`, `1m`, `4m` | `4m` (`2m` est. mem) | LZ4 frame max block size |
 
 *(The `=` sign is optional: `hc`, `l9`, `b4m` work identically.)*

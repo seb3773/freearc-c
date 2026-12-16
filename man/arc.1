@@ -8,7 +8,8 @@ arc \- FreeArc high-compression archive manager
 .B arc
 is a modern native C/C++ implementation of the FreeArc archiver. It provides
 high compression ratios through advanced algorithms (LZMA, PPMD, GRZip, Tornado,
-TTA) combined with intelligent preprocessors (REP, DICT, DELTA, BCJ/EXE, MM, LZP).
+TTA, built-in SREP) combined with intelligent preprocessors (REP, DICT, DELTA,
+BCJ/EXE, MM, LZP, 4x4) and native 64-bit CLS v0.10 plugins.
 .SH COMMANDS
 .TP
 .B a, add, c, create
@@ -31,6 +32,10 @@ Display archive file listing.
 .TP
 .B v
 Display verbose archive file listing with Unix attributes and CRCs.
+.TP
+.B lt
+Display technical listing: per-file table (paths, sizes, CRC32, block index,
+method) and per-block table (pipeline, raw/packed size, ratio %, files, crypto).
 .TP
 .B t, test
 Test archive integrity.
@@ -69,11 +74,21 @@ Activate LZP filter.
 .B \-mm
 Activate multimedia filter.
 .TP
+.B \-srep\fR[\fB:\fIOPTS\fR], \fB\-\-external-srep
+Enable built-in SREP deduplication preprocessor (\fB\-srep\fR, or delegate
+to \fBarc.ini\fR via \fB\-\-external-srep\fR).
+.TP
 .B \-sfx\fR[\fB=\fISTUB\fR]
-Create a standalone self-extracting executable (.sfx or .run).
+Create a standalone self-extracting executable (\fB.sfx\fR on Unix, \fB.exe\fR on Windows).
 .TP
 .B \-s\fR, \fB\-s-
 Create solid archive (default) or non-solid archive (one data block per file).
+.TP
+.B \-\-solid\fR, \fB\-s+
+Force continuous single-stream compression (disables auto \fB4x4\fR chunking in \fB\-nobitexact\fR).
+.TP
+.BI \-se SIZE
+Set file size threshold below which small files skip external pre-filters.
 .TP
 .BI \-s SIZE
 Set solid block size limit (e.g. \fB-s64m\fR).
@@ -84,11 +99,14 @@ Set solid block limit by file count (e.g. \fB-s10f\fR).
 .B \-r\fR, \fB\-r-
 Recurse subdirectories (default) or disable recursion.
 .TP
+.B \-\-dirs\fR, \fB\-ed\fR, \fB\-\-nodirs
+Store directory entries (default, \fB\-\-dirs\fR / \fB-ed-\fR) or omit directory entries (\fB-ed\fR / \fB\-\-nodirs\fR).
+.TP
 .B \-p \fIPASS\fR, \fB\-hp \fIPASS
 Encrypt data blocks (\fB-p\fR) or headers and data (\fB-hp\fR) with password.
 .TP
 .BI \-ae \ ALG
-Encryption algorithm: \fBaes\fR (default), \fBaes-128\fR, \fBaes-256\fR, \fBblowfish\fR, \fBtwofish\fR, or \fBserpent\fR.
+Encryption algorithm: \fBaes\fR (default), \fBaes-128\fR, \fBaes-192\fR, \fBaes-256\fR, \fBblowfish\fR, \fBtwofish\fR, or \fBserpent\fR.
 .TP
 .BI \-v SIZE
 Create multi-volume archive (e.g. \fB-v10m\fR, \fB-v1440k\fR).
@@ -108,8 +126,23 @@ Set archive path prefix.
 .BI \-z \ TEXT
 Set archive comment (or \fB-zFILE\fR to read from a file).
 .TP
+.BI \-w \ DIR\fR,\ \fB\-\-workdir= DIR
+Set temporary working directory used during archiving/extraction.
+.TP
 .BI \-dp \ DIR\fR,\ \fB\-\-diskpath= DIR
 Set base disk path for compression/extraction.
+.TP
+.BI \-ds \fR[\fIORDER\fR]
+Set solid file sort order (default in \fB\-nobitexact\fR: smart sort; \fB\-ds-\fR disables sorting).
+.TP
+.BI \-ma \ N\fR,\ \fB\-\-groups= FILE\fR,\ \fB\-\-groups-
+Set auto-detection level (\fB\-ma0\fR..\fB\-ma9\fR / \fB\-ma-\fR), load custom \fBarc.groups\fR, or disable external \fBarc.groups\fR.
+.TP
+.B \-\-sha256\fR,\ \fB\-\-md5\fR,\ \fB\-\-checksum= ALG\fR,\ \fB\-\-checksum-stem
+Generate standard \fI<archive>.sha256\fR / \fI.md5\fR sidecar checksums (\fB\-\-checksum-stem\fR strips trailing archive extension).
+.TP
+.B \-\-verify-checksum\fR,\ \fB\-\-verify-sha256\fR,\ \fB\-\-verify-md5
+Verify matching \fI.sha256\fR / \fI.md5\fR sidecar before extracting or testing (\fBt\fR/\fBx\fR/\fBe\fR/\fBp\fR).
 .TP
 .BI \-ld \ MEM
 Limit memory usage for decompression (e.g. \fB-ld64m\fR, \fB--LimitDecompMem=64m\fR).

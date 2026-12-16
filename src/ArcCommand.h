@@ -698,8 +698,8 @@ COMMAND::COMMAND (int argc, char *argv[])
         std::string opt_val;
         bool opt_next = false;
         if (strequ(argv[0],"--noarcext"))    noarcext =TRUE;
-        else if (strequ(argv[0],"-o+"))      yes      =TRUE, no = FALSE;
-        else if (strequ(argv[0],"-o-"))      no       =TRUE, yes = FALSE;
+        else if (strequ(argv[0],"-y") || strequ(argv[0],"-o+")) yes = TRUE, no = FALSE;
+        else if (strequ(argv[0],"-n") || strequ(argv[0],"-o-")) no  = TRUE, yes = FALSE;
         else if (strequ(argv[0],"-so"))      to_stdout=TRUE;
         else if (strequ(argv[0],"-p") && argv[1]) password = *++argv;
         else if (start_with(argv[0],"-p") && argv[0][2]) password = argv[0]+2;

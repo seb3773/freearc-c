@@ -1,13 +1,13 @@
 # cls-zstd (64-bit CLS v0.10 — Windows x64 & Linux)
 
-Native in-process **Zstandard** (**v1.5.7** multi-threaded streaming API) CLS plugin for FreeArc-c (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`).
+Native in-process **Zstandard** (**v1.5.7**, BSD-3-Clause License, multi-threaded streaming API) CLS plugin for FreeArc-c (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`).
 
 - **Windows x64**: `cls-zstd.dll` (self-contained, zero external runtime DLLs)
 - **Linux x86_64 / ARM64**: `cls-zstd.so`
 
 ## Build
 
-From `cls/`:
+From workspace root:
 
 ```bash
 make -C cls all-platforms

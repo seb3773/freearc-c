@@ -23,7 +23,7 @@ Outputs:
 
 | Parameter | Values | Default | Description |
 |---|---|---|---|
-| `m=` / `l=` | `default` (`fast`, `l=1`), `hi` (`max`, `l=2`) | `default` | Fast `lzav_compress_default` vs higher-ratio `lzav_compress_hi` |
+| `m=` / `l=` | `m=default`, `m=hi` *(or bare `fast`/`default`/`hi`/`max`, `l=1`/`l=2`)* | `default` | Fast `lzav_compress_default` vs higher-ratio `lzav_compress_hi` |
 | `b=` | `64k`–`64m` (or `1`–`64` MiB) | `4m` | Streaming chunk size |
 
 ## Usage Examples

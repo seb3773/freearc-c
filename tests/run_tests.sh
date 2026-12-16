@@ -446,7 +446,32 @@ test_cls_group() {
     return 0
 }
 
-check "Native 64-bit CLS v0.10 host (cls-test + cls-zstd + cls-lz4 across Linux, Win64 & ARM64)" test_cls_group
+check "Native 64-bit CLS v0.10 host & all 11 bundled plugins (Linux, Win64 & ARM64)" test_cls_group
+
+# ------------------------------------------------------------------
+# Test Group 16: Overwrite Flags (-y/-n in unarc) & -ae=ALG Syntax
+# ------------------------------------------------------------------
+echo ""
+echo "=== Test Group 16: Overwrite Flags (-y/-n) & -ae=ALG ==="
+
+test_unarc_yn_and_ae_eq() {
+    local d_in="$T/yn_in" d_out="$T/yn_out" arc_yn="$T/yn.arc" arc_ae="$T/ae_eq.arc" d_ae="$T/ae_out"
+    mkdir -p "$d_in" "$d_out" "$d_ae"
+    echo "NEW_CONTENT" > "$d_in/item.txt"
+    "$ARC" a -m0 -ae=aes-128 -psecret "$arc_ae" -dp"$d_in" item.txt >/dev/null 2>&1 || return 1
+    "$UNARC" x -y -psecret -dp"$d_ae" "$arc_ae" >/dev/null 2>&1 || return 1
+    [ "$(cat "$d_ae/item.txt")" = "NEW_CONTENT" ] || return 1
+
+    "$ARC" a -m0 "$arc_yn" -dp"$d_in" item.txt >/dev/null 2>&1 || return 1
+    echo "OLD_KEEP" > "$d_out/item.txt"
+    "$UNARC" x -n -dp"$d_out" "$arc_yn" >/dev/null 2>&1 || return 1
+    [ "$(cat "$d_out/item.txt")" = "OLD_KEEP" ] || return 1
+    "$UNARC" x -y -dp"$d_out" "$arc_yn" >/dev/null 2>&1 || return 1
+    [ "$(cat "$d_out/item.txt")" = "NEW_CONTENT" ] || return 1
+    return 0
+}
+
+check "unarc x -y / -n overwrite policies and arc -ae=aes-128 syntax" test_unarc_yn_and_ae_eq
 
 # ------------------------------------------------------------------
 # Summary
