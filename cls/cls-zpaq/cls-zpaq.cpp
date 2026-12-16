@@ -46,6 +46,7 @@ class ClsZpaqReader : public libzpaq::Reader {
   int pos_;
   int len_;
   bool eof_;
+  size_t bytes_read_;
 
   bool refill() {
     if (eof_)
@@ -62,6 +63,7 @@ class ClsZpaqReader : public libzpaq::Reader {
       len_ = 0;
       return false;
     }
+    bytes_read_ += (size_t)r;
     pos_ = 0;
     len_ = r;
     return true;
@@ -69,7 +71,9 @@ class ClsZpaqReader : public libzpaq::Reader {
 
 public:
   ClsZpaqReader(CLS_CALLBACK *cb, void *inst)
-      : cb_(cb), inst_(inst), pos_(0), len_(0), eof_(false) {}
+      : cb_(cb), inst_(inst), pos_(0), len_(0), eof_(false), bytes_read_(0) {}
+
+  size_t bytes_read() const { return bytes_read_; }
 
   int get() override {
     if (pos_ >= len_ && !refill())
@@ -361,7 +365,34 @@ int cls_zpaq_decompress(CLS_CALLBACK *callback, void *instance) {
   try {
     ClsZpaqReader reader(callback, instance);
     ClsZpaqWriter writer(callback, instance);
-    libzpaq::decompress(&reader, &writer);
+    libzpaq::Decompresser d;
+    d.setInput(&reader);
+    bool found_block = false;
+    double block_mem = 0.0;
+    while (d.findBlock(&block_mem)) {
+      if (block_mem > (double)(2ULL << 30))
+        return CLS_ERROR_NOT_ENOUGH_MEMORY;
+      found_block = true;
+      bool found_seg = false;
+      while (d.findFilename()) {
+        found_seg = true;
+        libzpaq::SHA1 sha1;
+        char sha1out[21];
+        memset(sha1out, 0, sizeof(sha1out));
+        d.readComment();
+        d.setOutput(&writer);
+        d.setSHA1(&sha1);
+        d.decompress();
+        d.readSegmentEnd(sha1out);
+        const char *digest = sha1.result();
+        if (sha1out[0] == 1 && memcmp(digest, sha1out + 1, 20) != 0)
+          return CLS_ERROR_BAD_COMPRESSED_DATA;
+      }
+      if (!found_seg)
+        return CLS_ERROR_BAD_COMPRESSED_DATA;
+    }
+    if (!found_block && reader.bytes_read() > 0)
+      return CLS_ERROR_BAD_COMPRESSED_DATA;
     writer.flush();
     return CLS_OK;
   } catch (const ZpaqIoAbort &abort_ex) {

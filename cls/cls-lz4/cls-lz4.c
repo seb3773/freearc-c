@@ -229,7 +229,7 @@ static int cls_lz4_decompress(CLS_CALLBACK callback, void *instance) {
       goto cleanup;
     }
     if (n == 0) {
-      if (saw_frame && expect != 0)
+      if (!saw_frame || expect != 0)
         rc = CLS_ERROR_BAD_COMPRESSED_DATA;
       break;
     }
@@ -253,8 +253,10 @@ static int cls_lz4_decompress(CLS_CALLBACK callback, void *instance) {
           goto cleanup;
         }
       }
-      if (expect == 0)
-        break;
+      if (src_sz == 0 && dst_sz == 0 && expect != 0) {
+        rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+        goto cleanup;
+      }
     }
   }
 

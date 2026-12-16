@@ -1169,6 +1169,162 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-uharc.so" ] && command -v qemu-aarc
   pass_case "Bundled Linux ARM64 cls-uharc.so roundtrip via QEMU"
 fi
 
+# 16. Hardening regression tests (cls-reflate safe_end, cls-zstd ws=28, cls-bcm -9, zpaq/bzip3/lz4 malformed reject)
+mkdir -p "$TMP/rflt_cross_in" "$TMP/rflt_cross_out"
+python3 - << 'PY' "$TMP/rflt_cross_in/cross.bin"
+import gzip, io, sys
+raw_inner = b"FreeArc reflate safe_end boundary stream record payload!\n" * 2000
+gz = gzip.compress(raw_inner, compresslevel=6)
+assert len(gz) > 400
+# Place gzip member at 8 MiB - 512 KiB - 128 B so it straddles safe_end in the 8 MiB block
+offset = (8 * 1024 * 1024) - (512 * 1024) - 128
+total = 9 * 1024 * 1024
+buf = bytearray(total)
+buf[offset:offset + len(gz)] = gz
+open(sys.argv[1], "wb").write(buf)
+PY
+"$TMP/lin_bin/arc" a -cfg- -mreflate+zstd:1 "$TMP/rflt_cross.arc" -dp"$TMP/rflt_cross_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/rflt_cross_out" "$TMP/rflt_cross.arc" >/dev/null
+cmp -s "$TMP/rflt_cross_in/cross.bin" "$TMP/rflt_cross_out/cross.bin"
+
+mkdir -p "$TMP/zstd28_out"
+"$TMP/lin_bin/arc" a -cfg- -mzstd:l=1:ws=28 "$TMP/zstd28.arc" -dp"$TMP/payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/zstd28_out" "$TMP/zstd28.arc" >/dev/null
+diff -qr "$TMP/payload" "$TMP/zstd28_out"
+
+mkdir -p "$TMP/bcm_part_in" "$TMP/bcm_part_out"
+python3 -c 'import os; open("'"$TMP"'/bcm_part_in/a.bin", "wb").write(os.urandom(262144)); open("'"$TMP"'/bcm_part_in/b.bin", "wb").write(os.urandom(262144))'
+"$TMP/lin_bin/arc" a -cfg- -s100m -mbcm "$TMP/bcm_part.arc" -dp"$TMP/bcm_part_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/bcm_part_out" "$TMP/bcm_part.arc" a.bin >/dev/null
+cmp -s "$TMP/bcm_part_in/a.bin" "$TMP/bcm_part_out/a.bin"
+
+cat > "$TMP/cls_probe.c" << 'EOF'
+#include <assert.h>
+#include <dlfcn.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "cls.h"
+
+typedef int (__cdecl *ClsMainFn)(int, CLS_CALLBACK, void *);
+typedef struct {
+  const uint8_t *in;
+  size_t in_len, in_pos;
+  uint8_t *out;
+  size_t out_len, out_cap;
+  char params[256];
+} MemCtx;
+
+static int __cdecl mem_cb(void *inst, int op, void *ptr, int n) {
+  MemCtx *c = (MemCtx *)inst;
+  switch (op) {
+  case CLS_FULL_READ:
+  case CLS_PARTIAL_READ: {
+    size_t avail = c->in_len - c->in_pos;
+    size_t take = ((size_t)n < avail) ? (size_t)n : avail;
+    if (take > 0) { memcpy(ptr, c->in + c->in_pos, take); c->in_pos += take; }
+    return (int)take;
+  }
+  case CLS_FULL_WRITE:
+    if (c->out_len + (size_t)n > c->out_cap) {
+      size_t nc = c->out_cap ? c->out_cap * 2 : 65536;
+      while (nc < c->out_len + (size_t)n) nc *= 2;
+      c->out = (uint8_t *)realloc(c->out, nc);
+      c->out_cap = nc;
+    }
+    memcpy(c->out + c->out_len, ptr, (size_t)n);
+    c->out_len += (size_t)n;
+    return n;
+  case CLS_GET_PARAMSTR:
+    snprintf((char *)ptr, (size_t)n, "%s", c->params);
+    return CLS_OK;
+  case CLS_ID: case CLS_VERSION: case CLS_THREAD_SAFE: case CLS_THREADS:
+  case CLS_MEMORY: case CLS_DECOMPRESSION_MEMORY: case CLS_BLOCK:
+    return CLS_OK;
+  default:
+    return CLS_ERROR_NOT_IMPLEMENTED;
+  }
+}
+
+static ClsMainFn load_cls(const char *path) {
+  void *h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+  assert(h != NULL);
+  ClsMainFn fn = (ClsMainFn)dlsym(h, "ClsMain");
+  assert(fn != NULL);
+  MemCtx ctx = {0};
+  assert(fn(CLS_INIT, mem_cb, &ctx) == CLS_OK);
+  return fn;
+}
+
+int main(int argc, char **argv) {
+  assert(argc == 5);
+  ClsMainFn zpaq = load_cls(argv[1]);
+  ClsMainFn bcm  = load_cls(argv[2]);
+  ClsMainFn bz3  = load_cls(argv[3]);
+  ClsMainFn lz4  = load_cls(argv[4]);
+
+  /* 1. zpaq rejects garbage and SHA-1 bitflip */
+  static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
+  MemCtx c1 = {junk, sizeof(junk), 0, NULL, 0, 0, ""};
+  assert(zpaq(CLS_DECOMPRESS, mem_cb, &c1) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(c1.out);
+
+  uint8_t plain[4096];
+  for (size_t i = 0; i < sizeof(plain); i++) plain[i] = (uint8_t)((i * 7 + 3) & 0xff);
+  MemCtx cz = {plain, sizeof(plain), 0, NULL, 0, 0, "l=1:sha1"};
+  assert(zpaq(CLS_COMPRESS, mem_cb, &cz) == CLS_OK);
+  assert(cz.out_len > 30);
+  /* Verify clean roundtrip first, then flip 1 bit in SHA-1 trailer (offset -3) */
+  MemCtx dz_ok = {cz.out, cz.out_len, 0, NULL, 0, 0, ""};
+  assert(zpaq(CLS_DECOMPRESS, mem_cb, &dz_ok) == CLS_OK);
+  assert(dz_ok.out_len == sizeof(plain) && memcmp(dz_ok.out, plain, sizeof(plain)) == 0);
+  free(dz_ok.out);
+  cz.out[cz.out_len - 3] ^= 0x01;
+  MemCtx dz_bad = {cz.out, cz.out_len, 0, NULL, 0, 0, ""};
+  assert(zpaq(CLS_DECOMPRESS, mem_cb, &dz_bad) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dz_bad.out);
+  free(cz.out);
+
+  /* 2. bcm rejects garbage without crashing */
+  uint8_t bcm_bad[32] = {'B','C','M','1', 0,0,0,3, 0,0,0,1, 0};
+  MemCtx dbcm = {bcm_bad, sizeof(bcm_bad), 0, NULL, 0, 0, ""};
+  assert(bcm(CLS_DECOMPRESS, mem_cb, &dbcm) < 0);
+  free(dbcm.out);
+
+  /* 3. bzip3 rejects tiny comp_u=4 block cleanly */
+  uint8_t bz3_bad[21] = {
+    'B','Z','3','v','1', 0x00,0x04,0x01,0x00, /* blk = 66560 (BZ3_MIN_BLOCK) */
+    4,0,0,0, 1,0,0,0, 0xaa,0xbb,0xcc,0xdd
+  };
+  MemCtx dbz3 = {bz3_bad, sizeof(bz3_bad), 0, NULL, 0, 0, ""};
+  assert(bz3(CLS_DECOMPRESS, mem_cb, &dbz3) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dbz3.out);
+
+  /* 4. lz4 rejects trailing garbage in same read chunk + empty input */
+  MemCtx cl4 = {plain, 256, 0, NULL, 0, 0, ""};
+  assert(lz4(CLS_COMPRESS, mem_cb, &cl4) == CLS_OK);
+  cl4.out = (uint8_t *)realloc(cl4.out, cl4.out_len + 16);
+  memset(cl4.out + cl4.out_len, 0x5A, 16);
+  MemCtx dl4_junk = {cl4.out, cl4.out_len + 16, 0, NULL, 0, 0, ""};
+  assert(lz4(CLS_DECOMPRESS, mem_cb, &dl4_junk) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dl4_junk.out);
+  free(cl4.out);
+  MemCtx dl4_empty = {(const uint8_t *)"", 0, 0, NULL, 0, 0, ""};
+  assert(lz4(CLS_DECOMPRESS, mem_cb, &dl4_empty) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dl4_empty.out);
+
+  return 0;
+}
+EOF
+gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl -o "$TMP/cls_probe"
+"$TMP/cls_probe" \
+  "$ROOT_DIR/cls/build/linux/cls-zpaq.so" \
+  "$ROOT_DIR/cls/build/linux/cls-bcm.so" \
+  "$ROOT_DIR/cls/build/linux/cls-bzip3.so" \
+  "$ROOT_DIR/cls/build/linux/cls-lz4.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4 malformed reject)"
+
 echo "=================================================================="
 echo " CLS Host Integration Tests Summary: $PASS passed, 0 failed"
 echo "=================================================================="

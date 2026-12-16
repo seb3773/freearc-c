@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <memory>
 #include <new>
 #include <vector>
 
@@ -436,8 +437,8 @@ int cls_bcm_compress(CLS_CALLBACK *callback, void *instance) {
 
   try {
     ClsByteStream io(callback, instance);
-    CM *cm = new CM(&io);
-    CRC *crc = new CRC();
+    std::unique_ptr<CM> cm(new CM(&io));
+    std::unique_ptr<CRC> crc(new CRC());
 
     const uint8_t magic[4] = {
         (uint8_t)(BCM_MAGIC_ID & 0xffu),
@@ -471,8 +472,6 @@ int cls_bcm_compress(CLS_CALLBACK *callback, void *instance) {
       int32_t idx =
           libsais_bwt(&buf[0], &buf[0], &ptr[0], (int32_t)n, 0, NULL);
       if (idx < 1) {
-        delete crc;
-        delete cm;
         return CLS_ERROR_GENERAL;
       }
 
@@ -486,8 +485,6 @@ int cls_bcm_compress(CLS_CALLBACK *callback, void *instance) {
     cm->Put32(crc->digest());
     cm->Flush();
 
-    delete crc;
-    delete cm;
     return CLS_OK;
   } catch (const BcmIoAbort &ab) {
     return ab.code;
@@ -509,8 +506,8 @@ int cls_bcm_decompress(CLS_CALLBACK *callback, void *instance) {
     if (id != BCM_MAGIC_ID)
       return CLS_ERROR_BAD_COMPRESSED_DATA;
 
-    CM *cm = new CM(&io);
-    CRC *crc = new CRC();
+    std::unique_ptr<CM> cm(new CM(&io));
+    std::unique_ptr<CRC> crc(new CRC());
     cm->InitDecoder();
 
     std::vector<uint8_t> buf;
@@ -522,8 +519,6 @@ int cls_bcm_decompress(CLS_CALLBACK *callback, void *instance) {
       if (n == 0)
         break;
       if (n > BCM_MAX_BLK) {
-        delete crc;
-        delete cm;
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       }
       if (buf.size() < n) {
@@ -533,8 +528,6 @@ int cls_bcm_decompress(CLS_CALLBACK *callback, void *instance) {
 
       uint32_t idx = cm->Get32();
       if (idx < 1 || idx > n) {
-        delete crc;
-        delete cm;
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       }
 
@@ -551,6 +544,8 @@ int cls_bcm_decompress(CLS_CALLBACK *callback, void *instance) {
 
       int32_t p = (int32_t)idx - 1;
       for (uint32_t i = 0; i < n; ++i) {
+        if ((uint32_t)p >= n)
+          return CLS_ERROR_BAD_COMPRESSED_DATA;
         int c = 0;
         int half = 127;
         for (int j = 0; j < 8; ++j) {
@@ -561,20 +556,18 @@ int cls_bcm_decompress(CLS_CALLBACK *callback, void *instance) {
         buf[i] = (uint8_t)c;
         p = ptr[p];
       }
+      if (p != -1)
+        return CLS_ERROR_BAD_COMPRESSED_DATA;
 
       crc->Update(&buf[0], n);
       io.write_bytes(&buf[0], n);
     }
 
     if (cm->Get32() != crc->digest()) {
-      delete crc;
-      delete cm;
       return CLS_ERROR_BAD_COMPRESSED_DATA;
     }
     io.flush();
 
-    delete crc;
-    delete cm;
     return CLS_OK;
   } catch (const BcmIoAbort &ab) {
     return ab.code;

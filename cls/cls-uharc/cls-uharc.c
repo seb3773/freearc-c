@@ -730,7 +730,7 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     if (dmem > (uint64_t)INT_MAX)
       dmem = (uint64_t)INT_MAX;
 
-    callback(instance, CLS_THREADS, NULL, 1);
+    callback(instance, CLS_THREADS, NULL, 100);
     callback(instance, CLS_MEMORY, NULL, (int)cmem);
     callback(instance, CLS_DECOMPRESSION_MEMORY, NULL, (int)dmem);
     callback(instance, CLS_DECOMPRESSOR_VERSION, NULL, 6);

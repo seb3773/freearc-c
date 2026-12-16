@@ -1,4 +1,4 @@
-# Build native 64-bit CLS v0.10 plugins (cls-lz4 & cls-zstd) for Linux and Windows x64
+# Build 11 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-uharc) for Linux, Windows x64, and Linux ARM64
 #
 # Targets:
 #   make               - Build Linux x86_64 (.so) plugins into cls/build/linux/
@@ -43,8 +43,15 @@ ZLIB_SRCS  = third_party/zlib/adler32.c third_party/zlib/crc32.c third_party/zli
 ZLIB_LIN_OBJS   = $(patsubst third_party/zlib/%.c,build/linux/obj_reflate/zlib/%.o,$(ZLIB_SRCS))
 ZLIB_WIN64_OBJS = $(patsubst third_party/zlib/%.c,build/win64/obj_reflate/zlib/%.o,$(ZLIB_SRCS))
 ZLIB_ARM64_OBJS = $(patsubst third_party/zlib/%.c,build/linux-arm64/obj_reflate/zlib/%.o,$(ZLIB_SRCS))
+LIN_ARCH := $(shell $(CC_LIN) -dumpmachine)
+ifeq ($(filter x86_64% i%86%,$(LIN_ARCH)),)
+ZPAQ_LIN_ARCH_FLAGS  = -DNOJIT
+else
+ZPAQ_LIN_ARCH_FLAGS  =
+endif
+
 LDEF_COMMON_SRCS = $(wildcard third_party/libdeflate/lib/*.c)
-LDEF_LIN_OBJS    = $(patsubst third_party/libdeflate/lib/%.c,build/linux/obj_reflate/ldef/%.o,$(LDEF_COMMON_SRCS) third_party/libdeflate/lib/x86/cpu_features.c)
+LDEF_LIN_OBJS    = $(patsubst third_party/libdeflate/lib/%.c,build/linux/obj_reflate/ldef/%.o,$(LDEF_COMMON_SRCS) third_party/libdeflate/lib/x86/cpu_features.c third_party/libdeflate/lib/arm/cpu_features.c)
 LDEF_WIN64_OBJS  = $(patsubst third_party/libdeflate/lib/%.c,build/win64/obj_reflate/ldef/%.o,$(LDEF_COMMON_SRCS) third_party/libdeflate/lib/x86/cpu_features.c)
 LDEF_ARM64_OBJS  = $(patsubst third_party/libdeflate/lib/%.c,build/linux-arm64/obj_reflate/ldef/%.o,$(LDEF_COMMON_SRCS) third_party/libdeflate/lib/arm/cpu_features.c)
 LIZARD_LIB_SRCS = third_party/lizard/lib/lizard_compress.c \
@@ -100,23 +107,23 @@ all-platforms: linux
 
 build/linux/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux/obj_lz4
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC $(LZ4_INC) third_party/lz4/lz4.c -o build/linux/obj_lz4/lz4.o
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC $(LZ4_INC) third_party/lz4/lz4hc.c -o build/linux/obj_lz4/lz4hc.o
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC $(LZ4_INC) third_party/lz4/lz4frame.c -o build/linux/obj_lz4/lz4frame.o
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC $(LZ4_INC) third_party/lz4/xxhash.c -o build/linux/obj_lz4/xxhash.o
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4.c -o build/linux/obj_lz4/lz4.o
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4hc.c -o build/linux/obj_lz4/lz4hc.o
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4frame.c -o build/linux/obj_lz4/lz4frame.o
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/xxhash.c -o build/linux/obj_lz4/xxhash.o
 	$(CC_LIN) -shared $(LIN_CFLAGS) $(CLS_INC) $(LZ4_INC) cls-lz4/cls-lz4.c \
 	  build/linux/obj_lz4/*.o -Wl,--gc-sections -o $@
 
 build/linux/cls-zstd.so: $(ZSTD_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux/obj_zstd
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -DZSTD_MULTITHREAD $(ZSTD_INC) third_party/zstd/zstd.c -o build/linux/obj_zstd/zstd.o
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DZSTD_MULTITHREAD $(ZSTD_INC) third_party/zstd/zstd.c -o build/linux/obj_zstd/zstd.o
 	$(CC_LIN) -shared $(LIN_CFLAGS) -DZSTD_MULTITHREAD $(CLS_INC) $(ZSTD_INC) cls-zstd/cls-zstd.c \
 	  build/linux/obj_zstd/zstd.o -lpthread -Wl,--gc-sections -o $@
 
 build/linux/cls-zpaq.so: $(ZPAQ_SRCS) third_party/zpaq/libzpaq.h ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux/obj_zpaq
-	$(CXX_LIN) -c $(LIB_FLAGS_O3_CPP) -fPIC -fvisibility=hidden -Dunix $(ZPAQ_INC) third_party/zpaq/libzpaq.cpp -o build/linux/obj_zpaq/libzpaq.o
-	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -Dunix $(CLS_INC) $(ZPAQ_INC) cls-zpaq/cls-zpaq.cpp \
+	$(CXX_LIN) -c $(LIB_FLAGS_O3_CPP) -fPIC -fvisibility=hidden -Dunix $(ZPAQ_LIN_ARCH_FLAGS) $(ZPAQ_INC) third_party/zpaq/libzpaq.cpp -o build/linux/obj_zpaq/libzpaq.o
+	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -Dunix $(ZPAQ_LIN_ARCH_FLAGS) $(CLS_INC) $(ZPAQ_INC) cls-zpaq/cls-zpaq.cpp \
 	  build/linux/obj_zpaq/libzpaq.o -Wl,--gc-sections -o $@
 
 build/linux/obj_brotli/%.o: third_party/brotli/c/%.c
@@ -165,7 +172,7 @@ build/linux/obj_reflate/zlib/%.o: third_party/zlib/%.c
 
 build/linux/obj_reflate/ldef/%.o: third_party/libdeflate/lib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden '-DLIBDEFLATE_EXPORT_SYM=' $(LDEF_INC) $< -o $@
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden '-DLIBDEFLATE_EXPORT_SYM=' '-DLIBDEFLATEAPI=' $(LDEF_INC) $< -o $@
 
 build/linux/cls-reflate.so: cls-reflate/cls-reflate.cpp $(ZLIB_LIN_OBJS) $(LDEF_LIN_OBJS) ../src/Compression/_CLS/cls.h
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -DZ_SOLO $(CLS_INC) $(ZLIB_INC) $(LDEF_INC) cls-reflate/cls-reflate.cpp \
@@ -246,7 +253,7 @@ build/win64/obj_reflate/zlib/%.o: third_party/zlib/%.c
 
 build/win64/obj_reflate/ldef/%.o: third_party/libdeflate/lib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(LDEF_INC) $< -o $@
+	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) '-DLIBDEFLATE_EXPORT_SYM=' '-DLIBDEFLATEAPI=' $(LDEF_INC) $< -o $@
 
 build/win64/cls-reflate.dll: cls-reflate/cls-reflate.cpp $(ZLIB_WIN64_OBJS) $(LDEF_WIN64_OBJS) ../src/Compression/_CLS/cls.h
 	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -DZ_SOLO $(CLS_INC) $(ZLIB_INC) $(LDEF_INC) cls-reflate/cls-reflate.cpp \
@@ -262,16 +269,16 @@ build/win64/cls-uharc.dll: cls-uharc/cls-uharc.c $(UHARC_WIN64_OBJS) ../src/Comp
 
 build/linux-arm64/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-arm64/obj_lz4
-	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC $(LZ4_INC) third_party/lz4/lz4.c -o build/linux-arm64/obj_lz4/lz4.o
-	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC $(LZ4_INC) third_party/lz4/lz4hc.c -o build/linux-arm64/obj_lz4/lz4hc.o
-	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC $(LZ4_INC) third_party/lz4/lz4frame.c -o build/linux-arm64/obj_lz4/lz4frame.o
-	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC $(LZ4_INC) third_party/lz4/xxhash.c -o build/linux-arm64/obj_lz4/xxhash.o
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4.c -o build/linux-arm64/obj_lz4/lz4.o
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4hc.c -o build/linux-arm64/obj_lz4/lz4hc.o
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4frame.c -o build/linux-arm64/obj_lz4/lz4frame.o
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/xxhash.c -o build/linux-arm64/obj_lz4/xxhash.o
 	$(CC_ARM64) -shared $(ARM64_CFLAGS) $(CLS_INC) $(LZ4_INC) cls-lz4/cls-lz4.c \
 	  build/linux-arm64/obj_lz4/*.o -Wl,--gc-sections -o $@
 
 build/linux-arm64/cls-zstd.so: $(ZSTD_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-arm64/obj_zstd
-	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -DZSTD_MULTITHREAD $(ZSTD_INC) third_party/zstd/zstd.c -o build/linux-arm64/obj_zstd/zstd.o
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DZSTD_MULTITHREAD $(ZSTD_INC) third_party/zstd/zstd.c -o build/linux-arm64/obj_zstd/zstd.o
 	$(CC_ARM64) -shared $(ARM64_CFLAGS) -DZSTD_MULTITHREAD $(CLS_INC) $(ZSTD_INC) cls-zstd/cls-zstd.c \
 	  build/linux-arm64/obj_zstd/zstd.o -lpthread -Wl,--gc-sections -o $@
 
@@ -327,7 +334,7 @@ build/linux-arm64/obj_reflate/zlib/%.o: third_party/zlib/%.c
 
 build/linux-arm64/obj_reflate/ldef/%.o: third_party/libdeflate/lib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden '-DLIBDEFLATE_EXPORT_SYM=' $(LDEF_INC) $< -o $@
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden '-DLIBDEFLATE_EXPORT_SYM=' '-DLIBDEFLATEAPI=' $(LDEF_INC) $< -o $@
 
 build/linux-arm64/cls-reflate.so: cls-reflate/cls-reflate.cpp $(ZLIB_ARM64_OBJS) $(LDEF_ARM64_OBJS) ../src/Compression/_CLS/cls.h
 	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -DZ_SOLO $(CLS_INC) $(ZLIB_INC) $(LDEF_INC) cls-reflate/cls-reflate.cpp \

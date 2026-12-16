@@ -294,7 +294,8 @@ static int cls_bzip3_decompress(CLS_CALLBACK callback, void *instance) {
 
     uint32_t comp_u = read_le32(blk_hdr);
     uint32_t orig_u = read_le32(blk_hdr + 4);
-    if (comp_u > (uint32_t)buf_cap || orig_u > (uint32_t)block_size) {
+    if (comp_u < 9U || comp_u > (uint32_t)buf_cap || orig_u == 0U ||
+        orig_u > (uint32_t)block_size) {
       rc = CLS_ERROR_BAD_COMPRESSED_DATA;
       goto cleanup;
     }
@@ -307,6 +308,8 @@ static int cls_bzip3_decompress(CLS_CALLBACK callback, void *instance) {
       rc = CLS_ERROR_BAD_COMPRESSED_DATA;
       goto cleanup;
     }
+    if (comp_u < 17U)
+      memset(buf + comp_u, 0, 17U - (size_t)comp_u);
 
     if (bz3_decode_block(state, buf, buf_cap, (int32_t)comp_u,
                          (int32_t)orig_u) < 0) {

@@ -328,6 +328,10 @@ public:
       if (deflateInit2(&zs, level, Z_DEFLATED, -MAX_WBITS, mem_level,
                        Z_DEFAULT_STRATEGY) != Z_OK)
         return false;
+      struct ZStreamGuard {
+        z_stream *s;
+        ~ZStreamGuard() { deflateEnd(s); }
+      } zguard = {&zs};
       uLong bound = deflateBound(&zs, (uLong)in_len);
       if (out.size() < (size_t)bound)
         out.resize((size_t)bound);
@@ -337,7 +341,7 @@ public:
       zs.avail_out = (uInt)out.size();
       int rc = deflate(&zs, Z_FINISH);
       size_t produced = (size_t)zs.total_out;
-      deflateEnd(&zs);
+      (void)zguard;
       if (rc != Z_STREAM_END)
         return false;
       out.resize(produced);
@@ -647,6 +651,10 @@ int cls_reflate_compress(CLS_CALLBACK *callback, void *instance) {
           while (scan + 12U <= fill && buf[scan + 4] == 'I' &&
                  buf[scan + 5] == 'D' && buf[scan + 6] == 'A' &&
                  buf[scan + 7] == 'T') {
+            if (idat_lens.size() >= 65536U) {
+              valid_seq = false;
+              break;
+            }
             uint32_t clen = read_be32(&buf[scan]);
             if (clen > 16U * 1024U * 1024U ||
                 scan + 12U + (size_t)clen > fill) {
@@ -836,10 +844,11 @@ int cls_reflate_compress(CLS_CALLBACK *callback, void *instance) {
         pos++;
       }
 
-      flush_literals(safe_end);
-      size_t rem = fill - safe_end;
+      size_t discard = (lit_start > safe_end) ? lit_start : safe_end;
+      flush_literals(discard);
+      size_t rem = fill - discard;
       if (rem > 0)
-        memmove(&buf[0], &buf[safe_end], rem);
+        memmove(&buf[0], &buf[discard], rem);
       fill = rem;
     }
 

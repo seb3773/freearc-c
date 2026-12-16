@@ -221,6 +221,8 @@ static int cls_zstd_decompress(CLS_CALLBACK callback, void *instance) {
   ZSTD_DCtx *dctx = ZSTD_createDCtx();
   if (!dctx)
     return CLS_ERROR_NOT_ENOUGH_MEMORY;
+  /* Allow decoding up to ws=30 (1 GiB window), matching parse_zstd_opts */
+  ZSTD_DCtx_setParameter(dctx, ZSTD_d_windowLogMax, 30);
 
   size_t in_cap = ZSTD_DStreamInSize();
   size_t out_cap = ZSTD_DStreamOutSize();
@@ -244,7 +246,7 @@ static int cls_zstd_decompress(CLS_CALLBACK callback, void *instance) {
       goto cleanup;
     }
     if (n == 0) {
-      if (saw_data && last_ret != 0)
+      if (!saw_data || last_ret != 0)
         rc = CLS_ERROR_BAD_COMPRESSED_DATA;
       break;
     }
