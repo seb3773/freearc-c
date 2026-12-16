@@ -1101,6 +1101,63 @@ grep -q 'brotli:6' "$TMP/grp_lt.txt"
 diff -qr "$TMP/grp_payload" "$TMP/grp_out"
 pass_case "Custom --groups + -nobitexact routes CLS groups (\$tensors/\$assets) + retains \$text autodetect"
 
+# 15. cls-uharc (Win64 DLL + Linux x86_64/ARM64 .so: ALZ m1/m3, PPM mx, LZP mz, chunking, serialized 4x4, cross-compat)
+cp "$ROOT_DIR/cls/build/linux/cls-uharc.so" "$TMP/lin_bin/cls-uharc.so"
+mkdir -p "$TMP/uha_payload" "$TMP/uha_out_m3" "$TMP/uha_out_mx" "$TMP/uha_out_mz" "$TMP/uha_out_4x4"
+cat "$TMP/grp_payload/README_TEXT" "$TMP/grp_payload/README_TEXT" > "$TMP/uha_payload/text2.txt"
+head -c 65536 "$TMP/lin_bin/arc" > "$TMP/uha_payload/bin_head.bin"
+python3 -c 'import os; open("'"$TMP"'/uha_payload/rnd.bin", "wb").write(os.urandom(32768))'
+
+"$TMP/lin_bin/arc" a -cfg- -muharc:m=m3:b=64k:md=1024 "$TMP/uha_m3.arc" -dp"$TMP/uha_payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/uha_out_m3" "$TMP/uha_m3.arc" >/dev/null
+diff -qr "$TMP/uha_payload" "$TMP/uha_out_m3"
+
+"$TMP/lin_bin/arc" a -cfg- -muharc:m=mx:b=128k "$TMP/uha_mx.arc" -dp"$TMP/uha_payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/uha_out_mx" "$TMP/uha_mx.arc" >/dev/null
+diff -qr "$TMP/uha_payload" "$TMP/uha_out_mx"
+
+"$TMP/lin_bin/arc" a -cfg- -muharc:m=mz:b=64k:mm- "$TMP/uha_mz.arc" -dp"$TMP/uha_payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/uha_out_mz" "$TMP/uha_mz.arc" >/dev/null
+diff -qr "$TMP/uha_payload" "$TMP/uha_out_mz"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b64k:uharc:m=m1 "$TMP/uha_4x4.arc" -dp"$TMP/uha_payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/uha_out_4x4" "$TMP/uha_4x4.arc" >/dev/null
+diff -qr "$TMP/uha_payload" "$TMP/uha_out_4x4"
+
+if "$TMP/lin_bin/arc" a -cfg- -muharc:bogus "$TMP/bad_uha.arc" -dp"$TMP/uha_payload" -r . >/dev/null 2>&1; then
+  echo "ERROR: -muharc:bogus should have failed" >&2
+  exit 1
+fi
+pass_case "Bundled cls-uharc.so (ALZ m3/m1, PPM mx, LZP mz, 64k chunking, serialized 4x4, stored fallback)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-uharc.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-uharc.dll" "$TMP/win_bin/cls-uharc.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-uharc.dll" "$TMP/win_dll_only/cls-uharc.dll"
+  mkdir -p "$TMP/win_uha_out" "$TMP/win_dll_uha_out" "$TMP/lin_from_win_uha"
+
+  (cd "$TMP/uha_payload" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -muharc:m=m3:b=64k "$TMP/win_uha.arc" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_uha_out")" "$(winepath -w "$TMP/win_uha.arc")" >/dev/null
+  diff -qr "$TMP/uha_payload" "$TMP/win_uha_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_uha" "$TMP/win_uha.arc" >/dev/null
+  diff -qr "$TMP/uha_payload" "$TMP/lin_from_win_uha"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_uha_out")" "$(winepath -w "$TMP/uha_mx.arc")"
+  diff -qr "$TMP/uha_payload" "$TMP/win_dll_uha_out"
+  pass_case "Bundled Win64 cls-uharc.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-uharc.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-uharc.so" "$TMP/arm_bin/cls-uharc.so"
+  mkdir -p "$TMP/arm_uha_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -muharc:m=m3:b=64k "$TMP/arm_uha.arc" -dp"$TMP/uha_payload" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_uha_out" "$TMP/arm_uha.arc" >/dev/null
+  diff -qr "$TMP/uha_payload" "$TMP/arm_uha_out"
+  pass_case "Bundled Linux ARM64 cls-uharc.so roundtrip via QEMU"
+fi
+
 echo "=================================================================="
 echo " CLS Host Integration Tests Summary: $PASS passed, 0 failed"
 echo "=================================================================="

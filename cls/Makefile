@@ -26,6 +26,7 @@ BCM_INC    = -Ithird_party/bcm
 BSHUF_INC  = -Ithird_party/bitshuffle
 ZLIB_INC   = -Ithird_party/zlib
 LDEF_INC   = -Ithird_party/libdeflate -Ithird_party/libdeflate/lib
+UHARC_INC  = -Ithird_party/uharc
 
 LZ4_SRCS = cls-lz4/cls-lz4.c \
            third_party/lz4/lz4.c \
@@ -62,6 +63,10 @@ BROTLI_LIB_SRCS = $(wildcard third_party/brotli/c/common/*.c third_party/brotli/
 BROTLI_LIN_OBJS   = $(patsubst third_party/brotli/c/%.c,build/linux/obj_brotli/%.o,$(BROTLI_LIB_SRCS))
 BROTLI_WIN64_OBJS = $(patsubst third_party/brotli/c/%.c,build/win64/obj_brotli/%.o,$(BROTLI_LIB_SRCS))
 BROTLI_ARM64_OBJS = $(patsubst third_party/brotli/c/%.c,build/linux-arm64/obj_brotli/%.o,$(BROTLI_LIB_SRCS))
+UHARC_LIB_SRCS    = $(wildcard third_party/uharc/*.c)
+UHARC_LIN_OBJS    = $(patsubst third_party/uharc/%.c,build/linux/obj_uharc/%.o,$(UHARC_LIB_SRCS))
+UHARC_WIN64_OBJS  = $(patsubst third_party/uharc/%.c,build/win64/obj_uharc/%.o,$(UHARC_LIB_SRCS))
+UHARC_ARM64_OBJS  = $(patsubst third_party/uharc/%.c,build/linux-arm64/obj_uharc/%.o,$(UHARC_LIB_SRCS))
 
 LIN_CFLAGS    = -O3 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
 WIN64_CFLAGS  = -O3 -Wall -Wextra -Wno-unused-parameter -s
@@ -77,15 +82,15 @@ LIB_FLAGS_O3_CPP = -O3 -std=c++11 -w
 
 all: linux
 
-linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so
+linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-uharc.so
 	@echo "=== Linux x86_64 CLS plugins updated in cls/build/linux/ ==="
 	@ls -lh build/linux/
 
-win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll
+win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-uharc.dll
 	@echo "=== Windows x64 CLS plugins updated in cls/build/win64/ ==="
 	@ls -lh build/win64/
 
-arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so
+arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-uharc.so
 	@echo "=== Linux ARM64 CLS plugins updated in cls/build/linux-arm64/ ==="
 	@ls -lh build/linux-arm64/
 
@@ -166,6 +171,14 @@ build/linux/cls-reflate.so: cls-reflate/cls-reflate.cpp $(ZLIB_LIN_OBJS) $(LDEF_
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -DZ_SOLO $(CLS_INC) $(ZLIB_INC) $(LDEF_INC) cls-reflate/cls-reflate.cpp \
 	  $(ZLIB_LIN_OBJS) $(LDEF_LIN_OBJS) -Wl,--gc-sections -o $@
 
+build/linux/obj_uharc/%.o: third_party/uharc/%.c
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(UHARC_INC) $< -o $@
+
+build/linux/cls-uharc.so: cls-uharc/cls-uharc.c $(UHARC_LIN_OBJS) ../src/Compression/_CLS/cls.h
+	$(CC_LIN) -shared -std=c99 $(LIN_CFLAGS) $(CLS_INC) $(UHARC_INC) cls-uharc/cls-uharc.c \
+	  $(UHARC_LIN_OBJS) -lm -Wl,--gc-sections -o $@
+
 build/win64/cls-lz4.dll: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/win64/obj_lz4
 	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(LZ4_INC) third_party/lz4/lz4.c -o build/win64/obj_lz4/lz4.o
@@ -239,6 +252,14 @@ build/win64/cls-reflate.dll: cls-reflate/cls-reflate.cpp $(ZLIB_WIN64_OBJS) $(LD
 	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -DZ_SOLO $(CLS_INC) $(ZLIB_INC) $(LDEF_INC) cls-reflate/cls-reflate.cpp \
 	  $(ZLIB_WIN64_OBJS) $(LDEF_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -o $@
 
+build/win64/obj_uharc/%.o: third_party/uharc/%.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c -std=c99 $(LIB_FLAGS_O3_C) -DNDEBUG -ffunction-sections $(UHARC_INC) $< -o $@
+
+build/win64/cls-uharc.dll: cls-uharc/cls-uharc.c $(UHARC_WIN64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CC_WIN64) -shared -std=c99 $(WIN64_CFLAGS) $(CLS_INC) $(UHARC_INC) cls-uharc/cls-uharc.c \
+	  $(UHARC_WIN64_OBJS) -static-libgcc -lm -Wl,--gc-sections -o $@
+
 build/linux-arm64/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-arm64/obj_lz4
 	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC $(LZ4_INC) third_party/lz4/lz4.c -o build/linux-arm64/obj_lz4/lz4.o
@@ -311,6 +332,14 @@ build/linux-arm64/obj_reflate/ldef/%.o: third_party/libdeflate/lib/%.c
 build/linux-arm64/cls-reflate.so: cls-reflate/cls-reflate.cpp $(ZLIB_ARM64_OBJS) $(LDEF_ARM64_OBJS) ../src/Compression/_CLS/cls.h
 	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -DZ_SOLO $(CLS_INC) $(ZLIB_INC) $(LDEF_INC) cls-reflate/cls-reflate.cpp \
 	  $(ZLIB_ARM64_OBJS) $(LDEF_ARM64_OBJS) -lstdc++ -Wl,--gc-sections -o $@
+
+build/linux-arm64/obj_uharc/%.o: third_party/uharc/%.c
+	@mkdir -p $(dir $@)
+	$(CC_ARM64) -c -std=c99 $(LIB_FLAGS_O3_C) -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(UHARC_INC) $< -o $@
+
+build/linux-arm64/cls-uharc.so: cls-uharc/cls-uharc.c $(UHARC_ARM64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CC_ARM64) -shared -std=c99 $(ARM64_CFLAGS) $(CLS_INC) $(UHARC_INC) cls-uharc/cls-uharc.c \
+	  $(UHARC_ARM64_OBJS) -lm -Wl,--gc-sections -o $@
 
 clean:
 	rm -rf build

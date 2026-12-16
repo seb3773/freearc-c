@@ -309,7 +309,7 @@ Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit serv
   * `[Compression methods]`: Custom compression method aliases, multi-group pipelines with `/` (e.g. `$text:ppmd / $wav:tta / lzma`), and numeric wildcard `#` (e.g. `lzma# = lzma:#m`).
   * `[External compressor:NAME]`: Registration and piping rules for external tools (`lolz`, `xtool`, etc.) across `arc`, `unarc`, and `unarc.dll` (including Inno Setup wrappers: `unarc.dll` auto-discovers `arc.ini` in its own directory and resolves relative tool binaries next to `arc.ini` or `unarc.dll` before falling back to `PATH`). For `srep`, both compression (`arc`) and decompression (`unarc` / `unarc.dll`) use the built-in engine automatically by default; pass `--external-srep` to force `[External compressor:srep]` explicitly.
   * **Native 64-Bit CLS Plugins (`cls-*.dll` / `cls-*.so`)**: FreeArc-c includes a modernized cross-platform CLS v0.10 host (`C_CLS.cpp`) supporting **64-bit `cls-*.dll`** on Windows x64 (`LoadLibraryW`, searched alongside `unarc.dll`, the executable, and `arc.ini`) and **`cls-*.so`** on Linux x86_64/ARM64 (`dlopen`).
-    * *Why dedicated 64-bit CLS builds?* Legacy FreeArc `0.67` binaries were 32-bit, so older community `cls-*.dll` files (including 32-bit bridge DLLs like `cls-lolz.dll`) are 32-bit (`i386`) and cannot be loaded in-process by 64-bit `arc.exe` / `unarc.dll`. FreeArc-c ships open-source portable **64-bit Win64 + Linux** plugins in [`cls/`](cls/) (`cls-zstd`, `cls-lz4`, `cls-zpaq`, `cls-brotli`, `cls-bzip3`, `cls-lizard`, `cls-lzav`, `cls-bcm`, `cls-bitshuffle`, `cls-reflate`, plus [`cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp)) that build natively for both OSes and stream in-memory without temporary files:
+    * *Why dedicated 64-bit CLS builds?* Legacy FreeArc `0.67` binaries were 32-bit, so older community `cls-*.dll` files (including 32-bit bridge DLLs like `cls-lolz.dll`) are 32-bit (`i386`) and cannot be loaded in-process by 64-bit `arc.exe` / `unarc.dll`. FreeArc-c ships open-source portable **64-bit Win64 + Linux** plugins in [`cls/`](cls/) (`cls-zstd`, `cls-lz4`, `cls-zpaq`, `cls-brotli`, `cls-bzip3`, `cls-lizard`, `cls-lzav`, `cls-bcm`, `cls-bitshuffle`, `cls-reflate`, `cls-uharc`, plus [`cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp)) that build natively for both OSes and stream in-memory without temporary files:
       ```bash
       make -C cls all-platforms
       # Drop cls-zstd.dll (Win64) or cls-zstd.so (Linux) beside arc / unarc / unarc.dll:
@@ -591,6 +591,7 @@ sudo dpkg -i freearc_1.4.8_amd64.deb
   * `cls-bcm`: [encode84/bcm](https://github.com/encode84/bcm) (by Ilya Muravyov, Apache-2.0) & [IlyaGrebnov/libsais](https://github.com/IlyaGrebnov/libsais) (Apache-2.0 with LLVM Exceptions)
   * `cls-bitshuffle`: [kiyo-masui/bitshuffle](https://github.com/kiyo-masui/bitshuffle) (by Kiyoshi Masui, MIT)
   * `cls-reflate`: [madler/zlib](https://github.com/madler/zlib) (v1.3.1, zlib) & [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) (v1.24, MIT)
+  * `cls-uharc`: [seb3773/uharc](https://github.com/seb3773/uharc) (pure C99 UHARC 0.6b ALZ/PPM/LZP reimplementation)
 
 ### Disclaimer & Author's Note
 

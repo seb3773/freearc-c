@@ -19,6 +19,7 @@ See [**`CLS_64BITS.md`**](../CLS_64BITS.md) for the full 64-bit CLS architecture
 | [`cls-bcm/`](cls-bcm/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming BCM (`libsais` BWT + CM, `b=`, zero globals, `Apache-2.0`) + `arc.ini` aliases |
 | [`cls-bitshuffle/`](cls-bitshuffle/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming Bitshuffle SSE2/NEON float/tensor preprocessor (`e=`, `b=`, `MIT`) + `arc.ini` |
 | [`cls-reflate/`](cls-reflate/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming DEFLATE/ZLIB/GZIP/ZIP/PNG pre-expander (`zlib` + `libdeflate`, lossless) + `arc.ini` |
+| [`cls-uharc/`](cls-uharc/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Chunked UHARC 0.6b (`ALZ` `m1`–`m3`, `PPM-II` `mx`, `LZP` `mz`, `b=`, `md=`, `exe+`/`mm+`) + `arc.ini` |
 | [`presets/precomp/`](presets/precomp/) | `cls_stdio_bridge.hpp` + `arc.ini` | Win64 / Linux CLI wrapper | ~30-line CLS stdio wrapper & preset for external `precomp` CLI binary |
 | [`presets/lolz/`](presets/lolz/) | `arc.ini` preset (`header = 0`) | Win64 CLI (+ future Linux CLI) | Drop-in `[External compressor:lolz]` config for `lolz_x64.exe` / `cls-lolz_x64.exe` |
 | [`third_party/`](third_party/) | Vendored BSD C sources | — | Official LZ4 v1.11.1 (`BSD-2-Clause`) & Zstandard v1.5.7 (`BSD-3-Clause`) for offline self-contained builds |
