@@ -7,13 +7,25 @@
 #   make all-platforms - Build all available platforms (Linux, Win64, ARM64)
 #   make clean         - Remove build outputs
 
-CC_LIN   ?= gcc
-CC_WIN64 ?= x86_64-w64-mingw32-gcc
-CC_ARM64 ?= aarch64-linux-gnu-gcc
+CC_LIN    ?= gcc
+CXX_LIN   ?= g++
+CC_WIN64  ?= x86_64-w64-mingw32-gcc
+CXX_WIN64 ?= x86_64-w64-mingw32-g++
+CC_ARM64  ?= aarch64-linux-gnu-gcc
+CXX_ARM64 ?= aarch64-linux-gnu-g++
 
 CLS_INC  = -I../src/Compression/_CLS
 LZ4_INC  = -Ithird_party/lz4
-ZSTD_INC = -Ithird_party/zstd
+ZSTD_INC   = -Ithird_party/zstd
+ZPAQ_INC   = -Ithird_party/zpaq
+BROTLI_INC = -Ithird_party/brotli/c/include
+BZIP3_INC  = -Ithird_party/bzip3/include
+LIZARD_INC = -Ithird_party/lizard/lib -Ithird_party/lizard/lib/entropy -Ithird_party/lizard/lib/xxhash
+LZAV_INC   = -Ithird_party/lzav
+BCM_INC    = -Ithird_party/bcm
+BSHUF_INC  = -Ithird_party/bitshuffle
+ZLIB_INC   = -Ithird_party/zlib
+LDEF_INC   = -Ithird_party/libdeflate -Ithird_party/libdeflate/lib
 
 LZ4_SRCS = cls-lz4/cls-lz4.c \
            third_party/lz4/lz4.c \
@@ -21,27 +33,59 @@ LZ4_SRCS = cls-lz4/cls-lz4.c \
            third_party/lz4/lz4frame.c \
            third_party/lz4/xxhash.c
 
-ZSTD_SRCS = cls-zstd/cls-zstd.c third_party/zstd/zstd.c
+ZSTD_SRCS  = cls-zstd/cls-zstd.c third_party/zstd/zstd.c
+ZPAQ_SRCS  = cls-zpaq/cls-zpaq.cpp third_party/zpaq/libzpaq.cpp
+BZIP3_SRCS = cls-bzip3/cls-bzip3.c third_party/bzip3/src/libbz3.c
+BSHUF_SRCS = cls-bitshuffle/cls-bitshuffle.c third_party/bitshuffle/bitshuffle_core.c third_party/bitshuffle/iochain.c
+ZLIB_SRCS  = third_party/zlib/adler32.c third_party/zlib/crc32.c third_party/zlib/deflate.c \
+             third_party/zlib/trees.c third_party/zlib/zutil.c
+ZLIB_LIN_OBJS   = $(patsubst third_party/zlib/%.c,build/linux/obj_reflate/zlib/%.o,$(ZLIB_SRCS))
+ZLIB_WIN64_OBJS = $(patsubst third_party/zlib/%.c,build/win64/obj_reflate/zlib/%.o,$(ZLIB_SRCS))
+ZLIB_ARM64_OBJS = $(patsubst third_party/zlib/%.c,build/linux-arm64/obj_reflate/zlib/%.o,$(ZLIB_SRCS))
+LDEF_COMMON_SRCS = $(wildcard third_party/libdeflate/lib/*.c)
+LDEF_LIN_OBJS    = $(patsubst third_party/libdeflate/lib/%.c,build/linux/obj_reflate/ldef/%.o,$(LDEF_COMMON_SRCS) third_party/libdeflate/lib/x86/cpu_features.c)
+LDEF_WIN64_OBJS  = $(patsubst third_party/libdeflate/lib/%.c,build/win64/obj_reflate/ldef/%.o,$(LDEF_COMMON_SRCS) third_party/libdeflate/lib/x86/cpu_features.c)
+LDEF_ARM64_OBJS  = $(patsubst third_party/libdeflate/lib/%.c,build/linux-arm64/obj_reflate/ldef/%.o,$(LDEF_COMMON_SRCS) third_party/libdeflate/lib/arm/cpu_features.c)
+LIZARD_LIB_SRCS = third_party/lizard/lib/lizard_compress.c \
+                  third_party/lizard/lib/lizard_decompress.c \
+                  third_party/lizard/lib/lizard_frame.c \
+                  third_party/lizard/lib/entropy/entropy_common.c \
+                  third_party/lizard/lib/entropy/fse_compress.c \
+                  third_party/lizard/lib/entropy/fse_decompress.c \
+                  third_party/lizard/lib/entropy/huf_compress.c \
+                  third_party/lizard/lib/entropy/huf_decompress.c \
+                  third_party/lizard/lib/xxhash/xxhash.c
+LIZARD_LIN_OBJS   = $(patsubst third_party/lizard/lib/%.c,build/linux/obj_lizard/%.o,$(LIZARD_LIB_SRCS))
+LIZARD_WIN64_OBJS = $(patsubst third_party/lizard/lib/%.c,build/win64/obj_lizard/%.o,$(LIZARD_LIB_SRCS))
+LIZARD_ARM64_OBJS = $(patsubst third_party/lizard/lib/%.c,build/linux-arm64/obj_lizard/%.o,$(LIZARD_LIB_SRCS))
+BROTLI_LIB_SRCS = $(wildcard third_party/brotli/c/common/*.c third_party/brotli/c/dec/*.c third_party/brotli/c/enc/*.c)
+BROTLI_LIN_OBJS   = $(patsubst third_party/brotli/c/%.c,build/linux/obj_brotli/%.o,$(BROTLI_LIB_SRCS))
+BROTLI_WIN64_OBJS = $(patsubst third_party/brotli/c/%.c,build/win64/obj_brotli/%.o,$(BROTLI_LIB_SRCS))
+BROTLI_ARM64_OBJS = $(patsubst third_party/brotli/c/%.c,build/linux-arm64/obj_brotli/%.o,$(BROTLI_LIB_SRCS))
 
-LIN_CFLAGS   = -O3 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
-WIN64_CFLAGS = -O3 -Wall -Wextra -Wno-unused-parameter -s
-ARM64_CFLAGS = -O3 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
+LIN_CFLAGS    = -O3 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
+WIN64_CFLAGS  = -O3 -Wall -Wextra -Wno-unused-parameter -s
+ARM64_CFLAGS  = -O3 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
+LIN_CXXFLAGS  = -O3 -std=c++11 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
+WIN64_CXXFLAGS = -O3 -std=c++11 -Wall -Wextra -Wno-unused-parameter -s
+ARM64_CXXFLAGS = -O3 -std=c++11 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
 
-LIB_FLAGS_O3_C = -O3 -w
+LIB_FLAGS_O3_C   = -O3 -w
+LIB_FLAGS_O3_CPP = -O3 -std=c++11 -w
 
 .PHONY: all linux win64 arm64 all-platforms clean
 
 all: linux
 
-linux: build/linux/cls-lz4.so build/linux/cls-zstd.so
+linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so
 	@echo "=== Linux x86_64 CLS plugins updated in cls/build/linux/ ==="
 	@ls -lh build/linux/
 
-win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll
+win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll
 	@echo "=== Windows x64 CLS plugins updated in cls/build/win64/ ==="
 	@ls -lh build/win64/
 
-arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so
+arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so
 	@echo "=== Linux ARM64 CLS plugins updated in cls/build/linux-arm64/ ==="
 	@ls -lh build/linux-arm64/
 
@@ -64,6 +108,64 @@ build/linux/cls-zstd.so: $(ZSTD_SRCS) ../src/Compression/_CLS/cls.h
 	$(CC_LIN) -shared $(LIN_CFLAGS) -DZSTD_MULTITHREAD $(CLS_INC) $(ZSTD_INC) cls-zstd/cls-zstd.c \
 	  build/linux/obj_zstd/zstd.o -lpthread -Wl,--gc-sections -o $@
 
+build/linux/cls-zpaq.so: $(ZPAQ_SRCS) third_party/zpaq/libzpaq.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux/obj_zpaq
+	$(CXX_LIN) -c $(LIB_FLAGS_O3_CPP) -fPIC -fvisibility=hidden -Dunix $(ZPAQ_INC) third_party/zpaq/libzpaq.cpp -o build/linux/obj_zpaq/libzpaq.o
+	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -Dunix $(CLS_INC) $(ZPAQ_INC) cls-zpaq/cls-zpaq.cpp \
+	  build/linux/obj_zpaq/libzpaq.o -Wl,--gc-sections -o $@
+
+build/linux/obj_brotli/%.o: third_party/brotli/c/%.c
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(BROTLI_INC) $< -o $@
+
+build/linux/cls-brotli.so: cls-brotli/cls-brotli.c $(BROTLI_LIN_OBJS) ../src/Compression/_CLS/cls.h
+	$(CC_LIN) -shared $(LIN_CFLAGS) $(CLS_INC) $(BROTLI_INC) cls-brotli/cls-brotli.c \
+	  $(BROTLI_LIN_OBJS) -lm -Wl,--gc-sections -o $@
+
+build/linux/cls-bzip3.so: $(BZIP3_SRCS) third_party/bzip3/include/libbz3.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux/obj_bzip3
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DVERSION=\"1.5.5\" $(BZIP3_INC) third_party/bzip3/src/libbz3.c -o build/linux/obj_bzip3/libbz3.o
+	$(CC_LIN) -shared $(LIN_CFLAGS) $(CLS_INC) $(BZIP3_INC) cls-bzip3/cls-bzip3.c \
+	  build/linux/obj_bzip3/libbz3.o -Wl,--gc-sections -o $@
+
+build/linux/obj_lizard/%.o: third_party/lizard/lib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LIZARD_INC) $< -o $@
+
+build/linux/cls-lizard.so: cls-lizard/cls-lizard.c $(LIZARD_LIN_OBJS) ../src/Compression/_CLS/cls.h
+	$(CC_LIN) -shared $(LIN_CFLAGS) $(CLS_INC) $(LIZARD_INC) cls-lizard/cls-lizard.c \
+	  $(LIZARD_LIN_OBJS) -Wl,--gc-sections -o $@
+
+build/linux/cls-lzav.so: cls-lzav/cls-lzav.c third_party/lzav/lzav.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux
+	$(CC_LIN) -shared $(LIN_CFLAGS) $(CLS_INC) $(LZAV_INC) cls-lzav/cls-lzav.c \
+	  -Wl,--gc-sections -o $@
+
+build/linux/cls-bcm.so: cls-bcm/cls-bcm.cpp third_party/bcm/libsais.c third_party/bcm/libsais.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux/obj_bcm
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(BCM_INC) third_party/bcm/libsais.c -o build/linux/obj_bcm/libsais.o
+	$(CXX_LIN) -shared $(LIN_CXXFLAGS) $(CLS_INC) $(BCM_INC) cls-bcm/cls-bcm.cpp \
+	  build/linux/obj_bcm/libsais.o -Wl,--gc-sections -o $@
+
+build/linux/cls-bitshuffle.so: $(BSHUF_SRCS) third_party/bitshuffle/bitshuffle_core.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux/obj_bshuf
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(BSHUF_INC) third_party/bitshuffle/bitshuffle_core.c -o build/linux/obj_bshuf/bitshuffle_core.o
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(BSHUF_INC) third_party/bitshuffle/iochain.c -o build/linux/obj_bshuf/iochain.o
+	$(CC_LIN) -shared $(LIN_CFLAGS) $(CLS_INC) $(BSHUF_INC) cls-bitshuffle/cls-bitshuffle.c \
+	  build/linux/obj_bshuf/*.o -Wl,--gc-sections -o $@
+
+build/linux/obj_reflate/zlib/%.o: third_party/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DZ_SOLO $(ZLIB_INC) $< -o $@
+
+build/linux/obj_reflate/ldef/%.o: third_party/libdeflate/lib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden '-DLIBDEFLATE_EXPORT_SYM=' $(LDEF_INC) $< -o $@
+
+build/linux/cls-reflate.so: cls-reflate/cls-reflate.cpp $(ZLIB_LIN_OBJS) $(LDEF_LIN_OBJS) ../src/Compression/_CLS/cls.h
+	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -DZ_SOLO $(CLS_INC) $(ZLIB_INC) $(LDEF_INC) cls-reflate/cls-reflate.cpp \
+	  $(ZLIB_LIN_OBJS) $(LDEF_LIN_OBJS) -Wl,--gc-sections -o $@
+
 build/win64/cls-lz4.dll: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/win64/obj_lz4
 	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(LZ4_INC) third_party/lz4/lz4.c -o build/win64/obj_lz4/lz4.o
@@ -79,6 +181,64 @@ build/win64/cls-zstd.dll: $(ZSTD_SRCS) ../src/Compression/_CLS/cls.h
 	$(CC_WIN64) -shared $(WIN64_CFLAGS) -DZSTD_MULTITHREAD $(CLS_INC) $(ZSTD_INC) cls-zstd/cls-zstd.c \
 	  build/win64/obj_zstd/zstd.o -static-libgcc -Wl,--gc-sections -o $@
 
+build/win64/cls-zpaq.dll: $(ZPAQ_SRCS) third_party/zpaq/libzpaq.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/win64/obj_zpaq
+	$(CXX_WIN64) -c $(LIB_FLAGS_O3_CPP) $(ZPAQ_INC) third_party/zpaq/libzpaq.cpp -o build/win64/obj_zpaq/libzpaq.o
+	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) $(CLS_INC) $(ZPAQ_INC) cls-zpaq/cls-zpaq.cpp \
+	  build/win64/obj_zpaq/libzpaq.o -ladvapi32 -static-libgcc -static-libstdc++ -Wl,--gc-sections -o $@
+
+build/win64/obj_brotli/%.o: third_party/brotli/c/%.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(BROTLI_INC) $< -o $@
+
+build/win64/cls-brotli.dll: cls-brotli/cls-brotli.c $(BROTLI_WIN64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CC_WIN64) -shared $(WIN64_CFLAGS) $(CLS_INC) $(BROTLI_INC) cls-brotli/cls-brotli.c \
+	  $(BROTLI_WIN64_OBJS) -static-libgcc -Wl,--gc-sections -o $@
+
+build/win64/cls-bzip3.dll: $(BZIP3_SRCS) third_party/bzip3/include/libbz3.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/win64/obj_bzip3
+	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) -DVERSION=\"1.5.5\" $(BZIP3_INC) third_party/bzip3/src/libbz3.c -o build/win64/obj_bzip3/libbz3.o
+	$(CC_WIN64) -shared $(WIN64_CFLAGS) $(CLS_INC) $(BZIP3_INC) cls-bzip3/cls-bzip3.c \
+	  build/win64/obj_bzip3/libbz3.o -static-libgcc -Wl,--gc-sections -o $@
+
+build/win64/obj_lizard/%.o: third_party/lizard/lib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(LIZARD_INC) $< -o $@
+
+build/win64/cls-lizard.dll: cls-lizard/cls-lizard.c $(LIZARD_WIN64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CC_WIN64) -shared $(WIN64_CFLAGS) $(CLS_INC) $(LIZARD_INC) cls-lizard/cls-lizard.c \
+	  $(LIZARD_WIN64_OBJS) -static-libgcc -Wl,--gc-sections -o $@
+
+build/win64/cls-lzav.dll: cls-lzav/cls-lzav.c third_party/lzav/lzav.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/win64
+	$(CC_WIN64) -shared $(WIN64_CFLAGS) $(CLS_INC) $(LZAV_INC) cls-lzav/cls-lzav.c \
+	  -static-libgcc -Wl,--gc-sections -o $@
+
+build/win64/cls-bcm.dll: cls-bcm/cls-bcm.cpp third_party/bcm/libsais.c third_party/bcm/libsais.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/win64/obj_bcm
+	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(BCM_INC) third_party/bcm/libsais.c -o build/win64/obj_bcm/libsais.o
+	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) $(CLS_INC) $(BCM_INC) cls-bcm/cls-bcm.cpp \
+	  build/win64/obj_bcm/libsais.o -static-libgcc -static-libstdc++ -Wl,--gc-sections -o $@
+
+build/win64/cls-bitshuffle.dll: $(BSHUF_SRCS) third_party/bitshuffle/bitshuffle_core.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/win64/obj_bshuf
+	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(BSHUF_INC) third_party/bitshuffle/bitshuffle_core.c -o build/win64/obj_bshuf/bitshuffle_core.o
+	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(BSHUF_INC) third_party/bitshuffle/iochain.c -o build/win64/obj_bshuf/iochain.o
+	$(CC_WIN64) -shared $(WIN64_CFLAGS) $(CLS_INC) $(BSHUF_INC) cls-bitshuffle/cls-bitshuffle.c \
+	  build/win64/obj_bshuf/*.o -static-libgcc -Wl,--gc-sections -o $@
+
+build/win64/obj_reflate/zlib/%.o: third_party/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) -DZ_SOLO $(ZLIB_INC) $< -o $@
+
+build/win64/obj_reflate/ldef/%.o: third_party/libdeflate/lib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(LDEF_INC) $< -o $@
+
+build/win64/cls-reflate.dll: cls-reflate/cls-reflate.cpp $(ZLIB_WIN64_OBJS) $(LDEF_WIN64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -DZ_SOLO $(CLS_INC) $(ZLIB_INC) $(LDEF_INC) cls-reflate/cls-reflate.cpp \
+	  $(ZLIB_WIN64_OBJS) $(LDEF_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -o $@
+
 build/linux-arm64/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-arm64/obj_lz4
 	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC $(LZ4_INC) third_party/lz4/lz4.c -o build/linux-arm64/obj_lz4/lz4.o
@@ -93,6 +253,64 @@ build/linux-arm64/cls-zstd.so: $(ZSTD_SRCS) ../src/Compression/_CLS/cls.h
 	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -DZSTD_MULTITHREAD $(ZSTD_INC) third_party/zstd/zstd.c -o build/linux-arm64/obj_zstd/zstd.o
 	$(CC_ARM64) -shared $(ARM64_CFLAGS) -DZSTD_MULTITHREAD $(CLS_INC) $(ZSTD_INC) cls-zstd/cls-zstd.c \
 	  build/linux-arm64/obj_zstd/zstd.o -lpthread -Wl,--gc-sections -o $@
+
+build/linux-arm64/cls-zpaq.so: $(ZPAQ_SRCS) third_party/zpaq/libzpaq.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux-arm64/obj_zpaq
+	$(CXX_ARM64) -c $(LIB_FLAGS_O3_CPP) -fPIC -fvisibility=hidden -Dunix -DNOJIT $(ZPAQ_INC) third_party/zpaq/libzpaq.cpp -o build/linux-arm64/obj_zpaq/libzpaq.o
+	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -Dunix -DNOJIT $(CLS_INC) $(ZPAQ_INC) cls-zpaq/cls-zpaq.cpp \
+	  build/linux-arm64/obj_zpaq/libzpaq.o -lstdc++ -Wl,--gc-sections -o $@
+
+build/linux-arm64/obj_brotli/%.o: third_party/brotli/c/%.c
+	@mkdir -p $(dir $@)
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(BROTLI_INC) $< -o $@
+
+build/linux-arm64/cls-brotli.so: cls-brotli/cls-brotli.c $(BROTLI_ARM64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CC_ARM64) -shared $(ARM64_CFLAGS) $(CLS_INC) $(BROTLI_INC) cls-brotli/cls-brotli.c \
+	  $(BROTLI_ARM64_OBJS) -lm -Wl,--gc-sections -o $@
+
+build/linux-arm64/cls-bzip3.so: $(BZIP3_SRCS) third_party/bzip3/include/libbz3.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux-arm64/obj_bzip3
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DVERSION=\"1.5.5\" $(BZIP3_INC) third_party/bzip3/src/libbz3.c -o build/linux-arm64/obj_bzip3/libbz3.o
+	$(CC_ARM64) -shared $(ARM64_CFLAGS) $(CLS_INC) $(BZIP3_INC) cls-bzip3/cls-bzip3.c \
+	  build/linux-arm64/obj_bzip3/libbz3.o -Wl,--gc-sections -o $@
+
+build/linux-arm64/obj_lizard/%.o: third_party/lizard/lib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LIZARD_INC) $< -o $@
+
+build/linux-arm64/cls-lizard.so: cls-lizard/cls-lizard.c $(LIZARD_ARM64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CC_ARM64) -shared $(ARM64_CFLAGS) $(CLS_INC) $(LIZARD_INC) cls-lizard/cls-lizard.c \
+	  $(LIZARD_ARM64_OBJS) -Wl,--gc-sections -o $@
+
+build/linux-arm64/cls-lzav.so: cls-lzav/cls-lzav.c third_party/lzav/lzav.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux-arm64
+	$(CC_ARM64) -shared $(ARM64_CFLAGS) $(CLS_INC) $(LZAV_INC) cls-lzav/cls-lzav.c \
+	  -Wl,--gc-sections -o $@
+
+build/linux-arm64/cls-bcm.so: cls-bcm/cls-bcm.cpp third_party/bcm/libsais.c third_party/bcm/libsais.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux-arm64/obj_bcm
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(BCM_INC) third_party/bcm/libsais.c -o build/linux-arm64/obj_bcm/libsais.o
+	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) $(CLS_INC) $(BCM_INC) cls-bcm/cls-bcm.cpp \
+	  build/linux-arm64/obj_bcm/libsais.o -lstdc++ -Wl,--gc-sections -o $@
+
+build/linux-arm64/cls-bitshuffle.so: $(BSHUF_SRCS) third_party/bitshuffle/bitshuffle_core.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux-arm64/obj_bshuf
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(BSHUF_INC) third_party/bitshuffle/bitshuffle_core.c -o build/linux-arm64/obj_bshuf/bitshuffle_core.o
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(BSHUF_INC) third_party/bitshuffle/iochain.c -o build/linux-arm64/obj_bshuf/iochain.o
+	$(CC_ARM64) -shared $(ARM64_CFLAGS) $(CLS_INC) $(BSHUF_INC) cls-bitshuffle/cls-bitshuffle.c \
+	  build/linux-arm64/obj_bshuf/*.o -Wl,--gc-sections -o $@
+
+build/linux-arm64/obj_reflate/zlib/%.o: third_party/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DZ_SOLO $(ZLIB_INC) $< -o $@
+
+build/linux-arm64/obj_reflate/ldef/%.o: third_party/libdeflate/lib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden '-DLIBDEFLATE_EXPORT_SYM=' $(LDEF_INC) $< -o $@
+
+build/linux-arm64/cls-reflate.so: cls-reflate/cls-reflate.cpp $(ZLIB_ARM64_OBJS) $(LDEF_ARM64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -DZ_SOLO $(CLS_INC) $(ZLIB_INC) $(LDEF_INC) cls-reflate/cls-reflate.cpp \
+	  $(ZLIB_ARM64_OBJS) $(LDEF_ARM64_OBJS) -lstdc++ -Wl,--gc-sections -o $@
 
 clean:
 	rm -rf build

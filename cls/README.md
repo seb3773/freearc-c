@@ -8,8 +8,18 @@ See [**`CLS_64BITS.md`**](../CLS_64BITS.md) for the full 64-bit CLS architecture
 
 | Folder | Kind | Targets | Description |
 |---|---|---|---|
+| [`common/`](common/) | Header-only C++11 | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | `cls_stdio_bridge.hpp` — 2-thread anti-deadlock `stdin`/`stdout` CLI-to-CLS wrapper |
 | [`cls-zstd/`](cls-zstd/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming Zstandard v1.5.7 (`l=`, `ws=`, `hs=`, `cs=`, `strategy=`, `ldm`, `t=`) + `arc.ini` aliases |
 | [`cls-lz4/`](cls-lz4/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming LZ4 v1.11.1 (`lz4frame`, `m=default\|hc`, `l=`, `b=`) + `arc.ini` aliases |
+| [`cls-zpaq/`](cls-zpaq/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming ZPAQ (`libzpaq` v7.12, `0..5`, `b=`, `sha1`/`nosha1`, `x=`) + `arc.ini` aliases |
+| [`cls-brotli/`](cls-brotli/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming Brotli v1.2.1 (`q=`, `w=`, `t`/`text`/`font`) + `arc.ini` aliases |
+| [`cls-bzip3/`](cls-bzip3/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming BZip3 v1.5.5 (`BZ3v1`, `b=`, `l=`, `LGPL-3.0-or-later`) + `arc.ini` aliases |
+| [`cls-lizard/`](cls-lizard/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming Lizard v1.0 (`LizardF`, `l=10..49`, `b=`, `indep`, `BSD-2-Clause`) + `arc.ini` aliases |
+| [`cls-lzav/`](cls-lzav/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming LZAV v7.0 (`default`/`hi`, `b=`, raw fallback, `MIT`) + `arc.ini` aliases |
+| [`cls-bcm/`](cls-bcm/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming BCM (`libsais` BWT + CM, `b=`, zero globals, `Apache-2.0`) + `arc.ini` aliases |
+| [`cls-bitshuffle/`](cls-bitshuffle/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming Bitshuffle SSE2/NEON float/tensor preprocessor (`e=`, `b=`, `MIT`) + `arc.ini` |
+| [`cls-reflate/`](cls-reflate/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming DEFLATE/ZLIB/GZIP/ZIP/PNG pre-expander (`zlib` + `libdeflate`, lossless) + `arc.ini` |
+| [`presets/precomp/`](presets/precomp/) | `cls_stdio_bridge.hpp` + `arc.ini` | Win64 / Linux CLI wrapper | ~30-line CLS stdio wrapper & preset for external `precomp` CLI binary |
 | [`presets/lolz/`](presets/lolz/) | `arc.ini` preset (`header = 0`) | Win64 CLI (+ future Linux CLI) | Drop-in `[External compressor:lolz]` config for `lolz_x64.exe` / `cls-lolz_x64.exe` |
 | [`third_party/`](third_party/) | Vendored BSD C sources | — | Official LZ4 v1.11.1 (`BSD-2-Clause`) & Zstandard v1.5.7 (`BSD-3-Clause`) for offline self-contained builds |
 

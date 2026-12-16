@@ -434,6 +434,631 @@ if [ -f "$ROOT_DIR/cls/build/win64/cls-zstd.dll" ] && [ -f "$ROOT_DIR/cls/build/
   pass_case "Bundled Win64 cls-zstd.dll & cls-lz4.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
 fi
 
+# 5. Étape 0: cls_stdio_bridge.hpp 2-thread anti-deadlock pipe wrapper (> 2 MiB stream, Linux + Win64 + ARM64)
+cat > "$TMP/stdio_xor_tool.c" << 'EOF'
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+int main(int argc, char **argv) {
+#ifdef _WIN32
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    int dec = 0;
+    unsigned char key = 0xA5;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-d") == 0) dec = 1;
+        else if (strcmp(argv[i], "-k") == 0 && i + 1 < argc)
+            key = (unsigned char)strtoul(argv[++i], NULL, 0);
+    }
+    unsigned char hdr[4];
+    if (!dec) {
+        hdr[0] = 'X'; hdr[1] = 'O'; hdr[2] = 'R'; hdr[3] = key;
+        if (fwrite(hdr, 1, 4, stdout) != 4) return 2;
+    } else {
+        if (fread(hdr, 1, 4, stdin) != 4 || memcmp(hdr, "XOR", 3) != 0) return 3;
+        key = hdr[3];
+    }
+    unsigned char buf[16384];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), stdin)) > 0) {
+        for (size_t i = 0; i < n; i++) buf[i] ^= key;
+        if (fwrite(buf, 1, n, stdout) != n) return 4;
+    }
+    fflush(stdout);
+    return ferror(stdin) ? 5 : 0;
+}
+EOF
+
+cat > "$TMP/cls_stdiotest.cpp" << 'EOF'
+#include <string>
+#include <vector>
+#include "cls.h"
+#include "cls_stdio_bridge.hpp"
+
+static std::string get_opt(CLS_CALLBACK cb, void *inst, const char *prefix, const char *def) {
+    char p[CLS_MAX_PARAMSTR_SIZE] = "";
+    if (cb(inst, CLS_GET_PARAMSTR, p, sizeof(p)) == CLS_OK) {
+        const char *hit = strstr(p, prefix);
+        if (hit) {
+            hit += strlen(prefix);
+            const char *end = strchr(hit, ':');
+            return end ? std::string(hit, (size_t)(end - hit)) : std::string(hit);
+        }
+    }
+    return def;
+}
+
+extern "C" CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK cb, void *inst) {
+    switch (op) {
+    case CLS_INIT:
+        cb(inst, CLS_ID, (void *)"cls.stdiotest", 0);
+        cb(inst, CLS_VERSION, (void *)"1.0.0", 0);
+        cb(inst, CLS_THREAD_SAFE, NULL, 1);
+        return CLS_OK;
+    case CLS_DONE:
+    case CLS_PREPARE_METHOD:
+        return CLS_OK;
+    case CLS_COMPRESS: {
+        std::string exe = get_opt(cb, inst, "exe=", "stdio_xor_tool");
+        std::string k = get_opt(cb, inst, "k=", "0x5c");
+        return cls_bridge::run_stdio_filter(cb, inst, exe.c_str(), {"-c", "-k", k});
+    }
+    case CLS_DECOMPRESS: {
+        std::string exe = get_opt(cb, inst, "exe=", "stdio_xor_tool");
+        return cls_bridge::run_stdio_filter(cb, inst, exe.c_str(), {"-d"});
+    }
+    default:
+        return CLS_ERROR_NOT_IMPLEMENTED;
+    }
+}
+EOF
+
+mkdir -p "$TMP/stdio_big" "$TMP/stdio_lin_out"
+python3 -c 'open("'"$TMP/stdio_big/big.bin"'", "wb").write(bytes((i * 131 + 7) & 0xFF for i in range(2500000)))'
+
+g++ -O2 -shared -fPIC -std=c++11 -Wall -Wextra -Wno-unused-parameter \
+  -I"$ROOT_DIR/src/Compression/_CLS" -I"$ROOT_DIR/cls/common" \
+  "$TMP/cls_stdiotest.cpp" -lpthread -o "$TMP/lin_bin/cls-stdiotest.so"
+gcc -O2 "$TMP/stdio_xor_tool.c" -o "$TMP/lin_bin/stdio_xor_tool"
+
+"$TMP/lin_bin/arc" a -cfg- -mstdiotest:k=0x4b+lz4 "$TMP/stdio_lin.arc" -dp"$TMP/stdio_big" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/stdio_lin_out" "$TMP/stdio_lin.arc" >/dev/null
+diff -qr "$TMP/stdio_big" "$TMP/stdio_lin_out"
+
+if "$TMP/lin_bin/arc" a -cfg- -mstdiotest:exe=nonexistent_stdio_tool_xyz "$TMP/stdio_bad.arc" -dp"$TMP/stdio_big" -r . >/dev/null 2>&1; then
+  echo "ERROR: missing stdio executable should have failed cleanly" >&2
+  exit 1
+fi
+pass_case "Linux cls_stdio_bridge.hpp (>2.5 MB 2-thread pipe stream + lz4 chain + missing tool error)"
+
+if command -v x86_64-w64-mingw32-g++ >/dev/null 2>&1 && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  x86_64-w64-mingw32-g++ -O2 -shared -std=c++11 -Wall -Wextra -Wno-unused-parameter -static-libgcc -static-libstdc++ \
+    -I"$ROOT_DIR/src/Compression/_CLS" -I"$ROOT_DIR/cls/common" \
+    "$TMP/cls_stdiotest.cpp" -o "$TMP/win_bin/cls-stdiotest.dll"
+  x86_64-w64-mingw32-gcc -O2 "$TMP/stdio_xor_tool.c" -o "$TMP/win_bin/stdio_xor_tool.exe"
+
+  mkdir -p "$TMP/stdio_win_out" "$TMP/stdio_win_cross"
+  (cd "$TMP/stdio_big" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mstdiotest:k=0x4b "$TMP/stdio_win.arc" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/stdio_win_out")" "$(winepath -w "$TMP/stdio_win.arc")" >/dev/null
+  diff -qr "$TMP/stdio_big" "$TMP/stdio_win_out"
+
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/stdio_win_cross")" "$(winepath -w "$TMP/stdio_lin.arc")" >/dev/null
+  diff -qr "$TMP/stdio_big" "$TMP/stdio_win_cross"
+  pass_case "Win64 cls_stdio_bridge.hpp (>2.5 MB Wine CreatePipe roundtrip + Linux<->Win64 cross-compat)"
+fi
+
+if command -v aarch64-linux-gnu-g++ >/dev/null 2>&1 && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  aarch64-linux-gnu-g++ -O2 -shared -fPIC -std=c++11 -I"$ROOT_DIR/src/Compression/_CLS" -I"$ROOT_DIR/cls/common" \
+    "$TMP/cls_stdiotest.cpp" -lstdc++ -lpthread -o "$TMP/arm_bin/cls-stdiotest.so"
+  aarch64-linux-gnu-gcc -O2 "$TMP/stdio_xor_tool.c" -o "$TMP/arm_bin/stdio_xor_tool"
+  mkdir -p "$TMP/stdio_arm_out"
+  qemu-aarch64 -E QEMU_LD_PREFIX=/usr/aarch64-linux-gnu -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mstdiotest:k=0x4b "$TMP/stdio_arm.arc" -dp"$TMP/stdio_big" -r . >/dev/null
+  qemu-aarch64 -E QEMU_LD_PREFIX=/usr/aarch64-linux-gnu -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/stdio_arm_out" "$TMP/stdio_arm.arc" >/dev/null
+  diff -qr "$TMP/stdio_big" "$TMP/stdio_arm_out"
+  pass_case "Linux ARM64 cls_stdio_bridge.hpp roundtrip via QEMU"
+fi
+
+# 6. Étape 1: cls-zpaq (libzpaq v7.12: levels 1/3/4, 4x4:zpaq, Linux<->Win64<->ARM64 NOJIT cross-compat)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-zpaq.so" ]; then
+  make -C "$ROOT_DIR/cls" linux >/dev/null
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-zpaq.so" "$TMP/lin_bin/cls-zpaq.so"
+
+mkdir -p "$TMP/zpaq_out1" "$TMP/zpaq_out4" "$TMP/zpaq_4x4_out"
+"$TMP/lin_bin/arc" a -cfg- -mzpaq:1:b=1m "$TMP/zpaq1.arc" -dp"$TMP/payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/zpaq_out1" "$TMP/zpaq1.arc" >/dev/null
+diff -qr "$TMP/payload" "$TMP/zpaq_out1"
+
+"$TMP/lin_bin/arc" a -cfg- -mzpaq:4:b=1m "$TMP/zpaq4.arc" -dp"$TMP/payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/zpaq_out4" "$TMP/zpaq4.arc" >/dev/null
+diff -qr "$TMP/payload" "$TMP/zpaq_out4"
+
+"$TMP/lin_bin/arc" a -cfg- -mt2 -m4x4:b64k:zpaq:2 "$TMP/zpaq_4x4.arc" -dp"$TMP/payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/zpaq_4x4_out" "$TMP/zpaq_4x4.arc" >/dev/null
+diff -qr "$TMP/payload" "$TMP/zpaq_4x4_out"
+
+if "$TMP/lin_bin/arc" a -cfg- -mzpaq:9 "$TMP/bad_zpaq.arc" -dp"$TMP/payload" -r . >/dev/null 2>&1; then
+  echo "ERROR: -mzpaq:9 should have failed" >&2
+  exit 1
+fi
+pass_case "Bundled cls-zpaq.so (zpaq:1, zpaq:4, 4x4:zpaq:2, invalid param rejection)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-zpaq.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-zpaq.dll" "$TMP/win_bin/cls-zpaq.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-zpaq.dll" "$TMP/win_dll_only/cls-zpaq.dll"
+  mkdir -p "$TMP/win_zpaq_out" "$TMP/win_dll_zpaq_out" "$TMP/lin_from_win_zpaq"
+
+  (cd "$TMP/payload" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mzpaq:3:b=1m "$TMP/win_zpaq.arc" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_zpaq_out")" "$(winepath -w "$TMP/win_zpaq.arc")" >/dev/null
+  diff -qr "$TMP/payload" "$TMP/win_zpaq_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_zpaq" "$TMP/win_zpaq.arc" >/dev/null
+  diff -qr "$TMP/payload" "$TMP/lin_from_win_zpaq"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_zpaq_out")" "$(winepath -w "$TMP/zpaq4.arc")"
+  diff -qr "$TMP/payload" "$TMP/win_dll_zpaq_out"
+  pass_case "Bundled Win64 cls-zpaq.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-zpaq.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-zpaq.so" "$TMP/arm_bin/cls-zpaq.so"
+  mkdir -p "$TMP/arm_zpaq_out" "$TMP/arm_from_lin_zpaq"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mzpaq:2:b=1m "$TMP/arm_zpaq.arc" -dp"$TMP/payload" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_zpaq_out" "$TMP/arm_zpaq.arc" >/dev/null
+  diff -qr "$TMP/payload" "$TMP/arm_zpaq_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_zpaq" "$TMP/zpaq4.arc" >/dev/null
+  diff -qr "$TMP/payload" "$TMP/arm_from_lin_zpaq"
+  pass_case "Bundled Linux ARM64 cls-zpaq.so (NOJIT roundtrip + x86_64 JIT->ARM64 cross-compat)"
+fi
+
+# 7. Étape 2: cls-brotli (google/brotli v1.2.1: q=11:t, large window w=26, 4x4, Win64 + ARM64)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-brotli.so" ]; then
+  make -C "$ROOT_DIR/cls" linux >/dev/null
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-brotli.so" "$TMP/lin_bin/cls-brotli.so"
+
+mkdir -p "$TMP/brotli_out1" "$TMP/brotli_out_lw" "$TMP/brotli_4x4_out"
+"$TMP/lin_bin/arc" a -cfg- -mbrotli:11:t "$TMP/brotli11.arc" -dp"$TMP/payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/brotli_out1" "$TMP/brotli11.arc" >/dev/null
+diff -qr "$TMP/payload" "$TMP/brotli_out1"
+
+"$TMP/lin_bin/arc" a -cfg- -mbrotli:q=6:w=26 "$TMP/brotli_lw.arc" -dp"$TMP/payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/brotli_out_lw" "$TMP/brotli_lw.arc" >/dev/null
+diff -qr "$TMP/payload" "$TMP/brotli_out_lw"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b64k:brotli:6 "$TMP/brotli_4x4.arc" -dp"$TMP/payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/brotli_4x4_out" "$TMP/brotli_4x4.arc" >/dev/null
+diff -qr "$TMP/payload" "$TMP/brotli_4x4_out"
+
+if "$TMP/lin_bin/arc" a -cfg- -mbrotli:q=99 "$TMP/bad_brotli.arc" -dp"$TMP/payload" -r . >/dev/null 2>&1; then
+  echo "ERROR: -mbrotli:q=99 should have failed" >&2
+  exit 1
+fi
+pass_case "Bundled cls-brotli.so (brotli:11:t, large window w=26, 4x4:brotli:6, invalid param check)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-brotli.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-brotli.dll" "$TMP/win_bin/cls-brotli.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-brotli.dll" "$TMP/win_dll_only/cls-brotli.dll"
+  mkdir -p "$TMP/win_brotli_out" "$TMP/win_dll_brotli_out" "$TMP/lin_from_win_brotli"
+
+  (cd "$TMP/payload" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mbrotli:9:t "$TMP/win_brotli.arc" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_brotli_out")" "$(winepath -w "$TMP/win_brotli.arc")" >/dev/null
+  diff -qr "$TMP/payload" "$TMP/win_brotli_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_brotli" "$TMP/win_brotli.arc" >/dev/null
+  diff -qr "$TMP/payload" "$TMP/lin_from_win_brotli"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_brotli_out")" "$(winepath -w "$TMP/brotli_lw.arc")"
+  diff -qr "$TMP/payload" "$TMP/win_dll_brotli_out"
+  pass_case "Bundled Win64 cls-brotli.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-brotli.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-brotli.so" "$TMP/arm_bin/cls-brotli.so"
+  mkdir -p "$TMP/arm_brotli_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mbrotli:6 "$TMP/arm_brotli.arc" -dp"$TMP/payload" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_brotli_out" "$TMP/arm_brotli.arc" >/dev/null
+  diff -qr "$TMP/payload" "$TMP/arm_brotli_out"
+  pass_case "Bundled Linux ARM64 cls-brotli.so roundtrip via QEMU"
+fi
+
+# 8. Étape 3: cls-bzip3 (iczelia/bzip3 v1.5.5 BZ3v1: multi-block b=65k, 4x4, Win64 + ARM64)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-bzip3.so" ]; then
+  make -C "$ROOT_DIR/cls" linux >/dev/null
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-bzip3.so" "$TMP/lin_bin/cls-bzip3.so"
+
+mkdir -p "$TMP/bz3_out_multi" "$TMP/bz3_out_2m" "$TMP/bz3_4x4_out"
+"$TMP/lin_bin/arc" a -cfg- -mbzip3:b=65k "$TMP/bz3_multi.arc" -dp"$TMP/payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/bz3_out_multi" "$TMP/bz3_multi.arc" >/dev/null
+diff -qr "$TMP/payload" "$TMP/bz3_out_multi"
+
+"$TMP/lin_bin/arc" a -cfg- -mbzip3:b=2m "$TMP/bz3_2m.arc" -dp"$TMP/payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/bz3_out_2m" "$TMP/bz3_2m.arc" >/dev/null
+diff -qr "$TMP/payload" "$TMP/bz3_out_2m"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b64k:bzip3:b=1m "$TMP/bz3_4x4.arc" -dp"$TMP/payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/bz3_4x4_out" "$TMP/bz3_4x4.arc" >/dev/null
+diff -qr "$TMP/payload" "$TMP/bz3_4x4_out"
+
+if "$TMP/lin_bin/arc" a -cfg- -mbzip3:b=1k "$TMP/bad_bz3.arc" -dp"$TMP/payload" -r . >/dev/null 2>&1; then
+  echo "ERROR: -mbzip3:b=1k should have failed" >&2
+  exit 1
+fi
+pass_case "Bundled cls-bzip3.so (BZ3v1 multi-block b=65k, b=2m, 4x4:bzip3, invalid param check)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-bzip3.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-bzip3.dll" "$TMP/win_bin/cls-bzip3.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-bzip3.dll" "$TMP/win_dll_only/cls-bzip3.dll"
+  mkdir -p "$TMP/win_bz3_out" "$TMP/win_dll_bz3_out" "$TMP/lin_from_win_bz3"
+
+  (cd "$TMP/payload" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mbzip3:b=1m "$TMP/win_bz3.arc" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_bz3_out")" "$(winepath -w "$TMP/win_bz3.arc")" >/dev/null
+  diff -qr "$TMP/payload" "$TMP/win_bz3_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_bz3" "$TMP/win_bz3.arc" >/dev/null
+  diff -qr "$TMP/payload" "$TMP/lin_from_win_bz3"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_bz3_out")" "$(winepath -w "$TMP/bz3_multi.arc")"
+  diff -qr "$TMP/payload" "$TMP/win_dll_bz3_out"
+  pass_case "Bundled Win64 cls-bzip3.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-bzip3.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-bzip3.so" "$TMP/arm_bin/cls-bzip3.so"
+  mkdir -p "$TMP/arm_bz3_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mbzip3:b=65k "$TMP/arm_bz3.arc" -dp"$TMP/payload" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_bz3_out" "$TMP/arm_bz3.arc" >/dev/null
+  diff -qr "$TMP/payload" "$TMP/arm_bz3_out"
+  pass_case "Bundled Linux ARM64 cls-bzip3.so roundtrip via QEMU"
+fi
+
+# 9. Étape 4a: cls-lizard (inikep/lizard v1.0 LizardF: levels 10/37/49, 4x4, Win64 + ARM64)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-lizard.so" ]; then
+  make -C "$ROOT_DIR/cls" linux >/dev/null
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-lizard.so" "$TMP/lin_bin/cls-lizard.so"
+
+mkdir -p "$TMP/lizard_out1" "$TMP/lizard_out49" "$TMP/lizard_4x4_out"
+"$TMP/lin_bin/arc" a -cfg- -mlizard:17 "$TMP/lizard17.arc" -dp"$TMP/payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lizard_out1" "$TMP/lizard17.arc" >/dev/null
+diff -qr "$TMP/payload" "$TMP/lizard_out1"
+
+"$TMP/lin_bin/arc" a -cfg- -mlizard:l=49:b=1m:indep "$TMP/lizard49.arc" -dp"$TMP/payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lizard_out49" "$TMP/lizard49.arc" >/dev/null
+diff -qr "$TMP/payload" "$TMP/lizard_out49"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b64k:lizard:37 "$TMP/lizard_4x4.arc" -dp"$TMP/payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lizard_4x4_out" "$TMP/lizard_4x4.arc" >/dev/null
+diff -qr "$TMP/payload" "$TMP/lizard_4x4_out"
+
+if "$TMP/lin_bin/arc" a -cfg- -mlizard:5 "$TMP/bad_lizard.arc" -dp"$TMP/payload" -r . >/dev/null 2>&1; then
+  echo "ERROR: -mlizard:5 should have failed" >&2
+  exit 1
+fi
+pass_case "Bundled cls-lizard.so (lizard:17, l=49:b=1m:indep, 4x4:lizard:37, invalid param check)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-lizard.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-lizard.dll" "$TMP/win_bin/cls-lizard.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-lizard.dll" "$TMP/win_dll_only/cls-lizard.dll"
+  mkdir -p "$TMP/win_lizard_out" "$TMP/win_dll_lizard_out" "$TMP/lin_from_win_lizard"
+
+  (cd "$TMP/payload" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mlizard:37 "$TMP/win_lizard.arc" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_lizard_out")" "$(winepath -w "$TMP/win_lizard.arc")" >/dev/null
+  diff -qr "$TMP/payload" "$TMP/win_lizard_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_lizard" "$TMP/win_lizard.arc" >/dev/null
+  diff -qr "$TMP/payload" "$TMP/lin_from_win_lizard"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_lizard_out")" "$(winepath -w "$TMP/lizard49.arc")"
+  diff -qr "$TMP/payload" "$TMP/win_dll_lizard_out"
+  pass_case "Bundled Win64 cls-lizard.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-lizard.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-lizard.so" "$TMP/arm_bin/cls-lizard.so"
+  mkdir -p "$TMP/arm_lizard_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mlizard:49 "$TMP/arm_lizard.arc" -dp"$TMP/payload" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_lizard_out" "$TMP/arm_lizard.arc" >/dev/null
+  diff -qr "$TMP/payload" "$TMP/arm_lizard_out"
+  pass_case "Bundled Linux ARM64 cls-lizard.so roundtrip via QEMU"
+fi
+
+# 10. Étape 4b: cls-lzav (avaneev/lzav v7.0: default, hi, raw-fallback on random, 4x4, Win64 + ARM64)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-lzav.so" ]; then
+  make -C "$ROOT_DIR/cls" linux >/dev/null
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-lzav.so" "$TMP/lin_bin/cls-lzav.so"
+
+mkdir -p "$TMP/lzav_payload" "$TMP/lzav_out1" "$TMP/lzav_out2" "$TMP/lzav_4x4_out"
+cp -r "$TMP/payload/"* "$TMP/lzav_payload/"
+python3 -c 'import os; open("'"$TMP/lzav_payload/rand.bin"'", "wb").write(os.urandom(140000))'
+
+"$TMP/lin_bin/arc" a -cfg- -mlzav:b=64k "$TMP/lzav_def.arc" -dp"$TMP/lzav_payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lzav_out1" "$TMP/lzav_def.arc" >/dev/null
+diff -qr "$TMP/lzav_payload" "$TMP/lzav_out1"
+
+"$TMP/lin_bin/arc" a -cfg- -mlzav:hi:b=1m "$TMP/lzav_hi.arc" -dp"$TMP/lzav_payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lzav_out2" "$TMP/lzav_hi.arc" >/dev/null
+diff -qr "$TMP/lzav_payload" "$TMP/lzav_out2"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b64k:lzav:hi "$TMP/lzav_4x4.arc" -dp"$TMP/lzav_payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lzav_4x4_out" "$TMP/lzav_4x4.arc" >/dev/null
+diff -qr "$TMP/lzav_payload" "$TMP/lzav_4x4_out"
+
+if "$TMP/lin_bin/arc" a -cfg- -mlzav:l=9 "$TMP/bad_lzav.arc" -dp"$TMP/payload" -r . >/dev/null 2>&1; then
+  echo "ERROR: -mlzav:l=9 should have failed" >&2
+  exit 1
+fi
+pass_case "Bundled cls-lzav.so (default b=64k + random raw fallback, hi, 4x4:lzav, invalid param check)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-lzav.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-lzav.dll" "$TMP/win_bin/cls-lzav.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-lzav.dll" "$TMP/win_dll_only/cls-lzav.dll"
+  mkdir -p "$TMP/win_lzav_out" "$TMP/win_dll_lzav_out" "$TMP/lin_from_win_lzav"
+
+  (cd "$TMP/lzav_payload" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mlzav:hi "$TMP/win_lzav.arc" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_lzav_out")" "$(winepath -w "$TMP/win_lzav.arc")" >/dev/null
+  diff -qr "$TMP/lzav_payload" "$TMP/win_lzav_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_lzav" "$TMP/win_lzav.arc" >/dev/null
+  diff -qr "$TMP/lzav_payload" "$TMP/lin_from_win_lzav"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_lzav_out")" "$(winepath -w "$TMP/lzav_def.arc")"
+  diff -qr "$TMP/lzav_payload" "$TMP/win_dll_lzav_out"
+  pass_case "Bundled Win64 cls-lzav.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-lzav.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-lzav.so" "$TMP/arm_bin/cls-lzav.so"
+  mkdir -p "$TMP/arm_lzav_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mlzav:hi:b=64k "$TMP/arm_lzav.arc" -dp"$TMP/lzav_payload" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_lzav_out" "$TMP/arm_lzav.arc" >/dev/null
+  diff -qr "$TMP/lzav_payload" "$TMP/arm_lzav_out"
+  pass_case "Bundled Linux ARM64 cls-lzav.so roundtrip via QEMU"
+fi
+
+# 11. Étape 5: cls-bcm (Ilya Muravyov BCM + libsais: multi-block b=64k, 4x4, Win64 + ARM64)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-bcm.so" ]; then
+  make -C "$ROOT_DIR/cls" linux >/dev/null
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-bcm.so" "$TMP/lin_bin/cls-bcm.so"
+
+mkdir -p "$TMP/bcm_out_multi" "$TMP/bcm_out_1m" "$TMP/bcm_4x4_out"
+"$TMP/lin_bin/arc" a -cfg- -mbcm:b=64k "$TMP/bcm_multi.arc" -dp"$TMP/payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/bcm_out_multi" "$TMP/bcm_multi.arc" >/dev/null
+diff -qr "$TMP/payload" "$TMP/bcm_out_multi"
+
+"$TMP/lin_bin/arc" a -cfg- -mbcm:1 "$TMP/bcm_1m.arc" -dp"$TMP/payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/bcm_out_1m" "$TMP/bcm_1m.arc" >/dev/null
+diff -qr "$TMP/payload" "$TMP/bcm_out_1m"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b64k:bcm:b=1m "$TMP/bcm_4x4.arc" -dp"$TMP/payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/bcm_4x4_out" "$TMP/bcm_4x4.arc" >/dev/null
+diff -qr "$TMP/payload" "$TMP/bcm_4x4_out"
+
+if "$TMP/lin_bin/arc" a -cfg- -mbcm:bad "$TMP/bad_bcm.arc" -dp"$TMP/payload" -r . >/dev/null 2>&1; then
+  echo "ERROR: -mbcm:bad should have failed" >&2
+  exit 1
+fi
+pass_case "Bundled cls-bcm.so (BCM! multi-block b=64k, b=1m, 4x4:bcm, invalid param check)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-bcm.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-bcm.dll" "$TMP/win_bin/cls-bcm.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-bcm.dll" "$TMP/win_dll_only/cls-bcm.dll"
+  mkdir -p "$TMP/win_bcm_out" "$TMP/win_dll_bcm_out" "$TMP/lin_from_win_bcm"
+
+  (cd "$TMP/payload" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mbcm:b=1m "$TMP/win_bcm.arc" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_bcm_out")" "$(winepath -w "$TMP/win_bcm.arc")" >/dev/null
+  diff -qr "$TMP/payload" "$TMP/win_bcm_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_bcm" "$TMP/win_bcm.arc" >/dev/null
+  diff -qr "$TMP/payload" "$TMP/lin_from_win_bcm"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_bcm_out")" "$(winepath -w "$TMP/bcm_multi.arc")"
+  diff -qr "$TMP/payload" "$TMP/win_dll_bcm_out"
+  pass_case "Bundled Win64 cls-bcm.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-bcm.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-bcm.so" "$TMP/arm_bin/cls-bcm.so"
+  mkdir -p "$TMP/arm_bcm_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mbcm:b=64k "$TMP/arm_bcm.arc" -dp"$TMP/payload" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_bcm_out" "$TMP/arm_bcm.arc" >/dev/null
+  diff -qr "$TMP/payload" "$TMP/arm_bcm_out"
+  pass_case "Bundled Linux ARM64 cls-bcm.so roundtrip via QEMU"
+fi
+
+# 12. Étape 6: cls-bitshuffle (kiyo-masui/bitshuffle: float32/float64+unaligned tail, ratio vs raw zstd, Win64 + ARM64)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" ]; then
+  make -C "$ROOT_DIR/cls" linux >/dev/null
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
+
+mkdir -p "$TMP/bshuf_payload" "$TMP/bshuf_out1" "$TMP/bshuf_out2" "$TMP/bshuf_4x4_out"
+python3 - <<PY
+import math, struct
+f32 = b"".join(struct.pack("<f", math.sin(i * 0.01) * 100.0 + 1000.0) for i in range(40000)) + b"\x01\x02\x03\x04\x05"
+open("$TMP/bshuf_payload/floats32.bin", "wb").write(f32)
+f64 = b"".join(struct.pack("<d", math.cos(i * 0.02) * 50.0 + 500.0) for i in range(20000)) + b"\xaa\xbb\xcc"
+open("$TMP/bshuf_payload/floats64.bin", "wb").write(f64)
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -mzstd:6 "$TMP/raw_zstd_f32.arc" -dp"$TMP/bshuf_payload" floats32.bin >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -mbitshuffle:e=4+zstd:6 "$TMP/bshuf_zstd.arc" -dp"$TMP/bshuf_payload" -r . >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -mbitshuffle:e=4+zstd:6 "$TMP/bshuf_zstd_f32.arc" -dp"$TMP/bshuf_payload" floats32.bin >/dev/null
+RAW_Z_SZ=$(stat -c%s "$TMP/raw_zstd_f32.arc")
+BSHUF_Z_SZ=$(stat -c%s "$TMP/bshuf_zstd_f32.arc")
+if [ "$BSHUF_Z_SZ" -ge "$RAW_Z_SZ" ]; then
+  echo "ERROR: bitshuffle:e=4+zstd:6 ($BSHUF_Z_SZ) did not improve over raw zstd:6 ($RAW_Z_SZ) on float32!" >&2
+  exit 1
+fi
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/bshuf_out1" "$TMP/bshuf_zstd.arc" >/dev/null
+diff -qr "$TMP/bshuf_payload" "$TMP/bshuf_out1"
+
+"$TMP/lin_bin/arc" a -cfg- -mbitshuffle:e=8:b=64k+lzma "$TMP/bshuf_lzma.arc" -dp"$TMP/bshuf_payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/bshuf_out2" "$TMP/bshuf_lzma.arc" >/dev/null
+diff -qr "$TMP/bshuf_payload" "$TMP/bshuf_out2"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b64k:bitshuffle:e=4+zstd:3 "$TMP/bshuf_4x4.arc" -dp"$TMP/bshuf_payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/bshuf_4x4_out" "$TMP/bshuf_4x4.arc" >/dev/null
+diff -qr "$TMP/bshuf_payload" "$TMP/bshuf_4x4_out"
+
+if "$TMP/lin_bin/arc" a -cfg- -mbitshuffle:e=99 "$TMP/bad_bshuf.arc" -dp"$TMP/bshuf_payload" -r . >/dev/null 2>&1; then
+  echo "ERROR: -mbitshuffle:e=99 should have failed" >&2
+  exit 1
+fi
+pass_case "Bundled cls-bitshuffle.so (float32+zstd gain $RAW_Z_SZ->$BSHUF_Z_SZ B, e=8+lzma, 4x4, tail)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-bitshuffle.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-bitshuffle.dll" "$TMP/win_bin/cls-bitshuffle.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-bitshuffle.dll" "$TMP/win_dll_only/cls-bitshuffle.dll"
+  mkdir -p "$TMP/win_bshuf_out" "$TMP/win_dll_bshuf_out" "$TMP/lin_from_win_bshuf"
+
+  (cd "$TMP/bshuf_payload" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mbitshuffle:e=4+zstd:5 "$TMP/win_bshuf.arc" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_bshuf_out")" "$(winepath -w "$TMP/win_bshuf.arc")" >/dev/null
+  diff -qr "$TMP/bshuf_payload" "$TMP/win_bshuf_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_bshuf" "$TMP/win_bshuf.arc" >/dev/null
+  diff -qr "$TMP/bshuf_payload" "$TMP/lin_from_win_bshuf"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_bshuf_out")" "$(winepath -w "$TMP/bshuf_zstd.arc")"
+  diff -qr "$TMP/bshuf_payload" "$TMP/win_dll_bshuf_out"
+  pass_case "Bundled Win64 cls-bitshuffle.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-bitshuffle.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-bitshuffle.so" "$TMP/arm_bin/cls-bitshuffle.so"
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-zstd.so" "$TMP/arm_bin/cls-zstd.so"
+  mkdir -p "$TMP/arm_bshuf_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mbitshuffle:e=4+zstd:3 "$TMP/arm_bshuf.arc" -dp"$TMP/bshuf_payload" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_bshuf_out" "$TMP/arm_bshuf.arc" >/dev/null
+  diff -qr "$TMP/bshuf_payload" "$TMP/arm_bshuf_out"
+  pass_case "Bundled Linux ARM64 cls-bitshuffle.so NEON roundtrip via QEMU"
+fi
+
+# 13. Étape 7: cls-reflate (streaming DEFLATE/ZLIB/GZIP/ZIP/PNG multi-IDAT expansion + bit-exact reconstruction)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-reflate.so" ]; then
+  make -C "$ROOT_DIR/cls" linux >/dev/null
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-reflate.so" "$TMP/lin_bin/cls-reflate.so"
+
+mkdir -p "$TMP/rflt_payload" "$TMP/rflt_out1" "$TMP/rflt_out_4x4"
+python3 - <<PY
+import gzip, random, struct, zipfile, zlib
+
+# Build a 48 KiB varied text payload that exceeds zlib's 32 KiB window across copies
+rng = random.Random(42)
+words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel",
+         "india", "juliet", "kilo", "lima", "mike", "november", "oscar", "papa"]
+raw_a = "".join(
+    '{"id":%d,"tag":"%s","val":%d,"msg":"%s_%s"}\n' % (
+        i, words[rng.randrange(16)], rng.randrange(100000),
+        words[rng.randrange(16)], words[rng.randrange(16)]
+    )
+    for i in range(900)
+).encode("ascii")
+raw_b = raw_a + b'{"tail":true}\n'
+
+# 1) Real ZIP archive containing two similar >45 KiB DEFLATE entries
+with zipfile.ZipFile("$TMP/rflt_payload/assets.zip", "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+    zf.writestr("pack/a.json", raw_a)
+    zf.writestr("pack/b.json", raw_b)
+
+# 2) Real GZIP file wrapping the same payload
+open("$TMP/rflt_payload/dup.gz", "wb").write(gzip.compress(raw_a, compresslevel=9))
+
+# 3) Valid multi-IDAT PNG container (2 split IDAT chunks)
+def png_chunk(ctype, data):
+    crc = zlib.crc32(ctype + data) & 0xFFFFFFFF
+    return struct.pack(">I", len(data)) + ctype + data + struct.pack(">I", crc)
+
+scanlines = bytearray()
+row_pat = bytes(((x * 7 + (x >> 3)) & 0xFF) for x in range(128 * 3))
+for y in range(256):
+    scanlines.append(0)
+    if (y // 16) % 2 == 0:
+        scanlines.extend(row_pat)
+    else:
+        scanlines.extend(bytes(((b ^ (y & 7)) & 0xFF) for b in row_pat))
+z_png = zlib.compress(bytes(scanlines), 6)
+mid = len(z_png) // 2
+ihdr = struct.pack(">IIBBBBB", 128, 256, 8, 2, 0, 0, 0)
+png_bytes = b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", ihdr) + png_chunk(b"IDAT", z_png[:mid]) + png_chunk(b"IDAT", z_png[mid:]) + png_chunk(b"IEND", b"")
+open("$TMP/rflt_payload/tex.png", "wb").write(png_bytes)
+
+# 4) Embedded zlib stream surrounded by framing bytes
+open("$TMP/rflt_payload/blob.bin", "wb").write(b"HDR!" + zlib.compress(raw_b, 6) + b"TAIL")
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -mzstd:6 "$TMP/raw_zstd_rflt.arc" -dp"$TMP/rflt_payload" -r . >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -mreflate+zstd:6 "$TMP/rflt_zstd.arc" -dp"$TMP/rflt_payload" -r . >/dev/null
+RAW_R_SZ=$(stat -c%s "$TMP/raw_zstd_rflt.arc")
+RFLT_R_SZ=$(stat -c%s "$TMP/rflt_zstd.arc")
+if [ "$RFLT_R_SZ" -ge "$RAW_R_SZ" ]; then
+  echo "ERROR: reflate+zstd:6 ($RFLT_R_SZ) did not beat raw zstd:6 ($RAW_R_SZ) on DEFLATE assets!" >&2
+  exit 1
+fi
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/rflt_out1" "$TMP/rflt_zstd.arc" >/dev/null
+diff -qr "$TMP/rflt_payload" "$TMP/rflt_out1"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b64k:reflate:fast+zstd:3 "$TMP/rflt_4x4.arc" -dp"$TMP/rflt_payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/rflt_out_4x4" "$TMP/rflt_4x4.arc" >/dev/null
+diff -qr "$TMP/rflt_payload" "$TMP/rflt_out_4x4"
+
+if "$TMP/lin_bin/arc" a -cfg- -mreflate:bogus "$TMP/bad_rflt.arc" -dp"$TMP/rflt_payload" -r . >/dev/null 2>&1; then
+  echo "ERROR: -mreflate:bogus should have failed" >&2
+  exit 1
+fi
+pass_case "Bundled cls-reflate.so (ZIP/GZIP/multi-IDAT PNG/ZLIB gain $RAW_R_SZ->$RFLT_R_SZ B, 4x4, bit-exact)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-reflate.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-reflate.dll" "$TMP/win_bin/cls-reflate.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-reflate.dll" "$TMP/win_dll_only/cls-reflate.dll"
+  mkdir -p "$TMP/win_rflt_out" "$TMP/win_dll_rflt_out" "$TMP/lin_from_win_rflt"
+
+  (cd "$TMP/rflt_payload" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mreflate+zstd:6 "$TMP/win_rflt.arc" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_rflt_out")" "$(winepath -w "$TMP/win_rflt.arc")" >/dev/null
+  diff -qr "$TMP/rflt_payload" "$TMP/win_rflt_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_rflt" "$TMP/win_rflt.arc" >/dev/null
+  diff -qr "$TMP/rflt_payload" "$TMP/lin_from_win_rflt"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_rflt_out")" "$(winepath -w "$TMP/rflt_zstd.arc")"
+  diff -qr "$TMP/rflt_payload" "$TMP/win_dll_rflt_out"
+  pass_case "Bundled Win64 cls-reflate.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-reflate.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-reflate.so" "$TMP/arm_bin/cls-reflate.so"
+  mkdir -p "$TMP/arm_rflt_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mreflate+zstd:3 "$TMP/arm_rflt.arc" -dp"$TMP/rflt_payload" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_rflt_out" "$TMP/arm_rflt.arc" >/dev/null
+  diff -qr "$TMP/rflt_payload" "$TMP/arm_rflt_out"
+  pass_case "Bundled Linux ARM64 cls-reflate.so roundtrip via QEMU"
+fi
+
 echo "=================================================================="
 echo " CLS Host Integration Tests Summary: $PASS passed, 0 failed"
 echo "=================================================================="

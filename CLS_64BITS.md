@@ -1,6 +1,6 @@
 # FreeArc-c 64-Bit CLS Guide (Windows x64 & Linux)
 
-This guide explains how **CLS (Compression Library Standard)** plugins work in **FreeArc-c**, why dedicated **64-bit** builds are required compared to legacy FreeArc `0.67`, how to build and use the bundled plugins ([`cls-zstd`](cls/cls-zstd/) and [`cls-lz4`](cls/cls-lz4/)), and how to write your own cross-platform CLS plugin for **Windows** and **Linux**.
+This guide explains how **CLS (Compression Library Standard)** plugins work in **FreeArc-c**, why dedicated **64-bit** builds are required compared to legacy FreeArc `0.67`, how to build and use the bundled plugin suite ([`cls/`](cls/)), and how to write your own cross-platform CLS plugin (or wrap an external CLI tool via [`cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp)) for **Windows** and **Linux**.
 
 ---
 
@@ -35,17 +35,27 @@ FreeArc-c automatically scans and loads `cls-<method>.dll` (Windows x64) or `cls
 
 ## 3. Building & Using Bundled Plugins (`cls/`)
 
-The [`cls/`](cls/) directory provides portable, dependency-free C source plugins for **LZ4** (`cls-lz4`) and **Zstandard** (`cls-zstd`), built directly from vendored official BSD sources in [`cls/third_party/`](cls/third_party/):
+The [`cls/`](cls/) directory provides portable, self-contained native CLS v0.10 plugins built directly from vendored upstream sources in [`cls/third_party/`](cls/third_party/):
+
+| Plugin | Upstream / Engine | Strength |
+|---|---|---|
+| [`cls-zstd`](cls/cls-zstd/) | Zstandard v1.5.7 | Balanced fast-to-high-ratio streaming (`l=1..22`, `ldm`, MT) |
+| [`cls-lz4`](cls/cls-lz4/) | LZ4 v1.11.1 | Ultra-fast compression & multi-GB/s decompression |
+| [`cls-zpaq`](cls/cls-zpaq/) | libzpaq v7.12 | High-ratio context mixing (`0..5`, strict level-2 format, JIT on x64) |
+| [`cls-brotli`](cls/cls-brotli/) | google/brotli v1.2.1 | Excellent text/HTML/JSON/JS ratio (`q=0..11`, `:t`, large window) |
+| [`cls-bzip3`](cls/cls-bzip3/) | iczelia/bzip3 v1.5.5 | Strong BWT+LZP+CM ratio (`BZ3v1`, LGPL-3.0-or-later plugin) |
+| [`cls-lizard`](cls/cls-lizard/) | inikep/lizard v1.0 | Fast LZ + optional Huffman (`10..49`) with GB/s decoding |
+| [`cls-lzav`](cls/cls-lzav/) | avaneev/lzav v7.0 | Minimal-footprint LZ (`default`/`hi`) with raw fallback |
+| [`cls-bcm`](cls/cls-bcm/) | BCM + `libsais` | Compact thread-safe BWT+CM (`BCM!`, zero globals) |
+| [`cls-bitshuffle`](cls/cls-bitshuffle/) | Bitshuffle | SSE2/NEON float & tensor bit-transposition preprocessor |
+| [`cls-reflate`](cls/cls-reflate/) | zlib + libdeflate | Streaming lossless ZIP/GZIP/ZLIB/PNG-`IDAT` pre-expander |
 
 ```bash
 # Build Linux x86_64 (.so), Windows x64 (.dll), and Linux ARM64 (.so)
 make -C cls all-platforms
 ```
 
-Outputs:
-- `cls/build/linux/`: `cls-lz4.so`, `cls-zstd.so`
-- `cls/build/win64/`: `cls-lz4.dll`, `cls-zstd.dll`
-- `cls/build/linux-arm64/`: `cls-lz4.so`, `cls-zstd.so`
+Outputs are written to `cls/build/linux/`, `cls/build/win64/`, and `cls/build/linux-arm64/` with zero non-system runtime DLL dependencies.
 
 ### Usage Examples
 
@@ -197,6 +207,10 @@ Test immediately with no `arc.ini`:
 arc a -cfg- -mxor:0x42+lzma test.arc payload/
 unarc x -cfg- -y -dpout/ test.arc
 ```
+
+### Wrapping Any External CLI Tool in ~30 Lines (`cls_stdio_bridge.hpp`)
+
+For CLI tools that read `stdin` and write `stdout` (e.g., `paq8px`, `precomp`, or future Linux ports of Windows repack tools), include [`cls/common/cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp). It provides `cls_bridge::run_stdio_filter(...)` with POSIX `pipe/fork/execvp`, Win64 `CreatePipe/CreateProcessW`, plugin-directory executable lookup, and a 2-thread anti-deadlock pipe loop. See [`cls/presets/precomp/cls-precomp.cpp`](cls/presets/precomp/cls-precomp.cpp) for a ready-to-compile reference wrapper.
 
 ### Implementation Best Practices
 1. **Always propagate negative `CLS_FULL_WRITE` return codes**: During solid extraction (`unarc x` extracting a subset of files, or multi-block end), FreeArc may return `CLS_ERROR_NO_MORE_DATA_REQUIRED` (`-9`) from `CLS_FULL_WRITE`. Returning `w` (`-9`) instead of overwriting it with `CLS_ERROR_WRITE` (`-5`) ensures extraction succeeds cleanly.
