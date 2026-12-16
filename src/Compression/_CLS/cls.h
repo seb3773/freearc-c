@@ -4,6 +4,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef _WIN32
+#ifndef __cdecl
+#define __cdecl
+#endif
+#endif
+
 // All CLS structures are packed in order to avoid compiler incompatibilities
 #pragma pack(push, CLS, 1)
 
@@ -22,7 +28,11 @@ typedef int __cdecl CLS_CALLBACK (void* instance, int callback_operation, void *
 typedef int __cdecl CLS_MAIN (int operation, CLS_CALLBACK callback, void* instance);
 
 // Function that implements whole codec functionality
+#ifdef __cplusplus
 extern "C" CLS_MAIN ClsMain;
+#else
+CLS_MAIN ClsMain;
+#endif
 
 // Operations
 const int CLS_INIT                          = 1;       // Called on codec load in order to get more info about it
@@ -101,7 +111,7 @@ method:, compression:, and 5-6 options of their choice that would show in GUI
 
 // C++ interface simplifying codec development
 
-#ifdef __cplusplus
+#if defined(__cplusplus) && (defined(__EXCEPTIONS) || defined(__cpp_exceptions) || defined(_CPPUNWIND))
 
 // Exceptions used to return from CLS operation with error code and message
 class ClsException

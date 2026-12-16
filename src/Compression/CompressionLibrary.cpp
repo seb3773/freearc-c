@@ -1,6 +1,7 @@
 #include "Compression.h"
 #include "MultiThreading.h"
 #include "LZMA/Windows/Synchronization.cpp"
+#include "CLS/C_CLS.h"
 #ifndef FREEARC_DECOMPRESS_ONLY
 #include "External/C_External.h"
 #endif
@@ -834,6 +835,7 @@ FARPROC LoadFromDLL (char *funcname)
 void compressionLib_cleanup (void)
 {
   removeTemporaryFiles();
+  CleanupClsCompressors();
 }
 
 
@@ -963,6 +965,12 @@ static COMPRESSION_METHOD *ParseCompressionMethodEx (char* method, bool allow_in
 #endif
      COMPRESSION_METHOD *m = parse_SREP (parameters);
      if (m)  return m;
+  }
+
+  if (COMPRESSION_METHOD *m = parse_CLS_dispatch (parameters)) {
+     if (!(GetSrepExternalMode() && parameters[0] && strcasecmp (parameters[0], "srep") == 0))
+       return m;
+     delete m;
   }
 
   iterate_var (i, cmExternalCount)  {

@@ -436,6 +436,19 @@ test_srep_decoder_group() {
 check "Built-in SREP decoder (v1..v4, priority rule, -ld, libunarc & legacy 0.67 parity)" test_srep_decoder_group
 
 # ------------------------------------------------------------------
+# Test Group 15: Native 64-Bit CLS v0.10 Host & Bundled Plugins
+# ------------------------------------------------------------------
+echo ""
+echo "=== Test Group 15: Native 64-Bit CLS v0.10 Host & Bundled Plugins ==="
+
+test_cls_group() {
+    "$SCRIPT_DIR/test_cls.sh" || return 1
+    return 0
+}
+
+check "Native 64-bit CLS v0.10 host (cls-test + cls-zstd + cls-lz4 across Linux, Win64 & ARM64)" test_cls_group
+
+# ------------------------------------------------------------------
 # Summary
 # ------------------------------------------------------------------
 echo ""

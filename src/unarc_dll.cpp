@@ -50,6 +50,8 @@ extern "C" {
   COMPRESSION_METHOD* parse_TORNADO(char**);
   COMPRESSION_METHOD* parse_GRZIP(char**);
   int AddExternalCompressor(char*);
+  int RefreshClsCompressors(void);
+  void SetClsSearchDirs(const char*, const char*);
 }
 COMPRESSION_METHOD* parse_4x4(char**);
 COMPRESSION_METHOD* parse_ENCRYPTION(char**);
@@ -70,7 +72,9 @@ static const void * const g_codec_anchors[] = {
   (const void *)&parse_GRZIP,
   (const void *)&parse_4x4,
   (const void *)&parse_ENCRYPTION,
-  (const void *)&AddExternalCompressor
+  (const void *)&AddExternalCompressor,
+  (const void *)&RefreshClsCompressors,
+  (const void *)&SetClsSearchDirs
 };
 
 extern "C" FILE *g_logfile;

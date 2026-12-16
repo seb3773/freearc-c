@@ -308,9 +308,15 @@ Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit serv
   * `[Default options]`: Global or per-command default switches automatically injected (e.g. `arc = -mx -nobitexact`, `unarc = -o+`). Supports key-value syntax (`nobitexact = true`), bare options (`-nobitexact`), and command-specific rules (`arc = ...`, `a create = ...`). All default options can be overridden or cancelled via the command line (e.g. `-nobitexact-`).
   * `[Compression methods]`: Custom compression method aliases, multi-group pipelines with `/` (e.g. `$text:ppmd / $wav:tta / lzma`), and numeric wildcard `#` (e.g. `lzma# = lzma:#m`).
   * `[External compressor:NAME]`: Registration and piping rules for external tools (`lolz`, `xtool`, etc.) across `arc`, `unarc`, and `unarc.dll` (including Inno Setup wrappers: `unarc.dll` auto-discovers `arc.ini` in its own directory and resolves relative tool binaries next to `arc.ini` or `unarc.dll` before falling back to `PATH`). For `srep`, both compression (`arc`) and decompression (`unarc` / `unarc.dll`) use the built-in engine automatically by default; pass `--external-srep` to force `[External compressor:srep]` explicitly.
-  * **CLS Filters (`cls-*.dll` such as `cls-lolz.dll`, `cls-xtool.dll`) — Not loaded directly**: FreeArc-c's modern Windows binaries (`unarc.dll`, `arc.exe`, `unarc.exe`) are **64-bit (`x86_64`) only**, whereas repack `cls-*.dll` plugins (even for 64-bit codecs like LOLZ, where `cls-lolz.dll` is a 32-bit `i386` bridge DLL that spawns `cls-lolz_x64.exe`) are 32-bit—on Windows, a 64-bit process/DLL cannot load a 32-bit DLL in-process. Instead, FreeArc-c invokes the standalone 64-bit (or 32-bit) `.exe` tools directly through `[External compressor:NAME]` in `arc.ini` (with full `header = 0` raw-stream support for `0.67` parity). If there is real demand for true **64-bit** `cls-*.dll` plugins (`ClsMain` PE32+), a native `C_CLS.cpp` host could be added in the future; in the meantime, `[External compressor:NAME]` handles standalone workers like `lolz_x64` / `cls-lolz_x64` and `xtool` cleanly across `arc`, `unarc`, and `unarc.dll`.
-
-  Minimal `arc.ini` example for `unarc.dll` + external `lolz` / `xtool` placed alongside `unarc.dll` (see [`arc.ini.example`](arc.ini.example); keep `CLS.ini` next to `cls-lolz_x64.exe` if used):
+  * **Native 64-Bit CLS Plugins (`cls-*.dll` / `cls-*.so`)**: FreeArc-c includes a modernized cross-platform CLS v0.10 host (`C_CLS.cpp`) supporting **64-bit `cls-*.dll`** on Windows x64 (`LoadLibraryW`, searched alongside `unarc.dll`, the executable, and `arc.ini`) and **`cls-*.so`** on Linux x86_64/ARM64 (`dlopen`).
+    * *Why dedicated 64-bit CLS builds?* Legacy FreeArc `0.67` binaries were 32-bit, so older community `cls-*.dll` files (including 32-bit bridge DLLs like `cls-lolz.dll`) are 32-bit (`i386`) and cannot be loaded in-process by 64-bit `arc.exe` / `unarc.dll`. FreeArc-c ships open-source portable **64-bit Win64 + Linux** plugins in [`cls/`](cls/) (`cls-zstd`, `cls-lz4`) that build natively for both OSes and stream in-memory without temporary files:
+      ```bash
+      make -C cls all-platforms
+      # Drop cls-zstd.dll (Win64) or cls-zstd.so (Linux) beside arc / unarc / unarc.dll:
+      arc a -mzstd:l=19:ldm archive.arc folder/
+      ```
+    * See [**`CLS_64BITS.md`**](CLS_64BITS.md) for the full 32-bit vs 64-bit explanation, Linux/Windows custom plugin compilation guide, and examples.
+    * For closed-source external CLI tools (`lolz_x64.exe` / `cls-lolz_x64.exe`, `xtool`), declare `[External compressor:NAME]` with `header = 0` in `arc.ini` (see [`cls/presets/lolz/`](cls/presets/lolz/) and [`arc.ini.example`](arc.ini.example)):
   ```ini
   [External compressor:lolz]
   header    = 0
@@ -512,6 +518,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 ├── arc.ini.example      # Annotated sample configuration file
 ├── Makefile             # Root Makefile (CLI, lib/dll, riscv64, test*, deb, install, clean targets)
 ├── README.md            # Project documentation
+├── CLS_64BITS.md        # 64-bit CLS v0.10 guide (Windows DLL & Linux .so plugins, dev examples)
 ├── CLI_REFERENCE.md     # Complete CLI reference, profiles, methods & option matrix
 ├── FORMAT.md            # FreeArc .arc container technical specification
 ├── LICENSE              # GPL-2.0 License
@@ -527,6 +534,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── ArcIni.h         # arc.ini discovery and configuration parser
 │   ├── WinCompat.h      # Windows 64-bit POSIX compatibility shims
 │   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, SREP enc/dec, Filters, asm/)
+├── cls/                 # Native 64-bit CLS v0.10 plugins (cls-zstd, cls-lz4) & external presets (lolz)
 ├── gui/                 # Optional lightweight Rust (eframe) CLI wrapper GUI for quick testing
 ├── bench/               # Decoder & encoder A/B benchmark harnesses and fuzzers
 ├── tests/
@@ -539,6 +547,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── test_bitexact.sh    # Bit-exact parity (20) & crypto roundtrip (7) checker
 │   ├── test_parity_067.sh  # Direct 0.67 Wine parity across -m1..-m9, -mx, -m1x..-m9x, multi-chunk dict, MT 4x4:lzma & sort orders (30 checks)
 │   ├── test_arc_ini.sh     # arc.ini configuration parity suite (9 checks)
+│   ├── test_cls.sh         # CLS v0.10 cross-platform plugin host & cls-zstd/cls-lz4 suite
 │   └── test_compat_modes.sh # Compatibility modes & legacy 0.67 Wine parity suite (24 checks)
 └── tests_files/         # Test artifacts
     ├── corpus/          # Standard test corpus (binaries, text, code, nested dirs)

@@ -1,0 +1,205 @@
+# FreeArc-c 64-Bit CLS Guide (Windows x64 & Linux)
+
+This guide explains how **CLS (Compression Library Standard)** plugins work in **FreeArc-c**, why dedicated **64-bit** builds are required compared to legacy FreeArc `0.67`, how to build and use the bundled plugins ([`cls-zstd`](cls/cls-zstd/) and [`cls-lz4`](cls/cls-lz4/)), and how to write your own cross-platform CLS plugin for **Windows** and **Linux**.
+
+---
+
+## 1. Why Dedicated 64-Bit CLS Filters Are Required
+
+In historical FreeArc `0.67`, `Arc.exe`, `unarc.exe`, and `unarc.dll` were **32-bit (`i386`)** Windows binaries. Consequently, community-distributed `cls-*.dll` files from FileForums and older repacks (for example `cls-lolz.dll`, `cls-srep.dll`, `cls-diskspan.dll`, 32-bit releases of `cls-zstd.dll`, etc.) are almost all **32-bit (`PE32`) DLLs**.
+
+Because **FreeArc-c** is natively **64-bit (`x86_64` / `aarch64` / `riscv64`)**:
+1. **OS loader rule**: On Windows, a 64-bit executable or DLL (`arc.exe`, `unarc.exe`, `unarc.dll`, `arc.sfx.exe`) **cannot** `LoadLibrary` a 32-bit `.dll` in-process (Windows rejects it cleanly). Recompiled **64-bit `cls-*.dll`** plugins are required for in-process CLS loading.
+2. **Closed-source 32-bit bridge DLLs (e.g. `cls-lolz.dll`)**: Many repacking tools already ship a **64-bit worker `.exe`** (`lolz_x64.exe` / `cls-lolz_x64.exe`) paired with a tiny 32-bit `cls-lolz.dll` bridge meant for 32-bit `unarc`. With FreeArc-c, skip the 32-bit bridge DLL and drive the 64-bit `.exe` directly via `[External compressor:lolz]` with `header = 0` in `arc.ini` (ready-to-copy snippet in [`cls/presets/lolz/`](cls/presets/lolz/)).
+3. **True Linux CLS support (`cls-*.so`)**: Legacy `C_CLS.cpp` was `#ifdef FREEARC_WIN`-only. FreeArc-c modernizes `C_CLS.cpp` (`CLS v0.10`) so **Linux (`x86_64`, `ARM64`, `RISC-V 64`)** loads `cls-<name>.so` natively via `dlopen` / `dlsym(..., "ClsMain")`, giving full parity with Windows `cls-<name>.dll`.
+
+> **Compatibility reminder:** Like all external compressors, archives packed with a CLS plugin (`zstd`, `lz4`, etc.) require that same `cls-<name>.dll` / `cls-<name>.so` (or compatible decoder) at extraction time. Built-in codecs (`lzma`, `tor`, `ppmd`, `grzip`, `tta`, `srep`, `rep`, `delta`, `dict`, `lzp`, `bcj`, `mm`) remain embedded in every FreeArc-c binary and need no external plugins.
+
+---
+
+## 2. How FreeArc-c Discovers & Runs CLS Plugins
+
+FreeArc-c automatically scans and loads `cls-<method>.dll` (Windows x64) or `cls-<method>.so` (Linux) exporting `ClsMain` in the following directory order (first match per method name wins):
+
+1. **Module directory** of `unarc.dll` (`GetModuleHandleExW`) or `libunarc.so` (`dladdr`) — crucial for Inno Setup / `FAExtract` or host apps whose `.exe` lives in a different folder from `unarc.dll`.
+2. **Executable directory** of `arc` / `unarc` / `arc.sfx` (`GetModuleFileNameW(NULL)` / `/proc/self/exe`).
+3. **Active `arc.ini` directory** (discovered automatically or passed via `-cfg=/path/to/arc.ini`).
+4. **Linux system library paths** (fallback): `/usr/local/lib/freearc` and `/usr/lib/freearc`.
+
+### Key Runtime Guarantees
+- **No `arc.ini` required:** Drop `cls-zstd.dll` (Windows) or `cls-zstd.so` (Linux) beside `arc` / `unarc` and run `arc a -mzstd ...` even with `-cfg-` / `--no-config`.
+- **Method priority:** Built-in `srep` takes precedence for `srep` unless `--external-srep` is passed. For any other method name, a matching `cls-<name>` plugin takes precedence over `[External compressor:<name>]` in `arc.ini` (in-memory streaming, zero temporary files), matching FreeArc `0.67` behavior.
+- **Full CLS v0.10 opcodes & thread safety:** Supports `CLS_INIT` (`CLS_ID`, `CLS_VERSION`, `CLS_THREAD_SAFE`), `CLS_DONE`, `CLS_PREPARE_METHOD`, `CLS_COMPRESS`, `CLS_DECOMPRESS`, `CLS_FULL_READ`/`CLS_PARTIAL_READ`, `CLS_FULL_WRITE`/`CLS_PARTIAL_WRITE`, `CLS_MALLOC`/`CLS_FREE`, `CLS_GET_PARAMSTR`/`CLS_SET_PARAMSTR`, `CLS_THREADS`, `CLS_MEMORY`, `CLS_DECOMPRESSION_MEMORY`, `CLS_DECOMPRESSOR_VERSION`, `CLS_BLOCK`, and `CLS_EXPAND_DATA`. Plugins that do not advertise `CLS_THREAD_SAFE = 1` are automatically serialized safely across worker threads (`4x4`, multi-block extraction).
+
+---
+
+## 3. Building & Using Bundled Plugins (`cls/`)
+
+The [`cls/`](cls/) directory provides portable, dependency-free C source plugins for **LZ4** (`cls-lz4`) and **Zstandard** (`cls-zstd`), built directly from vendored official BSD sources in [`cls/third_party/`](cls/third_party/):
+
+```bash
+# Build Linux x86_64 (.so), Windows x64 (.dll), and Linux ARM64 (.so)
+make -C cls all-platforms
+```
+
+Outputs:
+- `cls/build/linux/`: `cls-lz4.so`, `cls-zstd.so`
+- `cls/build/win64/`: `cls-lz4.dll`, `cls-zstd.dll`
+- `cls/build/linux-arm64/`: `cls-lz4.so`, `cls-zstd.so`
+
+### Usage Examples
+
+Copy `cls-zstd.dll` / `cls-lz4.dll` (or `.so` on Linux) beside `arc` / `unarc` / `unarc.dll` / `arc.sfx`:
+
+```bash
+# 1. Direct Zstandard (default level 3) & LZ4 fast streaming (no arc.ini needed)
+arc a -mzstd archive_zstd.arc data/
+arc a -mlz4 archive_lz4.arc data/
+
+# 2. High-ratio Zstd (level 19 + long-distance matching) & LZ4-HC level 9
+arc a -mzstd:l=19:ldm archive_zstd19.arc data/
+arc a -mlz4:hc:l=9:b=4m archive_lz4hc.arc data/
+
+# 3. Pre-filtered / hybrid pipelines with built-in FreeArc-c filters
+arc a -mrep:512m+zstd:l=15 archive.arc data/
+arc a -msrep+zstd:l=19 archive.arc data/
+arc a -mexe+rep:256m+lz4:hc:l=12 archive.arc data/
+
+# 4. Intra-stream parallel compression (runs across multiple threads when thread-safe)
+arc a -mt4 -m4x4:b16m:zstd:l=9 archive.arc data/
+
+# 5. Extract & verify with unarc / arc.sfx
+unarc t archive_zstd19.arc
+unarc x archive_zstd19.arc -dpout/
+
+# Self-extracting executable (place cls-zstd.so / cls-zstd.dll beside the SFX)
+arc a -sfx -mzstd:l=9 setup archive_input/
+```
+
+### Using `arc.ini` Method Aliases
+
+Each plugin subdirectory ships an `arc.ini` file (e.g. [`cls/cls-zstd/arc.ini`](cls/cls-zstd/arc.ini), [`cls/cls-lz4/arc.ini`](cls/cls-lz4/arc.ini)) with convenient shortcuts such as:
+
+```ini
+[Compression methods]
+zstdultra = zstd:l=19:ldm
+lz4hc     = lz4:m=hc:l=9:b=4m
+```
+
+With those in your `arc.ini`, simply run:
+
+```bash
+arc a -mzstdultra archive.arc data/
+arc a -mlz4hc archive.arc data/
+```
+
+---
+
+## 4. Writing & Compiling Your Own 64-Bit CLS Plugin
+
+> **CRITICAL ABI WARNING:** Always `#include` the official FreeArc header [`src/Compression/_CLS/cls.h`](src/Compression/_CLS/cls.h) (`CLS_API_VERSION 10`). Do **not** hardcode numeric opcode constants from third-party blog posts or AI-generated snippets (some circulating notes mistakenly list `CLS_COMPRESS = 4` or `CLS_FULL_READ = 1`, whereas the real ABI defines `CLS_COMPRESS = 3`, `CLS_DECOMPRESS = 4`, `CLS_FULL_READ = 4096`, `CLS_PARTIAL_READ = 5120`, `CLS_FULL_WRITE = 6144`, `CLS_GET_PARAMSTR = 3`).
+
+### Minimal Cross-Platform C Plugin (`cls-xor.c`)
+
+```c
+#include <stdlib.h>
+#include <string.h>
+#include "cls.h"
+
+#ifdef _WIN32
+#define CLS_EXPORT __declspec(dllexport)
+#else
+#define CLS_EXPORT __attribute__((visibility("default")))
+#endif
+
+static unsigned char parse_key(CLS_CALLBACK cb, void *inst) {
+    char params[256];
+    memset(params, 0, sizeof(params));
+    if (cb(inst, CLS_GET_PARAMSTR, params, sizeof(params)) >= 0 && params[0])
+        return (unsigned char)strtoul(params, NULL, 0);
+    return 0xAA;
+}
+
+CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
+    switch (op) {
+    case CLS_INIT:
+        callback(instance, CLS_ID, (void *)"example.xor", 0);
+        callback(instance, CLS_VERSION, (void *)"1.0.0", 0);
+        callback(instance, CLS_THREAD_SAFE, NULL, 1); /* Safe for parallel 4x4 / unarc */
+        return CLS_OK;
+
+    case CLS_DONE:
+        return CLS_OK;
+
+    case CLS_PREPARE_METHOD: {
+        char params[256];
+        memset(params, 0, sizeof(params));
+        callback(instance, CLS_GET_PARAMSTR, params, sizeof(params));
+        /* Validate params here; return CLS_ERROR_INVALID_COMPRESSOR on bad syntax */
+        return CLS_OK;
+    }
+
+    case CLS_COMPRESS:
+    case CLS_DECOMPRESS: {
+        unsigned char key = parse_key(callback, instance);
+        const int BUFSZ = 65536;
+        unsigned char *buf = (unsigned char *)malloc((size_t)BUFSZ);
+        if (!buf) return CLS_ERROR_NOT_ENOUGH_MEMORY;
+
+        for (;;) {
+            int n = callback(instance, CLS_PARTIAL_READ, buf, BUFSZ);
+            if (n < 0) { free(buf); return n; }
+            if (n == 0) break;
+
+            for (int i = 0; i < n; i++)
+                buf[i] ^= key;
+
+            int w = callback(instance, CLS_FULL_WRITE, buf, n);
+            if (w != n) {
+                /* IMPORTANT: w may be CLS_ERROR_NO_MORE_DATA_REQUIRED (-9) during extraction
+                 * when unarc only needs part of a solid block — propagate negative w cleanly! */
+                free(buf);
+                return (w < 0) ? w : CLS_ERROR_WRITE;
+            }
+        }
+        free(buf);
+        return CLS_OK;
+    }
+
+    default:
+        return CLS_ERROR_NOT_IMPLEMENTED;
+    }
+}
+```
+
+### Compiling on Linux & Windows
+
+- **Linux (`x86_64`)**:
+  ```bash
+  gcc -O3 -shared -fPIC -fvisibility=hidden -s -Isrc/Compression/_CLS cls-xor.c -o cls-xor.so
+  ```
+- **Linux (`ARM64` cross-compile)**:
+  ```bash
+  aarch64-linux-gnu-gcc -O3 -shared -fPIC -fvisibility=hidden -s -Isrc/Compression/_CLS cls-xor.c -o cls-xor.so
+  ```
+- **Windows 64-bit (MinGW-w64 cross-compile on Linux, or MSYS2 on Windows)**:
+  ```bash
+  x86_64-w64-mingw32-gcc -O3 -shared -static-libgcc -s -Isrc/Compression/_CLS cls-xor.c -o cls-xor.dll
+  ```
+- **Windows 64-bit (MSVC x64 Native Tools Command Prompt)**:
+  ```cmd
+  cl /O2 /LD /Isrc\Compression\_CLS cls-xor.c /Fe:cls-xor.dll
+  ```
+
+Test immediately with no `arc.ini`:
+
+```bash
+arc a -cfg- -mxor:0x42+lzma test.arc payload/
+unarc x -cfg- -y -dpout/ test.arc
+```
+
+### Implementation Best Practices
+1. **Always propagate negative `CLS_FULL_WRITE` return codes**: During solid extraction (`unarc x` extracting a subset of files, or multi-block end), FreeArc may return `CLS_ERROR_NO_MORE_DATA_REQUIRED` (`-9`) from `CLS_FULL_WRITE`. Returning `w` (`-9`) instead of overwriting it with `CLS_ERROR_WRITE` (`-5`) ensures extraction succeeds cleanly.
+2. **Always report `CLS_THREAD_SAFE` honestly**: If your codec keeps zero shared mutable globals, call `callback(instance, CLS_THREAD_SAFE, NULL, 1)` during `CLS_INIT` so `4x4` and parallel block extraction run concurrently. Otherwise omit it (`false`) and FreeArc-c will serialize access automatically.
+3. **Never ship mixed 32-bit/64-bit DLLs**: Place 64-bit `cls-*.dll` beside 64-bit `arc.exe` / `unarc.exe` / `unarc.dll` / `arc.sfx.exe` on Windows, and `cls-*.so` beside Linux binaries (or in `/usr/local/lib/freearc`).
+

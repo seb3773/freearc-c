@@ -401,13 +401,18 @@ struct ExtDirLock {
 };
 #endif
 
+extern "C" void SetClsSearchDirs(const char *ini_dir, const char *exe_dir);
+
 void SetExternalToolDirs (const char *ini_dir, const char *exe_dir)
 {
-  ExtDirLock lock;
-  if (ini_dir)
-    g_ext_ini_dir = ini_dir;
-  if (exe_dir && *exe_dir)
-    g_ext_exe_dir = exe_dir;
+  {
+    ExtDirLock lock;
+    if (ini_dir)
+      g_ext_ini_dir = ini_dir;
+    if (exe_dir && *exe_dir)
+      g_ext_exe_dir = exe_dir;
+  }
+  SetClsSearchDirs (ini_dir, exe_dir);
 }
 
 static bool ext_is_abs_path(const std::string &p)

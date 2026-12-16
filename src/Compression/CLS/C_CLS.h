@@ -1,44 +1,58 @@
-#include "Compression.h"
-#include "_CLS/cls.h"
+#ifndef FREEARC_C_CLS_H
+#define FREEARC_C_CLS_H
 
+#include "../Compression.h"
 
 #ifdef __cplusplus
-
-// Реализация стандартного интерфейса методов сжатия COMPRESSION_METHOD
-class CLS_METHOD : public COMPRESSION_METHOD
-{
-public:
-  // Параметры этого метода сжатия
-  char     name[100];            // Имя метода (pmm, ccm...)        ////
-  char     params[100];          // Доп. параметры метода           ////
-  CLS_MAIN *ClsMain;
-  CALLBACK_FUNC *callback;
-  void *auxdata;
-
-  CLS_METHOD(char *_name, CLS_MAIN *_ClsMain)
-    { strcpy(name, _name); ClsMain = _ClsMain; strcpy(params, ""); }
-
-  // Функции распаковки и упаковки
-  virtual int decompress (CALLBACK_FUNC *callback, void *auxdata);
-#ifndef FREEARC_DECOMPRESS_ONLY
-  virtual int compress   (CALLBACK_FUNC *callback, void *auxdata);
-
-  // Записать в buf[MAX_METHOD_STRLEN] строку, описывающую метод сжатия и его параметры (функция, обратная к parse_CLS)
-  virtual void ShowCompressionMethod (char *buf);
-
-  // Получить/установить объём памяти, используемой при упаковке/распаковке, размер словаря или размер блока
-  virtual MemSize GetCompressionMem     (void)          {return 0;}
-  virtual MemSize GetDictionary         (void)          {return 0;}
-  virtual MemSize GetBlockSize          (void)          {return 0;}
-  virtual void    SetCompressionMem     (MemSize)  {}
-  virtual void    SetDecompressionMem   (MemSize)  {}
-  virtual void    SetDictionary         (MemSize)  {}
-  virtual void    SetBlockSize          (MemSize)  {}
+extern "C" {
 #endif
-  virtual MemSize GetDecompressionMem   (void)          {return 0;}
+
+void SetClsSearchDirs(const char *ini_dir, const char *exe_dir);
+int  RefreshClsCompressors(void);
+void CleanupClsCompressors(void);
+
+#ifdef __cplusplus
+}
+
+struct ClsPluginInfo;
+
+class CLS_METHOD : public COMPRESSION_METHOD {
+public:
+  const ClsPluginInfo *plugin;
+  char name[128];
+  char params[MAX_METHOD_STRLEN];
+  MemSize cmem;
+  MemSize dmem;
+  MemSize dict;
+  MemSize block_size;
+  int threads_x100;
+  int decomp_ver;
+  int expand_data;
+  bool prepared;
+
+  CLS_METHOD(const ClsPluginInfo *plug, const char *method_name,
+             const char *method_params);
+
+  int prepare_method(void);
+
+  virtual int doit(char *what, int param, void *data, CALLBACK_FUNC *cb);
+  virtual int decompress(CALLBACK_FUNC *cb, void *data);
+#ifndef FREEARC_DECOMPRESS_ONLY
+  virtual int compress(CALLBACK_FUNC *cb, void *data);
+  virtual void ShowCompressionMethod(char *buf);
+  virtual MemSize GetCompressionMem(void);
+  virtual MemSize GetDictionary(void) { return dict; }
+  virtual MemSize GetBlockSize(void) { return block_size; }
+  virtual void SetCompressionMem(MemSize mem);
+  virtual void SetDecompressionMem(MemSize mem);
+  virtual void SetDictionary(MemSize d) { dict = d; }
+  virtual void SetBlockSize(MemSize bs) { block_size = bs; }
+#endif
+  virtual MemSize GetDecompressionMem(void);
 };
 
-// Разборщик строки препроцессора CLS
-COMPRESSION_METHOD* parse_CLS (char** parameters);
+COMPRESSION_METHOD *parse_CLS_dispatch(char **parameters);
 
-#endif  // __cplusplus
+#endif // __cplusplus
+
+#endif // FREEARC_C_CLS_H

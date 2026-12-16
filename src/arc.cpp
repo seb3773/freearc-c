@@ -8610,6 +8610,7 @@ int main(int argc, char **argv) {
   }
 
   ArcIni::ConfigScanResult cfg_scan = ArcIni::scan_config_options(argc, argv);
+  atexit(compressionLib_cleanup);
   if (cfg_scan.print_config) {
     ArcIni ini;
     std::string ini_path = ArcIni::find_arc_ini(argv[0], cfg_scan.custom_cfg,

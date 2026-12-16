@@ -4,7 +4,7 @@
 PREFIX ?= /usr/local
 DESTDIR ?=
 
-.PHONY: all win64 arm64 riscv64 both all-platforms debug clean test test-win64 test-arm64 test-riscv64 test-security test-srep test-asan test-all lib dll lib-win64 lib-arm64 lib-riscv64 lib-all test-lib test-lib-win64 test-lib-arm64 test-lib-riscv64 win-bench-kit linux-bench-kit install uninstall deb help
+.PHONY: all win64 arm64 riscv64 both all-platforms cls debug clean test test-win64 test-arm64 test-riscv64 test-security test-srep test-cls test-asan test-all lib dll lib-win64 lib-arm64 lib-riscv64 lib-all test-lib test-lib-win64 test-lib-arm64 test-lib-riscv64 win-bench-kit linux-bench-kit install uninstall deb help
 
 all:
 	$(MAKE) -C src all
@@ -42,11 +42,15 @@ both:
 all-platforms:
 	$(MAKE) -C src all-platforms
 
+cls:
+	$(MAKE) -C cls all-platforms
+
 debug:
 	$(MAKE) -C src debug
 
 clean:
 	$(MAKE) -C src clean
+	$(MAKE) -C cls clean
 	rm -rf build/ bin/
 	rm -f *.deb
 	rm -rf tests_out/ /tmp/arc_test_*
@@ -79,6 +83,10 @@ test-srep: all lib win64 lib-win64
 	@chmod +x tests/test_srep_decoder.sh tests/test_srep_encoder.sh
 	./tests/test_srep_decoder.sh
 	./tests/test_srep_encoder.sh
+
+test-cls: all lib cls
+	@chmod +x tests/test_cls.sh
+	./tests/test_cls.sh
 
 test-lib-arm64: lib-arm64
 	@chmod +x tests/run_tests_lib.sh

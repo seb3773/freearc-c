@@ -428,10 +428,10 @@ public:
   }
 
   void register_external_compressors() const {
-    if (external_compressor_sections.empty()) return;
     if (!filepath.empty()) {
       SetExternalToolDirs(make_abs_dir(dir_from_path(filepath.c_str())).c_str(), NULL);
     }
+    if (external_compressor_sections.empty()) return;
     ClearExternalCompressorsTable();
     for (size_t i = 0; i < external_compressor_sections.size(); i++) {
       std::string sec = external_compressor_sections[i];

@@ -1713,6 +1713,7 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
 
   if (cmd->list_cmd())  UI->ListFooter (*cmd);
   else                  UI->EndProgress (cmd);
+  compressionLib_cleanup();
 }
 
 void PROCESS::quit(int errcode)
