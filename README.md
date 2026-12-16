@@ -41,7 +41,7 @@ This project fills this 15-year gap by providing a **100% native C/C++ suite** t
   * Uninitialized prefix tree pointers causing segmentation faults in **LZMA**.
   * Modernized memory management and strict alignment handling across all compression engines.
 * **Integrated Native Cryptography**: Native C++ implementations of AES (128/256-bit), Blowfish, Twofish, and Serpent with header encryption (`-hp`) and data block encryption (`-p`).
-* **Standalone Linux SFX**: Autonomous self-extracting executable engine producing `.sfx` and `.run` payloads without external dependencies.
+* **Standalone SFX (`arc.sfx` / `arc.sfx.exe`)**: Autonomous self-extracting executable engine producing `.sfx`/`.run` on Linux and `.exe` on Windows x64 without external dependencies.
 
 ---
 
@@ -72,10 +72,10 @@ This project fills this 15-year gap by providing a **100% native C/C++ suite** t
 * **Strong Encryption**:
   * AES (128/192/256-bit), Blowfish, Twofish, and Serpent (CTR/CFB modes with PKCS#5 PBKDF2 HMAC-SHA-512).
   * Encrypt data blocks (`-p`) or full header + data (`-hp`).
-* **Autonomous Linux SFX Engine**:
-  * Create standalone `.sfx` or `.run` executables (`arc a -sfx setup.run ...`).
-  * Direct archive conversion (`arc s archive.arc installer.run`).
-  * Concatenation support (`cat build/linux/arc.sfx my.arc > my.run && chmod +x my.run`).
+* **Autonomous SFX Engine (Linux & Windows x64)**:
+  * Create standalone `.sfx`/`.run` executables on Linux or `.exe` installers on Windows (`arc a -sfx setup ...`).
+  * Direct archive conversion (`arc s archive.arc` / `arc s archive.arc installer.exe`).
+  * Concatenation support (`cat build/linux/arc.sfx my.arc > my.run && chmod +x my.run`, or `copy /b arc.sfx.exe+my.arc setup.exe` on Windows).
 * **Full POSIX Fidelity**:
   * Preserves exact Unix file modes and permissions (`chmod 0755`, etc.).
   * Restores symbolic links (`symlink -> target`) transparently.
@@ -112,9 +112,10 @@ Binaries are stripped production builds organized cleanly by target platform (`v
 ### Windows (x86_64) — `./build/win64/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/win64/arc.exe` | 1.63 MiB (`1,705,984 B`) | Standalone Windows 64-bit archiver (static MinGW-w64, zero runtime DLL dependencies) |
-| `build/win64/unarc.exe` | 1.31 MiB (`1,373,696 B`) | Standalone Windows 64-bit unpacker and integrity tester |
-| `build/win64/unarc.dll` | 834 KiB (`854,016 B`) | Windows 64-bit decoder DLL (static C/C++ runtime, OS DLLs only) |
+| `build/win64/arc.exe` | 1.65 MiB (`1,726,976 B`) | Standalone Windows 64-bit archiver (static MinGW-w64, zero runtime DLL dependencies) |
+| `build/win64/unarc.exe` | 751 KiB (`768,512 B`) | Standalone Windows 64-bit unpacker and integrity tester |
+| `build/win64/arc.sfx.exe` | 694 KiB (`710,656 B`) | Standalone Windows 64-bit SFX stub for self-extracting `.exe` installers |
+| `build/win64/unarc.dll` | 745 KiB (`762,880 B`) | Windows 64-bit decoder DLL (static C/C++ runtime, OS DLLs only) |
 | `build/win64/libunarc.dll.a` | 5.2 KiB (`5,298 B`) | MinGW-w64 import library for `unarc.dll` |
 | `build/win64/unarc.h` | 6.1 KiB (`6,211 B`) | Public C header |
 
@@ -237,11 +238,12 @@ arc m archive.arc old_logs/
 ### Self-Extracting Executables (SFX)
 
 ```bash
-# Create a standalone self-extracting Linux executable directly
-arc a -sfx setup.run app_payload/
+# Create a standalone self-extracting executable directly (setup.run on Linux, setup.exe on Windows)
+arc a -sfx setup app_payload/
 
 # Run the installer anywhere (extracts autonomously)
 ./setup.run -d /opt/my_app
+# (or on Windows: setup.exe -dC:\my_app)
 
 # Convert an existing .arc archive to an SFX executable
 arc s package.arc package.run

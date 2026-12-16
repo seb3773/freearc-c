@@ -482,7 +482,20 @@ COMMAND::COMMAND (int argc, char *argv[])
   }
 #ifdef FREEARC_SFX
   arcname = argv[0];
-#ifndef FREEARC_WIN
+#ifdef FREEARC_WIN
+  static std::string sfx_self_path_utf8;
+  wchar_t sfx_self_w[32768];
+  DWORD sfx_wlen = GetModuleFileNameW(
+      NULL, sfx_self_w, (DWORD)(sizeof(sfx_self_w) / sizeof(sfx_self_w[0])) - 1);
+  if (sfx_wlen > 0 && sfx_wlen < (DWORD)(sizeof(sfx_self_w) / sizeof(sfx_self_w[0]))) {
+    sfx_self_w[sfx_wlen] = L'\0';
+    std::string utf8 = win_wide_to_utf8(sfx_self_w);
+    if (!utf8.empty()) {
+      sfx_self_path_utf8 = utf8;
+      arcname = (FILENAME)sfx_self_path_utf8.c_str();
+    }
+  }
+#else
   static char sfx_exe_path[PATH_MAX];
   ssize_t sfx_len = readlink("/proc/self/exe", sfx_exe_path, sizeof(sfx_exe_path) - 1);
   if (sfx_len > 0) {

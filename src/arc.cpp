@@ -5311,6 +5311,21 @@ static std::string find_sfx_stub(const char *argv0, const std::string &custom) {
         return path;
     }
   }
+  if (argv0) {
+    std::string s = argv0;
+    size_t slash = s.find_last_of("\\/");
+    if (slash != std::string::npos) {
+      std::string path = s.substr(0, slash + 1) + "arc.sfx.exe";
+      if (access(path.c_str(), 0) == 0)
+        return path;
+    }
+  }
+  if (access("build/win64/arc.sfx.exe", 0) == 0)
+    return "build/win64/arc.sfx.exe";
+  if (access("./arc.sfx.exe", 0) == 0)
+    return "./arc.sfx.exe";
+  if (access("../build/win64/arc.sfx.exe", 0) == 0)
+    return "../build/win64/arc.sfx.exe";
 #else
   char self_exe[PATH_MAX];
   ssize_t len = readlink("/proc/self/exe", self_exe, sizeof(self_exe) - 1);
@@ -5324,7 +5339,6 @@ static std::string find_sfx_stub(const char *argv0, const std::string &custom) {
         return path;
     }
   }
-#endif
   if (argv0) {
     std::string s = argv0;
     size_t slash = s.find_last_of("\\/");
@@ -5352,6 +5366,7 @@ static std::string find_sfx_stub(const char *argv0, const std::string &custom) {
     return "/usr/local/lib/arc/arc.sfx";
   if (access("/usr/lib/arc/arc.sfx", R_OK) == 0)
     return "/usr/lib/arc/arc.sfx";
+#endif
   return "";
 }
 
@@ -5395,7 +5410,13 @@ static std::string ensure_arc_ext(const char *name, int noarcext,
   if (n >= 4 && strcasecmp(s.c_str() + n - 4, ".run") == 0)
     return s;
   if (is_sfx) {
+    if (n >= 4 && strcasecmp(s.c_str() + n - 4, ".exe") == 0)
+      return s;
+#ifdef _WIN32
+    s += ".exe";
+#else
     s += ".sfx";
+#endif
     return s;
   }
   s += ".arc";
@@ -9107,22 +9128,30 @@ int main(int argc, char **argv) {
           arcname.c_str());
       return 0;
     }
+    std::string stub = find_sfx_stub(argv[0], sfx_stub_path);
+    CHECK(!stub.empty(),
+          (s, "ERROR: SFX stub not found (expected arc.sfx.exe on Windows or "
+              "arc.sfx on Unix); specify -sfx=<stub>"));
     std::string sfx_dest;
     if (!inputs.empty()) {
       sfx_dest = inputs[0];
     } else {
+      const bool stub_is_exe =
+          stub.size() >= 4 && strcasecmp(stub.c_str() + stub.size() - 4, ".exe") == 0;
+#ifdef _WIN32
+      const char *def_ext = ".exe";
+      (void)stub_is_exe;
+#else
+      const char *def_ext = stub_is_exe ? ".exe" : ".sfx";
+#endif
       sfx_dest = arcname;
       size_t dot = sfx_dest.rfind('.');
       if (dot != std::string::npos &&
           strcasecmp(sfx_dest.c_str() + dot, ".arc") == 0)
-        sfx_dest = sfx_dest.substr(0, dot) + ".sfx";
+        sfx_dest = sfx_dest.substr(0, dot) + def_ext;
       else
-        sfx_dest += ".sfx";
+        sfx_dest += def_ext;
     }
-    std::string stub = find_sfx_stub(argv[0], sfx_stub_path);
-    CHECK(!stub.empty(),
-          (s, "ERROR: SFX stub 'arc.sfx' not found. Ensure build/linux/arc.sfx "
-              "exists or specify -sfx=<stub>"));
 
     std::string tmp_dest = sfx_dest + ".tmp_sfx";
     ensure_parent_dirs(tmp_dest);

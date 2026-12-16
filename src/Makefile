@@ -183,6 +183,13 @@ DEC_WIN64_LINKOBJ = $(DEC_WIN64_OBJDIR)/unarc.o $(DEC_WIN64_OBJDIR)/Environment.
                     $(DEC_WIN64_OBJDIR)/C_MM.o $(DEC_WIN64_OBJDIR)/C_TTA.o $(DEC_WIN64_OBJDIR)/C_Tornado.o \
                     $(DEC_WIN64_OBJDIR)/C_GRZip.o $(DEC_WIN64_OBJDIR)/C_4x4.o $(DEC_WIN64_OBJDIR)/C_Encryption.o
 
+SFX_WIN64_LINKOBJ = $(DEC_WIN64_OBJDIR)/unarc_sfx.o $(DEC_WIN64_OBJDIR)/Environment.o $(DEC_WIN64_OBJDIR)/Common.o \
+                    $(DEC_WIN64_OBJDIR)/CompressionLibrary.o $(DEC_WIN64_OBJDIR)/C_LZMA.o $(DEC_WIN64_OBJDIR)/lzma_fastdec.o $(DEC_WIN64_OBJDIR)/LzmaDecOpt.o $(DEC_WIN64_OBJDIR)/C_BCJ.o \
+                    $(DEC_WIN64_OBJDIR)/C_Dict.o $(DEC_WIN64_OBJDIR)/C_Delta.o $(DEC_WIN64_OBJDIR)/C_REP.o $(DEC_WIN64_OBJDIR)/C_SREP.o $(DEC_WIN64_OBJDIR)/srep_dec.o \
+                    $(DEC_WIN64_OBJDIR)/C_LZP.o $(DEC_WIN64_OBJDIR)/C_PPMD.o $(DEC_WIN64_OBJDIR)/C_External.o \
+                    $(DEC_WIN64_OBJDIR)/C_MM.o $(DEC_WIN64_OBJDIR)/C_TTA.o $(DEC_WIN64_OBJDIR)/C_Tornado.o \
+                    $(DEC_WIN64_OBJDIR)/C_GRZip.o $(DEC_WIN64_OBJDIR)/C_4x4.o $(DEC_WIN64_OBJDIR)/C_Encryption.o
+
 ENC_WIN64_LINKOBJ = $(ENC_WIN64_OBJDIR)/arc.o $(ENC_WIN64_OBJDIR)/nbx_feat.o $(ENC_WIN64_OBJDIR)/Environment.o $(ENC_WIN64_OBJDIR)/Common.o $(ENC_WIN64_OBJDIR)/Checksum.o \
                     $(ENC_WIN64_OBJDIR)/CompressionLibrary.o $(ENC_WIN64_OBJDIR)/C_LZMA.o $(ENC_WIN64_OBJDIR)/lzma_fastdec.o $(ENC_WIN64_OBJDIR)/lzma_fastenc.o $(ENC_WIN64_OBJDIR)/LzmaDecOpt.o $(MF_ASM_ENC_WIN64) $(ENC_WIN64_OBJDIR)/C_BCJ.o \
                     $(ENC_WIN64_OBJDIR)/C_Dict.o $(ENC_WIN64_OBJDIR)/C_Delta.o $(ENC_WIN64_OBJDIR)/C_REP.o $(ENC_WIN64_OBJDIR)/C_SREP.o $(ENC_WIN64_OBJDIR)/srep_dec.o $(ENC_WIN64_OBJDIR)/srep_enc.o \
@@ -222,13 +229,14 @@ all: info arc unarc arc.sfx
 	@echo "=== Linux binaries updated in ../build/linux/ ==="
 	@ls -lh ../build/linux/arc ../build/linux/unarc ../build/linux/arc.sfx
 
-win64: info_win64 arc.exe unarc.exe
+win64: info_win64 arc.exe unarc.exe arc.sfx.exe
 	@mkdir -p ../build/win64
 	cp -f arc.exe ../build/win64/arc.exe
 	cp -f unarc.exe ../build/win64/unarc.exe
+	cp -f arc.sfx.exe ../build/win64/arc.sfx.exe
 	@if [ -f ../arc.ini.example ]; then cp -f ../arc.ini.example ../build/win64/arc.ini.example; fi
 	@echo "=== Windows 64-bit binaries updated in ../build/win64/ ==="
-	@ls -lh ../build/win64/arc.exe ../build/win64/unarc.exe
+	@ls -lh ../build/win64/arc.exe ../build/win64/unarc.exe ../build/win64/arc.sfx.exe
 
 arm64: info_arm64 arc-arm64 unarc-arm64 arc.sfx-arm64
 	@mkdir -p ../build/linux-arm64
@@ -256,7 +264,7 @@ debug:
 	$(MAKE) DEBUG=1
 
 clean:
-	rm -rf arc unarc arc.sfx arc.exe unarc.exe arc-arm64 unarc-arm64 arc.sfx-arm64 \
+	rm -rf arc unarc arc.sfx arc.exe unarc.exe arc.sfx.exe arc-arm64 unarc-arm64 arc.sfx-arm64 \
 	       arc-riscv64 unarc-riscv64 arc.sfx-riscv64 \
 	       unarc.dll libunarc.dll.a libunarc.so libunarc.a \
 	       libunarc-arm64.so libunarc-arm64.a libunarc-riscv64.so libunarc-riscv64.a \
@@ -451,6 +459,9 @@ arc.exe: $(ENC_WIN64_LINKOBJ)
 unarc.exe: $(DEC_WIN64_LINKOBJ)
 	$(CXX_WIN64) $(DEC_WIN64_LINKOBJ) $(WIN64_LINK_FLAGS) -o $@
 
+arc.sfx.exe: $(SFX_WIN64_LINKOBJ)
+	$(CXX_WIN64) $(SFX_WIN64_LINKOBJ) $(WIN64_LINK_FLAGS) -o $@
+
 # --- Win64 unarc (decoder) objects ---
 
 $(DEC_WIN64_OBJDIR):
@@ -458,6 +469,9 @@ $(DEC_WIN64_OBJDIR):
 
 $(DEC_WIN64_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_CFLAGS)) -o $@ $<
+
+$(DEC_WIN64_OBJDIR)/unarc_sfx.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_WIN64_OBJDIR)
+	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_CFLAGS)) -DFREEARC_SFX -o $@ $<
 
 $(DEC_WIN64_OBJDIR)/Environment.o: Environment.cpp Environment.h $(HEADERS) | $(DEC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_CFLAGS)) -o $@ $<

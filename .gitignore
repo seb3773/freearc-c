@@ -23,6 +23,7 @@ src/libunarc-arm64.a
 src/libunarc-riscv64.so
 src/libunarc-riscv64.a
 src/arc.exe
+src/arc.sfx.exe
 src/unarc.exe
 src/arc-arm64
 src/arc.sfx-arm64

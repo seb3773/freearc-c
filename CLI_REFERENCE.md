@@ -242,7 +242,7 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
 | `-hp<PASS>`, `-hp <PASS>` | `arc` | *(none)* | Encrypt **both headers/directory (`DIR_BLOCK`) and data blocks** (hides filenames and metadata without password). |
 | `-ae <ALG>`, `-ae=<ALG>`, `-ae<ALG>` | `arc` | `aes` (`aes-256/ctr`) | Cipher algorithm when `-p` or `-hp` is active: `aes` (= `aes-256`), `aes-256`, `aes-192`, `aes-128`, `blowfish`, `twofish`, `serpent` (all in `/ctr` mode unless raw `<alg>/<mode>` is passed). |
 | `-v<SIZE>`, `-v <SIZE>` | `arc` | Single file | Split archive into volumes (`k`/`m`/`g`/`b`; minimum `10240` bytes). E.g., `-v10m`, `-v4700m`. |
-| `-sfx[=STUB]` | `arc` | Off (`arc.sfx`) | Create standalone self-extracting executable (`.sfx`/`.run`). Optional `=STUB` path selects a custom SFX stub binary instead of searching default locations (`arc.sfx`). |
+| `-sfx[=STUB]` | `arc` | Off (`arc.sfx` / `arc.sfx.exe`) | Create standalone self-extracting executable (`.sfx`/`.run` on Unix, `.exe` on Windows). Optional `=STUB` path selects a custom SFX stub binary instead of searching default locations (`arc.sfx.exe` on Windows, `arc.sfx` on Unix). |
 | `-z <TEXT\|FILE>`, `-z<TEXT\|FILE>` | `arc` | *(none)* | Embed archive comment. If `<arg>` opens as a readable file on disk, its contents are used (trailing CR/LF trimmed); otherwise used as literal comment text. |
 
 ### E. Configuration, Logging, Output & Help
@@ -265,9 +265,9 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
 | `--` | `arc`, `unarc`, `arc.sfx` | Off | Stop option parsing; all remaining arguments are treated as archive/file paths or patterns. |
 | `-h`, `--help`, `--about`, `-?`, `/?`, `/h`, `/help`, `help`, `about` | `arc`, `unarc`, `arc.sfx` | — | Display command-line usage summary and exit (`unarc` prints help on no args / `-h` / `--help` / `/?` / `/help`). |
 
-### F. Standalone `arc.sfx` Options
+### F. Standalone `arc.sfx` / `arc.sfx.exe` Options
 
-When executing an SFX installer directly (`./setup.run [options] [filenames...]`), `arc.sfx` acts as an autonomous extractor defaulting to `x` (extract with paths):
+When executing an SFX installer directly (`./setup.run [options] [filenames...]` or `setup.exe [options] [filenames...]`), `arc.sfx` / `arc.sfx.exe` acts as an autonomous extractor defaulting to `x` (extract with paths):
 
 * **Actions:** `-x` *(default)*, `-e` (flat extract), `-l` / `-v` (list / verbose list), `-t` (test), `-p` (stdout pipe).
 * **Options:** `-d<Path>` (output folder), `-p<Pass>` (password), `-w<Path>` (temp dir), `-y` / `-n` (overwrite all / skip all), `-s` (silent), `-x<Pat>` / `-i<Pat>` (`@listfile` supported), `-cfg<File>`, `--no-config`, `--`.

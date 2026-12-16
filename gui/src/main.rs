@@ -13,7 +13,7 @@ use ini::{
 use job::{
     ArchiveAction, AutodetectMode, Codec, CompressOptions, Event, ExtractOptions, GroupsMode, Job,
     Level, Overwrite, PathMode, ProgressState, QuickProfile, RecurseMode, Solid, SortMode,
-    delete_entry_args, find_binary, find_file, is_status_tick, parse_list_filename, plan_items,
+    delete_entry_args, find_binary, find_sfx_stub, is_status_tick, parse_list_filename, plan_items,
     preview_redacted, probe_archive_totals, probe_binary_version, scan_input_totals,
     sfx_convert_args,
 };
@@ -237,7 +237,7 @@ impl App {
         let unarc_path = find_binary("unarc")
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_default();
-        let sfx_path = find_file("arc.sfx")
+        let sfx_path = find_sfx_stub()
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_default();
         let (bg_tx, bg_rx) = mpsc::channel();
@@ -426,7 +426,7 @@ impl App {
         self.unarc_path = find_binary("unarc")
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_default();
-        self.sfx_path = find_file("arc.sfx")
+        self.sfx_path = find_sfx_stub()
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_default();
         self.refresh_binary_versions();

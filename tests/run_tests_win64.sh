@@ -406,6 +406,54 @@ test_compat_modes_win64_group() {
 check "Win64 compatibility modes & warning banners (-nobitexact under Wine)" test_compat_modes_win64_group
 
 # ------------------------------------------------------------------
+# Test Group 11: Win64 Self-Extracting Executables (arc.sfx.exe)
+# ------------------------------------------------------------------
+echo ""
+echo "=== Test Group 11: Win64 Self-Extracting Executables (arc.sfx.exe) ==="
+
+test_win64_sfx() {
+    local sfx_stub="$ROOT_DIR/build/win64/arc.sfx.exe"
+    [ -f "$sfx_stub" ] || { echo "Missing $sfx_stub" >&2; return 1; }
+
+    local sfx_dir="$T/sfx_win_stage"
+    mkdir -p "$sfx_dir"
+    cp "$ARC_WIN" "$sfx_dir/arc.exe"
+    cp "$sfx_stub" "$sfx_dir/arc.sfx.exe"
+
+    # 1. Direct creation with -sfx (auto-discovers arc.sfx.exe next to arc.exe, appends .exe)
+    (cd "$T/corpus" && run_wine "$sfx_dir/arc.exe" a -sfx -ep "$T/setup_win" hello.txt sub/deep/multiline.txt) >/dev/null 2>&1 || return 1
+    [ -f "$T/setup_win.exe" ] || { echo "Expected $T/setup_win.exe" >&2; return 1; }
+
+    # Execute standalone SFX with -t and -y -d<dir> under Wine
+    run_wine "$T/setup_win.exe" -t >/dev/null 2>&1 || return 1
+    local out1="$T/out_win_sfx_1"
+    mkdir -p "$out1"
+    run_wine "$T/setup_win.exe" -y -d"$out1" >/dev/null 2>&1 || return 1
+    diff -q "$T/corpus/hello.txt" "$out1/hello.txt" >/dev/null 2>&1 || return 1
+    diff -q "$T/corpus/sub/deep/multiline.txt" "$out1/multiline.txt" >/dev/null 2>&1 || return 1
+
+    # 2. Convert existing .arc via "arc.exe s" (auto-discovers arc.sfx.exe, produces .exe)
+    run_wine "$sfx_dir/arc.exe" s "$T/method_tor.arc" >/dev/null 2>&1 || return 1
+    [ -f "$T/method_tor.exe" ] || { echo "Expected $T/method_tor.exe" >&2; return 1; }
+    local out2="$T/out_win_sfx_2"
+    mkdir -p "$out2"
+    run_wine "$T/method_tor.exe" -y -d"$out2" >/dev/null 2>&1 || return 1
+    diff -q "$T/corpus/hello.txt" "$out2/hello.txt" >/dev/null 2>&1 || return 1
+    diff -q "$T/corpus/pattern.bin" "$out2/pattern.bin" >/dev/null 2>&1 || return 1
+    diff -q "$T/corpus/rand.bin" "$out2/rand.bin" >/dev/null 2>&1 || return 1
+
+    # 3. Also test launching SFX from PATH without .exe extension (exercises GetModuleFileNameW)
+    local out3="$T/out_win_sfx_path"
+    mkdir -p "$out3"
+    (cd "$T" && WINEPATH="Z:${T}" run_wine "setup_win" -y -d"$out3") >/dev/null 2>&1 || return 1
+    diff -q "$T/corpus/hello.txt" "$out3/hello.txt" >/dev/null 2>&1 || return 1
+
+    return 0
+}
+
+check "Win64 autonomous SFX creation (arc.exe a -sfx, arc.exe s) and standalone execution under Wine" test_win64_sfx
+
+# ------------------------------------------------------------------
 # Summary
 # ------------------------------------------------------------------
 echo ""

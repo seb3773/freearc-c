@@ -1055,9 +1055,13 @@ pub fn find_binary(name: &str) -> Option<PathBuf> {
     find_named(&file)
 }
 
-/// Locate a sidecar such as `arc.sfx` (no `.exe` suffix is added).
-pub fn find_file(name: &str) -> Option<PathBuf> {
-    find_named(name)
+/// Locate the platform SFX stub (`arc.sfx.exe` on Windows, falling back to `arc.sfx`).
+pub fn find_sfx_stub() -> Option<PathBuf> {
+    if cfg!(windows) {
+        find_named("arc.sfx.exe").or_else(|| find_named("arc.sfx"))
+    } else {
+        find_named("arc.sfx")
+    }
 }
 
 fn find_named(file: &str) -> Option<PathBuf> {
