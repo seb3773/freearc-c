@@ -10,6 +10,7 @@ extern "C" {
 void SetClsSearchDirs(const char *ini_dir, const char *exe_dir);
 int  RefreshClsCompressors(void);
 void CleanupClsCompressors(void);
+void UnwindClsThreadState(void);
 
 #ifdef __cplusplus
 }
@@ -32,6 +33,7 @@ public:
 
   CLS_METHOD(const ClsPluginInfo *plug, const char *method_name,
              const char *method_params);
+  virtual ~CLS_METHOD();
 
   int prepare_method(void);
 

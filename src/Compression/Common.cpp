@@ -3,6 +3,8 @@
 #include <vector>
 #ifdef FREEARC_UNIX
 #include <sys/resource.h>
+#include <sys/wait.h>
+#include <errno.h>
 #include <pthread.h>
 #include <unistd.h>
 #endif
@@ -546,6 +548,17 @@ static std::string resolve_external_command(const char *command, const char *cur
       exe = p + 1;
       rest = p + strlen(p);
     }
+#ifndef FREEARC_WIN
+  } else if (*p == '\'') {
+    const char *q = strchr(p + 1, '\'');
+    if (q) {
+      exe.assign(p + 1, q - (p + 1));
+      rest = q + 1;
+    } else {
+      exe = p + 1;
+      rest = p + strlen(p);
+    }
+#endif
   } else {
     const char *sp = p;
     while (*sp && *sp != ' ' && *sp != '\t') sp++;
@@ -670,7 +683,7 @@ void RunProgram (const CFILENAME filename, const CFILENAME curdir, int wait_fini
   std::wstring wfile = filename ? ext_to_wide(filename) : std::wstring();
   std::wstring wdir  = curdir   ? ext_to_wide(curdir)   : std::wstring();
   run_win_process_w (filename ? wfile.c_str() : NULL, NULL,
-                     curdir   ? wdir.c_str()  : NULL, wait_finish, NULL);
+                     wdir.empty() ? NULL : wdir.c_str(), wait_finish, NULL);
 }
 
 // Execute `command` in the directory `curdir` optionally waiting until it finished
@@ -747,25 +760,46 @@ int RunCommand (const CFILENAME command, const CFILENAME curdir, int wait_finish
   std::string resolved = resolve_external_command(command, curdir);
   if (resolved.empty())
     return 1;
-  if (!wait_finish)
-    resolved += " &";
 
-  char *olddir = (char*) malloc_msg ();
-  bool have_old = (getcwd(olddir, MY_FILENAME_MAX) != NULL);
-
-  if (curdir && *curdir) {
-    if (chdir(curdir) != 0) {
-      free(olddir);
+  if (!wait_finish) {
+    pid_t pid = fork();
+    if (pid < 0)
       return 1;
+    if (pid == 0) {
+      pid_t grand = fork();
+      if (grand == 0) {
+        if (curdir && *curdir && chdir(curdir) != 0)
+          _exit(127);
+        execl("/bin/sh", "sh", "-c", resolved.c_str(), (char *)NULL);
+        _exit(127);
+      }
+      _exit(grand < 0 ? 127 : 0);
     }
+    int st = 0;
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    return 0;
   }
-  int ExitCode = system(resolved.c_str());
 
-  if (have_old) {
-    if (chdir(olddir) != 0) { /* best effort restore */ }
+  pid_t pid = fork();
+  if (pid < 0)
+    return 1;
+  if (pid == 0) {
+    if (curdir && *curdir && chdir(curdir) != 0)
+      _exit(127);
+    execl("/bin/sh", "sh", "-c", resolved.c_str(), (char *)NULL);
+    _exit(127);
   }
-  free(olddir);
-  return ExitCode;
+
+  int status = 0;
+  while (waitpid(pid, &status, 0) < 0) {
+    if (errno != EINTR)
+      return 1;
+  }
+  if (WIFEXITED(status))
+    return WEXITSTATUS(status);
+  if (WIFSIGNALED(status))
+    return 128 + WTERMSIG(status);
+  return 1;
 }
 
 // Execute file `filename` in the directory `curdir` optionally waiting until it finished

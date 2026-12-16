@@ -60,6 +60,9 @@ struct ClsPluginInfo {
   bool thread_safe;
   CLS_MAIN *main_fn;
   std::string path;
+  volatile int refs;
+  volatile int in_flight;
+  std::vector<void *> init_allocs;
 #ifdef FREEARC_WIN
   HMODULE handle;
   CRITICAL_SECTION call_cs;
@@ -67,7 +70,9 @@ struct ClsPluginInfo {
   void *handle;
   pthread_mutex_t call_mtx;
 #endif
-  ClsPluginInfo() : thread_safe(false), main_fn(NULL), handle(NULL) {
+  ClsPluginInfo()
+      : thread_safe(false), main_fn(NULL), refs(1), in_flight(0),
+        handle(NULL) {
     name[0] = '\0';
     id[0] = '\0';
     version[0] = '\0';
@@ -169,13 +174,12 @@ static std::string get_module_dir_win(bool self_module) {
                             (LPCWSTR)&RefreshClsCompressors, &hm))
       return "";
   }
-  wchar_t buf[32768];
-  DWORD len = GetModuleFileNameW(
-      hm, buf, (DWORD)(sizeof(buf) / sizeof(buf[0])) - 1);
-  if (len == 0 || len >= (DWORD)(sizeof(buf) / sizeof(buf[0])))
+  std::vector<wchar_t> buf(32768);
+  DWORD len = GetModuleFileNameW(hm, &buf[0], (DWORD)buf.size() - 1);
+  if (len == 0 || len >= (DWORD)buf.size())
     return "";
   buf[len] = L'\0';
-  return dir_from_fullpath(wide_to_utf8_cls(buf));
+  return dir_from_fullpath(wide_to_utf8_cls(&buf[0]));
 }
 #else
 static std::string get_self_so_dir_unix() {
@@ -292,6 +296,12 @@ static int freearc_to_cls_err(int err) {
   }
 }
 
+static void free_tracked_allocs(std::vector<void *> &vec) {
+  for (size_t i = 0; i < vec.size(); i++)
+    free(vec[i]);
+  vec.clear();
+}
+
 static int __cdecl cls_init_cb(void *instance, int op, void *ptr, int n) {
   ClsPluginInfo *info = (ClsPluginInfo *)instance;
   if (!info)
@@ -308,6 +318,29 @@ static int __cdecl cls_init_cb(void *instance, int op, void *ptr, int n) {
   case CLS_THREAD_SAFE:
     info->thread_safe = (n != 0);
     return CLS_OK;
+  case CLS_MALLOC: {
+    if (!ptr || n < 0)
+      return CLS_ERROR_GENERAL;
+    void *p = malloc(n > 0 ? (size_t)n : 1);
+    if (!p)
+      return CLS_ERROR_NOT_ENOUGH_MEMORY;
+    info->init_allocs.push_back(p);
+    *(void **)ptr = p;
+    return CLS_OK;
+  }
+  case CLS_FREE: {
+    if (ptr) {
+      for (size_t i = 0; i < info->init_allocs.size(); i++) {
+        if (info->init_allocs[i] == ptr) {
+          info->init_allocs[i] = info->init_allocs.back();
+          info->init_allocs.pop_back();
+          break;
+        }
+      }
+      free(ptr);
+    }
+    return CLS_OK;
+  }
   default:
     return CLS_ERROR_NOT_IMPLEMENTED;
   }
@@ -319,7 +352,87 @@ struct ClsCallContext {
   CALLBACK_FUNC *callback;
   void *auxdata;
   bool allow_mutate;
+  volatile int host_abort_err;
+  bool alloc_cleaned;
+  std::vector<void *> call_allocs;
+#ifdef FREEARC_WIN
+  CRITICAL_SECTION alloc_cs;
+#else
+  pthread_mutex_t alloc_mtx;
+#endif
+
+  ClsCallContext(CLS_METHOD *m, const char *p, CALLBACK_FUNC *cb, void *aux,
+                 bool mutate)
+      : method(m), params(p), callback(cb), auxdata(aux), allow_mutate(mutate),
+        host_abort_err(0), alloc_cleaned(false) {
+#ifdef FREEARC_WIN
+    InitializeCriticalSection(&alloc_cs);
+#else
+    pthread_mutex_init(&alloc_mtx, NULL);
+#endif
+  }
+
+  void track_alloc(void *p) {
+#ifdef FREEARC_WIN
+    EnterCriticalSection(&alloc_cs);
+    call_allocs.push_back(p);
+    LeaveCriticalSection(&alloc_cs);
+#else
+    pthread_mutex_lock(&alloc_mtx);
+    call_allocs.push_back(p);
+    pthread_mutex_unlock(&alloc_mtx);
+#endif
+  }
+
+  void untrack_alloc(void *p) {
+#ifdef FREEARC_WIN
+    EnterCriticalSection(&alloc_cs);
+#else
+    pthread_mutex_lock(&alloc_mtx);
+#endif
+    for (size_t i = 0; i < call_allocs.size(); i++) {
+      if (call_allocs[i] == p) {
+        call_allocs[i] = call_allocs.back();
+        call_allocs.pop_back();
+        break;
+      }
+    }
+#ifdef FREEARC_WIN
+    LeaveCriticalSection(&alloc_cs);
+#else
+    pthread_mutex_unlock(&alloc_mtx);
+#endif
+  }
+
+  void cleanup() {
+    if (alloc_cleaned)
+      return;
+    alloc_cleaned = true;
+    free_tracked_allocs(call_allocs);
+#ifdef FREEARC_WIN
+    DeleteCriticalSection(&alloc_cs);
+#else
+    pthread_mutex_destroy(&alloc_mtx);
+#endif
+  }
+
+  ~ClsCallContext() { cleanup(); }
 };
+
+static int map_host_cb_err(ClsCallContext *ctx, int err) {
+  if (err >= 0)
+    return err;
+  /* Preserve -10 (FREEARC_ERRCODE_OPERATION_TERMINATED) and any unmapped host
+     error separately so it cannot collide with CLS_ERROR_OUTBLOCK_TOO_SMALL (-10). */
+  int mapped = freearc_to_cls_err(err);
+  if (err == FREEARC_ERRCODE_OPERATION_TERMINATED || mapped == err) {
+    int expected = 0;
+    __atomic_compare_exchange_n(&ctx->host_abort_err, &expected, err, false,
+                                __ATOMIC_ACQ_REL, __ATOMIC_RELAXED);
+    return CLS_ERROR_GENERAL;
+  }
+  return mapped;
+}
 
 static int __cdecl cls_method_cb(void *_instance, int op, void *ptr, int n) {
   ClsCallContext *ctx = (ClsCallContext *)_instance;
@@ -338,7 +451,7 @@ static int __cdecl cls_method_cb(void *_instance, int op, void *ptr, int n) {
     while (total < n) {
       int r = ctx->callback("read", dst + total, n - total, ctx->auxdata);
       if (r < 0)
-        return freearc_to_cls_err(r);
+        return map_host_cb_err(ctx, r);
       if (r == 0)
         break;
       total += r;
@@ -351,7 +464,7 @@ static int __cdecl cls_method_cb(void *_instance, int op, void *ptr, int n) {
     if (!ctx->callback)
       return CLS_ERROR_READ;
     int r = ctx->callback("read", ptr, n, ctx->auxdata);
-    return r < 0 ? freearc_to_cls_err(r) : r;
+    return r < 0 ? map_host_cb_err(ctx, r) : r;
   }
   case CLS_FULL_WRITE: {
     if (n < 0 || (n > 0 && !ptr))
@@ -364,7 +477,7 @@ static int __cdecl cls_method_cb(void *_instance, int op, void *ptr, int n) {
       int w = ctx->callback("write", (void *)(src + total), n - total,
                             ctx->auxdata);
       if (w < 0)
-        return freearc_to_cls_err(w);
+        return map_host_cb_err(ctx, w);
       if (w == 0)
         return CLS_ERROR_WRITE;
       total += w;
@@ -377,7 +490,7 @@ static int __cdecl cls_method_cb(void *_instance, int op, void *ptr, int n) {
     if (!ctx->callback)
       return CLS_ERROR_WRITE;
     int w = ctx->callback("write", ptr, n, ctx->auxdata);
-    return w < 0 ? freearc_to_cls_err(w) : w;
+    return w < 0 ? map_host_cb_err(ctx, w) : w;
   }
   case CLS_MALLOC: {
     if (!ptr || n < 0)
@@ -385,11 +498,15 @@ static int __cdecl cls_method_cb(void *_instance, int op, void *ptr, int n) {
     void *p = malloc(n > 0 ? (size_t)n : 1);
     if (!p)
       return CLS_ERROR_NOT_ENOUGH_MEMORY;
+    ctx->track_alloc(p);
     *(void **)ptr = p;
     return CLS_OK;
   }
   case CLS_FREE:
-    free(ptr);
+    if (ptr) {
+      ctx->untrack_alloc(ptr);
+      free(ptr);
+    }
     return CLS_OK;
   case CLS_GET_PARAMSTR:
     if (!ptr || n <= 0)
@@ -507,6 +624,7 @@ static void register_plugin_locked(const std::string &method_name,
 
   int rc = info->main_fn(CLS_INIT, cls_init_cb, info);
   if (rc < 0 && rc != CLS_ERROR_NOT_IMPLEMENTED) {
+    free_tracked_allocs(info->init_allocs);
 #ifdef FREEARC_WIN
     DeleteCriticalSection(&info->call_cs);
     FreeLibrary(info->handle);
@@ -602,28 +720,68 @@ extern "C" int RefreshClsCompressors(void) {
   return refresh_cls_locked();
 }
 
-extern "C" void CleanupClsCompressors(void) {
-  ClsLock lock;
-  for (size_t i = 0; i < g_cls_plugins.size(); i++) {
-    ClsPluginInfo *info = g_cls_plugins[i];
-    if (!info)
-      continue;
-    if (info->main_fn)
-      info->main_fn(CLS_DONE, cls_init_cb, info);
+static FA_THREAD_LOCAL ClsPluginInfo *tl_inflight_cls = NULL;
+static FA_THREAD_LOCAL ClsPluginInfo *tl_locked_cls = NULL;
+static FA_THREAD_LOCAL ClsCallContext *tl_active_cls_ctx = NULL;
+
+static void teardown_plugin_info(ClsPluginInfo *info) {
+  if (!info)
+    return;
+  if (info->main_fn)
+    info->main_fn(CLS_DONE, cls_init_cb, info);
+  free_tracked_allocs(info->init_allocs);
 #ifdef FREEARC_WIN
-    DeleteCriticalSection(&info->call_cs);
-    if (info->handle)
-      FreeLibrary(info->handle);
+  DeleteCriticalSection(&info->call_cs);
+  if (info->handle)
+    FreeLibrary(info->handle);
 #else
-    pthread_mutex_destroy(&info->call_mtx);
-    if (info->handle)
-      dlclose(info->handle);
+  pthread_mutex_destroy(&info->call_mtx);
+  if (info->handle)
+    dlclose(info->handle);
 #endif
-    delete info;
+  delete info;
+}
+
+static void release_plugin_ref(ClsPluginInfo *info, bool allow_unload_if_idle) {
+  if (!info)
+    return;
+  if (__atomic_sub_fetch(&info->refs, 1, __ATOMIC_ACQ_REL) == 0) {
+    if (allow_unload_if_idle &&
+        __atomic_load_n(&info->in_flight, __ATOMIC_ACQUIRE) == 0) {
+      teardown_plugin_info(info);
+    }
   }
-  g_cls_plugins.clear();
-  g_cls_scanned_dirs.clear();
-  g_cls_initialized = false;
+}
+
+extern "C" void UnwindClsThreadState(void) {
+  if (tl_locked_cls) {
+#ifdef FREEARC_WIN
+    LeaveCriticalSection(&tl_locked_cls->call_cs);
+#else
+    pthread_mutex_unlock(&tl_locked_cls->call_mtx);
+#endif
+    tl_locked_cls = NULL;
+  }
+  if (tl_inflight_cls) {
+    __atomic_sub_fetch(&tl_inflight_cls->in_flight, 1, __ATOMIC_ACQ_REL);
+    tl_inflight_cls = NULL;
+  }
+  if (tl_active_cls_ctx) {
+    tl_active_cls_ctx->cleanup();
+    tl_active_cls_ctx = NULL;
+  }
+}
+
+extern "C" void CleanupClsCompressors(void) {
+  std::vector<ClsPluginInfo *> to_release;
+  {
+    ClsLock lock;
+    to_release.swap(g_cls_plugins);
+    g_cls_scanned_dirs.clear();
+    g_cls_initialized = false;
+  }
+  for (size_t i = 0; i < to_release.size(); i++)
+    release_plugin_ref(to_release[i], true);
 }
 
 CLS_METHOD::CLS_METHOD(const ClsPluginInfo *plug, const char *method_name,
@@ -634,26 +792,47 @@ CLS_METHOD::CLS_METHOD(const ClsPluginInfo *plug, const char *method_name,
   copy_bounded_str(params, sizeof(params), method_params, sizeof(params) - 1);
 }
 
+CLS_METHOD::~CLS_METHOD() {
+  release_plugin_ref(const_cast<ClsPluginInfo *>(plugin), true);
+  plugin = NULL;
+}
+
 static int invoke_plugin(const ClsPluginInfo *plug, int op, ClsCallContext *ctx) {
   if (!plug || !plug->main_fn)
     return CLS_ERROR_GENERAL;
-  if (plug->thread_safe)
-    return plug->main_fn(op, cls_method_cb, ctx);
   ClsPluginInfo *mut = const_cast<ClsPluginInfo *>(plug);
+  __atomic_add_fetch(&mut->in_flight, 1, __ATOMIC_ACQ_REL);
+  tl_inflight_cls = mut;
+  tl_active_cls_ctx = ctx;
+
+  int rc;
+  if (plug->thread_safe) {
+    rc = plug->main_fn(op, cls_method_cb, ctx);
+  } else {
 #ifdef FREEARC_WIN
-  EnterCriticalSection(&mut->call_cs);
-  int rc = plug->main_fn(op, cls_method_cb, ctx);
-  LeaveCriticalSection(&mut->call_cs);
+    EnterCriticalSection(&mut->call_cs);
+    tl_locked_cls = mut;
+    rc = plug->main_fn(op, cls_method_cb, ctx);
+    tl_locked_cls = NULL;
+    LeaveCriticalSection(&mut->call_cs);
 #else
-  pthread_mutex_lock(&mut->call_mtx);
-  int rc = plug->main_fn(op, cls_method_cb, ctx);
-  pthread_mutex_unlock(&mut->call_mtx);
+    pthread_mutex_lock(&mut->call_mtx);
+    tl_locked_cls = mut;
+    rc = plug->main_fn(op, cls_method_cb, ctx);
+    tl_locked_cls = NULL;
+    pthread_mutex_unlock(&mut->call_mtx);
 #endif
+  }
+
+  tl_active_cls_ctx = NULL;
+  tl_inflight_cls = NULL;
+  __atomic_sub_fetch(&mut->in_flight, 1, __ATOMIC_ACQ_REL);
+  ctx->cleanup();
   return rc;
 }
 
 int CLS_METHOD::prepare_method(void) {
-  ClsCallContext ctx = {this, params, NULL, NULL, true};
+  ClsCallContext ctx(this, params, NULL, NULL, true);
   int rc = invoke_plugin(plugin, CLS_PREPARE_METHOD, &ctx);
   if (rc == CLS_ERROR_NOT_IMPLEMENTED) {
     prepared = true;
@@ -672,9 +851,12 @@ int CLS_METHOD::doit(char *what, int param, void *data, CALLBACK_FUNC *cb) {
 }
 
 int CLS_METHOD::decompress(CALLBACK_FUNC *cb, void *data) {
-  ClsCallContext ctx = {this, params, cb, data, false};
+  ClsCallContext ctx(this, params, cb, data, false);
   int rc = invoke_plugin(plugin, CLS_DECOMPRESS, &ctx);
-  return rc < 0 ? cls_to_freearc_err(rc) : rc;
+  int abort_err = __atomic_load_n(&ctx.host_abort_err, __ATOMIC_ACQUIRE);
+  if (rc < 0)
+    return abort_err != 0 ? abort_err : cls_to_freearc_err(rc);
+  return rc;
 }
 
 MemSize CLS_METHOD::GetDecompressionMem(void) {
@@ -683,9 +865,12 @@ MemSize CLS_METHOD::GetDecompressionMem(void) {
 
 #ifndef FREEARC_DECOMPRESS_ONLY
 int CLS_METHOD::compress(CALLBACK_FUNC *cb, void *data) {
-  ClsCallContext ctx = {this, params, cb, data, false};
+  ClsCallContext ctx(this, params, cb, data, false);
   int rc = invoke_plugin(plugin, CLS_COMPRESS, &ctx);
-  return rc < 0 ? cls_to_freearc_err(rc) : rc;
+  int abort_err = __atomic_load_n(&ctx.host_abort_err, __ATOMIC_ACQUIRE);
+  if (rc < 0)
+    return abort_err != 0 ? abort_err : cls_to_freearc_err(rc);
+  return rc;
 }
 
 void CLS_METHOD::ShowCompressionMethod(char *buf) {
@@ -728,7 +913,7 @@ COMPRESSION_METHOD *parse_CLS_dispatch(char **parameters) {
   std::string req = parameters[0];
   ascii_tolower(req);
 
-  const ClsPluginInfo *found = NULL;
+  ClsPluginInfo *found = NULL;
   {
     ClsLock lock;
     if (!g_cls_initialized)
@@ -736,6 +921,7 @@ COMPRESSION_METHOD *parse_CLS_dispatch(char **parameters) {
     for (size_t i = 0; i < g_cls_plugins.size(); i++) {
       if (strcmp(g_cls_plugins[i]->name, req.c_str()) == 0) {
         found = g_cls_plugins[i];
+        __atomic_add_fetch(&found->refs, 1, __ATOMIC_ACQ_REL);
         break;
       }
     }

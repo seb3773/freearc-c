@@ -534,7 +534,18 @@ if "$TMP/lin_bin/arc" a -cfg- -mstdiotest:exe=nonexistent_stdio_tool_xyz "$TMP/s
   echo "ERROR: missing stdio executable should have failed cleanly" >&2
   exit 1
 fi
-pass_case "Linux cls_stdio_bridge.hpp (>2.5 MB 2-thread pipe stream + lz4 chain + missing tool error)"
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b64k:stdiotest:k=0x4b "$TMP/stdio_4x4.arc" -dp"$TMP/stdio_big" -r . >/dev/null
+mkdir -p "$TMP/stdio_4x4_out"
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/stdio_4x4_out" "$TMP/stdio_4x4.arc" >/dev/null
+diff -qr "$TMP/stdio_big" "$TMP/stdio_4x4_out"
+
+mkdir -p "$TMP/stdio_part_in" "$TMP/stdio_part_out"
+python3 -c 'open("'"$TMP/stdio_part_in/a.bin"'", "wb").write(bytes((i * 17 + 3) & 0xFF for i in range(1500000)))'
+python3 -c 'open("'"$TMP/stdio_part_in/b.bin"'", "wb").write(bytes((i * 29 + 5) & 0xFF for i in range(1500000)))'
+"$TMP/lin_bin/arc" a -cfg- -s100m -mstdiotest:k=0x4b "$TMP/stdio_part.arc" -dp"$TMP/stdio_part_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/stdio_part_out" "$TMP/stdio_part.arc" a.bin >/dev/null
+cmp -s "$TMP/stdio_part_in/a.bin" "$TMP/stdio_part_out/a.bin"
+pass_case "Linux cls_stdio_bridge.hpp (>2.5 MB 2-thread pipe stream + 4x4 parallel + partial extract -9 + missing tool error)"
 
 if command -v x86_64-w64-mingw32-g++ >/dev/null 2>&1 && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
   x86_64-w64-mingw32-g++ -O2 -shared -std=c++11 -Wall -Wextra -Wno-unused-parameter -static-libgcc -static-libstdc++ \

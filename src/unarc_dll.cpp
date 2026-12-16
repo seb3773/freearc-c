@@ -52,6 +52,7 @@ extern "C" {
   int AddExternalCompressor(char*);
   int RefreshClsCompressors(void);
   void SetClsSearchDirs(const char*, const char*);
+  void UnwindClsThreadState(void);
 }
 COMPRESSION_METHOD* parse_4x4(char**);
 COMPRESSION_METHOD* parse_ENCRYPTION(char**);
@@ -781,6 +782,7 @@ static int execute_unarc_frame(UnarcCallFrame *frame) {
 
   if (setjmp(jumper) != 0) {
     jmpready = FALSE;
+    UnwindClsThreadState();
     if (frame->ui.last_cb_err < 0) {
       final_rc = frame->ui.last_cb_err;
     } else {

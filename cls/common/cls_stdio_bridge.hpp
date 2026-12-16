@@ -47,6 +47,9 @@
 #endif
 
 #ifdef _WIN32
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0600
+#endif
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -57,6 +60,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <sys/stat.h>
@@ -193,17 +197,33 @@ struct WinFeederState {
   CLS_CALLBACK *callback;
   void *instance;
   HANDLE pipe_write;
+  uint8_t *buf;
   size_t buf_size;
   volatile LONG stop_requested;
   int read_err;
 };
 
+inline void ensure_win_spawn_lock(CRITICAL_SECTION **out_cs) {
+  static volatile LONG cs_init = 0;
+  static CRITICAL_SECTION cs;
+  if (InterlockedCompareExchange(&cs_init, 0, 0) != 2) {
+    if (InterlockedCompareExchange(&cs_init, 1, 0) == 0) {
+      InitializeCriticalSection(&cs);
+      InterlockedExchange(&cs_init, 2);
+    } else {
+      while (InterlockedCompareExchange(&cs_init, 0, 0) != 2)
+        Sleep(0);
+    }
+  }
+  *out_cs = &cs;
+}
+
 inline DWORD WINAPI win_feeder_thread(LPVOID param) {
   WinFeederState *st = (WinFeederState *)param;
-  std::vector<uint8_t> buf(st->buf_size);
+  uint8_t *buf = st->buf;
 
   while (InterlockedCompareExchange(&st->stop_requested, 0, 0) == 0) {
-    int n = st->callback(st->instance, CLS_PARTIAL_READ, &buf[0],
+    int n = st->callback(st->instance, CLS_PARTIAL_READ, buf,
                          (int)st->buf_size);
     if (n < 0) {
       st->read_err = n;
@@ -216,10 +236,11 @@ inline DWORD WINAPI win_feeder_thread(LPVOID param) {
     while (off < (size_t)n &&
            InterlockedCompareExchange(&st->stop_requested, 0, 0) == 0) {
       DWORD written = 0;
-      if (!WriteFile(st->pipe_write, &buf[off], (DWORD)((size_t)n - off),
+      if (!WriteFile(st->pipe_write, buf + off, (DWORD)((size_t)n - off),
                      &written, NULL)) {
         DWORD err = GetLastError();
-        if (err != ERROR_BROKEN_PIPE && err != ERROR_NO_DATA)
+        if (err != ERROR_BROKEN_PIPE && err != ERROR_NO_DATA &&
+            err != ERROR_OPERATION_ABORTED)
           st->read_err = CLS_ERROR_WRITE;
         goto done;
       }
@@ -246,16 +267,55 @@ inline bool file_exec_posix(const std::string &path) {
   return access(path.c_str(), X_OK) == 0;
 }
 
-inline int write_all_posix(int fd, const uint8_t *buf, size_t len,
-                           const volatile sig_atomic_t *stop_flag) {
+inline int make_cloexec_pipe(int fds[2]) {
+#if defined(__linux__)
+  return pipe2(fds, O_CLOEXEC);
+#else
+  static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
+  pthread_mutex_lock(&mtx);
+  int rc = pipe(fds);
+  if (rc == 0) {
+    fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+    fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+  }
+  pthread_mutex_unlock(&mtx);
+  return rc;
+#endif
+}
+
+inline int write_all_posix(int fd, int stop_read_fd, const uint8_t *buf,
+                           size_t len, const volatile int *stop_flag) {
   size_t off = 0;
   while (off < len) {
-    if (stop_flag && *stop_flag)
+    if (stop_flag && __atomic_load_n(stop_flag, __ATOMIC_ACQUIRE) != 0)
       return 1;
     ssize_t w = write(fd, buf + off, len - off);
     if (w < 0) {
       if (errno == EINTR)
         continue;
+      if (errno == EAGAIN || errno == EWOULDBLOCK) {
+        struct pollfd pfds[2];
+        pfds[0].fd = fd;
+        pfds[0].events = POLLOUT;
+        pfds[0].revents = 0;
+        pfds[1].fd = stop_read_fd;
+        pfds[1].events = POLLIN;
+        pfds[1].revents = 0;
+        int nfds = (stop_read_fd >= 0) ? 2 : 1;
+        int pr = poll(pfds, (nfds_t)nfds, -1);
+        if (pr < 0) {
+          if (errno == EINTR)
+            continue;
+          return -1;
+        }
+        if ((stop_read_fd >= 0 && (pfds[1].revents & (POLLIN | POLLHUP))) ||
+            (pfds[0].revents & (POLLERR | POLLHUP | POLLNVAL))) {
+          if (pfds[0].revents & POLLERR)
+            return -1;
+          return 1;
+        }
+        continue;
+      }
       if (errno == EPIPE)
         return 1; /* child stopped reading */
       return -1;
@@ -271,8 +331,10 @@ struct PosixFeederState {
   CLS_CALLBACK *callback;
   void *instance;
   int pipe_write_fd;
+  int stop_read_fd;
+  uint8_t *buf;
   size_t buf_size;
-  volatile sig_atomic_t stop_requested;
+  volatile int stop_requested;
   int read_err;
 };
 
@@ -284,9 +346,9 @@ inline void *posix_feeder_thread(void *param) {
   sigaddset(&sigpipe_set, SIGPIPE);
   pthread_sigmask(SIG_BLOCK, &sigpipe_set, NULL);
 
-  std::vector<uint8_t> buf(st->buf_size);
-  while (!__sync_fetch_and_add(&st->stop_requested, 0)) {
-    int n = st->callback(st->instance, CLS_PARTIAL_READ, &buf[0],
+  uint8_t *buf = st->buf;
+  while (__atomic_load_n(&st->stop_requested, __ATOMIC_ACQUIRE) == 0) {
+    int n = st->callback(st->instance, CLS_PARTIAL_READ, buf,
                          (int)st->buf_size);
     if (n < 0) {
       st->read_err = n;
@@ -295,8 +357,8 @@ inline void *posix_feeder_thread(void *param) {
     if (n == 0)
       break;
 
-    int wr = write_all_posix(st->pipe_write_fd, &buf[0], (size_t)n,
-                             &st->stop_requested);
+    int wr = write_all_posix(st->pipe_write_fd, st->stop_read_fd, buf,
+                             (size_t)n, &st->stop_requested);
     if (wr != 0) {
       if (wr < 0)
         st->read_err = CLS_ERROR_WRITE;
@@ -323,13 +385,12 @@ inline std::string get_self_module_dir() {
                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                           (LPCWSTR)&detail::bridge_anchor, &hm))
     return std::string();
-  wchar_t buf[32768];
-  DWORD len =
-      GetModuleFileNameW(hm, buf, (DWORD)(sizeof(buf) / sizeof(buf[0])) - 1);
-  if (len == 0 || len >= (DWORD)(sizeof(buf) / sizeof(buf[0])))
+  std::vector<wchar_t> buf(32768);
+  DWORD len = GetModuleFileNameW(hm, &buf[0], (DWORD)buf.size() - 1);
+  if (len == 0 || len >= (DWORD)buf.size())
     return std::string();
   buf[len] = L'\0';
-  return detail::dir_of(detail::wide_to_utf8(buf));
+  return detail::dir_of(detail::wide_to_utf8(&buf[0]));
 #else
   Dl_info dl;
   if (dladdr((const void *)&detail::bridge_anchor, &dl) != 0 && dl.dli_fname &&
@@ -346,13 +407,12 @@ inline std::string get_self_module_dir() {
 /* Return directory containing the host executable (arc / unarc). */
 inline std::string get_host_exe_dir() {
 #ifdef _WIN32
-  wchar_t buf[32768];
-  DWORD len =
-      GetModuleFileNameW(NULL, buf, (DWORD)(sizeof(buf) / sizeof(buf[0])) - 1);
-  if (len == 0 || len >= (DWORD)(sizeof(buf) / sizeof(buf[0])))
+  std::vector<wchar_t> buf(32768);
+  DWORD len = GetModuleFileNameW(NULL, &buf[0], (DWORD)buf.size() - 1);
+  if (len == 0 || len >= (DWORD)buf.size())
     return std::string();
   buf[len] = L'\0';
-  return detail::dir_of(detail::wide_to_utf8(buf));
+  return detail::dir_of(detail::wide_to_utf8(&buf[0]));
 #else
   char resolved[PATH_MAX];
   ssize_t len = readlink("/proc/self/exe", resolved, sizeof(resolved) - 1);
@@ -429,13 +489,26 @@ inline int run_stdio_filter(CLS_CALLBACK callback, void *instance,
   size_t buf_size = cfg.buffer_size > 0 ? cfg.buffer_size : 65536;
   if (buf_size < 4096)
     buf_size = 4096;
+  if (buf_size > (16u * 1024u * 1024u))
+    buf_size = 16u * 1024u * 1024u;
+
+  uint8_t *inbuf = (uint8_t *)malloc(buf_size);
+  uint8_t *outbuf = (uint8_t *)malloc(buf_size);
+  if (!inbuf || !outbuf) {
+    free(inbuf);
+    free(outbuf);
+    return CLS_ERROR_NOT_ENOUGH_MEMORY;
+  }
 
   std::string resolved = resolve_tool_path(cfg.exe_name);
 
 #ifdef _WIN32
   std::wstring wexe = detail::utf8_to_wide(resolved);
-  if (wexe.empty())
+  if (wexe.empty()) {
+    free(inbuf);
+    free(outbuf);
     return CLS_ERROR_INVALID_COMPRESSOR;
+  }
 
   std::wstring cmdline;
   detail::append_win_arg(cmdline, wexe);
@@ -446,64 +519,109 @@ inline int run_stdio_filter(CLS_CALLBACK callback, void *instance,
   std::vector<wchar_t> cmdbuf(cmdline.begin(), cmdline.end());
   cmdbuf.push_back(L'\0');
 
+  HANDLE hInRead = INVALID_HANDLE_VALUE, hInWrite = INVALID_HANDLE_VALUE;
+  HANDLE hOutRead = INVALID_HANDLE_VALUE, hOutWrite = INVALID_HANDLE_VALUE;
+  HANDLE hErrNull = INVALID_HANDLE_VALUE;
+  BOOL created = FALSE;
+  DWORD spawn_err = 0;
+  PROCESS_INFORMATION pi;
+  ZeroMemory(&pi, sizeof(pi));
+
+  CRITICAL_SECTION *spawn_cs = NULL;
+  detail::ensure_win_spawn_lock(&spawn_cs);
+  EnterCriticalSection(spawn_cs);
+
   SECURITY_ATTRIBUTES sa;
   ZeroMemory(&sa, sizeof(sa));
   sa.nLength = sizeof(sa);
   sa.bInheritHandle = TRUE;
 
-  HANDLE hInRead = INVALID_HANDLE_VALUE, hInWrite = INVALID_HANDLE_VALUE;
-  HANDLE hOutRead = INVALID_HANDLE_VALUE, hOutWrite = INVALID_HANDLE_VALUE;
-  HANDLE hErrNull = INVALID_HANDLE_VALUE;
-
-  if (!CreatePipe(&hInRead, &hInWrite, &sa, 0))
-    return CLS_ERROR_GENERAL;
-  if (!SetHandleInformation(hInWrite, HANDLE_FLAG_INHERIT, 0)) {
-    CloseHandle(hInRead);
-    CloseHandle(hInWrite);
+  if (!CreatePipe(&hInRead, &hInWrite, &sa, 0) ||
+      !SetHandleInformation(hInWrite, HANDLE_FLAG_INHERIT, 0)) {
+    if (hInRead != INVALID_HANDLE_VALUE) CloseHandle(hInRead);
+    if (hInWrite != INVALID_HANDLE_VALUE) CloseHandle(hInWrite);
+    LeaveCriticalSection(spawn_cs);
+    free(inbuf);
+    free(outbuf);
     return CLS_ERROR_GENERAL;
   }
 
-  if (!CreatePipe(&hOutRead, &hOutWrite, &sa, 0)) {
+  if (!CreatePipe(&hOutRead, &hOutWrite, &sa, 0) ||
+      !SetHandleInformation(hOutRead, HANDLE_FLAG_INHERIT, 0)) {
     CloseHandle(hInRead);
     CloseHandle(hInWrite);
-    return CLS_ERROR_GENERAL;
-  }
-  if (!SetHandleInformation(hOutRead, HANDLE_FLAG_INHERIT, 0)) {
-    CloseHandle(hInRead);
-    CloseHandle(hInWrite);
-    CloseHandle(hOutRead);
-    CloseHandle(hOutWrite);
+    if (hOutRead != INVALID_HANDLE_VALUE) CloseHandle(hOutRead);
+    if (hOutWrite != INVALID_HANDLE_VALUE) CloseHandle(hOutWrite);
+    LeaveCriticalSection(spawn_cs);
+    free(inbuf);
+    free(outbuf);
     return CLS_ERROR_GENERAL;
   }
 
-  STARTUPINFOW si;
-  ZeroMemory(&si, sizeof(si));
-  si.cb = sizeof(si);
-  si.dwFlags = STARTF_USESTDHANDLES;
-  si.hStdInput = hInRead;
-  si.hStdOutput = hOutWrite;
-  si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+  HANDLE hErrTarget = GetStdHandle(STD_ERROR_HANDLE);
   if (cfg.silence_stderr) {
     hErrNull = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_WRITE | FILE_SHARE_READ,
                            &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (hErrNull != INVALID_HANDLE_VALUE)
-      si.hStdError = hErrNull;
+      hErrTarget = hErrNull;
   }
 
-  PROCESS_INFORMATION pi;
-  ZeroMemory(&pi, sizeof(pi));
-  BOOL created = CreateProcessW(NULL, &cmdbuf[0], NULL, NULL, TRUE,
-                                CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+  STARTUPINFOEXW siex;
+  ZeroMemory(&siex, sizeof(siex));
+  siex.StartupInfo.cb = sizeof(siex);
+  siex.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+  siex.StartupInfo.hStdInput = hInRead;
+  siex.StartupInfo.hStdOutput = hOutWrite;
+  siex.StartupInfo.hStdError = hErrTarget;
+
+  HANDLE inheritable[3];
+  DWORD n_inh = 0;
+  inheritable[n_inh++] = hInRead;
+  inheritable[n_inh++] = hOutWrite;
+  if (hErrTarget != NULL && hErrTarget != INVALID_HANDLE_VALUE) {
+    DWORD hflags = 0;
+    if (GetHandleInformation(hErrTarget, &hflags) && (hflags & HANDLE_FLAG_INHERIT))
+      inheritable[n_inh++] = hErrTarget;
+  }
+
+  SIZE_T attr_sz = 0;
+  InitializeProcThreadAttributeList(NULL, 1, 0, &attr_sz);
+  std::vector<uint8_t> attr_buf(attr_sz);
+  LPPROC_THREAD_ATTRIBUTE_LIST attr_list =
+      attr_sz ? (LPPROC_THREAD_ATTRIBUTE_LIST)&attr_buf[0] : NULL;
+  bool attr_ok = attr_list &&
+                 InitializeProcThreadAttributeList(attr_list, 1, 0, &attr_sz) &&
+                 UpdateProcThreadAttribute(
+                     attr_list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                     inheritable, n_inh * sizeof(HANDLE), NULL, NULL);
+  if (attr_ok) {
+    siex.lpAttributeList = attr_list;
+    created = CreateProcessW(NULL, &cmdbuf[0], NULL, NULL, TRUE,
+                             CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT,
+                             NULL, NULL, &siex.StartupInfo, &pi);
+    spawn_err = created ? 0 : GetLastError();
+  } else {
+    siex.StartupInfo.cb = sizeof(STARTUPINFOW);
+    created = CreateProcessW(NULL, &cmdbuf[0], NULL, NULL, TRUE,
+                             CREATE_NO_WINDOW, NULL, NULL, &siex.StartupInfo,
+                             &pi);
+    spawn_err = created ? 0 : GetLastError();
+  }
+  if (attr_list)
+    DeleteProcThreadAttributeList(attr_list);
+
   CloseHandle(hInRead);
   CloseHandle(hOutWrite);
   if (hErrNull != INVALID_HANDLE_VALUE)
     CloseHandle(hErrNull);
+  LeaveCriticalSection(spawn_cs);
 
   if (!created) {
-    DWORD err = GetLastError();
     CloseHandle(hInWrite);
     CloseHandle(hOutRead);
-    return (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND)
+    free(inbuf);
+    free(outbuf);
+    return (spawn_err == ERROR_FILE_NOT_FOUND || spawn_err == ERROR_PATH_NOT_FOUND)
                ? CLS_ERROR_INVALID_COMPRESSOR
                : CLS_ERROR_GENERAL;
   }
@@ -512,6 +630,7 @@ inline int run_stdio_filter(CLS_CALLBACK callback, void *instance,
   feeder.callback = callback;
   feeder.instance = instance;
   feeder.pipe_write = hInWrite;
+  feeder.buf = inbuf;
   feeder.buf_size = buf_size;
   feeder.stop_requested = 0;
   feeder.read_err = CLS_OK;
@@ -525,14 +644,15 @@ inline int run_stdio_filter(CLS_CALLBACK callback, void *instance,
     WaitForSingleObject(pi.hProcess, INFINITE);
     CloseHandle(pi.hProcess);
     CloseHandle(pi.hThread);
+    free(inbuf);
+    free(outbuf);
     return CLS_ERROR_NOT_ENOUGH_MEMORY;
   }
 
-  std::vector<uint8_t> outbuf(buf_size);
   int write_err = CLS_OK;
   for (;;) {
     DWORD avail = 0;
-    if (!ReadFile(hOutRead, &outbuf[0], (DWORD)buf_size, &avail, NULL)) {
+    if (!ReadFile(hOutRead, outbuf, (DWORD)buf_size, &avail, NULL)) {
       DWORD err = GetLastError();
       if (err != ERROR_BROKEN_PIPE)
         write_err = CLS_ERROR_READ;
@@ -540,7 +660,7 @@ inline int run_stdio_filter(CLS_CALLBACK callback, void *instance,
     }
     if (avail == 0)
       break;
-    int w = callback(instance, CLS_FULL_WRITE, &outbuf[0], (int)avail);
+    int w = callback(instance, CLS_FULL_WRITE, outbuf, (int)avail);
     if (w != (int)avail) {
       write_err = (w < 0) ? w : CLS_ERROR_WRITE;
       break;
@@ -551,9 +671,13 @@ inline int run_stdio_filter(CLS_CALLBACK callback, void *instance,
   if (write_err != CLS_OK) {
     InterlockedExchange(&feeder.stop_requested, 1);
     TerminateProcess(pi.hProcess, 1);
+    if (WaitForSingleObject(hFeeder, 200) == WAIT_TIMEOUT) {
+      CancelSynchronousIo(hFeeder);
+      WaitForSingleObject(hFeeder, INFINITE);
+    }
+  } else {
+    WaitForSingleObject(hFeeder, INFINITE);
   }
-
-  WaitForSingleObject(hFeeder, INFINITE);
   CloseHandle(hFeeder);
 
   WaitForSingleObject(pi.hProcess, INFINITE);
@@ -561,6 +685,8 @@ inline int run_stdio_filter(CLS_CALLBACK callback, void *instance,
   GetExitCodeProcess(pi.hProcess, &exit_code);
   CloseHandle(pi.hProcess);
   CloseHandle(pi.hThread);
+  free(inbuf);
+  free(outbuf);
 
   if (write_err == CLS_ERROR_NO_MORE_DATA_REQUIRED)
     return CLS_ERROR_NO_MORE_DATA_REQUIRED;
@@ -575,19 +701,31 @@ inline int run_stdio_filter(CLS_CALLBACK callback, void *instance,
 #else /* POSIX */
   int in_pipe[2] = {-1, -1};
   int out_pipe[2] = {-1, -1};
-  if (pipe(in_pipe) != 0)
+  int stop_pipe[2] = {-1, -1};
+  if (detail::make_cloexec_pipe(in_pipe) != 0) {
+    free(inbuf);
+    free(outbuf);
     return CLS_ERROR_GENERAL;
-  if (pipe(out_pipe) != 0) {
+  }
+  if (detail::make_cloexec_pipe(out_pipe) != 0) {
     close(in_pipe[0]);
     close(in_pipe[1]);
+    free(inbuf);
+    free(outbuf);
+    return CLS_ERROR_GENERAL;
+  }
+  if (detail::make_cloexec_pipe(stop_pipe) != 0) {
+    close(in_pipe[0]);
+    close(in_pipe[1]);
+    close(out_pipe[0]);
+    close(out_pipe[1]);
+    free(inbuf);
+    free(outbuf);
     return CLS_ERROR_GENERAL;
   }
 
-  /* Set FD_CLOEXEC so no extra fds leak if execvp runs in complex hosts */
-  fcntl(in_pipe[0], F_SETFD, FD_CLOEXEC);
-  fcntl(in_pipe[1], F_SETFD, FD_CLOEXEC);
-  fcntl(out_pipe[0], F_SETFD, FD_CLOEXEC);
-  fcntl(out_pipe[1], F_SETFD, FD_CLOEXEC);
+  fcntl(stop_pipe[0], F_SETFL, fcntl(stop_pipe[0], F_GETFL, 0) | O_NONBLOCK);
+  fcntl(stop_pipe[1], F_SETFL, fcntl(stop_pipe[1], F_GETFL, 0) | O_NONBLOCK);
 
   std::vector<std::string> argv_store;
   argv_store.push_back(resolved);
@@ -607,36 +745,67 @@ inline int run_stdio_filter(CLS_CALLBACK callback, void *instance,
     close(in_pipe[1]);
     close(out_pipe[0]);
     close(out_pipe[1]);
+    close(stop_pipe[0]);
+    close(stop_pipe[1]);
+    free(inbuf);
+    free(outbuf);
     return CLS_ERROR_GENERAL;
   }
 
   if (pid == 0) {
-    if (dup2(in_pipe[0], STDIN_FILENO) < 0)
-      _exit(126);
-    if (dup2(out_pipe[1], STDOUT_FILENO) < 0)
-      _exit(126);
+    close(stop_pipe[0]);
+    close(stop_pipe[1]);
+    close(in_pipe[1]);
+    close(out_pipe[0]);
+
+    if (out_pipe[1] == STDIN_FILENO) {
+      int nfd = fcntl(out_pipe[1], F_DUPFD_CLOEXEC, 3);
+      if (nfd < 0)
+        _exit(126);
+      out_pipe[1] = nfd;
+    }
+
+    if (in_pipe[0] == STDIN_FILENO) {
+      fcntl(STDIN_FILENO, F_SETFD, 0);
+    } else {
+      if (dup2(in_pipe[0], STDIN_FILENO) < 0)
+        _exit(126);
+      close(in_pipe[0]);
+    }
+
+    if (out_pipe[1] == STDOUT_FILENO) {
+      fcntl(STDOUT_FILENO, F_SETFD, 0);
+    } else {
+      if (dup2(out_pipe[1], STDOUT_FILENO) < 0)
+        _exit(126);
+      close(out_pipe[1]);
+    }
+
     if (cfg.silence_stderr) {
       int devnull = open("/dev/null", O_WRONLY);
       if (devnull >= 0) {
-        dup2(devnull, STDERR_FILENO);
-        close(devnull);
+        if (devnull == STDERR_FILENO) {
+          fcntl(STDERR_FILENO, F_SETFD, 0);
+        } else {
+          dup2(devnull, STDERR_FILENO);
+          close(devnull);
+        }
       }
     }
-    close(in_pipe[0]);
-    close(in_pipe[1]);
-    close(out_pipe[0]);
-    close(out_pipe[1]);
     execvp(resolved.c_str(), &argv_ptrs[0]);
     _exit(127);
   }
 
   close(in_pipe[0]);
   close(out_pipe[1]);
+  fcntl(in_pipe[1], F_SETFL, fcntl(in_pipe[1], F_GETFL, 0) | O_NONBLOCK);
 
   detail::PosixFeederState feeder;
   feeder.callback = callback;
   feeder.instance = instance;
   feeder.pipe_write_fd = in_pipe[1];
+  feeder.stop_read_fd = stop_pipe[0];
+  feeder.buf = inbuf;
   feeder.buf_size = buf_size;
   feeder.stop_requested = 0;
   feeder.read_err = CLS_OK;
@@ -645,16 +814,26 @@ inline int run_stdio_filter(CLS_CALLBACK callback, void *instance,
   if (pthread_create(&th, NULL, detail::posix_feeder_thread, &feeder) != 0) {
     close(in_pipe[1]);
     close(out_pipe[0]);
+    close(stop_pipe[0]);
+    close(stop_pipe[1]);
     kill(pid, SIGTERM);
+    for (int i = 0; i < 20; i++) {
+      pid_t w = waitpid(pid, NULL, WNOHANG);
+      if (w == pid || (w < 0 && errno != EINTR))
+        break;
+      poll(NULL, 0, 10);
+    }
+    kill(pid, SIGKILL);
     while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {
     }
+    free(inbuf);
+    free(outbuf);
     return CLS_ERROR_NOT_ENOUGH_MEMORY;
   }
 
-  std::vector<uint8_t> outbuf(buf_size);
   int write_err = CLS_OK;
   for (;;) {
-    ssize_t r = read(out_pipe[0], &outbuf[0], buf_size);
+    ssize_t r = read(out_pipe[0], outbuf, buf_size);
     if (r < 0) {
       if (errno == EINTR)
         continue;
@@ -663,7 +842,7 @@ inline int run_stdio_filter(CLS_CALLBACK callback, void *instance,
     }
     if (r == 0)
       break;
-    int w = callback(instance, CLS_FULL_WRITE, &outbuf[0], (int)r);
+    int w = callback(instance, CLS_FULL_WRITE, outbuf, (int)r);
     if (w != (int)r) {
       write_err = (w < 0) ? w : CLS_ERROR_WRITE;
       break;
@@ -672,15 +851,44 @@ inline int run_stdio_filter(CLS_CALLBACK callback, void *instance,
 
   close(out_pipe[0]);
   if (write_err != CLS_OK) {
-    __sync_lock_test_and_set(&feeder.stop_requested, 1);
+    __atomic_store_n(&feeder.stop_requested, 1, __ATOMIC_RELEASE);
+    uint8_t wake = 1;
+    ssize_t wr_wake = write(stop_pipe[1], &wake, 1);
+    (void)wr_wake;
     kill(pid, SIGTERM);
   }
 
   pthread_join(th, NULL);
+  close(stop_pipe[0]);
+  close(stop_pipe[1]);
 
   int status = 0;
-  while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+  if (write_err != CLS_OK) {
+    bool reaped = false;
+    for (int i = 0; i < 20; i++) {
+      pid_t w = waitpid(pid, &status, WNOHANG);
+      if (w == pid) {
+        reaped = true;
+        break;
+      }
+      if (w < 0 && errno != EINTR) {
+        reaped = true;
+        break;
+      }
+      poll(NULL, 0, 10);
+    }
+    if (!reaped) {
+      kill(pid, SIGKILL);
+      while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+      }
+    }
+  } else {
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
   }
+
+  free(inbuf);
+  free(outbuf);
 
   if (write_err == CLS_ERROR_NO_MORE_DATA_REQUIRED)
     return CLS_ERROR_NO_MORE_DATA_REQUIRED;

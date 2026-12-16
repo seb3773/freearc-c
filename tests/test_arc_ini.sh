@@ -473,6 +473,48 @@ EOF
 }
 check "External compressor header=0 raw framing matches 0.67 (-1 byte vs header=1)" test_external_header_zero
 
+test_external_shell_safety_and_long_opts() {
+    local ini_dir="$T/ext_safe"
+    mkdir -p "$ini_dir"
+    cat << 'EOF' > "$ini_dir/mockpass"
+#!/bin/sh
+in=""
+out=""
+for a in "$@"; do
+    case "$a" in
+        in=*)  in="${a#in=}" ;;
+        out=*) out="${a#out=}" ;;
+    esac
+done
+[ -n "$in" ] && [ -n "$out" ] && cp "$in" "$out"
+EOF
+    chmod +x "$ini_dir/mockpass"
+
+    cat << 'EOF' > "$ini_dir/safe.ini"
+[External compressor:mockpass]
+header    = 0
+packcmd   = mockpass {options} in=$$arcdatafile$$.tmp out=$$arcpackedfile$$.tmp
+unpackcmd = mockpass in=$$arcpackedfile$$.tmp out=$$arcdatafile$$.tmp
+EOF
+
+    local sentinel="$T/pwned_sentinel"
+    rm -f "$sentinel"
+    if "$ARC" a -ep "-cfg=$ini_dir/safe.ini" "-mmockpass:;touch $sentinel;#" "$T/ext_inj.arc" "$T/corpus/hello.txt" >/dev/null 2>&1; then
+        return 1
+    fi
+    [ ! -e "$sentinel" ] || return 1
+
+    local long_opt
+    long_opt=$(python3 -c 'print("x" * 2400)')
+    local long_arc="$T/ext_long.arc" long_out="$T/out_ext_long"
+    mkdir -p "$long_out"
+    "$ARC" a -ep "-cfg=$ini_dir/safe.ini" "-mmockpass:$long_opt" "$long_arc" "$T/corpus/hello.txt" >/dev/null 2>&1 || return 1
+    "$UNARC" x "-cfg=$ini_dir/safe.ini" -dp"$long_out" "$long_arc" >/dev/null 2>&1 || return 1
+    diff -q "$T/corpus/hello.txt" "$long_out/hello.txt" >/dev/null 2>&1 || return 1
+    return 0
+}
+check "External {options} rejects shell metacharacters & handles >2048-char options" test_external_shell_safety_and_long_opts
+
 # ------------------------------------------------------------------
 # Summary
 # ------------------------------------------------------------------

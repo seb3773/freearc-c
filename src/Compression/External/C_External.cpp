@@ -50,11 +50,27 @@ int external_program (bool IsCompressing, CALLBACK_FUNC *callback, void *auxdata
 #ifndef FREEARC_WIN
         // Escape $$ pairs outside single quotes so /bin/sh -c preserves literal $$arcdatafile$$.tmp
         std::string cmd_esc;
-        bool in_sq = false;
+        bool in_sq = false, in_dq = false;
         for (const char *q = cmd; *q; q++) {
-          if (*q == '\'') { in_sq = !in_sq; cmd_esc.push_back(*q); }
-          else if (!in_sq && q[0] == '$' && q[1] == '$') { cmd_esc += "\\$\\$"; q++; }
-          else cmd_esc.push_back(*q);
+          if (in_sq) {
+            if (*q == '\'') in_sq = false;
+            cmd_esc.push_back(*q);
+          } else if (*q == '\\' && q[1] != '\0') {
+            cmd_esc.push_back(q[0]);
+            cmd_esc.push_back(q[1]);
+            q++;
+          } else if (*q == '"' ) {
+            in_dq = !in_dq;
+            cmd_esc.push_back(*q);
+          } else if (*q == '\'' && !in_dq) {
+            in_sq = true;
+            cmd_esc.push_back(*q);
+          } else if (q[0] == '$' && q[1] == '$') {
+            cmd_esc += "\\$\\$";
+            q++;
+          } else {
+            cmd_esc.push_back(*q);
+          }
         }
         MYFILE _tcmd((char*)cmd_esc.c_str());
 #else
@@ -147,16 +163,25 @@ char *prepare_cmd (EXTERNAL_METHOD *p, char *cmd)
     // If we found any option template in cmd
     if (replaced)
     {
-        // Collect in param_str options in cmd format
-        char param_str[MAX_METHOD_STRLEN] = "";
+        // Collect in param_str options in cmd format, rejecting shell metacharacters
+        std::string param_str;
         for (char **opt = p->options; *opt; opt++)
         {
-            strcat (param_str, before);
-            strcat (param_str, *opt);
-            strcat (param_str, after);
+            for (const unsigned char *s = (const unsigned char *)*opt; *s; s++)
+            {
+                unsigned char ch = *s;
+                if (ch < 0x20u || ch == 0x7fu ||
+                    ch == ';' || ch == '|' || ch == '&' || ch == '$' ||
+                    ch == '`' || ch == '(' || ch == ')' || ch == '<' ||
+                    ch == '>' || ch == '\'' || ch == '"' || ch == '\\')
+                    return NULL;
+            }
+            param_str += before;
+            param_str += *opt;
+            param_str += after;
         }
         // Finally replace template with collected or default options
-        cmd = str_replace_n (cmd, replaced, how_many, *p->options? param_str : p->defaultopt);
+        cmd = str_replace_n (cmd, replaced, how_many, *p->options? (char*)param_str.c_str() : p->defaultopt);
     }
 
     return cmd;
@@ -167,6 +192,7 @@ char *prepare_cmd (EXTERNAL_METHOD *p, char *cmd)
 int EXTERNAL_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 {
     char *cmd = prepare_cmd (this, unpackcmd);
+    if (!cmd)  return FREEARC_ERRCODE_INVALID_COMPRESSOR;
     int result = external_program (FALSE, callback, auxdata, packedfile, datafile, cmd, name, 0, header, &addtime);
     if (cmd != unpackcmd)  delete[] cmd;
     return result;
@@ -178,6 +204,7 @@ int EXTERNAL_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 int EXTERNAL_METHOD::compress (CALLBACK_FUNC *callback, void *auxdata)
 {
     char *cmd = prepare_cmd (this, packcmd);
+    if (!cmd)  return FREEARC_ERRCODE_INVALID_COMPRESSOR;
     int result = external_program (TRUE, callback, auxdata, datafile, packedfile, cmd, name, 0, header, &addtime);
     if (cmd != packcmd)  delete[] cmd;
     return result;
