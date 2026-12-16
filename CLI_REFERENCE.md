@@ -168,6 +168,7 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
   ```
   * Built-in `arc.groups` file classes (Bit-Exact): `$wav`, `$bmp`, `$obj`, `$text`, `$compressed`, `$exe`, `$iso`, `$precomp`.
   * Additional groups recognized under `-nobitexact`: `$code` (C/C++/Python/Rust/JS/Go/Shell/Makefiles/etc.), `$compressed_img` (JPEG/PNG/GIF/WebP/etc. at `-m6`..`-m9`), `$dna` (`fa`/`fasta`/`fastq`/`sam`/`vcf`/`gff`/`gtf`), `$tar` (in auto `-m6`..`-m9`), plus `.pdf`/`.swf` isolated as `$precomp`.
+  * **Custom `arc.groups` / `--groups` precedence under `-nobitexact`**: Explicit `$group` routes (`-m$group=.../`, case-insensitive) and non-`$default` rules from an external `arc.groups` / `--groups=<FILE>` are tagged before `-nobitexact` content probing and preserved without small-group folding, while unmatched files still go through `-nobitexact` auto-detection.
 
 ---
 

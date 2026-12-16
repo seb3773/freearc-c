@@ -103,6 +103,27 @@ arc a -mzstdultra archive.arc data/
 arc a -mlz4hc archive.arc data/
 ```
 
+### Routing Specific Extensions to CLS Plugins (`arc.groups` + `-nobitexact`)
+
+Custom `arc.groups` files (passed via `--groups=<FILE>` or placed beside `arc` / in the working directory) and explicit slash group routes (`-m$group=.../`) work seamlessly under `-nobitexact`:
+
+- Files matching a non-`$default` rule in your `arc.groups` (or an explicit `$group` in `-m$.../...`) skip `-nobitexact` content auto-detection and stay isolated in their custom group without small-group folding.
+- All remaining files still use `-nobitexact` content-based detection (`$text`, `$code`, `$exe`, etc.).
+
+Example `custom.groups` routing 32-bit float tensors to `cls-bitshuffle` and ZIP assets to `cls-reflate`, while keeping `-nobitexact` auto-detection for everything else:
+
+```text
+$tensors *.f32 *.npy
+$assets  *.zip
+$default *
+```
+
+```bash
+arc a -nobitexact --groups=custom.groups \
+    -m '$tensors=bitshuffle:e=4+zstd:3/$assets=reflate+zstd:3/$text=brotli:6/lzma' \
+    bundle.arc payload/
+```
+
 ---
 
 ## 4. Writing & Compiling Your Own 64-Bit CLS Plugin
