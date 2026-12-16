@@ -1759,6 +1759,8 @@ parse_slash_auto_groups(const char *m) {
       size_t eq = part.find('=');
       if (eq != std::string::npos && part[0] == '$') {
         std::string typ = part.substr(0, eq);
+        for (size_t k = 0; k < typ.size(); k++)
+          typ[k] = (char)tolower((unsigned char)typ[k]);
         std::string mth = map_method(part.substr(eq + 1).c_str());
         groups.push_back(std::make_pair(typ, mth));
       } else {
@@ -4084,10 +4086,11 @@ struct LegacyArcGroups {
   std::vector<std::string> lines;
   std::vector<Matcher> matchers;
   int default_group;
+  bool loaded_from_file;
 
   explicit LegacyArcGroups(const std::string &groups_file_opt,
                            const char *argv0)
-      : default_group(0) {
+      : default_group(0), loaded_from_file(false) {
     load(groups_file_opt, argv0);
   }
 
@@ -4230,10 +4233,14 @@ struct LegacyArcGroups {
     lines.clear();
     if (groups_file_opt.empty()) {
       lines.push_back("*");
+      loaded_from_file = false;
     } else if (groups_file_opt != "--") {
       if (!try_load_file(groups_file_opt)) {
         msg("WARNING: cannot open groups file '%s'\n", groups_file_opt.c_str());
         load_builtin();
+        loaded_from_file = false;
+      } else {
+        loaded_from_file = true;
       }
     } else {
       bool loaded = false;
@@ -4247,6 +4254,7 @@ struct LegacyArcGroups {
       }
       if (!loaded)
         loaded = try_load_file("arc.groups");
+      loaded_from_file = loaded;
       if (!loaded)
         load_builtin();
     }
@@ -4353,6 +4361,60 @@ struct LegacyArcGroups {
         }
       }
       out_group_types[i] = idx;
+    }
+  }
+
+  /* Map each matcher line to its resolved "$group" name for -nobitexact
+     override support (matches against auto_groups first, else primary $tag). */
+  void build_group_names(
+      const std::vector<std::pair<std::string, std::string>> &auto_groups,
+      std::vector<std::string> &out_names,
+      std::vector<bool> &out_explicit) const {
+    std::vector<std::string> comp_types(auto_groups.size());
+    for (size_t i = 0; i < auto_groups.size(); i++)
+      comp_types[i] = arc_ascii_tolower_str(auto_groups[i].first);
+
+    size_t n = lines.size();
+    out_names.assign(n + 1, std::string("$default"));
+    out_explicit.assign(n + 1, false);
+    std::string cur_name = "$binary";
+    bool cur_matched = false;
+    for (size_t ct = 0; ct < comp_types.size(); ct++) {
+      if (comp_types[ct] == cur_name) {
+        cur_matched = true;
+        break;
+      }
+    }
+
+    std::vector<std::string> words;
+    for (size_t i = 0; i < n; i++) {
+      std::string x = arc_ascii_tolower_str(lines[i]);
+      if (!x.empty() && x[0] == '$') {
+        if (x == "$default") {
+          cur_name = "$default";
+          cur_matched = false;
+        } else {
+          split_words_lc(x, words);
+          std::string chosen = words.empty() ? x : words[0];
+          bool matched = false;
+          for (size_t w = 0; w < words.size() && !matched; w++) {
+            for (size_t ct = 0; ct < comp_types.size(); ct++) {
+              if (!comp_types[ct].empty() && words[w] == comp_types[ct]) {
+                chosen = words[w];
+                matched = true;
+                break;
+              }
+            }
+          }
+          cur_name = chosen;
+          cur_matched = matched;
+        }
+        out_names[i] = cur_name;
+        out_explicit[i] = cur_matched;
+      } else {
+        out_names[i] = cur_name;
+        out_explicit[i] = cur_matched;
+      }
     }
   }
 };
@@ -7268,6 +7330,28 @@ static bool write_archive(
               auto_groups[gi].second, limit_decomp_mem, limit_comp_mem);
       }
       default_method = auto_default_method(auto_groups);
+      LegacyArcGroups legacy_groups(g_opt_groups_file, g_self_argv0);
+      bool has_slash_groups = (strchr(method, '/') != NULL);
+      if (legacy_groups.loaded_from_file || has_slash_groups) {
+        std::vector<std::string> gnames;
+        std::vector<bool> gexplicit;
+        legacy_groups.build_group_names(auto_groups, gnames, gexplicit);
+        for (size_t i = 0; i < files.size(); i++) {
+          if (files[i].isdir || files[i].is_symlink || files[i].size == 0 ||
+              files[i].path.empty())
+            continue;
+          int gi = legacy_groups.find_group(files[i]);
+          if (gi < 0 || (size_t)gi >= gnames.size())
+            continue;
+          const std::string &gn = gnames[gi];
+          if (gn.empty() || gn == "$default")
+            continue;
+          /* Apply when rule comes from a user arc.groups/--groups file, or
+             when an explicit -m$group=.../ route names this group. */
+          if (legacy_groups.loaded_from_file || gexplicit[gi])
+            files[i].datatype = gn;
+        }
+      }
       int cur_auto_lvl = auto_method_level(method);
       int detect_lvl =
           (g_opt_autodetect >= 0) ? g_opt_autodetect : cur_auto_lvl;
@@ -7299,7 +7383,8 @@ static bool write_archive(
         }
         detect_file_types(files, detect_lvl, nbx_hi_auto);
       }
-      if (g_opt_nobitexact && !strchr(method, '/') && extra_filters.empty() &&
+      if (g_opt_nobitexact && !strchr(method, '/') &&
+          !legacy_groups.loaded_from_file && extra_filters.empty() &&
           limit_decomp_mem == 0 && limit_comp_mem == 0 &&
           is_standard_or_x_auto(method) && cur_auto_lvl >= 5) {
         nbx_fold_small_groups(files);

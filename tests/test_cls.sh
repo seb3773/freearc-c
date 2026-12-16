@@ -1059,6 +1059,48 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-reflate.so" ] && command -v qemu-aa
   pass_case "Bundled Linux ARM64 cls-reflate.so roundtrip via QEMU"
 fi
 
+# 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
+cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
+cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
+cp "$ROOT_DIR/cls/build/linux/cls-reflate.so"    "$TMP/lin_bin/cls-reflate.so"
+mkdir -p "$TMP/grp_payload" "$TMP/grp_out"
+TMP="$TMP" python3 - <<'PY'
+import math, os, random, struct, zipfile
+tmp = os.environ["TMP"]
+f32 = b"".join(struct.pack("<f", math.sin(i * 0.01) * 100.0) for i in range(4000))
+open(os.path.join(tmp, "grp_payload/vec.f32"), "wb").write(f32)
+with zipfile.ZipFile(os.path.join(tmp, "grp_payload/res.zip"), "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+    zf.writestr("a.txt", b"Asset line repeated cleanly across zip entry.\n" * 400)
+rng = random.Random(7)
+words = ["the", "quick", "brown", "fox", "jumps", "over", "lazy", "dog",
+         "compression", "archive", "stream", "buffer", "entropy", "filter",
+         "block", "text", "window", "context", "model", "plugin",
+         "reader", "writer", "header", "format", "memory", "thread"]
+prose = "".join(
+    rng.choice(words) + (", " if i % 7 == 6 else ("\n" if i % 13 == 12 else " "))
+    for i in range(12000)
+).encode("ascii")
+open(os.path.join(tmp, "grp_payload/README_TEXT"), "wb").write(prose)
+PY
+cat > "$TMP/custom.groups" << 'EOF'
+$tensors
+*.f32
+$assets
+*.zip
+$default
+*
+EOF
+"$TMP/lin_bin/arc" a -cfg- -nobitexact "--groups=$TMP/custom.groups" \
+  '-m$tensors=bitshuffle:e=4+zstd:3/$assets=reflate+zstd:3/$text=brotli:6/lzma' \
+  "$TMP/grp_nbx.arc" -dp"$TMP/grp_payload" -r . >/dev/null
+"$TMP/lin_bin/arc" lt -cfg- "$TMP/grp_nbx.arc" | tee "$TMP/grp_lt.txt" >/dev/null
+grep -q 'bitshuffle:e=4+zstd:3' "$TMP/grp_lt.txt"
+grep -q 'reflate+zstd:3' "$TMP/grp_lt.txt"
+grep -q 'brotli:6' "$TMP/grp_lt.txt"
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/grp_out" "$TMP/grp_nbx.arc" >/dev/null
+diff -qr "$TMP/grp_payload" "$TMP/grp_out"
+pass_case "Custom --groups + -nobitexact routes CLS groups (\$tensors/\$assets) + retains \$text autodetect"
+
 echo "=================================================================="
 echo " CLS Host Integration Tests Summary: $PASS passed, 0 failed"
 echo "=================================================================="
