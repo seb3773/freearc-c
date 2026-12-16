@@ -55,7 +55,7 @@ arc = -nobitexact
 ;[External compressor:lolz]
 ;header     = 0
 ;packcmd    = lolz_x64 {options} $$arcdatafile$$.tmp $$arcpackedfile$$.tmp
-;unpackcmd  = lolz_x64 $$arcpackedfile$$.tmp $$arcdatafile$$.tmp
+;unpackcmd  = cls-lolz_x64 $$arcpackedfile$$.tmp $$arcdatafile$$.tmp
 ;
 ;[External compressor:xtool]
 ;header     = 0

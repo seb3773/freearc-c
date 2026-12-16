@@ -435,6 +435,44 @@ EOF
 }
 check "External compressor resolution in arc.ini dir and PATH (no ./ prefix)" test_external_tool_resolution
 
+test_external_header_zero() {
+    local ini_dir="$T/ext_hdr0"
+    mkdir -p "$ini_dir"
+    cat << 'EOF' > "$ini_dir/mockhdr0"
+#!/bin/sh
+cat "$2" > "$3"
+EOF
+    chmod +x "$ini_dir/mockhdr0"
+
+    cat << 'EOF' > "$ini_dir/hdr0.ini"
+[External compressor:mockhdr0]
+header    = 0
+packcmd   = mockhdr0 e $$arcdatafile$$.tmp $$arcpackedfile$$.tmp
+unpackcmd = mockhdr0 d $$arcpackedfile$$.tmp $$arcdatafile$$.tmp
+EOF
+
+    cat << 'EOF' > "$ini_dir/hdr1.ini"
+[External compressor:mockhdr0]
+header    = 1
+packcmd   = mockhdr0 e $$arcdatafile$$.tmp $$arcpackedfile$$.tmp
+unpackcmd = mockhdr0 d $$arcpackedfile$$.tmp $$arcdatafile$$.tmp
+EOF
+
+    local a0="$T/ext_hdr0.arc" a1="$T/ext_hdr1.arc" o0="$T/out_hdr0"
+    mkdir -p "$o0"
+    "$ARC" a -ep "-cfg=$ini_dir/hdr0.ini" -mmockhdr0 "$a0" "$T/corpus/hello.txt" >/dev/null 2>&1 || return 1
+    "$ARC" a -ep "-cfg=$ini_dir/hdr1.ini" -mmockhdr0 "$a1" "$T/corpus/hello.txt" >/dev/null 2>&1 || return 1
+    local sz0 sz1
+    sz0=$(wc -c < "$a0")
+    sz1=$(wc -c < "$a1")
+    [ $((sz1 - sz0)) -eq 1 ] || return 1
+
+    "$UNARC" x "-cfg=$ini_dir/hdr0.ini" -dp"$o0" "$a0" >/dev/null 2>&1 || return 1
+    diff -q "$T/corpus/hello.txt" "$o0/hello.txt" >/dev/null 2>&1 || return 1
+    return 0
+}
+check "External compressor header=0 raw framing matches 0.67 (-1 byte vs header=1)" test_external_header_zero
+
 # ------------------------------------------------------------------
 # Summary
 # ------------------------------------------------------------------

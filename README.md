@@ -306,15 +306,17 @@ Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit serv
   * `[Default options]`: Global or per-command default switches automatically injected (e.g. `arc = -mx -nobitexact`, `unarc = -o+`). Supports key-value syntax (`nobitexact = true`), bare options (`-nobitexact`), and command-specific rules (`arc = ...`, `a create = ...`). All default options can be overridden or cancelled via the command line (e.g. `-nobitexact-`).
   * `[Compression methods]`: Custom compression method aliases, multi-group pipelines with `/` (e.g. `$text:ppmd / $wav:tta / lzma`), and numeric wildcard `#` (e.g. `lzma# = lzma:#m`).
   * `[External compressor:NAME]`: Registration and piping rules for external tools (`lolz`, `xtool`, etc.) across `arc`, `unarc`, and `unarc.dll` (including Inno Setup wrappers: `unarc.dll` auto-discovers `arc.ini` in its own directory and resolves relative tool binaries next to `arc.ini` or `unarc.dll` before falling back to `PATH`). For `srep`, both compression (`arc`) and decompression (`unarc` / `unarc.dll`) use the built-in engine automatically by default; pass `--external-srep` to force `[External compressor:srep]` explicitly.
-  * **CLS Filters (`cls-*.dll` such as `cls-lolz.dll`, `cls-xtool.dll`) — Not currently supported**: FreeArc-c's modern Windows binaries (`unarc.dll`, `arc.exe`, `unarc.exe`) are **64-bit (`x86_64`) only**, whereas many existing repack `cls-*.dll` plugins (such as older `cls-lolz.dll` builds) are 32-bit—on Windows, a 64-bit DLL cannot load a 32-bit DLL in-process (unlike standalone `.exe` tools invoked via `arc.ini`, which work whether 32-bit or 64-bit). If there is real demand, native host support (`C_CLS.cpp`) could be added in the future to load **64-bit** `cls-*.dll` plugins placed alongside `arc` / `unarc.dll` (or declared in `arc.ini`). In the meantime, this is not a blocker in practice: whenever a 32-bit or standalone external filter is needed, you can already invoke its `.exe` directly through `[External compressor:NAME]` in `arc.ini`.
+  * **CLS Filters (`cls-*.dll` such as `cls-lolz.dll`, `cls-xtool.dll`) — Not loaded directly**: FreeArc-c's modern Windows binaries (`unarc.dll`, `arc.exe`, `unarc.exe`) are **64-bit (`x86_64`) only**, whereas repack `cls-*.dll` plugins (even for 64-bit codecs like LOLZ, where `cls-lolz.dll` is a 32-bit `i386` bridge DLL that spawns `cls-lolz_x64.exe`) are 32-bit—on Windows, a 64-bit process/DLL cannot load a 32-bit DLL in-process. Instead, FreeArc-c invokes the standalone 64-bit (or 32-bit) `.exe` tools directly through `[External compressor:NAME]` in `arc.ini` (with full `header = 0` raw-stream support for `0.67` parity). If there is real demand for true **64-bit** `cls-*.dll` plugins (`ClsMain` PE32+), a native `C_CLS.cpp` host could be added in the future; in the meantime, `[External compressor:NAME]` handles standalone workers like `lolz_x64` / `cls-lolz_x64` and `xtool` cleanly across `arc`, `unarc`, and `unarc.dll`.
 
-  Minimal `arc.ini` example for `unarc.dll` + external `lolz` / `xtool` placed alongside `unarc.dll` (see [`arc.ini.example`](arc.ini.example)):
+  Minimal `arc.ini` example for `unarc.dll` + external `lolz` / `xtool` placed alongside `unarc.dll` (see [`arc.ini.example`](arc.ini.example); keep `CLS.ini` next to `cls-lolz_x64.exe` if used):
   ```ini
   [External compressor:lolz]
+  header    = 0
   packcmd   = lolz_x64 {options} $$arcdatafile$$.tmp $$arcpackedfile$$.tmp
-  unpackcmd = lolz_x64 $$arcpackedfile$$.tmp $$arcdatafile$$.tmp
+  unpackcmd = cls-lolz_x64 $$arcpackedfile$$.tmp $$arcdatafile$$.tmp
 
   [External compressor:xtool]
+  header    = 0
   packcmd   = xtool precomp {options} -c32mb $$arcdatafile$$.tmp $$arcpackedfile$$.tmp
   unpackcmd = xtool decode {options} $$arcpackedfile$$.tmp $$arcdatafile$$.tmp
   ```

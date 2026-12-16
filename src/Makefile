@@ -152,7 +152,7 @@ ENC_WIN64_OBJDIR = enc_win64
 DEC_ARM64_OBJDIR = dec_arm64
 ENC_ARM64_OBJDIR = enc_arm64
 
-HEADERS       = Compression/Compression.h Compression/Common.h
+HEADERS       = Compression/Compression.h Compression/Common.h Compression/External/C_External.h
 UNARC_HEADERS = ArcStructure.h ArcCommand.h ArcProcess.h CUI.h WinCompat.h ArcIni.h Checksum.h $(HEADERS)
 
 DEC_LINKOBJ = $(DEC_OBJDIR)/unarc.o $(DEC_OBJDIR)/Environment.o $(DEC_OBJDIR)/Common.o $(DEC_OBJDIR)/Checksum.o \

@@ -1,10 +1,11 @@
 #include <stdio.h>
 #include <string.h>
+#include <string>
 extern "C" {
 #include "C_External.h"
 }
 
-int external_program (bool IsCompressing, CALLBACK_FUNC *callback, void *auxdata, char *infile_basename, char *outfile_basename, char *cmd, char *method, int MinCompression, double *addtime)
+int external_program (bool IsCompressing, CALLBACK_FUNC *callback, void *auxdata, char *infile_basename, char *outfile_basename, char *cmd, char *method, int MinCompression, int header, double *addtime)
 {
     MYDIR t;  if (!t.create_tempdir())  return FREEARC_ERRCODE_WRITE;
     MYFILE infile (t, infile_basename);   infile.mark_as_temporary();
@@ -13,7 +14,7 @@ int external_program (bool IsCompressing, CALLBACK_FUNC *callback, void *auxdata
     BYTE* Buf = (BYTE*) malloc_msg(LARGE_BUFFER_SIZE);    // буфер, используемый для чтения/записи данных
     int x;                                            // код, возвращённый последней операцией чтения/записи
     int ExitCode = 0;                                 // код возврата внешней программы
-    bool useHeader = !strequ(method,"tempfile");      // TRUE, если в начало сжатого потока записывается 0/1 - данные несжаты/сжаты
+    bool useHeader = (header != 0) && !strequ(method,"tempfile");      // TRUE, если в начало сжатого потока записывается 0/1 - данные несжаты/сжаты
 
     // Перепишем входные данные во временный файл
     infile.remove();
@@ -46,7 +47,19 @@ int external_program (bool IsCompressing, CALLBACK_FUNC *callback, void *auxdata
 #ifndef FREEARC_DLL
         printf ("\n%s %s bytes with %s\n", IsCompressing? "Compressing":"Unpacking", show3(bytes,temp), cmd);
 #endif
+#ifndef FREEARC_WIN
+        // Escape $$ pairs outside single quotes so /bin/sh -c preserves literal $$arcdatafile$$.tmp
+        std::string cmd_esc;
+        bool in_sq = false;
+        for (const char *q = cmd; *q; q++) {
+          if (*q == '\'') { in_sq = !in_sq; cmd_esc.push_back(*q); }
+          else if (!in_sq && q[0] == '$' && q[1] == '$') { cmd_esc += "\\$\\$"; q++; }
+          else cmd_esc.push_back(*q);
+        }
+        MYFILE _tcmd((char*)cmd_esc.c_str());
+#else
         MYFILE _tcmd(cmd); // utf8->utf16 conversion
+#endif
         double time0 = GetGlobalTime();
         ExitCode = RunCommand (_tcmd.filename, t.filename, TRUE);
 #ifndef FREEARC_DLL
@@ -154,7 +167,7 @@ char *prepare_cmd (EXTERNAL_METHOD *p, char *cmd)
 int EXTERNAL_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 {
     char *cmd = prepare_cmd (this, unpackcmd);
-    int result = external_program (FALSE, callback, auxdata, packedfile, datafile, cmd, name, 0, &addtime);
+    int result = external_program (FALSE, callback, auxdata, packedfile, datafile, cmd, name, 0, header, &addtime);
     if (cmd != unpackcmd)  delete[] cmd;
     return result;
 }
@@ -165,7 +178,7 @@ int EXTERNAL_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 int EXTERNAL_METHOD::compress (CALLBACK_FUNC *callback, void *auxdata)
 {
     char *cmd = prepare_cmd (this, packcmd);
-    int result = external_program (TRUE, callback, auxdata, datafile, packedfile, cmd, name, 0, &addtime);
+    int result = external_program (TRUE, callback, auxdata, datafile, packedfile, cmd, name, 0, header, &addtime);
     if (cmd != packcmd)  delete[] cmd;
     return result;
 }
@@ -214,6 +227,7 @@ COMPRESSION_METHOD* parse_PPMONSTR (char** parameters)
     p->cmem           = 192*mb;
     p->dmem           = 192*mb;
     p->MRMethod       = 1;
+    p->header         = 1;
     p->datafile       = "$$arcdatafile$$.tmp";
     p->packedfile     = "$$arcdatafile$$.pmm";
 
@@ -333,6 +347,7 @@ int AddExternalCompressor (char *params)
         version[i].unpackcmd      = "";
         version[i].defaultopt     = "";
         version[i].solid          = 1;
+        version[i].header         = 1;
     }
 
 
@@ -372,6 +387,7 @@ int AddExternalCompressor (char *params)
             else if (strequ (left, "packedfile"))  version[i].packedfile  = subst (strdup_msg(right), "{compressor}", version[i].name);
             else if (strequ (left, "default"))     version[i].defaultopt  = subst (strdup_msg(right), "{compressor}", version[i].name);
             else if (strequ (left, "solid"))       version[i].solid       = parseInt (right, &error);
+            else if (strequ (left, "header"))      version[i].header      = parseInt (right, &error);
             else                                   error=1;
 
             if (error)  return 0;
