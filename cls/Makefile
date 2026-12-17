@@ -1,4 +1,4 @@
-# Build 17 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-base64, cls-wavpack, cls-uharc, cls-kanzi, cls-nanozip, cls-precomp, cls-xtool) for Linux, Windows x64, and Linux ARM64
+# Build 18 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-base64, cls-wavpack, cls-uharc, cls-kanzi, cls-nanozip, cls-precomp, cls-xtool, cls-zlib) for Linux, Windows x64, and Linux ARM64
 #
 # Targets:
 #   make               - Build Linux x86_64 (.so) plugins into cls/build/linux/
@@ -179,6 +179,9 @@ XTOOL_SRCS        = cls-xtool/xtool_base.cpp cls-xtool/xtool_codecs.cpp cls-xtoo
                     cls-xtool/cls-xtool.cpp
 XTOOL_HEADERS     = $(wildcard cls-xtool/*.hpp cls-xtool/*.h)
 XTOOL_ZLIB_SRCS   = $(ZLIB_SRCS) third_party/zlib/inflate.c third_party/zlib/inftrees.c third_party/zlib/inffast.c
+CLSZLIB_LIN_OBJS  = $(patsubst third_party/zlib/%.c,build/linux/obj_zlib/%.o,$(XTOOL_ZLIB_SRCS))
+CLSZLIB_WIN64_OBJS = $(patsubst third_party/zlib/%.c,build/win64/obj_zlib/%.o,$(XTOOL_ZLIB_SRCS))
+CLSZLIB_ARM64_OBJS = $(patsubst third_party/zlib/%.c,build/linux-arm64/obj_zlib/%.o,$(XTOOL_ZLIB_SRCS))
 XTOOL_LZ4_SRCS    = third_party/lz4/lz4.c third_party/lz4/lz4hc.c third_party/lz4/lz4frame.c third_party/lz4/xxhash.c
 XTOOL_ZSTD_SRCS   = third_party/zstd/zstd.c
 XTOOL_LZO_SRCS    = third_party/xtool/lzo/minilzo.c
@@ -226,15 +229,15 @@ LIB_FLAGS_O3_CPP = -O3 -std=c++11 -w
 
 all: linux
 
-linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so build/linux/cls-precomp.so build/linux/cls-xtool.so
+linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so build/linux/cls-precomp.so build/linux/cls-xtool.so build/linux/cls-zlib.so
 	@echo "=== Linux x86_64 CLS plugins updated in cls/build/linux/ ==="
 	@ls -lh build/linux/
 
-win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll build/win64/cls-precomp.dll build/win64/cls-xtool.dll
+win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll build/win64/cls-precomp.dll build/win64/cls-xtool.dll build/win64/cls-zlib.dll
 	@echo "=== Windows x64 CLS plugins updated in cls/build/win64/ ==="
 	@ls -lh build/win64/
 
-arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so build/linux-arm64/cls-precomp.so build/linux-arm64/cls-xtool.so
+arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so build/linux-arm64/cls-precomp.so build/linux-arm64/cls-xtool.so build/linux-arm64/cls-zlib.so
 	@echo "=== Linux ARM64 CLS plugins updated in cls/build/linux-arm64/ ==="
 	@ls -lh build/linux-arm64/
 
@@ -435,6 +438,14 @@ build/linux/cls-xtool.so: $(XTOOL_LIN_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX_LIN) -shared -s -fPIC -fvisibility=hidden $(XTOOL_LIN_OBJS) -ldl -lm -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
+build/linux/obj_zlib/%.o: third_party/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DZ_SOLO $(ZLIB_INC) $< -o $@
+
+build/linux/cls-zlib.so: cls-zlib/cls-zlib.c $(CLSZLIB_LIN_OBJS) third_party/zlib/zlib.h ../src/Compression/_CLS/cls.h
+	$(CC_LIN) -shared $(LIN_CFLAGS) -ffunction-sections -fdata-sections -DZ_SOLO $(CLS_INC) $(ZLIB_INC) cls-zlib/cls-zlib.c \
+	  $(CLSZLIB_LIN_OBJS) -Wl,--gc-sections -o $@
+
 build/win64/cls-lz4.dll: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/win64/obj_lz4
 	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(LZ4_INC) third_party/lz4/lz4.c -o build/win64/obj_lz4/lz4.o
@@ -628,6 +639,14 @@ build/win64/cls-xtool.dll: $(XTOOL_WIN64_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX_WIN64) -shared -s $(XTOOL_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
+build/win64/obj_zlib/%.o: third_party/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) -ffunction-sections -DZ_SOLO $(ZLIB_INC) $< -o $@
+
+build/win64/cls-zlib.dll: cls-zlib/cls-zlib.c $(CLSZLIB_WIN64_OBJS) third_party/zlib/zlib.h ../src/Compression/_CLS/cls.h
+	$(CC_WIN64) -shared $(WIN64_CFLAGS) -ffunction-sections -DZ_SOLO $(CLS_INC) $(ZLIB_INC) cls-zlib/cls-zlib.c \
+	  $(CLSZLIB_WIN64_OBJS) -static-libgcc -Wl,--gc-sections -o $@
+
 build/linux-arm64/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-arm64/obj_lz4
 	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4.c -o build/linux-arm64/obj_lz4/lz4.o
@@ -792,6 +811,14 @@ build/linux-arm64/obj_xtool/preflate/%.o: third_party/xtool/preflate/%.cpp
 build/linux-arm64/cls-xtool.so: $(XTOOL_ARM64_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX_ARM64) -shared -s -fPIC -fvisibility=hidden $(XTOOL_ARM64_OBJS) -ldl -lm -lpthread $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -o $@
+
+build/linux-arm64/obj_zlib/%.o: third_party/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DZ_SOLO $(ZLIB_INC) $< -o $@
+
+build/linux-arm64/cls-zlib.so: cls-zlib/cls-zlib.c $(CLSZLIB_ARM64_OBJS) third_party/zlib/zlib.h ../src/Compression/_CLS/cls.h
+	$(CC_ARM64) -shared $(ARM64_CFLAGS) -ffunction-sections -fdata-sections -DZ_SOLO $(CLS_INC) $(ZLIB_INC) cls-zlib/cls-zlib.c \
+	  $(CLSZLIB_ARM64_OBJS) -Wl,--gc-sections -o $@
 
 clean:
 	rm -rf build

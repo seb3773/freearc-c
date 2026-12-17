@@ -2196,6 +2196,82 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-xtool.so" ] && command -v qemu-aarc
   pass_case "Bundled Linux ARM64 cls-xtool.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13h. cls-zlib (zlib v1.4 streaming: l=0..9, m=1..9, w=8..15, s=, 4x4 parallel, Win64 + ARM64)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-zlib.so" ]; then
+  echo "ERROR: $ROOT_DIR/cls/build/linux/cls-zlib.so missing. Run 'make -C cls all-platforms'." >&2
+  exit 1
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-zlib.so" "$TMP/lin_bin/cls-zlib.so"
+mkdir -p "$TMP/zl_in" "$TMP/zl_out_max" "$TMP/zl_out_w8" "$TMP/zl_out_4x4" "$TMP/zl_out_sub"
+python3 - <<'PY' "$TMP/zl_in"
+import os, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+(root / "text.txt").write_bytes(b"FreeArc cls-zlib streaming RFC 1950 compression test line 0123456789.\n" * 1800)
+(root / "rnd.bin").write_bytes(os.urandom(65536))
+(root / "empty.bin").write_bytes(b"")
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -s -r -mzlib:l=9:m=9:w=15 "$TMP/zl_max.arc" -dp"$TMP/zl_in" . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/zl_out_max" "$TMP/zl_max.arc" >/dev/null
+diff -qr "$TMP/zl_in" "$TMP/zl_out_max"
+ZL_RAW_SZ=$(stat -c %s "$TMP/zl_in/text.txt")
+"$TMP/lin_bin/arc" a -cfg- -mzlib:l=9:m=9:w=15 "$TMP/zl_shrink.arc" -dp"$TMP/zl_in" text.txt >/dev/null
+ZL_ARC_SZ=$(stat -c %s "$TMP/zl_shrink.arc")
+if [ "$ZL_ARC_SZ" -ge "$ZL_RAW_SZ" ]; then
+  echo "ERROR: -mzlib:l=9:m=9:w=15 did not shrink text.txt ($ZL_ARC_SZ >= $ZL_RAW_SZ)" >&2
+  exit 1
+fi
+
+"$TMP/lin_bin/arc" a -cfg- -mzlib:l=1:m=1:w=8:s=filtered "$TMP/zl_w8.arc" -dp"$TMP/zl_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/zl_out_w8" "$TMP/zl_w8.arc" >/dev/null
+diff -qr "$TMP/zl_in" "$TMP/zl_out_w8"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:zlib:l=6 "$TMP/zl_4x4.arc" -dp"$TMP/zl_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/zl_out_4x4" "$TMP/zl_4x4.arc" >/dev/null
+diff -qr "$TMP/zl_in" "$TMP/zl_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mzlib "$TMP/zl_solid.arc" -dp"$TMP/zl_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/zl_out_sub" "$TMP/zl_solid.arc" text.txt >/dev/null
+cmp -s "$TMP/zl_in/text.txt" "$TMP/zl_out_sub/text.txt"
+
+for bad_zl_opt in "zlib:bogus" "zlib:l=10" "zlib:m=0" "zlib:m=10" "zlib:w=7" "zlib:w=16" "zlib:l=" "zlib:s=bad"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_zl_opt}" "$TMP/bad_zl.arc" -dp"$TMP/zl_in" text.txt >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_zl_opt} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-zlib.so (zlib v1.4 l=9:m=9:w=15, text $ZL_RAW_SZ->$ZL_ARC_SZ B, w=8:s=filtered, 4x4 MT, empty/solid, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-zlib.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-zlib.dll" "$TMP/win_bin/cls-zlib.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-zlib.dll" "$TMP/win_dll_only/cls-zlib.dll"
+  mkdir -p "$TMP/win_zl_out" "$TMP/win_dll_zl_out" "$TMP/lin_from_win_zl"
+
+  (cd "$TMP/zl_in" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -s -r -mzlib:l=9:m=9:w=15 "$(winepath -w "$TMP/win_zl.arc")" . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_zl_out")" "$(winepath -w "$TMP/win_zl.arc")" >/dev/null
+  diff -qr "$TMP/zl_in" "$TMP/win_zl_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_zl" "$TMP/win_zl.arc" >/dev/null
+  diff -qr "$TMP/zl_in" "$TMP/lin_from_win_zl"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_zl_out")" "$(winepath -w "$TMP/zl_max.arc")"
+  diff -qr "$TMP/zl_in" "$TMP/win_dll_zl_out"
+  pass_case "Bundled Win64 cls-zlib.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-zlib.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-zlib.so" "$TMP/arm_bin/cls-zlib.so"
+  mkdir -p "$TMP/arm_zl_out" "$TMP/arm_from_lin_zl"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mzlib:l=9:m=9:w=15 "$TMP/arm_zl.arc" -dp"$TMP/zl_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_zl_out" "$TMP/arm_zl.arc" >/dev/null
+  diff -qr "$TMP/zl_in" "$TMP/arm_zl_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_zl" "$TMP/zl_max.arc" >/dev/null
+  diff -qr "$TMP/zl_in" "$TMP/arm_from_lin_zl"
+  pass_case "Bundled Linux ARM64 cls-zlib.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -2389,7 +2465,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 11);
+  assert(argc == 12);
   ClsMainFn zpaq = load_cls(argv[1]);
   ClsMainFn bcm  = load_cls(argv[2]);
   ClsMainFn bz3  = load_cls(argv[3]);
@@ -2400,6 +2476,7 @@ int main(int argc, char **argv) {
   ClsMainFn nz   = load_cls(argv[8]);
   ClsMainFn pc   = load_cls(argv[9]);
   ClsMainFn xt   = load_cls(argv[10]);
+  ClsMainFn zlb  = load_cls(argv[11]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -2661,6 +2738,61 @@ int main(int argc, char **argv) {
   assert(xt(CLS_DECOMPRESS, mem_cb, &dxt_e) == CLS_ERROR_BAD_COMPRESSED_DATA);
   free(dxt_e.out);
 
+  /* 11. zlib trickle 17B reads + w=8 + 0B input + bitflip + trailing/trunc/empty reject */
+  MemCtx czl = {plain, sizeof(plain), 0, NULL, 0, 0, "l=9:m=9:w=15", 17};
+  assert(zlb(CLS_PREPARE_METHOD, mem_cb, &czl) == CLS_OK);
+  assert(zlb(CLS_COMPRESS, mem_cb, &czl) == CLS_OK);
+  assert(czl.out_len > 10 && czl.out[0] == 0x78);
+  MemCtx dzl_ok = {czl.out, czl.out_len, 0, NULL, 0, 0, "", 17};
+  assert(zlb(CLS_DECOMPRESS, mem_cb, &dzl_ok) == CLS_OK);
+  assert(dzl_ok.out_len == sizeof(plain) && memcmp(dzl_ok.out, plain, sizeof(plain)) == 0);
+  free(dzl_ok.out);
+
+  /* Trailing garbage rejected both in-chunk and across read boundary */
+  czl.out = (uint8_t *)realloc(czl.out, czl.out_len + 16);
+  memset(czl.out + czl.out_len, 0xA5, 16);
+  MemCtx dzl_junk = {czl.out, czl.out_len + 16, 0, NULL, 0, 0, "", 0};
+  assert(zlb(CLS_DECOMPRESS, mem_cb, &dzl_junk) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dzl_junk.out);
+
+  /* Truncated stream rejected */
+  MemCtx dzl_tr = {czl.out, czl.out_len / 2, 0, NULL, 0, 0, "", 0};
+  assert(zlb(CLS_DECOMPRESS, mem_cb, &dzl_tr) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dzl_tr.out);
+
+  /* Adler-32 trailer bitflip rejected */
+  czl.out[czl.out_len - 2] ^= 0x01;
+  MemCtx dzl_flip = {czl.out, czl.out_len, 0, NULL, 0, 0, "", 0};
+  assert(zlb(CLS_DECOMPRESS, mem_cb, &dzl_flip) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dzl_flip.out);
+  free(czl.out);
+
+  /* w=8 window header (zlib promotes w=8 to 2^9 => CMF 0x18) + 0-byte empty payload valid zlib stream */
+  MemCtx czl_w8 = {plain, 256, 0, NULL, 0, 0, "l=1:m=1:w=8", 17};
+  assert(zlb(CLS_COMPRESS, mem_cb, &czl_w8) == CLS_OK);
+  assert(czl_w8.out_len > 8 && czl_w8.out[0] == 0x18);
+  MemCtx dzl_w8 = {czl_w8.out, czl_w8.out_len, 0, NULL, 0, 0, "", 17};
+  assert(zlb(CLS_DECOMPRESS, mem_cb, &dzl_w8) == CLS_OK);
+  assert(dzl_w8.out_len == 256 && memcmp(dzl_w8.out, plain, 256) == 0);
+  free(dzl_w8.out);
+  free(czl_w8.out);
+
+  MemCtx czl_z = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(zlb(CLS_COMPRESS, mem_cb, &czl_z) == CLS_OK);
+  assert(czl_z.out_len >= 8);
+  MemCtx dzl_z = {czl_z.out, czl_z.out_len, 0, NULL, 0, 0, "", 17};
+  assert(zlb(CLS_DECOMPRESS, mem_cb, &dzl_z) == CLS_OK);
+  assert(dzl_z.out_len == 0);
+  free(dzl_z.out);
+  free(czl_z.out);
+
+  MemCtx bad_zl_opt = {NULL, 0, 0, NULL, 0, 0, "w=16", 0};
+  assert(zlb(CLS_PREPARE_METHOD, mem_cb, &bad_zl_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
+  MemCtx dzl_e = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(zlb(CLS_DECOMPRESS, mem_cb, &dzl_e) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dzl_e.out);
+
   return 0;
 }
 EOF
@@ -2675,8 +2807,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-kanzi.so" \
   "$ROOT_DIR/cls/build/linux/cls-nanozip.so" \
   "$ROOT_DIR/cls/build/linux/cls-precomp.so" \
-  "$ROOT_DIR/cls/build/linux/cls-xtool.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-xtool.so" \
+  "$ROOT_DIR/cls/build/linux/cls-zlib.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"

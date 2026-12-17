@@ -1,6 +1,6 @@
 # cls-reflate (64-bit CLS v0.10 — Windows x64 & Linux)
 
-Lightweight native streaming **DEFLATE / ZLIB / GZIP / ZIP / PNG IDAT** lossless pre-expander ("reflate") for FreeArc-c (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`), built on **zlib v1.3.1** (zlib License) + **libdeflate v1.24** (MIT License).
+Lightweight native streaming **DEFLATE / ZLIB / GZIP / ZIP / PNG IDAT** lossless pre-expander ("reflate") for FreeArc-c (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`), built on **zlib v1.4** (zlib License) + **libdeflate v1.24** (MIT License).
 
 Scans incoming asset streams for uncompressed containers holding embedded DEFLATE streams (`.png` multi-`IDAT` images, `.zip` / `.apk` / `.docx` / `.jar` DEFLATE entries, `.gz` files, and `zlib` streams), inflates them on the fly so `srep` + `lzma` / `zstd` / `zpaq` can deduplicate and compress them globally, and encodes minimal recompression metadata + sparse RLE-XOR patch (0 bytes on exact matches) for **100% bit-exact** original container reconstruction.
 
