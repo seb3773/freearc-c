@@ -1372,6 +1372,74 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-wavpack.so" ] && command -v qemu-aa
   pass_case "Bundled Linux ARM64 cls-wavpack.so roundtrip via QEMU"
 fi
 
+# 13d. cls-kanzi (presets l=3/6/8, custom t=/e=/skip/check=64, 4x4:kanzi, solid subset -9, empty file, Linux<->Win64<->ARM64)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-kanzi.so" ]; then
+  echo "ERROR: $ROOT_DIR/cls/build/linux/cls-kanzi.so missing. Run 'make -C cls all-platforms'." >&2
+  exit 1
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-kanzi.so" "$TMP/lin_bin/cls-kanzi.so"
+mkdir -p "$TMP/knz_in" "$TMP/knz_out6" "$TMP/knz_out8" "$TMP/knz_out_cust" "$TMP/knz_out_4x4" "$TMP/knz_out_sub"
+cp -r "$TMP/payload/." "$TMP/knz_in/"
+: > "$TMP/knz_in/empty.dat"
+
+"$TMP/lin_bin/arc" a -cfg- -mkanzi "$TMP/knz6.arc" -dp"$TMP/knz_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/knz_out6" "$TMP/knz6.arc" >/dev/null
+diff -qr "$TMP/knz_in" "$TMP/knz_out6"
+
+"$TMP/lin_bin/arc" a -cfg- -mkanzi:8:b=1m:check=64 "$TMP/knz8.arc" -dp"$TMP/knz_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/knz_out8" "$TMP/knz8.arc" >/dev/null
+diff -qr "$TMP/knz_in" "$TMP/knz_out8"
+
+"$TMP/lin_bin/arc" a -cfg- -mkanzi:t=TEXT,UTF,BWT,SRT,ZRLT:e=CM:b=1m:skip "$TMP/knz_cust.arc" -dp"$TMP/knz_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/knz_out_cust" "$TMP/knz_cust.arc" >/dev/null
+diff -qr "$TMP/knz_in" "$TMP/knz_out_cust"
+
+"$TMP/lin_bin/arc" a -cfg- -mt2 -m4x4:b64k:kanzi:5 "$TMP/knz_4x4.arc" -dp"$TMP/knz_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/knz_out_4x4" "$TMP/knz_4x4.arc" >/dev/null
+diff -qr "$TMP/knz_in" "$TMP/knz_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mkanzi:b=1m "$TMP/knz_solid.arc" -dp"$TMP/knz_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/knz_out_sub" "$TMP/knz_solid.arc" hello.txt >/dev/null
+cmp -s "$TMP/knz_in/hello.txt" "$TMP/knz_out_sub/hello.txt"
+
+for bad_knz_opt in "kanzi:bogus" "kanzi:l=10" "kanzi:b=512" "kanzi:t=NOPE" "kanzi:e=NOPE" "kanzi:check=16"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_knz_opt}" "$TMP/bad_knz.arc" -dp"$TMP/payload" -r . >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_knz_opt} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-kanzi.so (l=6/l=8, custom t=/e=/skip/check=64, 4x4:kanzi:5, empty, solid subset, invalid opt reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-kanzi.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-kanzi.dll" "$TMP/win_bin/cls-kanzi.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-kanzi.dll" "$TMP/win_dll_only/cls-kanzi.dll"
+  mkdir -p "$TMP/win_knz_out" "$TMP/win_dll_knz_out" "$TMP/lin_from_win_knz"
+
+  (cd "$TMP/knz_in" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mkanzi:4:b=1m "$TMP/win_knz.arc" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_knz_out")" "$(winepath -w "$TMP/win_knz.arc")" >/dev/null
+  diff -qr "$TMP/knz_in" "$TMP/win_knz_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_knz" "$TMP/win_knz.arc" >/dev/null
+  diff -qr "$TMP/knz_in" "$TMP/lin_from_win_knz"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_knz_out")" "$(winepath -w "$TMP/knz8.arc")"
+  diff -qr "$TMP/knz_in" "$TMP/win_dll_knz_out"
+  pass_case "Bundled Win64 cls-kanzi.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-kanzi.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-kanzi.so" "$TMP/arm_bin/cls-kanzi.so"
+  mkdir -p "$TMP/arm_knz_out" "$TMP/arm_from_lin_knz"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mkanzi:6:b=1m "$TMP/arm_knz.arc" -dp"$TMP/knz_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_knz_out" "$TMP/arm_knz.arc" >/dev/null
+  diff -qr "$TMP/knz_in" "$TMP/arm_knz_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_knz" "$TMP/knz8.arc" >/dev/null
+  diff -qr "$TMP/knz_in" "$TMP/arm_from_lin_knz"
+  pass_case "Bundled Linux ARM64 cls-kanzi.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -1565,13 +1633,14 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 7);
+  assert(argc == 8);
   ClsMainFn zpaq = load_cls(argv[1]);
   ClsMainFn bcm  = load_cls(argv[2]);
   ClsMainFn bz3  = load_cls(argv[3]);
   ClsMainFn lz4  = load_cls(argv[4]);
   ClsMainFn b64  = load_cls(argv[5]);
   ClsMainFn wvpk = load_cls(argv[6]);
+  ClsMainFn knz  = load_cls(argv[7]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -1721,6 +1790,34 @@ int main(int argc, char **argv) {
   assert(wvpk(CLS_DECOMPRESS, mem_cb, &dwv_z) == CLS_ERROR_BAD_COMPRESSED_DATA);
   free(dwv_z.out);
 
+  /* 7. kanzi trickle 17B reads + bitflip XXHash32 + garbage/empty reject */
+  MemCtx cknz = {plain, sizeof(plain), 0, NULL, 0, 0, "l=6:b=64k:check=32", 17};
+  assert(knz(CLS_PREPARE_METHOD, mem_cb, &cknz) == CLS_OK);
+  assert(knz(CLS_COMPRESS, mem_cb, &cknz) == CLS_OK);
+  assert(cknz.out_len > 20 && cknz.out[0] == 'K' && cknz.out[1] == 'A' &&
+         cknz.out[2] == 'N' && cknz.out[3] == 'Z');
+  MemCtx dknz_ok = {cknz.out, cknz.out_len, 0, NULL, 0, 0, "", 17};
+  assert(knz(CLS_DECOMPRESS, mem_cb, &dknz_ok) == CLS_OK);
+  assert(dknz_ok.out_len == sizeof(plain) && memcmp(dknz_ok.out, plain, sizeof(plain)) == 0);
+  free(dknz_ok.out);
+  cknz.out[cknz.out_len / 2] ^= 0x01;
+  MemCtx dknz_flip = {cknz.out, cknz.out_len, 0, NULL, 0, 0, "", 0};
+  assert(knz(CLS_DECOMPRESS, mem_cb, &dknz_flip) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dknz_flip.out);
+  free(cknz.out);
+
+  MemCtx bad_knz_opt = {NULL, 0, 0, NULL, 0, 0, "t=INVALID", 0};
+  assert(knz(CLS_PREPARE_METHOD, mem_cb, &bad_knz_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
+  static const uint8_t knz_junk[32] = "NOT_A_KANZ_STREAM_BAD_HEADER!!";
+  MemCtx dknz_j = {knz_junk, sizeof(knz_junk), 0, NULL, 0, 0, "", 0};
+  assert(knz(CLS_DECOMPRESS, mem_cb, &dknz_j) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dknz_j.out);
+
+  MemCtx dknz_e = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(knz(CLS_DECOMPRESS, mem_cb, &dknz_e) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dknz_e.out);
+
   return 0;
 }
 EOF
@@ -1731,8 +1828,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-bzip3.so" \
   "$ROOT_DIR/cls/build/linux/cls-lz4.so" \
   "$ROOT_DIR/cls/build/linux/cls-base64.so" \
-  "$ROOT_DIR/cls/build/linux/cls-wavpack.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-wavpack.so" \
+  "$ROOT_DIR/cls/build/linux/cls-kanzi.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"
