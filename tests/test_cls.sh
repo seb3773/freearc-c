@@ -1440,6 +1440,78 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-kanzi.so" ] && command -v qemu-aarc
   pass_case "Bundled Linux ARM64 cls-kanzi.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13e. cls-nanozip (f/d/o/O/c modes, b=64k split, 4x4 mutex-serialized, solid subset, random STORED, invalid opt reject, Linux<->Win64<->ARM64)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-nanozip.so" ]; then
+  echo "ERROR: $ROOT_DIR/cls/build/linux/cls-nanozip.so missing. Run 'make -C cls all-platforms'." >&2
+  exit 1
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-nanozip.so" "$TMP/lin_bin/cls-nanozip.so"
+mkdir -p "$TMP/nz_in/sub" "$TMP/nz_out_f" "$TMP/nz_out_d" "$TMP/nz_out_o" "$TMP/nz_out_c" "$TMP/nz_out_4x4" "$TMP/nz_out_sub"
+cp -r "$TMP/payload/." "$TMP/nz_in/"
+python3 -c 'import os; open("'"$TMP"'/nz_in/sub/rnd.bin", "wb").write(os.urandom(32768))'
+
+"$TMP/lin_bin/arc" a -cfg- -mnanozip:f:b=64k "$TMP/nz_f.arc" -dp"$TMP/nz_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/nz_out_f" "$TMP/nz_f.arc" >/dev/null
+diff -qr "$TMP/nz_in" "$TMP/nz_out_f"
+
+"$TMP/lin_bin/arc" a -cfg- -mnanozip:d:mem=32m:b=64k "$TMP/nz_d.arc" -dp"$TMP/nz_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/nz_out_d" "$TMP/nz_d.arc" >/dev/null
+diff -qr "$TMP/nz_in" "$TMP/nz_out_d"
+
+"$TMP/lin_bin/arc" a -cfg- -mnanozip:o:mem=32m:b=1m "$TMP/nz_o.arc" -dp"$TMP/nz_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/nz_out_o" "$TMP/nz_o.arc" >/dev/null
+diff -qr "$TMP/nz_in" "$TMP/nz_out_o"
+
+"$TMP/lin_bin/arc" a -cfg- -mnanozip:c:mem=32m:b=1m "$TMP/nz_c.arc" -dp"$TMP/nz_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/nz_out_c" "$TMP/nz_c.arc" >/dev/null
+diff -qr "$TMP/nz_in" "$TMP/nz_out_c"
+
+"$TMP/lin_bin/arc" a -cfg- -mt2 -m4x4:b64k:nanozip:d:mem=32m "$TMP/nz_4x4.arc" -dp"$TMP/nz_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/nz_out_4x4" "$TMP/nz_4x4.arc" >/dev/null
+diff -qr "$TMP/nz_in" "$TMP/nz_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mnanozip:f:b=64k "$TMP/nz_solid.arc" -dp"$TMP/nz_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/nz_out_sub" "$TMP/nz_solid.arc" hello.txt >/dev/null
+cmp -s "$TMP/nz_in/hello.txt" "$TMP/nz_out_sub/hello.txt"
+
+for bad_nz_opt in "nanozip:bogus" "nanozip:b=1" "nanozip:b=63k" "nanozip:mem=8m" "nanozip:o:" "nanozip:mem=17179869185g"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_nz_opt}" "$TMP/bad_nz.arc" -dp"$TMP/payload" -r . >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_nz_opt} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-nanozip.so (f/d/o/c, b=64k split, 4x4 mutex-serialized, solid subset, invalid opt reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-nanozip.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-nanozip.dll" "$TMP/win_bin/cls-nanozip.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-nanozip.dll" "$TMP/win_dll_only/cls-nanozip.dll"
+  mkdir -p "$TMP/win_nz_out" "$TMP/win_dll_nz_out" "$TMP/lin_from_win_nz"
+
+  (cd "$TMP/nz_in" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mnanozip:o:mem=32m:b=1m "$TMP/win_nz.arc" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_nz_out")" "$(winepath -w "$TMP/win_nz.arc")" >/dev/null
+  diff -qr "$TMP/nz_in" "$TMP/win_nz_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_nz" "$TMP/win_nz.arc" >/dev/null
+  diff -qr "$TMP/nz_in" "$TMP/lin_from_win_nz"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_nz_out")" "$(winepath -w "$TMP/nz_o.arc")"
+  diff -qr "$TMP/nz_in" "$TMP/win_dll_nz_out"
+  pass_case "Bundled Win64 cls-nanozip.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-nanozip.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-nanozip.so" "$TMP/arm_bin/cls-nanozip.so"
+  mkdir -p "$TMP/arm_nz_out" "$TMP/arm_from_lin_nz"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mnanozip:d:mem=32m:b=1m "$TMP/arm_nz.arc" -dp"$TMP/nz_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_nz_out" "$TMP/arm_nz.arc" >/dev/null
+  diff -qr "$TMP/nz_in" "$TMP/arm_nz_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_nz" "$TMP/nz_o.arc" >/dev/null
+  diff -qr "$TMP/nz_in" "$TMP/arm_from_lin_nz"
+  pass_case "Bundled Linux ARM64 cls-nanozip.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -1633,7 +1705,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 8);
+  assert(argc == 9);
   ClsMainFn zpaq = load_cls(argv[1]);
   ClsMainFn bcm  = load_cls(argv[2]);
   ClsMainFn bz3  = load_cls(argv[3]);
@@ -1641,6 +1713,7 @@ int main(int argc, char **argv) {
   ClsMainFn b64  = load_cls(argv[5]);
   ClsMainFn wvpk = load_cls(argv[6]);
   ClsMainFn knz  = load_cls(argv[7]);
+  ClsMainFn nz   = load_cls(argv[8]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -1818,6 +1891,34 @@ int main(int argc, char **argv) {
   assert(knz(CLS_DECOMPRESS, mem_cb, &dknz_e) == CLS_ERROR_BAD_COMPRESSED_DATA);
   free(dknz_e.out);
 
+  /* 8. nanozip trickle 17B reads + CRC/codec corruption + malformed NZPK reject */
+  MemCtx cnz = {plain, sizeof(plain), 0, NULL, 0, 0, "o:mem=32m:b=64k", 17};
+  assert(nz(CLS_PREPARE_METHOD, mem_cb, &cnz) == CLS_OK);
+  assert(nz(CLS_COMPRESS, mem_cb, &cnz) == CLS_OK);
+  assert(cnz.out_len > 32 && cnz.out[0] == 'N' && cnz.out[1] == 'Z' &&
+         cnz.out[2] == 'P' && cnz.out[3] == 'K');
+  MemCtx dnz_ok = {cnz.out, cnz.out_len, 0, NULL, 0, 0, "", 17};
+  assert(nz(CLS_DECOMPRESS, mem_cb, &dnz_ok) == CLS_OK);
+  assert(dnz_ok.out_len == sizeof(plain) && memcmp(dnz_ok.out, plain, sizeof(plain)) == 0);
+  free(dnz_ok.out);
+  cnz.out[cnz.out_len / 2] ^= 0x01;
+  MemCtx dnz_flip = {cnz.out, cnz.out_len, 0, NULL, 0, 0, "", 0};
+  assert(nz(CLS_DECOMPRESS, mem_cb, &dnz_flip) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dnz_flip.out);
+  free(cnz.out);
+
+  MemCtx bad_nz_opt = {NULL, 0, 0, NULL, 0, 0, "b=63k", 0};
+  assert(nz(CLS_PREPARE_METHOD, mem_cb, &bad_nz_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
+  static const uint8_t nz_bad_blk[32] = {'N','Z','P','K',1,4,0,0, 0x00,0x10,0x00,0x00, 0}; /* block_size=4096 < 64k */
+  MemCtx dnz_b = {nz_bad_blk, sizeof(nz_bad_blk), 0, NULL, 0, 0, "", 0};
+  assert(nz(CLS_DECOMPRESS, mem_cb, &dnz_b) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dnz_b.out);
+
+  MemCtx dnz_e = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(nz(CLS_DECOMPRESS, mem_cb, &dnz_e) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dnz_e.out);
+
   return 0;
 }
 EOF
@@ -1829,8 +1930,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-lz4.so" \
   "$ROOT_DIR/cls/build/linux/cls-base64.so" \
   "$ROOT_DIR/cls/build/linux/cls-wavpack.so" \
-  "$ROOT_DIR/cls/build/linux/cls-kanzi.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-kanzi.so" \
+  "$ROOT_DIR/cls/build/linux/cls-nanozip.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"

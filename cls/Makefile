@@ -1,4 +1,4 @@
-# Build 14 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-base64, cls-wavpack, cls-uharc, cls-kanzi) for Linux, Windows x64, and Linux ARM64
+# Build 15 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-base64, cls-wavpack, cls-uharc, cls-kanzi, cls-nanozip) for Linux, Windows x64, and Linux ARM64
 #
 # Targets:
 #   make               - Build Linux x86_64 (.so) plugins into cls/build/linux/
@@ -30,6 +30,7 @@ UHARC_INC  = -Ithird_party/uharc
 BASE64_INC = -Ithird_party/base64/include -Ithird_party/base64/lib
 WAVPACK_INC = -Ithird_party/wavpack/include -Ithird_party/wavpack/src
 KANZI_INC   = -Ithird_party/kanzi/src
+NANOZIP_INC = -Ithird_party/nanozip/include
 
 LZ4_SRCS = cls-lz4/cls-lz4.c \
            third_party/lz4/lz4.c \
@@ -123,6 +124,14 @@ KANZI_WIN64_OBJS  = $(patsubst third_party/kanzi/src/%.cpp,build/win64/obj_kanzi
 KANZI_ARM64_OBJS  = $(patsubst third_party/kanzi/src/%.cpp,build/linux-arm64/obj_kanzi/%.o,$(KANZI_LIB_SRCS))
 KANZI_CXXFLAGS    = -DCONCURRENCY_DISABLED -DKANZI_LEAN_IO -DNDEBUG -fno-rtti
 
+NANOZIP_SRCS      = $(wildcard third_party/nanozip/src/*.cpp)
+NANOZIP_LIN_OBJS  = $(patsubst third_party/nanozip/src/%.cpp,build/linux/obj_nanozip/%.o,$(NANOZIP_SRCS))
+NANOZIP_WIN64_OBJS = $(patsubst third_party/nanozip/src/%.cpp,build/win64/obj_nanozip/%.o,$(NANOZIP_SRCS))
+NANOZIP_ARM64_OBJS = $(patsubst third_party/nanozip/src/%.cpp,build/linux-arm64/obj_nanozip/%.o,$(NANOZIP_SRCS))
+NANOZIP_ARM_STDCXX := $(shell $(CXX_ARM64) -print-file-name=libstdc++.so.6)
+NANOZIP_ARM_LIBCXX := $(if $(wildcard $(NANOZIP_ARM_STDCXX)),$(NANOZIP_ARM_STDCXX),-lstdc++)
+NANOZIP_OBJ_CXXFLAGS = -O3 -std=c++17 -ffunction-sections -fdata-sections -DNDEBUG -w
+
 LIN_CFLAGS    = -O3 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
 WIN64_CFLAGS  = -O3 -Wall -Wextra -Wno-unused-parameter -s
 ARM64_CFLAGS  = -O3 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
@@ -137,15 +146,15 @@ LIB_FLAGS_O3_CPP = -O3 -std=c++11 -w
 
 all: linux
 
-linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so
+linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so
 	@echo "=== Linux x86_64 CLS plugins updated in cls/build/linux/ ==="
 	@ls -lh build/linux/
 
-win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll
+win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll
 	@echo "=== Windows x64 CLS plugins updated in cls/build/win64/ ==="
 	@ls -lh build/win64/
 
-arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so
+arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so
 	@echo "=== Linux ARM64 CLS plugins updated in cls/build/linux-arm64/ ==="
 	@ls -lh build/linux-arm64/
 
@@ -286,6 +295,14 @@ build/linux/cls-kanzi.so: cls-kanzi/cls-kanzi.cpp $(KANZI_LIN_OBJS) ../src/Compr
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) $(KANZI_CXXFLAGS) -ffunction-sections -fdata-sections $(CLS_INC) $(KANZI_INC) cls-kanzi/cls-kanzi.cpp \
 	  $(KANZI_LIN_OBJS) -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
+build/linux/obj_nanozip/%.o: third_party/nanozip/src/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_LIN) -c $(NANOZIP_OBJ_CXXFLAGS) -fPIC -fvisibility=hidden $(NANOZIP_INC) $< -o $@
+
+build/linux/cls-nanozip.so: cls-nanozip/cls-nanozip.cpp $(NANOZIP_LIN_OBJS) third_party/nanozip/include/nz_cls_codec.h ../src/Compression/_CLS/cls.h
+	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -std=c++17 -ffunction-sections -fdata-sections -DNDEBUG $(CLS_INC) $(NANOZIP_INC) cls-nanozip/cls-nanozip.cpp \
+	  $(NANOZIP_LIN_OBJS) -pthread -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
+
 build/win64/cls-lz4.dll: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/win64/obj_lz4
 	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(LZ4_INC) third_party/lz4/lz4.c -o build/win64/obj_lz4/lz4.o
@@ -419,6 +436,14 @@ build/win64/cls-kanzi.dll: cls-kanzi/cls-kanzi.cpp $(KANZI_WIN64_OBJS) ../src/Co
 	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) $(KANZI_CXXFLAGS) -ffunction-sections $(CLS_INC) $(KANZI_INC) cls-kanzi/cls-kanzi.cpp \
 	  $(KANZI_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
+build/win64/obj_nanozip/%.o: third_party/nanozip/src/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_WIN64) -c $(NANOZIP_OBJ_CXXFLAGS) $(NANOZIP_INC) $< -o $@
+
+build/win64/cls-nanozip.dll: cls-nanozip/cls-nanozip.cpp $(NANOZIP_WIN64_OBJS) third_party/nanozip/include/nz_cls_codec.h ../src/Compression/_CLS/cls.h
+	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -ffunction-sections -fdata-sections -DNDEBUG $(CLS_INC) $(NANOZIP_INC) cls-nanozip/cls-nanozip.cpp \
+	  $(NANOZIP_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
+
 build/linux-arm64/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-arm64/obj_lz4
 	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4.c -o build/linux-arm64/obj_lz4/lz4.o
@@ -523,6 +548,14 @@ build/linux-arm64/obj_kanzi/%.o: third_party/kanzi/src/%.cpp
 build/linux-arm64/cls-kanzi.so: cls-kanzi/cls-kanzi.cpp $(KANZI_ARM64_OBJS) ../src/Compression/_CLS/cls.h
 	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) $(KANZI_CXXFLAGS) -ffunction-sections -fdata-sections $(CLS_INC) $(KANZI_INC) cls-kanzi/cls-kanzi.cpp \
 	  $(KANZI_ARM64_OBJS) -lstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
+
+build/linux-arm64/obj_nanozip/%.o: third_party/nanozip/src/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_ARM64) -c $(NANOZIP_OBJ_CXXFLAGS) -fPIC -fvisibility=hidden $(NANOZIP_INC) $< -o $@
+
+build/linux-arm64/cls-nanozip.so: cls-nanozip/cls-nanozip.cpp $(NANOZIP_ARM64_OBJS) third_party/nanozip/include/nz_cls_codec.h ../src/Compression/_CLS/cls.h
+	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -ffunction-sections -fdata-sections -DNDEBUG $(CLS_INC) $(NANOZIP_INC) cls-nanozip/cls-nanozip.cpp \
+	  $(NANOZIP_ARM64_OBJS) -pthread $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -o $@
 
 clean:
 	rm -rf build

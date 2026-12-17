@@ -53,6 +53,7 @@ The [`cls/`](cls/) directory provides portable, self-contained native CLS v0.10 
 | [`cls-uharc`](cls/cls-uharc/) | `seb3773/uharc` 0.6b | Chunked UHARC ALZ (`m1`–`m3`), PPM-II (`mx`), LZP (`mz`), EXE/MM filters |
 | [`cls-wavpack`](cls/cls-wavpack/) | `dbry/WavPack` (`libwavpack`) | Streaming bit-exact PCM/float32 WAV (RIFF/RF64/BW64), AIFF/AIFF-C, & `raw=` audio (`f`/`d`/`h`/`hh`, `x=0..6`) |
 | [`cls-kanzi`](cls/cls-kanzi/) | `flanglet/kanzi-cpp` v2.6.0 | Multi-stage transforms + BWT/FPAQ/CM/TPAQ entropy (`l=0..9`, `t=`, `e=`, `b=`, `check=`) |
+| [`cls-nanozip`](cls/cls-nanozip/) | `YadeWira/nanozip-re` (MIT) | In-process NanoZip engines (`f`/`F`/`d`/`D`/`o`/`O`/`c`: `lzpf`/`lzhd`/`optimum`/`CM`, `mem=`, `b=`, serialized `CLS_THREAD_SAFE = 0`) |
 
 > [!TIP]
 > **`cls-wavpack` vs built-in `tta`:** Keep built-in `-mtta` when maximum ratio on standard 16/24-bit integer WAV or 7.1 PCM is the goal; use `cls-wavpack` for **IEEE 32-bit float WAV** (`~9–50` percentage points smaller), **AIFF / AIFF-C** (skipped by `tta`), **RF64 / BW64** (`> 4 GiB`), headerless `raw=` stems, or **~2×–4× faster decoding** (see [`cls/cls-wavpack/README.md`](cls/cls-wavpack/README.md)).
