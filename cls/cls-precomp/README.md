@@ -19,7 +19,7 @@ From workspace root (`make -C cls all-platforms`), outputs are:
 | Target | File | Bytes |
 | --- | --- | --- |
 | Linux x86_64 | `cls/build/linux/cls-precomp.so` | 1893896 |
-| Windows x64 | `cls/build/win64/cls-precomp.dll` | 4020224 |
+| Windows x64 | `cls/build/win64/cls-precomp.dll` | 2874368 |
 | Linux ARM64 | `cls/build/linux-arm64/cls-precomp.so` | 1762528 |
 
 The wrapper (`cls-precomp.cpp`) and VFS (`mem_file.cpp`) compile with `-O3 -Wall -Wextra -Wno-unused-parameter`. Upstream C and C++ compile with `-w` and `-fsigned-char` (required on ARM64, where `char` is unsigned).

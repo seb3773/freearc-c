@@ -492,30 +492,30 @@ build/win64/cls-kanzi.dll: cls-kanzi/cls-kanzi.cpp $(KANZI_WIN64_OBJS) ../src/Co
 
 build/win64/obj_nanozip/%.o: third_party/nanozip/src/%.cpp
 	@mkdir -p $(dir $@)
-	$(CXX_WIN64) -c $(NANOZIP_OBJ_CXXFLAGS) $(NANOZIP_INC) $< -o $@
+	$(CXX_WIN64) -c $(filter-out -fdata-sections,$(NANOZIP_OBJ_CXXFLAGS)) $(NANOZIP_INC) $< -o $@
 
 build/win64/cls-nanozip.dll: cls-nanozip/cls-nanozip.cpp $(NANOZIP_WIN64_OBJS) third_party/nanozip/include/nz_cls_codec.h ../src/Compression/_CLS/cls.h
-	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -ffunction-sections -fdata-sections -DNDEBUG $(CLS_INC) $(NANOZIP_INC) cls-nanozip/cls-nanozip.cpp \
+	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -ffunction-sections -DNDEBUG $(CLS_INC) $(NANOZIP_INC) cls-nanozip/cls-nanozip.cpp \
 	  $(NANOZIP_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
 build/win64/obj_precomp/mem_file.o: third_party/precomp/mem_file.cpp third_party/precomp/mem_file.h
 	@mkdir -p $(dir $@)
-	$(CXX_WIN64) -c $(PRECOMP_OURS_CXX) $(PRECOMP_INC) $< -o $@
+	$(CXX_WIN64) -c $(filter-out -fdata-sections,$(PRECOMP_OURS_CXX)) $(PRECOMP_INC) $< -o $@
 
 build/win64/obj_precomp/%.o: third_party/precomp/%.c
 	@mkdir -p $(dir $@)
-	$(CC_WIN64) -c $(PRECOMP_LIB_C) $(PRECOMP_INC) $< -o $@
+	$(CC_WIN64) -c $(filter-out -fdata-sections,$(PRECOMP_LIB_C)) $(PRECOMP_INC) $< -o $@
 
 build/win64/obj_precomp/%.o: third_party/precomp/%.cpp
 	@mkdir -p $(dir $@)
-	$(CXX_WIN64) -c $(PRECOMP_LIB_CXX) $(PRECOMP_INC) $< -o $@
+	$(CXX_WIN64) -c $(filter-out -fdata-sections,$(PRECOMP_LIB_CXX)) $(PRECOMP_INC) $< -o $@
 
 build/win64/obj_precomp/%.o: third_party/precomp/%.cc
 	@mkdir -p $(dir $@)
-	$(CXX_WIN64) -c $(PRECOMP_LIB_CXX) $(PRECOMP_INC) $< -o $@
+	$(CXX_WIN64) -c $(filter-out -fdata-sections,$(PRECOMP_LIB_CXX)) $(PRECOMP_INC) $< -o $@
 
 build/win64/cls-precomp.dll: cls-precomp/cls-precomp.cpp $(PRECOMP_WIN_OBJS) $(BROTLI_WIN64_OBJS) third_party/precomp/precomp_api.h ../src/Compression/_CLS/cls.h
-	$(CXX_WIN64) -shared $(PRECOMP_OURS_CXX) -s $(CLS_INC) $(PRECOMP_INC) cls-precomp/cls-precomp.cpp \
+	$(CXX_WIN64) -shared $(filter-out -fdata-sections,$(PRECOMP_OURS_CXX)) -s $(CLS_INC) $(PRECOMP_INC) cls-precomp/cls-precomp.cpp \
 	  $(PRECOMP_WIN_OBJS) $(BROTLI_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
 build/linux-arm64/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
