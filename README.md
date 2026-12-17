@@ -528,7 +528,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── nbx_feat.h/.cpp  # Fast -nobitexact content feature & multimedia/incompressibility analyzer
 │   ├── WinCompat.h      # Windows 64-bit POSIX compatibility shims
 │   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, SREP enc/dec, CLS, Filters, asm/)
-├── cls/                 # 20 native 64-bit CLS v0.10 plugins (zstd, lz4, zpaq, brotli, bzip3, lizard, lzav, bcm, bitshuffle, reflate, base64, uharc, wavpack, kanzi, nanozip, precomp, xtool, zlib, bsc, lzma2), common/cls_stdio_bridge.hpp & presets (lolz, precomp)
+├── cls/                 # 21 native 64-bit CLS v0.10 plugins (zstd, lz4, zpaq, brotli, bzip3, lizard, lzav, bcm, bitshuffle, reflate, base64, uharc, wavpack, kanzi, nanozip, precomp, xtool, zlib, bsc, lzma2, webp), common/cls_stdio_bridge.hpp & presets (lolz, precomp)
 ├── gui/                 # Optional lightweight Rust (eframe) CLI wrapper GUI for quick testing
 ├── bench/               # Decoder & encoder A/B benchmark harnesses and fuzzers
 ├── tests/
@@ -542,7 +542,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── test_parity_067.sh  # Direct 0.67 Wine parity across -m1..-m9x, multi-chunk dict, MT 4x4:lzma & sort orders
 │   ├── test_arc_ini.sh     # arc.ini configuration parity & external compressor safety suite
 │   ├── test_checksum.sh    # MD5 / SHA-256 sidecar generation & pre-extraction verification suite
-│   ├── test_cls.sh         # CLS v0.10 cross-platform host & all 20 bundled plugins test suite
+│   ├── test_cls.sh         # CLS v0.10 cross-platform host & all 21 bundled plugins test suite
 │   ├── test_srep_decoder.sh # Built-in SREP v1..v4 decoder conformance & fuzz suite
 │   ├── test_srep_encoder.sh # Built-in SREP encoder, -lc spill & 0.67 interop suite
 │   ├── test_security.sh    # Adversarial archive, path traversal & bounds-hardening suite
@@ -598,6 +598,7 @@ sudo dpkg -i freearc_1.4.8_amd64.deb
   * `cls-zlib`: [madler/zlib](https://github.com/madler/zlib) (v1.4, zlib License)
   * `cls-bsc`: [inikep/libbsc](https://github.com/inikep/libbsc) / Ilya Grebnov (v3.3.12, `libsais`, BWT & Sort Transform `ST3`–`ST8` + QLFC, Apache-2.0)
   * `cls-lzma2`: [conor42/fast-lzma2](https://github.com/conor42/fast-lzma2) (v1.0.1, parallel radix match-finder LZMA2 + XXH32, BSD-3-Clause)
+  * `cls-webp`: [webmproject/libwebp](https://github.com/webmproject/libwebp) (v1.6.0, lossless VP8L image compression for BMP/TGA/raw textures, BSD-3-Clause)
 * **Licensing**: The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed under **GPL-2.0**. Bundled `cls-*.so` / `cls-*.dll` plugins are optional, independently compiled dynamic libraries loaded via the CLS v0.10 ABI (`ClsMain`), each remaining under its upstream codec license above.
 
 ### Disclaimer & Author's Note

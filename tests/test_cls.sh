@@ -2417,6 +2417,163 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-lzma2.so" ] && command -v qemu-aarc
   pass_case "Bundled Linux ARM64 cls-lzma2.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13k. cls-webp (webmproject/libwebp v1.6.0 lossless-only VP8L for BMP/TGA/raw)
+cp "$ROOT_DIR/cls/build/linux/cls-webp.so" "$TMP/lin_bin/cls-webp.so"
+mkdir -p "$TMP/webp_in" "$TMP/webp_out_hi" "$TMP/webp_out_max" "$TMP/webp_out_4x4" "$TMP/webp_out_sub" "$TMP/webp_raw_in" "$TMP/webp_raw_out"
+python3 - <<'PY' "$TMP/webp_in" "$TMP/webp_raw_in"
+import math, os, pathlib, random, struct, sys
+
+d = pathlib.Path(sys.argv[1])
+rdir = pathlib.Path(sys.argv[2])
+
+def write_bmp(path, w, h, bpp, rows, bottom_up=True, pad_byte=0, trailer=b"", bitfields=False):
+    row_bytes = w * (bpp // 8)
+    stride = (row_bytes + 3) & ~3
+    pad = stride - row_bytes
+    px = bytearray()
+    seq = rows if not bottom_up else list(reversed(rows))
+    for r in seq:
+        px.extend(r)
+        px.extend(bytes([pad_byte]) * pad)
+    dib_sz = 40
+    comp = 3 if bitfields else 0
+    masks = struct.pack("<IIII", 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000) if bitfields else b""
+    hdr_sz = 14 + dib_sz + len(masks)
+    bf_size = hdr_sz + len(px) + len(trailer)
+    bi_h = h if bottom_up else -h
+    hdr = struct.pack("<2sIHHI", b"BM", bf_size, 0x1234, 0x5678, hdr_sz)
+    dib = struct.pack("<IiiHHIIiiII", dib_sz, w, bi_h, 1, bpp, comp, len(px), 2835, 2835, 0, 0)
+    path.write_bytes(hdr + dib + masks + bytes(px) + trailer)
+
+# 1. Complex 24-bit BMP with non-multiple-of-4 width (w=161 -> row_pad=3) + trailing chunk
+w1, h1 = 161, 97
+rows1 = []
+for y in range(h1):
+    r = bytearray()
+    for x in range(w1):
+        R = int(127.5 + 120.0 * math.sin(x * 0.08 + y * 0.05))
+        G = int(127.5 + 115.0 * math.cos(x * 0.04 - y * 0.09))
+        B = (R // 2 + G // 3 + (x ^ y)) & 0xFF
+        r.extend((B, G, R))
+    rows1.append(bytes(r))
+write_bmp(d / "tex_24.bmp", w1, h1, 24, rows1, bottom_up=True, pad_byte=0, trailer=b"ENDPAD")
+
+# 2. Top-down 32-bit BI_BITFIELDS BGRA BMP with non-zero RGB under Alpha=0 pixels (proves exact=1)
+w2, h2 = 96, 64
+rows2 = []
+for y in range(h2):
+    r = bytearray()
+    for x in range(w2):
+        A = 0 if ((x + y) % 3 == 0) else ((x * 5 + y * 3) & 0xFF)
+        B = (x * 7 + y * 11) & 0xFF
+        G = (x * 13 + y * 3) & 0xFF
+        R = (x * 3 + y * 17) & 0xFF
+        r.extend((B, G, R, A))
+    rows2.append(bytes(r))
+write_bmp(d / "topdown_32.bmp", w2, h2, 32, rows2, bottom_up=False, bitfields=True)
+
+# 3. TGA v2 24-bit top-down with 13-byte image ID & TRUEVISION-XFILE footer
+img_id = b"HELLO_TGA_ID!"
+px3 = bytearray()
+for y in range(72):
+    for x in range(112):
+        px3.extend(((x * 3) & 0xFF, (y * 5) & 0xFF, ((x + y) * 2) & 0xFF))
+tga2_hdr = struct.pack("<BBBHHBHHHHBB", len(img_id), 0, 2, 0, 0, 0, 0, 0, 112, 72, 24, 0x20)
+tga2_ftr = struct.pack("<II", 0, 0) + b"TRUEVISION-XFILE.\x00"
+(d / "photo_24.tga").write_bytes(tga2_hdr + img_id + bytes(px3) + tga2_ftr)
+
+# 4. TGA v1 32-bit bottom-up with alpha=0 RGB payload
+px4 = bytearray()
+for y in range(48):
+    for x in range(64):
+        a = 0 if (x % 4 == 0) else 0x80
+        px4.extend(((x * 9) & 0xFF, (y * 7) & 0xFF, ((x ^ y) * 5) & 0xFF, a))
+tga1_hdr = struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, 64, 48, 32, 0x08)
+(d / "alpha_32.tga").write_bytes(tga1_hdr + bytes(px4))
+
+# 5. BMP 24-bit with non-zero scanline padding (must fall back to literal bit-exactly)
+rows5 = [os.urandom(5 * 3) for _ in range(12)]
+write_bmp(d / "nonzero_pad.bmp", 5, 12, 24, rows5, bottom_up=True, pad_byte=0xA5)
+
+# 6. Random incompressible BMP + 0-byte empty file
+rng = random.Random(42)
+rows6 = [bytes(rng.getrandbits(8) for _ in range(48 * 3)) for _ in range(48)]
+write_bmp(d / "noise.bmp", 48, 48, 24, rows6, bottom_up=True)
+(d / "empty.bin").write_bytes(b"")
+
+# 7. Headerless raw 128x64 RGBA texture atlas
+raw_px = bytearray()
+for y in range(64):
+    for x in range(128):
+        raw_px.extend(((x * 2 + y) & 0xFF, (y * 4) & 0xFF, ((x ^ y) * 3) & 0xFF, 0 if (x % 5 == 0) else 255))
+(rdir / "atlas.rgba").write_bytes(bytes(raw_px))
+PY
+
+WEBP_RAW_SZ=$(stat -c %s "$TMP/webp_in/tex_24.bmp")
+"$TMP/lin_bin/arc" a -cfg- -mwebp:high "$TMP/webp_hi.arc" -dp"$TMP/webp_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/webp_out_hi" "$TMP/webp_hi.arc" >/dev/null
+diff -qr "$TMP/webp_in" "$TMP/webp_out_hi"
+
+"$TMP/lin_bin/arc" a -cfg- -mwebp:max:hint=photo "$TMP/webp_max.arc" -dp"$TMP/webp_in" tex_24.bmp >/dev/null
+WEBP_MAX_SZ=$(stat -c %s "$TMP/webp_max.arc")
+if [ "$WEBP_MAX_SZ" -ge $((WEBP_RAW_SZ * 2 / 3)) ]; then
+  echo "ERROR: -mwebp:max failed expected ratio on tex_24.bmp ($WEBP_MAX_SZ vs $WEBP_RAW_SZ)" >&2
+  exit 1
+fi
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/webp_out_max" "$TMP/webp_max.arc" >/dev/null
+cmp -s "$TMP/webp_in/tex_24.bmp" "$TMP/webp_out_max/tex_24.bmp"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b1m:webp:fast "$TMP/webp_4x4.arc" -dp"$TMP/webp_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/webp_out_4x4" "$TMP/webp_4x4.arc" >/dev/null
+diff -qr "$TMP/webp_in" "$TMP/webp_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mwebp:b=1m "$TMP/webp_solid.arc" -dp"$TMP/webp_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/webp_out_sub" "$TMP/webp_solid.arc" topdown_32.bmp photo_24.tga >/dev/null
+cmp -s "$TMP/webp_in/topdown_32.bmp" "$TMP/webp_out_sub/topdown_32.bmp"
+cmp -s "$TMP/webp_in/photo_24.tga" "$TMP/webp_out_sub/photo_24.tga"
+
+"$TMP/lin_bin/arc" a -cfg- -mwebp:raw=128x64,rgba:max "$TMP/webp_raw.arc" -dp"$TMP/webp_raw_in" atlas.rgba >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/webp_raw_out" "$TMP/webp_raw.arc" >/dev/null
+cmp -s "$TMP/webp_raw_in/atlas.rgba" "$TMP/webp_raw_out/atlas.rgba"
+
+for bad_wp_opt in "webp:bogus" "webp:l=10" "webp:q=101" "webp:m=7" "webp:hint=nope" "webp:b=64k" "webp:raw=0x8,rgba" "webp:raw=8x8,yuv"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_wp_opt}" "$TMP/bad_webp.arc" -dp"$TMP/webp_in" tex_24.bmp >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_wp_opt} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-webp.so (libwebp v1.6.0 VP8L tex_24.bmp $WEBP_RAW_SZ->$WEBP_MAX_SZ B, BMP pad/bitfields/topdown, TGA v1/v2, exact=1, raw RGBA, 4x4, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-webp.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-webp.dll" "$TMP/win_bin/cls-webp.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-webp.dll" "$TMP/win_dll_only/cls-webp.dll"
+  mkdir -p "$TMP/win_webp_out" "$TMP/win_dll_webp_out" "$TMP/lin_from_win_webp"
+
+  (cd "$TMP/webp_in" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mwebp:high "$(winepath -w "$TMP/win_webp.arc")" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_webp_out")" "$(winepath -w "$TMP/win_webp.arc")" >/dev/null
+  diff -qr "$TMP/webp_in" "$TMP/win_webp_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_webp" "$TMP/win_webp.arc" >/dev/null
+  diff -qr "$TMP/webp_in" "$TMP/lin_from_win_webp"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_webp_out")" "$(winepath -w "$TMP/webp_hi.arc")"
+  diff -qr "$TMP/webp_in" "$TMP/win_dll_webp_out"
+  pass_case "Bundled Win64 cls-webp.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-webp.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-webp.so" "$TMP/arm_bin/cls-webp.so"
+  mkdir -p "$TMP/arm_webp_out" "$TMP/arm_from_lin_webp"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mwebp:high "$TMP/arm_webp.arc" -dp"$TMP/webp_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_webp_out" "$TMP/arm_webp.arc" >/dev/null
+  diff -qr "$TMP/webp_in" "$TMP/arm_webp_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_webp" "$TMP/webp_hi.arc" >/dev/null
+  diff -qr "$TMP/webp_in" "$TMP/arm_from_lin_webp"
+  pass_case "Bundled Linux ARM64 cls-webp.so (NEON QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -2610,7 +2767,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 14);
+  assert(argc == 15);
   ClsMainFn zpaq  = load_cls(argv[1]);
   ClsMainFn bcm   = load_cls(argv[2]);
   ClsMainFn bz3   = load_cls(argv[3]);
@@ -2624,6 +2781,7 @@ int main(int argc, char **argv) {
   ClsMainFn zlb   = load_cls(argv[11]);
   ClsMainFn bsc   = load_cls(argv[12]);
   ClsMainFn lzma2 = load_cls(argv[13]);
+  ClsMainFn webp  = load_cls(argv[14]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -3050,6 +3208,72 @@ int main(int argc, char **argv) {
   assert(lzma2(CLS_DECOMPRESS, mem_cb, &dlz2_e) == CLS_ERROR_BAD_COMPRESSED_DATA);
   free(dlz2_e.out);
 
+  /* 14. webp trickle 17B reads on BMP 24-bit + 0B input + trailing/trunc/corrupt/dim mismatch reject */
+  uint8_t wp_bmp[54 + 64 * 64 * 3];
+  memset(wp_bmp, 0, sizeof(wp_bmp));
+  uint32_t wp_bf_sz = (uint32_t)sizeof(wp_bmp);
+  wp_bmp[0] = 'B'; wp_bmp[1] = 'M';
+  memcpy(wp_bmp + 2, &wp_bf_sz, 4);
+  wp_bmp[10] = 54; wp_bmp[14] = 40;
+  uint32_t wp_dim = 64, wp_isz = 64 * 64 * 3;
+  memcpy(wp_bmp + 18, &wp_dim, 4);
+  memcpy(wp_bmp + 22, &wp_dim, 4);
+  wp_bmp[26] = 1; wp_bmp[28] = 24;
+  memcpy(wp_bmp + 34, &wp_isz, 4);
+  for (size_t i = 54; i < sizeof(wp_bmp); i++) {
+    size_t p = (i - 54) / 3;
+    wp_bmp[i] = (uint8_t)(((p % 64) * 3 + (p / 64) * 5 + (i % 3) * 17) & 0xFF);
+  }
+  MemCtx cwp = {wp_bmp, sizeof(wp_bmp), 0, NULL, 0, 0, "high", 17};
+  assert(webp(CLS_PREPARE_METHOD, mem_cb, &cwp) == CLS_OK);
+  assert(webp(CLS_COMPRESS, mem_cb, &cwp) == CLS_OK);
+  assert(cwp.out_len > 25 && cwp.out_len < sizeof(wp_bmp));
+  MemCtx dwp_ok = {cwp.out, cwp.out_len, 0, NULL, 0, 0, "", 17};
+  assert(webp(CLS_DECOMPRESS, mem_cb, &dwp_ok) == CLS_OK);
+  assert(dwp_ok.out_len == sizeof(wp_bmp) && memcmp(dwp_ok.out, wp_bmp, sizeof(wp_bmp)) == 0);
+  free(dwp_ok.out);
+
+  /* Trailing bytes after REC_EOF rejected */
+  cwp.out = (uint8_t *)realloc(cwp.out, cwp.out_len + 8);
+  memset(cwp.out + cwp.out_len, 0x5A, 8);
+  MemCtx dwp_junk = {cwp.out, cwp.out_len + 8, 0, NULL, 0, 0, "", 17};
+  assert(webp(CLS_DECOMPRESS, mem_cb, &dwp_junk) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dwp_junk.out);
+
+  /* Truncated stream rejected */
+  MemCtx dwp_tr = {cwp.out, cwp.out_len - 4, 0, NULL, 0, 0, "", 0};
+  assert(webp(CLS_DECOMPRESS, mem_cb, &dwp_tr) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dwp_tr.out);
+
+  /* Corrupt payload rejected */
+  cwp.out[cwp.out_len - 10] ^= 0x01;
+  MemCtx dwp_flip = {cwp.out, cwp.out_len, 0, NULL, 0, 0, "", 0};
+  assert(webp(CLS_DECOMPRESS, mem_cb, &dwp_flip) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dwp_flip.out);
+  free(cwp.out);
+
+  /* 0-byte empty input roundtrip */
+  MemCtx cwp_z = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(webp(CLS_COMPRESS, mem_cb, &cwp_z) == CLS_OK);
+  assert(cwp_z.out_len == 9); /* 8B WBPL hdr + 1B REC_EOF */
+  MemCtx dwp_z = {cwp_z.out, cwp_z.out_len, 0, NULL, 0, 0, "", 17};
+  assert(webp(CLS_DECOMPRESS, mem_cb, &dwp_z) == CLS_OK);
+  assert(dwp_z.out_len == 0);
+  free(dwp_z.out);
+  free(cwp_z.out);
+
+  MemCtx bad_wp_opt = {NULL, 0, 0, NULL, 0, 0, "raw=16x16,bad", 0};
+  assert(webp(CLS_PREPARE_METHOD, mem_cb, &bad_wp_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
+  static const uint8_t wp_bad_hdr[8] = {'W','B','P','L', 99, 0, 0, 0};
+  MemCtx dwp_b = {wp_bad_hdr, sizeof(wp_bad_hdr), 0, NULL, 0, 0, "", 0};
+  assert(webp(CLS_DECOMPRESS, mem_cb, &dwp_b) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dwp_b.out);
+
+  MemCtx dwp_e = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(webp(CLS_DECOMPRESS, mem_cb, &dwp_e) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dwp_e.out);
+
   return 0;
 }
 EOF
@@ -3067,8 +3291,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-xtool.so" \
   "$ROOT_DIR/cls/build/linux/cls-zlib.so" \
   "$ROOT_DIR/cls/build/linux/cls-bsc.so" \
-  "$ROOT_DIR/cls/build/linux/cls-lzma2.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2 malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-lzma2.so" \
+  "$ROOT_DIR/cls/build/linux/cls-webp.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"
