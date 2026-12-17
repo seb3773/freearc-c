@@ -239,7 +239,7 @@ unarc x -cfg- -y -dpout/ test.arc
 
 ### Wrapping Any External CLI Tool in ~30 Lines (`cls_stdio_bridge.hpp`)
 
-For CLI tools that read `stdin` and write `stdout` (e.g., `paq8px`, `precomp`, or future Linux ports of Windows repack tools), include [`cls/common/cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp). It provides `cls_bridge::run_stdio_filter(...)` with POSIX `pipe/fork/execvp`, Win64 `CreatePipe/CreateProcessW`, plugin-directory executable lookup, and a 2-thread anti-deadlock pipe loop. See [`cls/presets/precomp/cls-precomp.cpp`](cls/presets/precomp/cls-precomp.cpp) for a ready-to-compile reference wrapper.
+For CLI tools that read `stdin` and write `stdout` (e.g., `paq8px`, or future Linux ports of Windows repack tools), include [`cls/common/cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp). It provides `cls_bridge::run_stdio_filter(...)` with POSIX `pipe/fork/execvp`, Win64 `CreatePipe/CreateProcessW`, plugin-directory executable lookup, and a 2-thread anti-deadlock pipe loop. (For file-seeking tools like `precomp` CLI that lack `stdin`/`stdout` support, see the isolated temp-directory wrapper in [`cls/presets/precomp/cls-precomp.cpp`](cls/presets/precomp/cls-precomp.cpp).)
 
 ### Implementation Best Practices
 1. **Always propagate negative `CLS_FULL_WRITE` return codes**: During solid extraction (`unarc x` extracting a subset of files, or multi-block end), FreeArc may return `CLS_ERROR_NO_MORE_DATA_REQUIRED` (`-9`) from `CLS_FULL_WRITE`. Returning `w` (`-9`) instead of overwriting it with `CLS_ERROR_WRITE` (`-5`) ensures extraction succeeds cleanly.

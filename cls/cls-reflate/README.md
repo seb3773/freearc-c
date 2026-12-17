@@ -8,7 +8,7 @@ Scans incoming asset streams for uncompressed containers holding embedded DEFLAT
 - **Linux x86_64 / ARM64**: `cls-reflate.so`
 - **Thread-safe**: `CLS_THREAD_SAFE = 1` (compatible with `4x4:reflate`)
 
-For full external `precomp` CLI workflows (JPEG `packMP3`/bzip2/etc.), see [../presets/precomp/](../presets/precomp/) which wraps `precomp` CLI via `cls_stdio_bridge.hpp`.
+For full external `precomp` CLI workflows (JPEG `Brunsli`/`packJPG`, MP3 `packMP3`, bzip2, etc.), see [../presets/precomp/](../presets/precomp/) which wraps `precomp` CLI in an isolated temp directory.
 
 ## Build
 
