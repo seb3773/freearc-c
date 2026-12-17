@@ -528,7 +528,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── nbx_feat.h/.cpp  # Fast -nobitexact content feature & multimedia/incompressibility analyzer
 │   ├── WinCompat.h      # Windows 64-bit POSIX compatibility shims
 │   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, SREP enc/dec, CLS, Filters, asm/)
-├── cls/                 # 23 native 64-bit CLS v0.10 plugins (zstd, lz4, zpaq, brotli, bzip3, lizard, lzav, bcm, bitshuffle, reflate, base64, uharc, wavpack, kanzi, nanozip, precomp, xtool, zlib, bsc, lzma2, webp, unpackmp2, dds), common/cls_stdio_bridge.hpp & presets (lolz, precomp)
+├── cls/                 # 23 native 64-bit CLS v0.10 plugins (zstd, lz4, zpaq, brotli, bzip3, lizard, lzav, bcm, bitshuffle, reflate, base64, uharc, wavpack, kanzi, nanozip, precomp, xtool, zlib, bsc, lzma2, webp, unpackmp2, dds), common/cls_stdio_bridge.hpp & presets/lolz/
 ├── gui/                 # Optional lightweight Rust (eframe) CLI wrapper GUI for quick testing
 ├── bench/               # Decoder & encoder A/B benchmark harnesses and fuzzers
 ├── tests/

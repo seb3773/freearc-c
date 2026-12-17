@@ -54,7 +54,7 @@ The [`cls/`](cls/) directory provides portable, self-contained native CLS v0.10 
 | [`cls-wavpack`](cls/cls-wavpack/) | `dbry/WavPack` (`libwavpack`) | Streaming bit-exact PCM/float32 WAV (RIFF/RF64/BW64), AIFF/AIFF-C, & `raw=` audio (`f`/`d`/`h`/`hh`, `x=0..6`) |
 | [`cls-kanzi`](cls/cls-kanzi/) | `flanglet/kanzi-cpp` v2.6.0 | Multi-stage transforms + BWT/FPAQ/CM/TPAQ entropy (`l=0..9`, `t=`, `e=`, `b=`, `check=`) |
 | [`cls-nanozip`](cls/cls-nanozip/) | `YadeWira/nanozip-re` (MIT) | In-process NanoZip engines (`f`/`F`/`d`/`D`/`o`/`O`/`c`: `lzpf`/`lzhd`/`optimum`/`CM`, `mem=`, `b=`, serialized `CLS_THREAD_SAFE = 0`) |
-| [`cls-precomp`](cls/cls-precomp/) | `schnaader/precomp-cpp` (Apache-2.0 + codecs) | In-process/in-memory VFS `precomp` (`preflate`, `Brunsli`/`PackJPG`, `PackMP3`, `giflib`, `bzip2`; `-cn` chunked, `CLS_THREAD_SAFE = 0`; see [`cls/presets/precomp/`](cls/presets/precomp/) for the legacy external CLI wrapper) |
+| [`cls-precomp`](cls/cls-precomp/) | `schnaader/precomp-cpp` (Apache-2.0 + codecs) | In-process/in-memory VFS `precomp` (`preflate`, `Brunsli`/`PackJPG`, `PackMP3`, `giflib`, `bzip2`; `-cn` chunked, `CLS_THREAD_SAFE = 0`) |
 | [`cls-xtool`](cls/cls-xtool/) | `Razor12911/xtool` + `xtool-plugins` C++17 port | Thread-safe precompression (`preflate`, `LZ4`/`LZ4F`, `Zstd`, `LZO1x`, CPU `GDeflate`, crypto, game parsers, `.ini` + `PrecompEXE` CLI, Oodle loader, `_PrecompFuncs` plugins; hardened `XTPK` v1) |
 | [`cls-zlib`](cls/cls-zlib/) | `madler/zlib` v1.4 | Classic RFC 1950 zlib streaming (`l=0..9`, `m=1..9`, `w=8..15`, `s=`, `CLS_THREAD_SAFE = 1`) |
 | [`cls-bsc`](cls/cls-bsc/) | `inikep/libbsc` v3.3.12 | High-speed BWT & Sort Transform `ST3`–`ST8` + LZP + QLFC (`m=6:e=2` excels on structured logs/JSON/CSV; `CLS_THREAD_SAFE = 1`) |
@@ -247,7 +247,7 @@ unarc x -cfg- -y -dpout/ test.arc
 
 ### Wrapping Any External CLI Tool in ~30 Lines (`cls_stdio_bridge.hpp`)
 
-For CLI tools that read `stdin` and write `stdout` (e.g., `paq8px`, or future Linux ports of Windows repack tools), include [`cls/common/cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp). It provides `cls_bridge::run_stdio_filter(...)` with POSIX `pipe/fork/execvp`, Win64 `CreatePipe/CreateProcessW`, plugin-directory executable lookup, and a 2-thread anti-deadlock pipe loop. (For file-seeking tools like `precomp` CLI that lack `stdin`/`stdout` support, see the isolated temp-directory wrapper in [`cls/presets/precomp/cls-precomp.cpp`](cls/presets/precomp/cls-precomp.cpp).)
+For CLI tools that read `stdin` and write `stdout` (e.g., `paq8px`, or future Linux ports of Windows repack tools), include [`cls/common/cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp). It provides `cls_bridge::run_stdio_filter(...)` with POSIX `pipe/fork/execvp`, Win64 `CreatePipe/CreateProcessW`, plugin-directory executable lookup, and a 2-thread anti-deadlock pipe loop.
 
 ### Implementation Best Practices
 1. **Always propagate negative `CLS_FULL_WRITE` return codes**: During solid extraction (`unarc x` extracting a subset of files, or multi-block end), FreeArc may return `CLS_ERROR_NO_MORE_DATA_REQUIRED` (`-9`) from `CLS_FULL_WRITE`. Returning `w` (`-9`) instead of overwriting it with `CLS_ERROR_WRITE` (`-5`) ensures extraction succeeds cleanly.
