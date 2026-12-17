@@ -61,6 +61,7 @@ The [`cls/`](cls/) directory provides portable, self-contained native CLS v0.10 
 | [`cls-lzma2`](cls/cls-lzma2/) | `conor42/fast-lzma2` v1.0.1 | Parallel radix-MF LZMA2 (`l=1..10`, `high`/`ultra`, `d=`, `t=`, `ov=`, `strategy=`; faster MT encoding & clean `CLS_THREAD_SAFE = 1`) |
 | [`cls-webp`](cls/cls-webp/) | `webmproject/libwebp` v1.6.0 | Lossless VP8L container filter for natural/photo-like 24/32-bit BMP/TGA & `raw=` RGBA/BGR textures (100% bit-exact headers & `exact=1`; `CLS_THREAD_SAFE = 1`) |
 | [`cls-unpackmp2`](cls/cls-unpackmp2/) | Clean-room C99 port of [`Shegorat/cls-unpackmp2`](https://github.com/Shegorat/cls-unpackmp2) (BSD-3-Clause) | Streaming MP2 Layer II precompressor (`.um2` wire-compatible with legacy `cls-unpackmp2-x64.dll`; `fpb=1..65535`, `CLS_THREAD_SAFE = 1`) |
+| [`cls-dds`](cls/cls-dds/) | Self-contained pure C99 | Streaming DDS BC1–BC5 endpoint-delta & plane precompressor (preserves 128/148B headers bit-exact, `delta`/`nodelta`/`bytesplit`, `raw=`, `DDSP` v1 CRC-32, `CLS_THREAD_SAFE = 1`) |
 
 > [!TIP]
 > **`cls-wavpack` vs built-in `tta`:** Keep built-in `-mtta` when maximum ratio on standard 16/24-bit integer WAV or 7.1 PCM is the goal; use `cls-wavpack` for **IEEE 32-bit float WAV** (`~9–50` percentage points smaller), **AIFF / AIFF-C** (skipped by `tta`), **RF64 / BW64** (`> 4 GiB`), headerless `raw=` stems, or **~2×–4× faster decoding** (see [`cls/cls-wavpack/README.md`](cls/cls-wavpack/README.md)).

@@ -2708,6 +2708,191 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-unpackmp2.so" ] && command -v qemu-
   pass_case "Bundled Linux ARM64 cls-unpackmp2.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13m. cls-dds (BC1-BC5 DDS precompressor)
+cp "$ROOT_DIR/cls/build/linux/cls-dds.so" "$TMP/lin_bin/cls-dds.so"
+mkdir -p "$TMP/dds_in" "$TMP/dds_out_def" "$TMP/dds_out_nod" "$TMP/dds_out_byt" "$TMP/dds_out_mt" "$TMP/dds_out_sub" "$TMP/dds_raw_in" "$TMP/dds_raw_out"
+TMP="$TMP" python3 - <<'PY'
+import os, struct
+
+def dds_hdr(w, h, mips=1, depth=1, flags=0x1007, caps2=0, pf_flags=0x4, fourcc=b"DXT1",
+            rgb_bits=0, rmask=0, gmask=0, bmask=0, amask=0, dxgi=None, dim=3, misc=0, arr=1):
+    hdr = bytearray(128)
+    hdr[0:4] = b"DDS "
+    struct.pack_into("<IIIIIII", hdr, 4, 124, flags, h, w, 0, depth, mips)
+    # reserved + pixelformat at 76
+    struct.pack_into("<II4sIIIII", hdr, 76, 32, pf_flags, fourcc, rgb_bits, rmask, gmask, bmask, amask)
+    caps = 0x1000 | (0x400008 if mips > 1 else 0)
+    struct.pack_into("<II", hdr, 108, caps, caps2)
+    if dxgi is not None:
+        hdr.extend(struct.pack("<IIIII", dxgi, dim, misc, arr, 0))
+    return bytes(hdr)
+
+def mip_blocks(w, h, mips, bsz, slices=1, depth=1):
+    tot = 0
+    for _ in range(mips):
+        tot += ((w + 3) // 4) * ((h + 3) // 4) * depth * bsz
+        w = max(1, w // 2)
+        h = max(1, h // 2)
+        depth = max(1, depth // 2)
+    return tot * slices
+
+def make_bc1_grad(nblk):
+    out = bytearray(nblk * 8)
+    for i in range(nblk):
+        r = (i * 3) & 31
+        g = (i * 5) & 63
+        b = (i * 7) & 31
+        c0 = (r << 11) | (g << 5) | b
+        c1 = (((r + 1) & 31) << 11) | (((g + 2) & 63) << 5) | ((b + 1) & 31)
+        struct.pack_into("<HHI", out, i * 8, c0, c1, 0xAAAAAAAA)
+    return bytes(out)
+
+def make_bc2_grad(nblk):
+    out = bytearray(nblk * 16)
+    bc1 = make_bc1_grad(nblk)
+    for i in range(nblk):
+        out[i*16:i*16+8] = bytes([((i + j) * 17) & 0xff for j in range(8)])
+        out[i*16+8:i*16+16] = bc1[i*8:i*8+8]
+    return bytes(out)
+
+def make_bc3_grad(nblk):
+    out = bytearray(nblk * 16)
+    bc1 = make_bc1_grad(nblk)
+    for i in range(nblk):
+        a0 = (i * 3 + 10) & 255
+        a1 = (i * 3 + 4) & 255
+        out[i*16] = a0
+        out[i*16+1] = a1
+        out[i*16+2:i*16+8] = b"\x24\x92\x49\x24\x92\x49"
+        out[i*16+8:i*16+16] = bc1[i*8:i*8+8]
+    return bytes(out)
+
+def make_bc4_grad(nblk):
+    out = bytearray(nblk * 8)
+    for i in range(nblk):
+        out[i*8] = (i * 3 + 5) & 255
+        out[i*8+1] = (i * 3 + 1) & 255
+        out[i*8+2:i*8+8] = b"\x11\x22\x33\x44\x55\x66"
+    return bytes(out)
+
+def make_bc5_grad(nblk):
+    b4 = make_bc4_grad(nblk * 2)
+    out = bytearray(nblk * 16)
+    for i in range(nblk):
+        out[i*16:i*16+8] = b4[i*16:i*16+8]
+        out[i*16+8:i*16+16] = b4[i*16+8:i*16+16]
+    return bytes(out)
+
+d = os.path.join(os.environ["TMP"], "dds_in")
+with open(os.path.join(d, "bc1_grad.dds"), "wb") as f:
+    f.write(dds_hdr(256, 256, mips=9, flags=0x21007, fourcc=b"DXT1"))
+    f.write(make_bc1_grad(mip_blocks(256, 256, 9, 8) // 8))
+with open(os.path.join(d, "bc2_grad.dds"), "wb") as f:
+    f.write(dds_hdr(128, 128, mips=1, fourcc=b"DXT3"))
+    f.write(make_bc2_grad(mip_blocks(128, 128, 1, 16) // 16))
+with open(os.path.join(d, "bc3_grad.dds"), "wb") as f:
+    f.write(dds_hdr(256, 256, mips=9, flags=0x21007, fourcc=b"DXT5"))
+    f.write(make_bc3_grad(mip_blocks(256, 256, 9, 16) // 16))
+with open(os.path.join(d, "bc4_grad.dds"), "wb") as f:
+    f.write(dds_hdr(128, 128, mips=1, fourcc=b"ATI1"))
+    f.write(make_bc4_grad(mip_blocks(128, 128, 1, 8) // 8))
+with open(os.path.join(d, "bc5_grad.dds"), "wb") as f:
+    f.write(dds_hdr(128, 128, mips=1, fourcc=b"ATI2"))
+    f.write(make_bc5_grad(mip_blocks(128, 128, 1, 16) // 16))
+with open(os.path.join(d, "cube_dx10.dds"), "wb") as f:
+    f.write(dds_hdr(64, 64, mips=1, fourcc=b"DX10", dxgi=71, dim=3, misc=0x4, arr=2))
+    f.write(make_bc1_grad(mip_blocks(64, 64, 1, 8, slices=12) // 8))
+with open(os.path.join(d, "tex3d_dx10.dds"), "wb") as f:
+    f.write(dds_hdr(32, 32, mips=4, depth=4, flags=0x821007, fourcc=b"DX10", dxgi=77, dim=4, misc=0, arr=1))
+    f.write(make_bc3_grad(mip_blocks(32, 32, 4, 16, slices=1, depth=4) // 16))
+with open(os.path.join(d, "bc7_pass.dds"), "wb") as f:
+    f.write(dds_hdr(64, 64, mips=1, fourcc=b"DX10", dxgi=98, dim=3, misc=0, arr=1))
+    bc7 = bytearray(b"X" * (16 * 16 * 16))
+    bc7[128:132] = b"DDS "
+    f.write(bc7)
+with open(os.path.join(d, "rgba_pass.dds"), "wb") as f:
+    f.write(dds_hdr(64, 64, mips=1, pf_flags=0x41, fourcc=b"\x00\x00\x00\x00",
+                    rgb_bits=32, rmask=0x00ff0000, gmask=0x0000ff00, bmask=0x000000ff, amask=0xff000000))
+    f.write(bytes((i * 13) & 255 for i in range(64 * 64 * 4)))
+with open(os.path.join(d, "fake_magic.bin"), "wb") as f:
+    f.write(b"PRE_DDS " + b"\xff" * 64 + b"DDS " + b"\x7c\x00\x00\x00" + b"TAIL")
+with open(os.path.join(d, "empty.dds"), "wb") as f:
+    pass
+
+rd = os.path.join(os.environ["TMP"], "dds_raw_in")
+with open(os.path.join(rd, "raw_bc1.bin"), "wb") as f:
+    f.write(make_bc1_grad(1024) + b"TAIL")
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -mdds+lzma "$TMP/dds_def.arc" -dp"$TMP/dds_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/dds_out_def" "$TMP/dds_def.arc" >/dev/null
+diff -qr "$TMP/dds_in" "$TMP/dds_out_def"
+
+# Ratio check on BC3 gradient: dds+lzma must noticeably beat plain -mlzma
+"$TMP/lin_bin/arc" a -cfg- -mlzma "$TMP/dds_bc3_lzma.arc" -dp"$TMP/dds_in" bc3_grad.dds >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -mdds+lzma "$TMP/dds_bc3_dds.arc" -dp"$TMP/dds_in" bc3_grad.dds >/dev/null
+DDS_LZMA_SZ=$(stat -c '%s' "$TMP/dds_bc3_lzma.arc")
+DDS_FILT_SZ=$(stat -c '%s' "$TMP/dds_bc3_dds.arc")
+[ "$DDS_FILT_SZ" -lt "$DDS_LZMA_SZ" ] || { echo "ERROR: expected dds+lzma ($DDS_FILT_SZ) < lzma ($DDS_LZMA_SZ)" >&2; exit 1; }
+
+"$TMP/lin_bin/arc" a -cfg- -mdds:nodelta+zstd:3 "$TMP/dds_nod.arc" -dp"$TMP/dds_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/dds_out_nod" "$TMP/dds_nod.arc" >/dev/null
+diff -qr "$TMP/dds_in" "$TMP/dds_out_nod"
+
+"$TMP/lin_bin/arc" a -cfg- -mdds:bytesplit+lzma "$TMP/dds_byt.arc" -dp"$TMP/dds_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/dds_out_byt" "$TMP/dds_byt.arc" >/dev/null
+diff -qr "$TMP/dds_in" "$TMP/dds_out_byt"
+
+"$TMP/lin_bin/arc" a -cfg- -mdds:raw=bc1+lzma "$TMP/dds_raw.arc" -dp"$TMP/dds_raw_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/dds_raw_out" "$TMP/dds_raw.arc" >/dev/null
+diff -qr "$TMP/dds_raw_in" "$TMP/dds_raw_out"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b256k:dds+lzma "$TMP/dds_mt.arc" -dp"$TMP/dds_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/dds_out_mt" "$TMP/dds_mt.arc" >/dev/null
+diff -qr "$TMP/dds_in" "$TMP/dds_out_mt"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mdds+lzma "$TMP/dds_solid.arc" -dp"$TMP/dds_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/dds_out_sub" "$TMP/dds_solid.arc" bc5_grad.dds >/dev/null
+cmp -s "$TMP/dds_in/bc5_grad.dds" "$TMP/dds_out_sub/bc5_grad.dds"
+
+for bad_dds_opt in "dds:bogus" "dds:b=64k" "dds:min=16" "dds:raw=bc1:nobc1"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_dds_opt}" "$TMP/bad_dds.arc" -dp"$TMP/dds_in" bc1_grad.dds >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_dds_opt} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-dds.so (BC1-BC5/mip/cube/3D/DX10/BC7/RGBA roundtrip, BC3 lzma $DDS_LZMA_SZ->dds $DDS_FILT_SZ B, nodelta+zstd, bytesplit, raw=bc1, 4x4 MT, solid, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-dds.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-dds.dll" "$TMP/win_bin/cls-dds.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-dds.dll" "$TMP/win_dll_only/cls-dds.dll"
+  mkdir -p "$TMP/win_dds_out" "$TMP/win_dll_dds_out" "$TMP/lin_from_win_dds"
+
+  (cd "$TMP/dds_in" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mdds+lzma "$(winepath -w "$TMP/win_dds.arc")" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_dds_out")" "$(winepath -w "$TMP/win_dds.arc")" >/dev/null
+  diff -qr "$TMP/dds_in" "$TMP/win_dds_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_dds" "$TMP/win_dds.arc" >/dev/null
+  diff -qr "$TMP/dds_in" "$TMP/lin_from_win_dds"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_dds_out")" "$(winepath -w "$TMP/dds_bc3_dds.arc")"
+  cmp -s "$TMP/dds_in/bc3_grad.dds" "$TMP/win_dll_dds_out/bc3_grad.dds"
+  pass_case "Bundled Win64 cls-dds.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-dds.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-dds.so" "$TMP/arm_bin/cls-dds.so"
+  mkdir -p "$TMP/arm_dds_out" "$TMP/arm_from_lin_dds"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mdds+lzma "$TMP/arm_dds.arc" -dp"$TMP/dds_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_dds_out" "$TMP/arm_dds.arc" >/dev/null
+  diff -qr "$TMP/dds_in" "$TMP/arm_dds_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_dds" "$TMP/dds_def.arc" >/dev/null
+  diff -qr "$TMP/dds_in" "$TMP/arm_from_lin_dds"
+  pass_case "Bundled Linux ARM64 cls-dds.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -2901,7 +3086,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 16);
+  assert(argc == 17);
   ClsMainFn zpaq  = load_cls(argv[1]);
   ClsMainFn bcm   = load_cls(argv[2]);
   ClsMainFn bz3   = load_cls(argv[3]);
@@ -2917,6 +3102,7 @@ int main(int argc, char **argv) {
   ClsMainFn lzma2 = load_cls(argv[13]);
   ClsMainFn webp  = load_cls(argv[14]);
   ClsMainFn ump2  = load_cls(argv[15]);
+  ClsMainFn dds   = load_cls(argv[16]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -3457,6 +3643,80 @@ int main(int argc, char **argv) {
   assert(ump2(CLS_DECOMPRESS, mem_cb, &dmp2_b) == CLS_ERROR_BAD_COMPRESSED_DATA);
   free(dmp2_b.out);
 
+  /* 16. cls-dds DDSP container + CRC-32 corruption + num_blocks overflow + 17-byte trickle reads */
+  uint8_t dds_probe_in[128 + 16 * 64];
+  memset(dds_probe_in, 0, sizeof(dds_probe_in));
+  dds_probe_in[0] = 'D'; dds_probe_in[1] = 'D'; dds_probe_in[2] = 'S'; dds_probe_in[3] = ' ';
+  dds_probe_in[4] = 124;               /* dwSize = 124 */
+  dds_probe_in[8] = 0x07; dds_probe_in[9] = 0x10; /* DDSD_CAPS|HEIGHT|WIDTH */
+  dds_probe_in[12] = 32;               /* dwHeight = 32 (8 blocks) */
+  dds_probe_in[16] = 32;               /* dwWidth = 32 (8 blocks => 64 BC3 blocks) */
+  dds_probe_in[76] = 32;               /* ddspf.dwSize = 32 */
+  dds_probe_in[80] = 0x04;             /* DDPF_FOURCC */
+  dds_probe_in[84] = 'D'; dds_probe_in[85] = 'X'; dds_probe_in[86] = 'T'; dds_probe_in[87] = '5';
+  dds_probe_in[109] = 0x10;            /* DDSCAPS_TEXTURE = 0x1000 */
+  for (size_t i = 0; i < 64u * 16u; i++)
+    dds_probe_in[128u + i] = (uint8_t)((i * 11u + 3u) & 0xffu);
+
+  MemCtx cdds = {dds_probe_in, sizeof(dds_probe_in), 0, NULL, 0, 0, "", 17};
+  assert(dds(CLS_COMPRESS, mem_cb, &cdds) == CLS_OK);
+  assert(cdds.out_len == 8u + 5u + 128u + 17u + 64u * 16u + 1u);
+
+  /* Bit-exact roundtrip under 17-byte trickle reads */
+  MemCtx ddds_ok = {cdds.out, cdds.out_len, 0, NULL, 0, 0, "", 17};
+  assert(dds(CLS_DECOMPRESS, mem_cb, &ddds_ok) == CLS_OK);
+  assert(ddds_ok.out_len == sizeof(dds_probe_in) && memcmp(ddds_ok.out, dds_probe_in, sizeof(dds_probe_in)) == 0);
+  free(ddds_ok.out);
+
+  /* Trailing extra byte after REC_EOF rejected */
+  uint8_t *dds_trail = (uint8_t *)malloc(cdds.out_len + 1u);
+  assert(dds_trail != NULL);
+  memcpy(dds_trail, cdds.out, cdds.out_len);
+  dds_trail[cdds.out_len] = 0xAA;
+  MemCtx ddds_trail = {dds_trail, cdds.out_len + 1u, 0, NULL, 0, 0, "", 17};
+  assert(dds(CLS_DECOMPRESS, mem_cb, &ddds_trail) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(ddds_trail.out);
+  free(dds_trail);
+
+  /* Truncated stream rejected */
+  MemCtx ddds_trunc = {cdds.out, cdds.out_len - 5u, 0, NULL, 0, 0, "", 0};
+  assert(dds(CLS_DECOMPRESS, mem_cb, &ddds_trunc) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(ddds_trunc.out);
+
+  /* Payload bitflip rejected via CRC-32 */
+  cdds.out[cdds.out_len - 10u] ^= 0x01;
+  MemCtx ddds_pflip = {cdds.out, cdds.out_len, 0, NULL, 0, 0, "", 0};
+  assert(dds(CLS_DECOMPRESS, mem_cb, &ddds_pflip) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(ddds_pflip.out);
+  cdds.out[cdds.out_len - 10u] ^= 0x01;
+
+  /* Stored CRC-32 bitflip rejected (offset = DDSP(8) + REC_LITERAL(5+128) + hdr[13..16]) */
+  cdds.out[8u + 5u + 128u + 14u] ^= 0x01;
+  MemCtx ddds_cflip = {cdds.out, cdds.out_len, 0, NULL, 0, 0, "", 0};
+  assert(dds(CLS_DECOMPRESS, mem_cb, &ddds_cflip) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(ddds_cflip.out);
+  free(cdds.out);
+
+  /* 0-byte empty input roundtrip */
+  MemCtx cdds_z = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(dds(CLS_COMPRESS, mem_cb, &cdds_z) == CLS_OK);
+  MemCtx ddds_z = {cdds_z.out, cdds_z.out_len, 0, NULL, 0, 0, "", 0};
+  assert(dds(CLS_DECOMPRESS, mem_cb, &ddds_z) == CLS_OK);
+  assert(ddds_z.out_len == 0);
+  free(ddds_z.out);
+  free(cdds_z.out);
+
+  /* Invalid options and malformed container rejected cleanly */
+  MemCtx bad_dds_opt = {NULL, 0, 0, NULL, 0, 0, "b=999m", 0};
+  assert(dds(CLS_PREPARE_METHOD, mem_cb, &bad_dds_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
+  static const uint8_t dds_bad_hdr[25] = {
+    'D','D','S','P', 1, 0, 0, 0, 0x01, 1, 1, 0, 0, 0xff,0xff,0xff,0x7f, 0,0,0,0, 0,0,0,0
+  };
+  MemCtx ddds_b = {dds_bad_hdr, sizeof(dds_bad_hdr), 0, NULL, 0, 0, "", 0};
+  assert(dds(CLS_DECOMPRESS, mem_cb, &ddds_b) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(ddds_b.out);
+
   return 0;
 }
 EOF
@@ -3476,8 +3736,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-bsc.so" \
   "$ROOT_DIR/cls/build/linux/cls-lzma2.so" \
   "$ROOT_DIR/cls/build/linux/cls-webp.so" \
-  "$ROOT_DIR/cls/build/linux/cls-unpackmp2.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2 malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-unpackmp2.so" \
+  "$ROOT_DIR/cls/build/linux/cls-dds.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"
