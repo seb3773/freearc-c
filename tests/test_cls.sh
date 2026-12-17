@@ -2272,6 +2272,86 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-zlib.so" ] && command -v qemu-aarch
   pass_case "Bundled Linux ARM64 cls-zlib.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13i. cls-bsc (libbsc v3.3.12: BWT, Sort Transform ST3..ST8, QLFC static/adaptive, r/s/ca/LZP, 4x4 MT, Win64 + ARM64)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-bsc.so" ]; then
+  echo "ERROR: $ROOT_DIR/cls/build/linux/cls-bsc.so missing. Run 'make -C cls all-platforms'." >&2
+  exit 1
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-bsc.so" "$TMP/lin_bin/cls-bsc.so"
+mkdir -p "$TMP/bsc_in" "$TMP/bsc_out_def" "$TMP/bsc_out_st6" "$TMP/bsc_out_det" "$TMP/bsc_out_4x4" "$TMP/bsc_out_sub"
+python3 - <<'PY' "$TMP/bsc_in"
+import os, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+logs = [f'{{"id":{i},"ts":"2026-12-17T{i%24:02d}:{i%60:02d}:00Z","host":"srv-{i%17:02d}","path":"/api/v2/items/{i%500}/detail","bytes":{1024+(i*37)%8192}}}\n'.encode() for i in range(12000)]
+(root / "logs.json").write_bytes(b"".join(logs))
+(root / "bin_head.bin").write_bytes(os.urandom(65536))
+(root / "empty.bin").write_bytes(b"")
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -mbsc:b=256k "$TMP/bsc_def.arc" -dp"$TMP/bsc_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/bsc_out_def" "$TMP/bsc_def.arc" >/dev/null
+diff -qr "$TMP/bsc_in" "$TMP/bsc_out_def"
+
+BSC_RAW_SZ=$(stat -c %s "$TMP/bsc_in/logs.json")
+"$TMP/lin_bin/arc" a -cfg- -mbsc:b=1m:m=6:e=2 "$TMP/bsc_st6.arc" -dp"$TMP/bsc_in" logs.json >/dev/null
+BSC_ST6_SZ=$(stat -c %s "$TMP/bsc_st6.arc")
+if [ "$BSC_ST6_SZ" -ge $((BSC_RAW_SZ / 10)) ]; then
+  echo "ERROR: -mbsc:b=1m:m=6:e=2 failed expected ratio on logs.json ($BSC_ST6_SZ vs $BSC_RAW_SZ)" >&2
+  exit 1
+fi
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/bsc_out_st6" "$TMP/bsc_st6.arc" >/dev/null
+cmp -s "$TMP/bsc_in/logs.json" "$TMP/bsc_out_st6/logs.json"
+
+"$TMP/lin_bin/arc" a -cfg- -mbsc:b=256k:e=2:r:s:ca:H=16:M=64 "$TMP/bsc_det.arc" -dp"$TMP/bsc_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/bsc_out_det" "$TMP/bsc_det.arc" >/dev/null
+diff -qr "$TMP/bsc_in" "$TMP/bsc_out_det"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b1m:bsc:e=1 "$TMP/bsc_4x4.arc" -dp"$TMP/bsc_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/bsc_out_4x4" "$TMP/bsc_4x4.arc" >/dev/null
+diff -qr "$TMP/bsc_in" "$TMP/bsc_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mbsc:p:b=1m "$TMP/bsc_solid.arc" -dp"$TMP/bsc_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/bsc_out_sub" "$TMP/bsc_solid.arc" logs.json >/dev/null
+cmp -s "$TMP/bsc_in/logs.json" "$TMP/bsc_out_sub/logs.json"
+
+for bad_bsc_opt in "bsc:bogus" "bsc:b=16k" "bsc:b=256m" "bsc:m=1" "bsc:m=2" "bsc:m=9" "bsc:e=3" "bsc:H=9" "bsc:M=3"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_bsc_opt}" "$TMP/bad_bsc.arc" -dp"$TMP/bsc_in" logs.json >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_bsc_opt} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-bsc.so (libbsc v3.3.12 ST6+e2 logs $BSC_RAW_SZ->$BSC_ST6_SZ B, b=256k/r/s/ca, 4x4 MT, empty/solid, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-bsc.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-bsc.dll" "$TMP/win_bin/cls-bsc.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-bsc.dll" "$TMP/win_dll_only/cls-bsc.dll"
+  mkdir -p "$TMP/win_bsc_out" "$TMP/win_dll_bsc_out" "$TMP/lin_from_win_bsc"
+
+  (cd "$TMP/bsc_in" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mbsc:b=1m:m=6:e=2 "$(winepath -w "$TMP/win_bsc.arc")" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_bsc_out")" "$(winepath -w "$TMP/win_bsc.arc")" >/dev/null
+  diff -qr "$TMP/bsc_in" "$TMP/win_bsc_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_bsc" "$TMP/win_bsc.arc" >/dev/null
+  diff -qr "$TMP/bsc_in" "$TMP/lin_from_win_bsc"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_bsc_out")" "$(winepath -w "$TMP/bsc_det.arc")"
+  diff -qr "$TMP/bsc_in" "$TMP/win_dll_bsc_out"
+  pass_case "Bundled Win64 cls-bsc.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-bsc.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-bsc.so" "$TMP/arm_bin/cls-bsc.so"
+  mkdir -p "$TMP/arm_bsc_out" "$TMP/arm_from_lin_bsc"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mbsc:b=1m:m=6:e=2 "$TMP/arm_bsc.arc" -dp"$TMP/bsc_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_bsc_out" "$TMP/arm_bsc.arc" >/dev/null
+  diff -qr "$TMP/bsc_in" "$TMP/arm_bsc_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_bsc" "$TMP/bsc_det.arc" >/dev/null
+  diff -qr "$TMP/bsc_in" "$TMP/arm_from_lin_bsc"
+  pass_case "Bundled Linux ARM64 cls-bsc.so (NEON QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -2465,7 +2545,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 12);
+  assert(argc == 13);
   ClsMainFn zpaq = load_cls(argv[1]);
   ClsMainFn bcm  = load_cls(argv[2]);
   ClsMainFn bz3  = load_cls(argv[3]);
@@ -2477,6 +2557,7 @@ int main(int argc, char **argv) {
   ClsMainFn pc   = load_cls(argv[9]);
   ClsMainFn xt   = load_cls(argv[10]);
   ClsMainFn zlb  = load_cls(argv[11]);
+  ClsMainFn bsc  = load_cls(argv[12]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -2793,6 +2874,58 @@ int main(int argc, char **argv) {
   assert(zlb(CLS_DECOMPRESS, mem_cb, &dzl_e) == CLS_ERROR_BAD_COMPRESSED_DATA);
   free(dzl_e.out);
 
+  /* 12. bsc trickle 17B reads + 0B input + bitflip + trailing/trunc/bad header reject */
+  MemCtx cbsc = {plain, sizeof(plain), 0, NULL, 0, 0, "b=64k:m=6:e=2", 17};
+  assert(bsc(CLS_PREPARE_METHOD, mem_cb, &cbsc) == CLS_OK);
+  assert(bsc(CLS_COMPRESS, mem_cb, &cbsc) == CLS_OK);
+  assert(cbsc.out_len > 32 && cbsc.out[0] == 'B' && cbsc.out[1] == 'S' &&
+         cbsc.out[2] == 'C' && cbsc.out[3] == '1' && cbsc.out[4] == 1);
+  MemCtx dbsc_ok = {cbsc.out, cbsc.out_len, 0, NULL, 0, 0, "", 17};
+  assert(bsc(CLS_DECOMPRESS, mem_cb, &dbsc_ok) == CLS_OK);
+  assert(dbsc_ok.out_len == sizeof(plain) && memcmp(dbsc_ok.out, plain, sizeof(plain)) == 0);
+  free(dbsc_ok.out);
+
+  /* Trailing bytes after end-of-stream marker rejected */
+  cbsc.out = (uint8_t *)realloc(cbsc.out, cbsc.out_len + 8);
+  memset(cbsc.out + cbsc.out_len, 0x5A, 8);
+  MemCtx dbsc_junk = {cbsc.out, cbsc.out_len + 8, 0, NULL, 0, 0, "", 17};
+  assert(bsc(CLS_DECOMPRESS, mem_cb, &dbsc_junk) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dbsc_junk.out);
+
+  /* Missing EOF marker / truncated block rejected */
+  MemCtx dbsc_tr = {cbsc.out, cbsc.out_len - 12, 0, NULL, 0, 0, "", 0};
+  assert(bsc(CLS_DECOMPRESS, mem_cb, &dbsc_tr) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dbsc_tr.out);
+
+  /* Corrupt payload rejected */
+  cbsc.out[cbsc.out_len / 2] ^= 0x01;
+  MemCtx dbsc_flip = {cbsc.out, cbsc.out_len, 0, NULL, 0, 0, "", 0};
+  assert(bsc(CLS_DECOMPRESS, mem_cb, &dbsc_flip) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dbsc_flip.out);
+  free(cbsc.out);
+
+  /* 0-byte empty input roundtrip */
+  MemCtx cbsc_z = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(bsc(CLS_COMPRESS, mem_cb, &cbsc_z) == CLS_OK);
+  assert(cbsc_z.out_len == 20);
+  MemCtx dbsc_z = {cbsc_z.out, cbsc_z.out_len, 0, NULL, 0, 0, "", 17};
+  assert(bsc(CLS_DECOMPRESS, mem_cb, &dbsc_z) == CLS_OK);
+  assert(dbsc_z.out_len == 0);
+  free(dbsc_z.out);
+  free(cbsc_z.out);
+
+  MemCtx bad_bsc_opt = {NULL, 0, 0, NULL, 0, 0, "m=2", 0};
+  assert(bsc(CLS_PREPARE_METHOD, mem_cb, &bad_bsc_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
+  static const uint8_t bsc_bad_hdr[20] = {'B','S','C','1', 1, 0, 0, 0, 0x00,0x00,0x00,0x20, 0};
+  MemCtx dbsc_b = {bsc_bad_hdr, sizeof(bsc_bad_hdr), 0, NULL, 0, 0, "", 0};
+  assert(bsc(CLS_DECOMPRESS, mem_cb, &dbsc_b) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dbsc_b.out);
+
+  MemCtx dbsc_e = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(bsc(CLS_DECOMPRESS, mem_cb, &dbsc_e) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dbsc_e.out);
+
   return 0;
 }
 EOF
@@ -2808,8 +2941,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-nanozip.so" \
   "$ROOT_DIR/cls/build/linux/cls-precomp.so" \
   "$ROOT_DIR/cls/build/linux/cls-xtool.so" \
-  "$ROOT_DIR/cls/build/linux/cls-zlib.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-zlib.so" \
+  "$ROOT_DIR/cls/build/linux/cls-bsc.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"
