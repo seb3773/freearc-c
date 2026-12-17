@@ -17,4 +17,4 @@ x86_64-w64-mingw32-g++ -O3 -shared -std=c++11 -static-libgcc -static-libstdc++ \
 
 Place the resulting plugin alongside the `precomp` / `precomp.exe` CLI binary and `arc` / `unarc` / `unarc.dll`.
 
-> For pure DEFLATE / ZLIB / GZIP / ZIP / PNG streaming **in-memory** without temporary files or external executables, prefer the bundled native [`cls-reflate`](../../cls-reflate/) plugin.
+> **Note:** An in-process, in-memory native CLS plugin with zero temporary files is now bundled at [`cls/cls-precomp/`](../../cls-precomp/) (built automatically via `make -C cls all-platforms`). Use this preset only if you specifically need to shell out to an external `precomp` CLI binary; for pure DEFLATE / ZLIB / GZIP / ZIP / PNG without `Brunsli`/`PackJPG`/`PackMP3`/`giflib`, prefer [`cls-reflate`](../../cls-reflate/).

@@ -1,0 +1,25 @@
+Precomp codec licenses bundled with cls-precomp
+
+This directory is a modified in-memory port of schnaader/precomp-cpp.
+Component licenses stay with the sources. This file is the index.
+
+- precomp-cpp core (precomp.cpp, precomp.h, mem_file.*): Apache License 2.0.
+  See LICENSE in the upstream precomp-cpp tree (copied as ./UPSTREAM_PRECOMP_LICENSE when present)
+  and the copyright header at the top of precomp.cpp.
+- preflate: Apache License 2.0. See contrib/preflate/LICENSE.
+- brunsli: MIT License. See contrib/brunsli/LICENSE.
+- brotli: MIT License. Not vendored here. The plugin links the FreeArc-c copy at
+  cls/third_party/brotli. See that tree's LICENSE.
+- giflib: MIT License. See the copyright headers in contrib/giflib.
+- bzip2: BSD-style license. See contrib/bzip2/LICENSE.
+- packJPG: GNU LGPL version 3. See the headers in contrib/packjpg.
+- packMP3: Matthias Stirner, same packJPG family. See the headers in contrib/packmp3.
+  Credit: Matthias Stirner, packJPG v2.5k and packMP3 v1.0g.
+- zlib: the sources under contrib/zlib are the precomp-bundled zlib (a small
+  local edit drops gz file helpers). They are not the cls/third_party/zlib
+  tree, because that copy is not a drop-in match for precomp's deflate/inflate
+  and its zutil.c still includes the missing gzguts.h. See contrib/zlib/zlib.h.
+
+On-the-fly LZMA2 (contrib/liblzma) and mingw-std-threads are not included.
+The plugin always runs Precomp with compression method "none" (-cn). FreeArc
+compresses the expanded output with a later codec.

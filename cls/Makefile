@@ -1,4 +1,4 @@
-# Build 15 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-base64, cls-wavpack, cls-uharc, cls-kanzi, cls-nanozip) for Linux, Windows x64, and Linux ARM64
+# Build 16 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-base64, cls-wavpack, cls-uharc, cls-kanzi, cls-nanozip, cls-precomp) for Linux, Windows x64, and Linux ARM64
 #
 # Targets:
 #   make               - Build Linux x86_64 (.so) plugins into cls/build/linux/
@@ -31,6 +31,9 @@ BASE64_INC = -Ithird_party/base64/include -Ithird_party/base64/lib
 WAVPACK_INC = -Ithird_party/wavpack/include -Ithird_party/wavpack/src
 KANZI_INC   = -Ithird_party/kanzi/src
 NANOZIP_INC = -Ithird_party/nanozip/include
+PRECOMP_INC = -Ithird_party/precomp -Ithird_party/precomp/contrib/preflate -Ithird_party/precomp/contrib/zlib \
+              -Ithird_party/precomp/contrib/brunsli/c/include -Ithird_party/precomp/contrib/brunsli/c/common \
+              -Ithird_party/precomp/contrib/brunsli/c/dec -Ithird_party/precomp/contrib/brunsli/c/enc $(BROTLI_INC)
 
 LZ4_SRCS = cls-lz4/cls-lz4.c \
            third_party/lz4/lz4.c \
@@ -132,6 +135,37 @@ NANOZIP_ARM_STDCXX := $(shell $(CXX_ARM64) -print-file-name=libstdc++.so.6)
 NANOZIP_ARM_LIBCXX := $(if $(wildcard $(NANOZIP_ARM_STDCXX)),$(NANOZIP_ARM_STDCXX),-lstdc++)
 NANOZIP_OBJ_CXXFLAGS = -O3 -std=c++17 -ffunction-sections -fdata-sections -DNDEBUG -w
 
+PRECOMP_DEFS      = -DPRECOMP_INPROC -DBUILD_LIB -DBIT64 -DNDEBUG
+PRECOMP_LIB_C     = -O3 -w -fsigned-char -ffunction-sections -fdata-sections $(PRECOMP_DEFS)
+PRECOMP_LIB_CXX   = -O3 -std=c++17 -w -fsigned-char -ffunction-sections -fdata-sections $(PRECOMP_DEFS)
+PRECOMP_OURS_CXX  = -O3 -std=c++17 -Wall -Wextra -Wno-unused-parameter -fsigned-char -ffunction-sections -fdata-sections $(PRECOMP_DEFS)
+PRECOMP_C_SRCS    = $(wildcard third_party/precomp/contrib/giflib/*.c third_party/precomp/contrib/bzip2/*.c) \
+                    third_party/precomp/contrib/zlib/adler32.c third_party/precomp/contrib/zlib/crc32.c \
+                    third_party/precomp/contrib/zlib/deflate.c third_party/precomp/contrib/zlib/trees.c \
+                    third_party/precomp/contrib/zlib/zutil.c third_party/precomp/contrib/zlib/inftrees.c \
+                    third_party/precomp/contrib/zlib/inffast.c third_party/precomp/contrib/zlib/inflate.c
+PRECOMP_CXX_SRCS  = third_party/precomp/contrib/packjpg/aricoder.cpp \
+                    third_party/precomp/contrib/packjpg/bitops.cpp \
+                    third_party/precomp/contrib/packjpg/packjpg.cpp \
+                    third_party/precomp/contrib/packmp3/huffmp3.cpp \
+                    third_party/precomp/contrib/packmp3/packmp3.cpp \
+                    $(filter-out %/preflate_checker.cpp %/preflate_statistical_debug.cpp,$(wildcard third_party/precomp/contrib/preflate/preflate_*.cpp)) \
+                    $(filter-out %/support_tests.cpp,$(wildcard third_party/precomp/contrib/preflate/support/*.cpp)) \
+                    $(filter-out %/encode.cc %/decode.cc,$(wildcard third_party/precomp/contrib/brunsli/c/*/*.cc)) \
+                    third_party/precomp/precomp.cpp
+PRECOMP_LIN_OBJS  = build/linux/obj_precomp/mem_file.o \
+                    $(patsubst third_party/precomp/%.c,build/linux/obj_precomp/%.o,$(PRECOMP_C_SRCS)) \
+                    $(patsubst third_party/precomp/%.cpp,build/linux/obj_precomp/%.o,$(filter %.cpp,$(PRECOMP_CXX_SRCS))) \
+                    $(patsubst third_party/precomp/%.cc,build/linux/obj_precomp/%.o,$(filter %.cc,$(PRECOMP_CXX_SRCS)))
+PRECOMP_WIN_OBJS  = build/win64/obj_precomp/mem_file.o \
+                    $(patsubst third_party/precomp/%.c,build/win64/obj_precomp/%.o,$(PRECOMP_C_SRCS)) \
+                    $(patsubst third_party/precomp/%.cpp,build/win64/obj_precomp/%.o,$(filter %.cpp,$(PRECOMP_CXX_SRCS))) \
+                    $(patsubst third_party/precomp/%.cc,build/win64/obj_precomp/%.o,$(filter %.cc,$(PRECOMP_CXX_SRCS)))
+PRECOMP_ARM_OBJS  = build/linux-arm64/obj_precomp/mem_file.o \
+                    $(patsubst third_party/precomp/%.c,build/linux-arm64/obj_precomp/%.o,$(PRECOMP_C_SRCS)) \
+                    $(patsubst third_party/precomp/%.cpp,build/linux-arm64/obj_precomp/%.o,$(filter %.cpp,$(PRECOMP_CXX_SRCS))) \
+                    $(patsubst third_party/precomp/%.cc,build/linux-arm64/obj_precomp/%.o,$(filter %.cc,$(PRECOMP_CXX_SRCS)))
+
 LIN_CFLAGS    = -O3 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
 WIN64_CFLAGS  = -O3 -Wall -Wextra -Wno-unused-parameter -s
 ARM64_CFLAGS  = -O3 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
@@ -146,15 +180,15 @@ LIB_FLAGS_O3_CPP = -O3 -std=c++11 -w
 
 all: linux
 
-linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so
+linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so build/linux/cls-precomp.so
 	@echo "=== Linux x86_64 CLS plugins updated in cls/build/linux/ ==="
 	@ls -lh build/linux/
 
-win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll
+win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll build/win64/cls-precomp.dll
 	@echo "=== Windows x64 CLS plugins updated in cls/build/win64/ ==="
 	@ls -lh build/win64/
 
-arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so
+arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so build/linux-arm64/cls-precomp.so
 	@echo "=== Linux ARM64 CLS plugins updated in cls/build/linux-arm64/ ==="
 	@ls -lh build/linux-arm64/
 
@@ -303,6 +337,26 @@ build/linux/cls-nanozip.so: cls-nanozip/cls-nanozip.cpp $(NANOZIP_LIN_OBJS) thir
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -std=c++17 -ffunction-sections -fdata-sections -DNDEBUG $(CLS_INC) $(NANOZIP_INC) cls-nanozip/cls-nanozip.cpp \
 	  $(NANOZIP_LIN_OBJS) -pthread -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
+build/linux/obj_precomp/mem_file.o: third_party/precomp/mem_file.cpp third_party/precomp/mem_file.h
+	@mkdir -p $(dir $@)
+	$(CXX_LIN) -c $(PRECOMP_OURS_CXX) -fPIC -fvisibility=hidden $(PRECOMP_INC) $< -o $@
+
+build/linux/obj_precomp/%.o: third_party/precomp/%.c
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(PRECOMP_LIB_C) -fPIC -fvisibility=hidden $(PRECOMP_INC) $< -o $@
+
+build/linux/obj_precomp/%.o: third_party/precomp/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_LIN) -c $(PRECOMP_LIB_CXX) -fPIC -fvisibility=hidden $(PRECOMP_INC) $< -o $@
+
+build/linux/obj_precomp/%.o: third_party/precomp/%.cc
+	@mkdir -p $(dir $@)
+	$(CXX_LIN) -c $(PRECOMP_LIB_CXX) -fPIC -fvisibility=hidden $(PRECOMP_INC) $< -o $@
+
+build/linux/cls-precomp.so: cls-precomp/cls-precomp.cpp $(PRECOMP_LIN_OBJS) $(BROTLI_LIN_OBJS) third_party/precomp/precomp_api.h ../src/Compression/_CLS/cls.h
+	$(CXX_LIN) -shared $(PRECOMP_OURS_CXX) -fPIC -fvisibility=hidden -s $(CLS_INC) $(PRECOMP_INC) cls-precomp/cls-precomp.cpp \
+	  $(PRECOMP_LIN_OBJS) $(BROTLI_LIN_OBJS) -pthread -lm -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
+
 build/win64/cls-lz4.dll: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/win64/obj_lz4
 	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(LZ4_INC) third_party/lz4/lz4.c -o build/win64/obj_lz4/lz4.o
@@ -444,6 +498,26 @@ build/win64/cls-nanozip.dll: cls-nanozip/cls-nanozip.cpp $(NANOZIP_WIN64_OBJS) t
 	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -ffunction-sections -fdata-sections -DNDEBUG $(CLS_INC) $(NANOZIP_INC) cls-nanozip/cls-nanozip.cpp \
 	  $(NANOZIP_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
+build/win64/obj_precomp/mem_file.o: third_party/precomp/mem_file.cpp third_party/precomp/mem_file.h
+	@mkdir -p $(dir $@)
+	$(CXX_WIN64) -c $(PRECOMP_OURS_CXX) $(PRECOMP_INC) $< -o $@
+
+build/win64/obj_precomp/%.o: third_party/precomp/%.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c $(PRECOMP_LIB_C) $(PRECOMP_INC) $< -o $@
+
+build/win64/obj_precomp/%.o: third_party/precomp/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_WIN64) -c $(PRECOMP_LIB_CXX) $(PRECOMP_INC) $< -o $@
+
+build/win64/obj_precomp/%.o: third_party/precomp/%.cc
+	@mkdir -p $(dir $@)
+	$(CXX_WIN64) -c $(PRECOMP_LIB_CXX) $(PRECOMP_INC) $< -o $@
+
+build/win64/cls-precomp.dll: cls-precomp/cls-precomp.cpp $(PRECOMP_WIN_OBJS) $(BROTLI_WIN64_OBJS) third_party/precomp/precomp_api.h ../src/Compression/_CLS/cls.h
+	$(CXX_WIN64) -shared $(PRECOMP_OURS_CXX) -s $(CLS_INC) $(PRECOMP_INC) cls-precomp/cls-precomp.cpp \
+	  $(PRECOMP_WIN_OBJS) $(BROTLI_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
+
 build/linux-arm64/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-arm64/obj_lz4
 	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4.c -o build/linux-arm64/obj_lz4/lz4.o
@@ -556,6 +630,26 @@ build/linux-arm64/obj_nanozip/%.o: third_party/nanozip/src/%.cpp
 build/linux-arm64/cls-nanozip.so: cls-nanozip/cls-nanozip.cpp $(NANOZIP_ARM64_OBJS) third_party/nanozip/include/nz_cls_codec.h ../src/Compression/_CLS/cls.h
 	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -ffunction-sections -fdata-sections -DNDEBUG $(CLS_INC) $(NANOZIP_INC) cls-nanozip/cls-nanozip.cpp \
 	  $(NANOZIP_ARM64_OBJS) -pthread $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -o $@
+
+build/linux-arm64/obj_precomp/mem_file.o: third_party/precomp/mem_file.cpp third_party/precomp/mem_file.h
+	@mkdir -p $(dir $@)
+	$(CXX_ARM64) -c $(PRECOMP_OURS_CXX) -fPIC -fvisibility=hidden $(PRECOMP_INC) $< -o $@
+
+build/linux-arm64/obj_precomp/%.o: third_party/precomp/%.c
+	@mkdir -p $(dir $@)
+	$(CC_ARM64) -c $(PRECOMP_LIB_C) -fPIC -fvisibility=hidden $(PRECOMP_INC) $< -o $@
+
+build/linux-arm64/obj_precomp/%.o: third_party/precomp/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_ARM64) -c $(PRECOMP_LIB_CXX) -fPIC -fvisibility=hidden $(PRECOMP_INC) $< -o $@
+
+build/linux-arm64/obj_precomp/%.o: third_party/precomp/%.cc
+	@mkdir -p $(dir $@)
+	$(CXX_ARM64) -c $(PRECOMP_LIB_CXX) -fPIC -fvisibility=hidden $(PRECOMP_INC) $< -o $@
+
+build/linux-arm64/cls-precomp.so: cls-precomp/cls-precomp.cpp $(PRECOMP_ARM_OBJS) $(BROTLI_ARM64_OBJS) third_party/precomp/precomp_api.h ../src/Compression/_CLS/cls.h
+	$(CXX_ARM64) -shared $(PRECOMP_OURS_CXX) -fPIC -fvisibility=hidden -s $(CLS_INC) $(PRECOMP_INC) cls-precomp/cls-precomp.cpp \
+	  $(PRECOMP_ARM_OBJS) $(BROTLI_ARM64_OBJS) -pthread -lm $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -o $@
 
 clean:
 	rm -rf build

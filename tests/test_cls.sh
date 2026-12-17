@@ -1512,6 +1512,114 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-nanozip.so" ] && command -v qemu-aa
   pass_case "Bundled Linux ARM64 cls-nanozip.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13f. cls-precomp (preflate ZIP/GZIP/PNG multi-IDAT, bzip2, JPEG Brunsli/PackJPG, MP3 PackMP3, GIF, d=0/d=3, fast/intense, 4x4, Win64 + ARM64)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-precomp.so" ]; then
+  echo "ERROR: $ROOT_DIR/cls/build/linux/cls-precomp.so missing. Run 'make -C cls all-platforms'." >&2
+  exit 1
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-precomp.so" "$TMP/lin_bin/cls-precomp.so"
+mkdir -p "$TMP/pc_in" "$TMP/pc_out" "$TMP/pc_out_b1m" "$TMP/pc_out_int" "$TMP/pc_out_4x4" "$TMP/pc_out_sub" "$TMP/pc_gain_out"
+python3 - <<'PY' "$TMP/pc_in"
+import bz2, gzip, io, os, pathlib, struct, sys, zipfile, zlib
+root = pathlib.Path(sys.argv[1])
+text = b"FreeArc-c Precomp in-memory VFS codec integration payload!\n" * 350
+(root / "sample.gz").write_bytes(gzip.compress(text, 9))
+(root / "sample.bz2").write_bytes(bz2.compress(text))
+w = h = 8
+raw = b"".join(b"\x00" + bytes(((x * 31 + y * 5) & 255) for x in range(w * 3)) for y in range(h))
+comp = zlib.compress(raw, 9)
+def pchunk(t, d):
+    return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+sig = b"\x89PNG\r\n\x1a\n"
+ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+half = len(comp) // 2
+(root / "sample_multi.png").write_bytes(sig + pchunk(b"IHDR", ihdr) + pchunk(b"IDAT", comp[:half]) + pchunk(b"IDAT", comp[half:]) + pchunk(b"IEND", b""))
+zbuf = io.BytesIO()
+with zipfile.ZipFile(zbuf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    zf.writestr("entry.txt", text)
+(root / "nested.gz").write_bytes(gzip.compress(zbuf.getvalue(), 9))
+big = (b"Precomp split-chunk + downstream srep+lzma size gain check line.\n") * 2500
+(root / "big.gz").write_bytes(gzip.compress(big, 9))
+(root / "empty.bin").write_bytes(b"")
+(root / "rnd.bin").write_bytes(os.urandom(1_200_000))
+PY
+if command -v convert >/dev/null 2>&1 && command -v cjpeg >/dev/null 2>&1; then
+  convert -size 16x16 xc:red "$TMP/pc_in/sample.gif" >/dev/null
+  convert -size 32x32 gradient:red-blue PPM:- | cjpeg -quality 75 > "$TMP/pc_in/sample.jpg"
+  convert -size 32x32 gradient:red-blue PPM:- | cjpeg -progressive -quality 75 > "$TMP/pc_in/sample_prog.jpg"
+fi
+if command -v ffmpeg >/dev/null 2>&1; then
+  ffmpeg -y -f lavfi -i sine=frequency=440:duration=0.4 -codec:a libmp3lame -b:a 128k "$TMP/pc_in/sample.mp3" >/dev/null 2>&1
+fi
+
+"$TMP/lin_bin/arc" a -cfg- -mprecomp "$TMP/pc_base.arc" -dp"$TMP/pc_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/pc_out" "$TMP/pc_base.arc" >/dev/null
+diff -qr "$TMP/pc_in" "$TMP/pc_out"
+
+"$TMP/lin_bin/arc" a -cfg- -mprecomp:b=1m:d=3:nobrunsli "$TMP/pc_b1m.arc" -dp"$TMP/pc_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/pc_out_b1m" "$TMP/pc_b1m.arc" >/dev/null
+diff -qr "$TMP/pc_in" "$TMP/pc_out_b1m"
+
+"$TMP/lin_bin/arc" a -cfg- -mprecomp:intense:d=0 "$TMP/pc_int.arc" -dp"$TMP/pc_in" sample.gz >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/pc_out_int" "$TMP/pc_int.arc" >/dev/null
+cmp -s "$TMP/pc_in/sample.gz" "$TMP/pc_out_int/sample.gz"
+
+"$TMP/lin_bin/arc" a -cfg- -mt2 -m4x4:b1m:precomp:fast "$TMP/pc_4x4.arc" -dp"$TMP/pc_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/pc_out_4x4" "$TMP/pc_4x4.arc" >/dev/null
+diff -qr "$TMP/pc_in" "$TMP/pc_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mprecomp:b=1m "$TMP/pc_solid.arc" -dp"$TMP/pc_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/pc_out_sub" "$TMP/pc_solid.arc" sample.gz >/dev/null
+cmp -s "$TMP/pc_in/sample.gz" "$TMP/pc_out_sub/sample.gz"
+
+PC_GZ_SZ=$(stat -c %s "$TMP/pc_in/big.gz")
+"$TMP/lin_bin/arc" a -cfg- -mprecomp+srep+lzma "$TMP/pc_gain.arc" -dp"$TMP/pc_in" big.gz >/dev/null
+PC_ARC_SZ=$(stat -c %s "$TMP/pc_gain.arc")
+if [ "$PC_ARC_SZ" -ge "$PC_GZ_SZ" ]; then
+  echo "ERROR: -mprecomp+srep+lzma did not shrink big.gz ($PC_ARC_SZ >= $PC_GZ_SZ)" >&2
+  exit 1
+fi
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/pc_gain_out" "$TMP/pc_gain.arc" >/dev/null
+cmp -s "$TMP/pc_in/big.gz" "$TMP/pc_gain_out/big.gz"
+
+for bad_pc_opt in "precomp:bogus" "precomp:b=1" "precomp:b=512m" "precomp:d=11" "precomp:min=0" "precomp:fast:" "precomp:fast:intense" "precomp:pdf:nopdf"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_pc_opt}" "$TMP/bad_pc.arc" -dp"$TMP/pc_in" sample.gz >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_pc_opt} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-precomp.so (preflate/Brunsli/PackJPG/PackMP3/GIF/bz2, big.gz $PC_GZ_SZ->$PC_ARC_SZ B, b=1m/4x4/intense, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-precomp.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-precomp.dll" "$TMP/win_bin/cls-precomp.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-precomp.dll" "$TMP/win_dll_only/cls-precomp.dll"
+  mkdir -p "$TMP/win_pc_out" "$TMP/win_dll_pc_out" "$TMP/lin_from_win_pc"
+
+  (cd "$TMP/pc_in" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mprecomp:b=1m "$TMP/win_pc.arc" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_pc_out")" "$(winepath -w "$TMP/win_pc.arc")" >/dev/null
+  diff -qr "$TMP/pc_in" "$TMP/win_pc_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_pc" "$TMP/win_pc.arc" >/dev/null
+  diff -qr "$TMP/pc_in" "$TMP/lin_from_win_pc"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_pc_out")" "$(winepath -w "$TMP/pc_b1m.arc")"
+  diff -qr "$TMP/pc_in" "$TMP/win_dll_pc_out"
+  pass_case "Bundled Win64 cls-precomp.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-precomp.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-precomp.so" "$TMP/arm_bin/cls-precomp.so"
+  mkdir -p "$TMP/arm_pc_out" "$TMP/arm_from_lin_pc"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mprecomp:b=1m "$TMP/arm_pc.arc" -dp"$TMP/pc_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_pc_out" "$TMP/arm_pc.arc" >/dev/null
+  diff -qr "$TMP/pc_in" "$TMP/arm_pc_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_pc" "$TMP/pc_base.arc" >/dev/null
+  diff -qr "$TMP/pc_in" "$TMP/arm_from_lin_pc"
+  pass_case "Bundled Linux ARM64 cls-precomp.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -1705,7 +1813,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 9);
+  assert(argc == 10);
   ClsMainFn zpaq = load_cls(argv[1]);
   ClsMainFn bcm  = load_cls(argv[2]);
   ClsMainFn bz3  = load_cls(argv[3]);
@@ -1714,6 +1822,7 @@ int main(int argc, char **argv) {
   ClsMainFn wvpk = load_cls(argv[6]);
   ClsMainFn knz  = load_cls(argv[7]);
   ClsMainFn nz   = load_cls(argv[8]);
+  ClsMainFn pc   = load_cls(argv[9]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -1919,6 +2028,34 @@ int main(int argc, char **argv) {
   assert(nz(CLS_DECOMPRESS, mem_cb, &dnz_e) == CLS_ERROR_BAD_COMPRESSED_DATA);
   free(dnz_e.out);
 
+  /* 9. precomp trickle 17B reads + CRC/PCPC corruption + malformed reject */
+  MemCtx cpc = {plain, sizeof(plain), 0, NULL, 0, 0, "b=1m:d=3", 17};
+  assert(pc(CLS_PREPARE_METHOD, mem_cb, &cpc) == CLS_OK);
+  assert(pc(CLS_COMPRESS, mem_cb, &cpc) == CLS_OK);
+  assert(cpc.out_len > 32 && cpc.out[0] == 'P' && cpc.out[1] == 'C' &&
+         cpc.out[2] == 'P' && cpc.out[3] == 'C');
+  MemCtx dpc_ok = {cpc.out, cpc.out_len, 0, NULL, 0, 0, "", 17};
+  assert(pc(CLS_DECOMPRESS, mem_cb, &dpc_ok) == CLS_OK);
+  assert(dpc_ok.out_len == sizeof(plain) && memcmp(dpc_ok.out, plain, sizeof(plain)) == 0);
+  free(dpc_ok.out);
+  cpc.out[cpc.out_len / 2] ^= 0x01;
+  MemCtx dpc_flip = {cpc.out, cpc.out_len, 0, NULL, 0, 0, "", 0};
+  assert(pc(CLS_DECOMPRESS, mem_cb, &dpc_flip) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dpc_flip.out);
+  free(cpc.out);
+
+  MemCtx bad_pc_opt = {NULL, 0, 0, NULL, 0, 0, "b=1", 0};
+  assert(pc(CLS_PREPARE_METHOD, mem_cb, &bad_pc_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
+  static const uint8_t pc_bad_hdr[16] = {'P','C','P','C', 1, 0, 0, 0, 0x00, 0x10, 0x00, 0x00, 0};
+  MemCtx dpc_b = {pc_bad_hdr, sizeof(pc_bad_hdr), 0, NULL, 0, 0, "", 0};
+  assert(pc(CLS_DECOMPRESS, mem_cb, &dpc_b) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dpc_b.out);
+
+  MemCtx dpc_e = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(pc(CLS_DECOMPRESS, mem_cb, &dpc_e) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dpc_e.out);
+
   return 0;
 }
 EOF
@@ -1931,8 +2068,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-base64.so" \
   "$ROOT_DIR/cls/build/linux/cls-wavpack.so" \
   "$ROOT_DIR/cls/build/linux/cls-kanzi.so" \
-  "$ROOT_DIR/cls/build/linux/cls-nanozip.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-nanozip.so" \
+  "$ROOT_DIR/cls/build/linux/cls-precomp.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"
