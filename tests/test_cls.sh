@@ -2574,6 +2574,140 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-webp.so" ] && command -v qemu-aarch
   pass_case "Bundled Linux ARM64 cls-webp.so (NEON QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13l. cls-unpackmp2 (clean-room C99 port of Shegorat/cls-unpackmp2)
+cp "$ROOT_DIR/cls/build/linux/cls-unpackmp2.so" "$TMP/lin_bin/cls-unpackmp2.so"
+mkdir -p "$TMP/mp2_in" "$TMP/mp2_out_def" "$TMP/mp2_out_fpb" "$TMP/mp2_out_4x4" "$TMP/mp2_out_sub"
+python3 - <<'PY' "$TMP/mp2_in"
+import os, pathlib, struct, sys
+
+d = pathlib.Path(sys.argv[1])
+
+def make_mp2_frame(seed: int, priv_flag: int = 0) -> bytes:
+    # MPEG-1 Layer II, 48000 Hz (sr_idx=1), 192 kbps (br_idx=10), stereo (mode=0), fs=576
+    b0 = 0xFF
+    b1 = 0xFC  # sync(111) + version=3(11) + layer=2(10) + prot=0
+    b2 = 0xA4 | (priv_flag & 1)  # br=10 (1010) + sr=1 (01) + pad=0 + priv
+    b3 = 0x00  # mode=0 (stereo), mode_ext=0, copyright=0, orig=0, emph=0
+    buf = bytearray(576)
+    buf[0], buf[1], buf[2], buf[3] = b0, b1, b2, b3
+
+    bitpos = 48 if priv_flag else 32
+    def put_bits(val: int, n: int):
+        nonlocal bitpos
+        for k in range(n - 1, -1, -1):
+            if (val >> k) & 1:
+                buf[bitpos >> 3] |= 1 << (7 - (bitpos & 7))
+            bitpos += 1
+
+    # selector=0 for 48kHz 192kbps stereo: sblimit=27, bound=27
+    # nbal[0..10]=4, nbal[11..22]=3, nbal[23..26]=2
+    nbal = [4]*11 + [3]*12 + [2]*4
+    active = 8  # encode non-zero subbands 0..7 with alloc code 1 (5 bits grouped)
+    for sb in range(27):
+        for ch in range(2):
+            put_bits(1 if sb < active else 0, nbal[sb])
+    for sb in range(active):
+        for ch in range(2):
+            put_bits((seed + sb + ch) & 3, 2)  # scfsi
+    if priv_flag:
+        # Compute exact CRC-16 over allocation + scfsi bits as um2_frame_crc does
+        crc = 0xFFFF
+        start = 48
+        for idx in range(16, bitpos):
+            if idx >= 32 and idx < 48:
+                continue
+            b = (buf[idx >> 3] >> (7 - (idx & 7))) & 1
+            msb = (crc >> 15) & 1
+            crc = (crc << 1) & 0xFFFF
+            if b ^ msb:
+                crc ^= 0x8005
+        buf[4] = (crc >> 8) & 0xFF
+        buf[5] = crc & 0xFF
+
+    # Extra scalefactor counts matching scfsi (0->3, 1->2, 2->1, 3->2)
+    extra_map = (3, 2, 1, 2)
+    for sb in range(active):
+        for ch in range(2):
+            sc = (seed + sb + ch) & 3
+            for sfi in range(extra_map[sc]):
+                put_bits((seed * 7 + sb * 5 + sfi * 3 + ch) & 63, 6)
+    for g in range(0, 36, 3):
+        for sb in range(active):
+            for ch in range(2):
+                # alloc code 1 in table A/B is 5-bit grouped codeword (mod 27, masked 5 bits)
+                cw = ((seed + g + sb + ch) * 3) & 0x1F
+                put_bits(cw, 5)
+    return bytes(buf)
+
+frames = b"".join(make_mp2_frame(i, priv_flag=(i % 5 == 0)) for i in range(60))
+# Prefix non-MP2 header + fake "um2\x02\x00\x00" literal sequence + trailing junk
+(d / "track.mp2").write_bytes(b"RIFF_HDR" + b"um2\x02\x00\x00" + frames + b"TAIL_BYTES")
+(d / "other.bin").write_bytes(b"PLAIN_NON_MP2_" + os.urandom(4096) + b"um2\x02\x00\x00_END")
+(d / "empty.bin").write_bytes(b"")
+PY
+
+MP2_RAW_SZ=$(stat -c %s "$TMP/mp2_in/track.mp2")
+"$TMP/lin_bin/arc" a -cfg- -munpackmp2+lzma "$TMP/mp2_def.arc" -dp"$TMP/mp2_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mp2_out_def" "$TMP/mp2_def.arc" >/dev/null
+diff -qr "$TMP/mp2_in" "$TMP/mp2_out_def"
+
+"$TMP/lin_bin/arc" a -cfg- -munpackmp2:fpb=8+lzma "$TMP/mp2_fpb.arc" -dp"$TMP/mp2_in" track.mp2 >/dev/null
+"$TMP/lin_bin/arc" lt -cfg- "$TMP/mp2_fpb.arc" > "$TMP/mp2_lt.txt"
+grep -q 'unpackmp2:fpb=8+lzma' "$TMP/mp2_lt.txt"
+MP2_FPB_SZ=$(stat -c %s "$TMP/mp2_fpb.arc")
+if [ "$MP2_FPB_SZ" -ge $((MP2_RAW_SZ / 2)) ]; then
+  echo "ERROR: -munpackmp2:fpb=8+lzma failed expected ratio ($MP2_FPB_SZ vs $MP2_RAW_SZ)" >&2
+  exit 1
+fi
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mp2_out_fpb" "$TMP/mp2_fpb.arc" >/dev/null
+cmp -s "$TMP/mp2_in/track.mp2" "$TMP/mp2_out_fpb/track.mp2"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b1m:unpackmp2:fpb=16+lzma "$TMP/mp2_4x4.arc" -dp"$TMP/mp2_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mp2_out_4x4" "$TMP/mp2_4x4.arc" >/dev/null
+diff -qr "$TMP/mp2_in" "$TMP/mp2_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -munpackmp2:fpb=4096+lzma "$TMP/mp2_solid.arc" -dp"$TMP/mp2_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mp2_out_sub" "$TMP/mp2_solid.arc" track.mp2 >/dev/null
+cmp -s "$TMP/mp2_in/track.mp2" "$TMP/mp2_out_sub/track.mp2"
+
+for bad_mp2_opt in "unpackmp2:bogus" "unpackmp2:fpb=0" "unpackmp2:fpb=-1" "unpackmp2:fpb=abc" "unpackmp2:fpb=65536"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_mp2_opt}" "$TMP/bad_mp2.arc" -dp"$TMP/mp2_in" track.mp2 >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_mp2_opt} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-unpackmp2.so (Shegorat .um2 track $MP2_RAW_SZ->fpb=8+lzma $MP2_FPB_SZ B, fake magic literals, 4x4 MT, solid, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-unpackmp2.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-unpackmp2.dll" "$TMP/win_bin/cls-unpackmp2.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-unpackmp2.dll" "$TMP/win_dll_only/cls-unpackmp2.dll"
+  mkdir -p "$TMP/win_mp2_out" "$TMP/win_dll_mp2_out" "$TMP/lin_from_win_mp2"
+
+  (cd "$TMP/mp2_in" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -munpackmp2+lzma "$(winepath -w "$TMP/win_mp2.arc")" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_mp2_out")" "$(winepath -w "$TMP/win_mp2.arc")" >/dev/null
+  diff -qr "$TMP/mp2_in" "$TMP/win_mp2_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_mp2" "$TMP/win_mp2.arc" >/dev/null
+  diff -qr "$TMP/mp2_in" "$TMP/lin_from_win_mp2"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_mp2_out")" "$(winepath -w "$TMP/mp2_fpb.arc")"
+  diff -qr "$TMP/mp2_in/track.mp2" "$TMP/win_dll_mp2_out/track.mp2"
+  pass_case "Bundled Win64 cls-unpackmp2.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-unpackmp2.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-unpackmp2.so" "$TMP/arm_bin/cls-unpackmp2.so"
+  mkdir -p "$TMP/arm_mp2_out" "$TMP/arm_from_lin_mp2"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -munpackmp2+lzma "$TMP/arm_mp2.arc" -dp"$TMP/mp2_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_mp2_out" "$TMP/arm_mp2.arc" >/dev/null
+  diff -qr "$TMP/mp2_in" "$TMP/arm_mp2_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_mp2" "$TMP/mp2_def.arc" >/dev/null
+  diff -qr "$TMP/mp2_in" "$TMP/arm_from_lin_mp2"
+  pass_case "Bundled Linux ARM64 cls-unpackmp2.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -2767,7 +2901,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 15);
+  assert(argc == 16);
   ClsMainFn zpaq  = load_cls(argv[1]);
   ClsMainFn bcm   = load_cls(argv[2]);
   ClsMainFn bz3   = load_cls(argv[3]);
@@ -2782,6 +2916,7 @@ int main(int argc, char **argv) {
   ClsMainFn bsc   = load_cls(argv[12]);
   ClsMainFn lzma2 = load_cls(argv[13]);
   ClsMainFn webp  = load_cls(argv[14]);
+  ClsMainFn ump2  = load_cls(argv[15]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -3274,6 +3409,54 @@ int main(int argc, char **argv) {
   assert(webp(CLS_DECOMPRESS, mem_cb, &dwp_e) == CLS_ERROR_BAD_COMPRESSED_DATA);
   free(dwp_e.out);
 
+  /* 15. unpackmp2 trickle 17B reads + 0B input + count>fpb / trunc / bad header reject */
+  uint8_t mp2_probe[12 + 576 * 3];
+  memset(mp2_probe, 0, sizeof(mp2_probe));
+  memcpy(mp2_probe, "HEADum2\x02\x00\x00!!", 12);
+  for (int i = 0; i < 3; i++) {
+    uint8_t *f = mp2_probe + 12 + i * 576;
+    f[0] = 0xFF; f[1] = 0xFC; f[2] = 0xA4; f[3] = 0x00;
+    memset(f + 4, 0x11, 6);
+  }
+  MemCtx cmp2 = {mp2_probe, sizeof(mp2_probe), 0, NULL, 0, 0, "fpb=4", 17};
+  assert(ump2(CLS_PREPARE_METHOD, mem_cb, &cmp2) == CLS_OK);
+  assert(ump2(CLS_COMPRESS, mem_cb, &cmp2) == CLS_OK);
+  assert(cmp2.out_len > 18 && memcmp(cmp2.out, "HEADum2\x02\x00\x00!!um2\x02", 16) == 0);
+  MemCtx dmp2_ok = {cmp2.out, cmp2.out_len, 0, NULL, 0, 0, "fpb=4", 17};
+  assert(ump2(CLS_DECOMPRESS, mem_cb, &dmp2_ok) == CLS_OK);
+  assert(dmp2_ok.out_len == sizeof(mp2_probe) && memcmp(dmp2_ok.out, mp2_probe, sizeof(mp2_probe)) == 0);
+  free(dmp2_ok.out);
+
+  /* count (3) > configured fpb (2) rejected */
+  MemCtx dmp2_over = {cmp2.out, cmp2.out_len, 0, NULL, 0, 0, "fpb=2", 17};
+  assert(ump2(CLS_DECOMPRESS, mem_cb, &dmp2_over) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dmp2_over.out);
+
+  /* Truncated block rejected */
+  MemCtx dmp2_tr = {cmp2.out, cmp2.out_len - 10, 0, NULL, 0, 0, "fpb=4", 0};
+  assert(ump2(CLS_DECOMPRESS, mem_cb, &dmp2_tr) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dmp2_tr.out);
+  free(cmp2.out);
+
+  /* 0-byte empty input roundtrip */
+  MemCtx cmp2_z = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(ump2(CLS_COMPRESS, mem_cb, &cmp2_z) == CLS_OK);
+  assert(cmp2_z.out_len == 0);
+  MemCtx dmp2_z = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(ump2(CLS_DECOMPRESS, mem_cb, &dmp2_z) == CLS_OK);
+  assert(dmp2_z.out_len == 0);
+  free(dmp2_z.out);
+  free(cmp2_z.out);
+
+  /* Invalid fpb rejected cleanly */
+  MemCtx bad_mp2_opt = {NULL, 0, 0, NULL, 0, 0, "fpb=65536", 0};
+  assert(ump2(CLS_PREPARE_METHOD, mem_cb, &bad_mp2_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
+  static const uint8_t mp2_bad_blk[10] = {'u','m','2',2, 1,0, 0x00,0x00,0x00,0x00};
+  MemCtx dmp2_b = {mp2_bad_blk, sizeof(mp2_bad_blk), 0, NULL, 0, 0, "", 0};
+  assert(ump2(CLS_DECOMPRESS, mem_cb, &dmp2_b) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dmp2_b.out);
+
   return 0;
 }
 EOF
@@ -3292,8 +3475,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-zlib.so" \
   "$ROOT_DIR/cls/build/linux/cls-bsc.so" \
   "$ROOT_DIR/cls/build/linux/cls-lzma2.so" \
-  "$ROOT_DIR/cls/build/linux/cls-webp.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-webp.so" \
+  "$ROOT_DIR/cls/build/linux/cls-unpackmp2.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2 malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"
