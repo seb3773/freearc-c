@@ -58,6 +58,7 @@ The [`cls/`](cls/) directory provides portable, self-contained native CLS v0.10 
 | [`cls-xtool`](cls/cls-xtool/) | `Razor12911/xtool` + `xtool-plugins` C++17 port | Thread-safe precompression (`preflate`, `LZ4`/`LZ4F`, `Zstd`, `LZO1x`, CPU `GDeflate`, crypto, game parsers, `.ini` + `PrecompEXE` CLI, Oodle loader, `_PrecompFuncs` plugins; hardened `XTPK` v1) |
 | [`cls-zlib`](cls/cls-zlib/) | `madler/zlib` v1.4 | Classic RFC 1950 zlib streaming (`l=0..9`, `m=1..9`, `w=8..15`, `s=`, `CLS_THREAD_SAFE = 1`) |
 | [`cls-bsc`](cls/cls-bsc/) | `inikep/libbsc` v3.3.12 | High-speed BWT & Sort Transform `ST3`–`ST8` + LZP + QLFC (`m=6:e=2` excels on structured logs/JSON/CSV; `CLS_THREAD_SAFE = 1`) |
+| [`cls-lzma2`](cls/cls-lzma2/) | `conor42/fast-lzma2` v1.0.1 | Parallel radix-MF LZMA2 (`l=1..10`, `high`/`ultra`, `d=`, `t=`, `ov=`, `strategy=`; faster MT encoding & clean `CLS_THREAD_SAFE = 1`) |
 
 > [!TIP]
 > **`cls-wavpack` vs built-in `tta`:** Keep built-in `-mtta` when maximum ratio on standard 16/24-bit integer WAV or 7.1 PCM is the goal; use `cls-wavpack` for **IEEE 32-bit float WAV** (`~9–50` percentage points smaller), **AIFF / AIFF-C** (skipped by `tta`), **RF64 / BW64** (`> 4 GiB`), headerless `raw=` stems, or **~2×–4× faster decoding** (see [`cls/cls-wavpack/README.md`](cls/cls-wavpack/README.md)).

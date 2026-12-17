@@ -1,4 +1,4 @@
-# Build 19 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-base64, cls-wavpack, cls-uharc, cls-kanzi, cls-nanozip, cls-precomp, cls-xtool, cls-zlib, cls-bsc) for Linux, Windows x64, and Linux ARM64
+# Build 20 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-base64, cls-wavpack, cls-uharc, cls-kanzi, cls-nanozip, cls-precomp, cls-xtool, cls-zlib, cls-bsc, cls-lzma2) for Linux, Windows x64, and Linux ARM64
 #
 # Targets:
 #   make               - Build Linux x86_64 (.so) plugins into cls/build/linux/
@@ -235,6 +235,32 @@ XTOOL_ARM64_OBJS  = $(patsubst cls-xtool/%.cpp,build/linux-arm64/obj_xtool/src/%
                     $(patsubst third_party/xtool/gdeflate/lib/%.c,build/linux-arm64/obj_xtool/gdeflate/%.o,$(XTOOL_GE_C_SRCS) third_party/xtool/gdeflate/lib/arm/cpu_features.c) \
                     $(patsubst third_party/xtool/preflate/%.cpp,build/linux-arm64/obj_xtool/preflate/%.o,$(XTOOL_PF_SRCS))
 
+FL2_INC           = -Ithird_party/fast-lzma2
+FL2_C_SRCS        = third_party/fast-lzma2/dict_buffer.c \
+                    third_party/fast-lzma2/fl2_common.c \
+                    third_party/fast-lzma2/fl2_compress.c \
+                    third_party/fast-lzma2/fl2_decompress.c \
+                    third_party/fast-lzma2/fl2_pool.c \
+                    third_party/fast-lzma2/fl2_threading.c \
+                    third_party/fast-lzma2/lzma2_dec.c \
+                    third_party/fast-lzma2/lzma2_enc.c \
+                    third_party/fast-lzma2/radix_bitpack.c \
+                    third_party/fast-lzma2/radix_mf.c \
+                    third_party/fast-lzma2/radix_struct.c \
+                    third_party/fast-lzma2/range_enc.c \
+                    third_party/fast-lzma2/util.c \
+                    third_party/fast-lzma2/xxhash.c
+ifeq ($(filter x86_64% i%86%,$(LIN_ARCH)),)
+FL2_LIN_ASM_FLAGS =
+FL2_LIN_ASM_OBJS  =
+else
+FL2_LIN_ASM_FLAGS = -DLZMA2_DEC_OPT
+FL2_LIN_ASM_OBJS  = build/linux/obj_lzma2/lzma_dec_x86_64.o
+endif
+FL2_LIN_OBJS      = $(patsubst third_party/fast-lzma2/%.c,build/linux/obj_lzma2/%.o,$(FL2_C_SRCS)) $(FL2_LIN_ASM_OBJS)
+FL2_WIN64_OBJS    = $(patsubst third_party/fast-lzma2/%.c,build/win64/obj_lzma2/%.o,$(FL2_C_SRCS)) build/win64/obj_lzma2/lzma_dec_x86_64.o
+FL2_ARM64_OBJS    = $(patsubst third_party/fast-lzma2/%.c,build/linux-arm64/obj_lzma2/%.o,$(FL2_C_SRCS))
+
 LIN_CFLAGS    = -O3 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
 WIN64_CFLAGS  = -O3 -Wall -Wextra -Wno-unused-parameter -s
 ARM64_CFLAGS  = -O3 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
@@ -249,15 +275,15 @@ LIB_FLAGS_O3_CPP = -O3 -std=c++11 -w
 
 all: linux
 
-linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so build/linux/cls-precomp.so build/linux/cls-xtool.so build/linux/cls-zlib.so build/linux/cls-bsc.so
+linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so build/linux/cls-precomp.so build/linux/cls-xtool.so build/linux/cls-zlib.so build/linux/cls-bsc.so build/linux/cls-lzma2.so
 	@echo "=== Linux x86_64 CLS plugins updated in cls/build/linux/ ==="
 	@ls -lh build/linux/
 
-win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll build/win64/cls-precomp.dll build/win64/cls-xtool.dll build/win64/cls-zlib.dll build/win64/cls-bsc.dll
+win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll build/win64/cls-precomp.dll build/win64/cls-xtool.dll build/win64/cls-zlib.dll build/win64/cls-bsc.dll build/win64/cls-lzma2.dll
 	@echo "=== Windows x64 CLS plugins updated in cls/build/win64/ ==="
 	@ls -lh build/win64/
 
-arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so build/linux-arm64/cls-precomp.so build/linux-arm64/cls-xtool.so build/linux-arm64/cls-zlib.so build/linux-arm64/cls-bsc.so
+arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so build/linux-arm64/cls-precomp.so build/linux-arm64/cls-xtool.so build/linux-arm64/cls-zlib.so build/linux-arm64/cls-bsc.so build/linux-arm64/cls-lzma2.so
 	@echo "=== Linux ARM64 CLS plugins updated in cls/build/linux-arm64/ ==="
 	@ls -lh build/linux-arm64/
 
@@ -478,6 +504,18 @@ build/linux/cls-bsc.so: cls-bsc/cls-bsc.cpp $(BSC_LIN_OBJS) third_party/libbsc/l
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -std=c++17 -ffunction-sections -fdata-sections -DNDEBUG $(CLS_INC) $(BSC_INC) cls-bsc/cls-bsc.cpp \
 	  $(BSC_LIN_OBJS) -pthread -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
+build/linux/obj_lzma2/%.o: third_party/fast-lzma2/%.c
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -DNDEBUG $(FL2_LIN_ASM_FLAGS) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(FL2_INC) $< -o $@
+
+build/linux/obj_lzma2/lzma_dec_x86_64.o: third_party/fast-lzma2/lzma_dec_x86_64.S
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c -DMS_x64_CALL=0 -Wa,--noexecstack $< -o $@
+
+build/linux/cls-lzma2.so: cls-lzma2/cls-lzma2.c $(FL2_LIN_OBJS) third_party/fast-lzma2/fast-lzma2.h ../src/Compression/_CLS/cls.h
+	$(CC_LIN) -shared $(LIN_CFLAGS) -DNDEBUG $(FL2_LIN_ASM_FLAGS) -ffunction-sections -fdata-sections $(CLS_INC) $(FL2_INC) cls-lzma2/cls-lzma2.c \
+	  $(FL2_LIN_OBJS) -pthread -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
+
 build/win64/cls-lz4.dll: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/win64/obj_lz4
 	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(LZ4_INC) third_party/lz4/lz4.c -o build/win64/obj_lz4/lz4.o
@@ -691,6 +729,18 @@ build/win64/cls-bsc.dll: cls-bsc/cls-bsc.cpp $(BSC_WIN64_OBJS) third_party/libbs
 	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -ffunction-sections -DNDEBUG $(CLS_INC) $(BSC_INC) cls-bsc/cls-bsc.cpp \
 	  $(BSC_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
+build/win64/obj_lzma2/%.o: third_party/fast-lzma2/%.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) -DNDEBUG -DLZMA2_DEC_OPT -ffunction-sections $(FL2_INC) $< -o $@
+
+build/win64/obj_lzma2/lzma_dec_x86_64.o: third_party/fast-lzma2/lzma_dec_x86_64.S
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c -DMS_x64_CALL=1 $< -o $@
+
+build/win64/cls-lzma2.dll: cls-lzma2/cls-lzma2.c $(FL2_WIN64_OBJS) third_party/fast-lzma2/fast-lzma2.h ../src/Compression/_CLS/cls.h
+	$(CC_WIN64) -shared $(WIN64_CFLAGS) -DNDEBUG -DLZMA2_DEC_OPT -ffunction-sections $(CLS_INC) $(FL2_INC) cls-lzma2/cls-lzma2.c \
+	  $(FL2_WIN64_OBJS) -static-libgcc -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
+
 build/linux-arm64/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-arm64/obj_lz4
 	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4.c -o build/linux-arm64/obj_lz4/lz4.o
@@ -875,6 +925,14 @@ build/linux-arm64/obj_bsc/%.o: third_party/libbsc/%.cpp
 build/linux-arm64/cls-bsc.so: cls-bsc/cls-bsc.cpp $(BSC_ARM64_OBJS) third_party/libbsc/libbsc.h third_party/libbsc/filters.h ../src/Compression/_CLS/cls.h
 	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -ffunction-sections -fdata-sections -DNDEBUG $(CLS_INC) $(BSC_INC) cls-bsc/cls-bsc.cpp \
 	  $(BSC_ARM64_OBJS) -pthread $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -o $@
+
+build/linux-arm64/obj_lzma2/%.o: third_party/fast-lzma2/%.c
+	@mkdir -p $(dir $@)
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(FL2_INC) $< -o $@
+
+build/linux-arm64/cls-lzma2.so: cls-lzma2/cls-lzma2.c $(FL2_ARM64_OBJS) third_party/fast-lzma2/fast-lzma2.h ../src/Compression/_CLS/cls.h
+	$(CC_ARM64) -shared $(ARM64_CFLAGS) -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(FL2_INC) cls-lzma2/cls-lzma2.c \
+	  $(FL2_ARM64_OBJS) -pthread -Wl,--gc-sections -o $@
 
 clean:
 	rm -rf build

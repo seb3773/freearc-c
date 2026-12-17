@@ -2352,6 +2352,71 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-bsc.so" ] && command -v qemu-aarch6
   pass_case "Bundled Linux ARM64 cls-bsc.so (NEON QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13j. cls-lzma2 (conor42/fast-lzma2 v1.0.1 parallel radix LZMA2)
+cp "$ROOT_DIR/cls/build/linux/cls-lzma2.so" "$TMP/lin_bin/cls-lzma2.so"
+mkdir -p "$TMP/lzma2_in" "$TMP/lzma2_out_def" "$TMP/lzma2_out_hi" "$TMP/lzma2_out_4x4" "$TMP/lzma2_out_sub"
+cp "$TMP/bsc_in/logs.json" "$TMP/lzma2_in/logs.json"
+cp "$TMP/bsc_in/bin_head.bin" "$TMP/lzma2_in/bin_head.bin"
+cp "$TMP/bsc_in/empty.bin" "$TMP/lzma2_in/empty.bin"
+
+LZMA2_RAW_SZ=$(stat -c %s "$TMP/lzma2_in/logs.json")
+"$TMP/lin_bin/arc" a -cfg- -mlzma2:l=5:d=1m:t=2 "$TMP/lzma2_def.arc" -dp"$TMP/lzma2_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lzma2_out_def" "$TMP/lzma2_def.arc" >/dev/null
+diff -qr "$TMP/lzma2_in" "$TMP/lzma2_out_def"
+
+"$TMP/lin_bin/arc" a -cfg- -mlzma2:l=6:high:d=1m:t=1 "$TMP/lzma2_hi.arc" -dp"$TMP/lzma2_in" -r . >/dev/null
+"$TMP/lin_bin/arc" lt -cfg- "$TMP/lzma2_hi.arc" > "$TMP/lzma2_lt.txt"
+grep -q 'lzma2:l=6:high:d=1m:t=1' "$TMP/lzma2_lt.txt"
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lzma2_out_hi" "$TMP/lzma2_hi.arc" >/dev/null
+diff -qr "$TMP/lzma2_in" "$TMP/lzma2_out_hi"
+LZMA2_HI_SZ=$(stat -c %s "$TMP/lzma2_hi.arc")
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b1m:lzma2:l=4:t=1 "$TMP/lzma2_4x4.arc" -dp"$TMP/lzma2_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lzma2_out_4x4" "$TMP/lzma2_4x4.arc" >/dev/null
+diff -qr "$TMP/lzma2_in" "$TMP/lzma2_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mlzma2:l=4:ov=4:strategy=fast:t=1 "$TMP/lzma2_solid.arc" -dp"$TMP/lzma2_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lzma2_out_sub" "$TMP/lzma2_solid.arc" logs.json >/dev/null
+cmp -s "$TMP/lzma2_in/logs.json" "$TMP/lzma2_out_sub/logs.json"
+
+for bad_lz2_opt in "lzma2:bogus" "lzma2:l=0" "lzma2:l=11" "lzma2:d=32k" "lzma2:d=2g" "lzma2:t=201" "lzma2:ov=15" "lzma2:strategy=nope"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_lz2_opt}" "$TMP/bad_lzma2.arc" -dp"$TMP/lzma2_in" logs.json >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_lz2_opt} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-lzma2.so (fast-lzma2 v1.0.1 logs $LZMA2_RAW_SZ B->hi arc $LZMA2_HI_SZ B, l=5/t=2, high, 4x4 MT, empty/solid, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-lzma2.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-lzma2.dll" "$TMP/win_bin/cls-lzma2.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-lzma2.dll" "$TMP/win_dll_only/cls-lzma2.dll"
+  mkdir -p "$TMP/win_lzma2_out" "$TMP/win_dll_lzma2_out" "$TMP/lin_from_win_lzma2"
+
+  (cd "$TMP/lzma2_in" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mlzma2:l=5:d=1m:t=2 "$(winepath -w "$TMP/win_lzma2.arc")" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_lzma2_out")" "$(winepath -w "$TMP/win_lzma2.arc")" >/dev/null
+  diff -qr "$TMP/lzma2_in" "$TMP/win_lzma2_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_lzma2" "$TMP/win_lzma2.arc" >/dev/null
+  diff -qr "$TMP/lzma2_in" "$TMP/lin_from_win_lzma2"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_lzma2_out")" "$(winepath -w "$TMP/lzma2_hi.arc")"
+  diff -qr "$TMP/lzma2_in" "$TMP/win_dll_lzma2_out"
+  pass_case "Bundled Win64 cls-lzma2.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-lzma2.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-lzma2.so" "$TMP/arm_bin/cls-lzma2.so"
+  mkdir -p "$TMP/arm_lzma2_out" "$TMP/arm_from_lin_lzma2"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mlzma2:l=5:d=1m:t=2 "$TMP/arm_lzma2.arc" -dp"$TMP/lzma2_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_lzma2_out" "$TMP/arm_lzma2.arc" >/dev/null
+  diff -qr "$TMP/lzma2_in" "$TMP/arm_lzma2_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_lzma2" "$TMP/lzma2_hi.arc" >/dev/null
+  diff -qr "$TMP/lzma2_in" "$TMP/arm_from_lin_lzma2"
+  pass_case "Bundled Linux ARM64 cls-lzma2.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -2545,19 +2610,20 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 13);
-  ClsMainFn zpaq = load_cls(argv[1]);
-  ClsMainFn bcm  = load_cls(argv[2]);
-  ClsMainFn bz3  = load_cls(argv[3]);
-  ClsMainFn lz4  = load_cls(argv[4]);
-  ClsMainFn b64  = load_cls(argv[5]);
-  ClsMainFn wvpk = load_cls(argv[6]);
-  ClsMainFn knz  = load_cls(argv[7]);
-  ClsMainFn nz   = load_cls(argv[8]);
-  ClsMainFn pc   = load_cls(argv[9]);
-  ClsMainFn xt   = load_cls(argv[10]);
-  ClsMainFn zlb  = load_cls(argv[11]);
-  ClsMainFn bsc  = load_cls(argv[12]);
+  assert(argc == 14);
+  ClsMainFn zpaq  = load_cls(argv[1]);
+  ClsMainFn bcm   = load_cls(argv[2]);
+  ClsMainFn bz3   = load_cls(argv[3]);
+  ClsMainFn lz4   = load_cls(argv[4]);
+  ClsMainFn b64   = load_cls(argv[5]);
+  ClsMainFn wvpk  = load_cls(argv[6]);
+  ClsMainFn knz   = load_cls(argv[7]);
+  ClsMainFn nz    = load_cls(argv[8]);
+  ClsMainFn pc    = load_cls(argv[9]);
+  ClsMainFn xt    = load_cls(argv[10]);
+  ClsMainFn zlb   = load_cls(argv[11]);
+  ClsMainFn bsc   = load_cls(argv[12]);
+  ClsMainFn lzma2 = load_cls(argv[13]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -2926,6 +2992,64 @@ int main(int argc, char **argv) {
   assert(bsc(CLS_DECOMPRESS, mem_cb, &dbsc_e) == CLS_ERROR_BAD_COMPRESSED_DATA);
   free(dbsc_e.out);
 
+  /* 13. lzma2 trickle 17B reads + 0B input + XXH32/payload bitflip + trailing/trunc/bad header reject */
+  MemCtx clz2 = {plain, sizeof(plain), 0, NULL, 0, 0, "l=5:d=1m:t=1", 17};
+  assert(lzma2(CLS_PREPARE_METHOD, mem_cb, &clz2) == CLS_OK);
+  assert(lzma2(CLS_COMPRESS, mem_cb, &clz2) == CLS_OK);
+  assert(clz2.out_len > 6);
+  MemCtx dlz2_ok = {clz2.out, clz2.out_len, 0, NULL, 0, 0, "", 17};
+  assert(lzma2(CLS_DECOMPRESS, mem_cb, &dlz2_ok) == CLS_OK);
+  assert(dlz2_ok.out_len == sizeof(plain) && memcmp(dlz2_ok.out, plain, sizeof(plain)) == 0);
+  free(dlz2_ok.out);
+
+  /* Trailing bytes after LZMA2 end-of-stream rejected */
+  clz2.out = (uint8_t *)realloc(clz2.out, clz2.out_len + 8);
+  memset(clz2.out + clz2.out_len, 0x5A, 8);
+  MemCtx dlz2_junk = {clz2.out, clz2.out_len + 8, 0, NULL, 0, 0, "", 17};
+  assert(lzma2(CLS_DECOMPRESS, mem_cb, &dlz2_junk) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dlz2_junk.out);
+
+  /* Truncated stream rejected */
+  MemCtx dlz2_tr = {clz2.out, clz2.out_len - 4, 0, NULL, 0, 0, "", 0};
+  assert(lzma2(CLS_DECOMPRESS, mem_cb, &dlz2_tr) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dlz2_tr.out);
+
+  /* XXH32 trailer bitflip rejected */
+  clz2.out[clz2.out_len - 1] ^= 0x01;
+  MemCtx dlz2_xxh = {clz2.out, clz2.out_len, 0, NULL, 0, 0, "", 17};
+  assert(lzma2(CLS_DECOMPRESS, mem_cb, &dlz2_xxh) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dlz2_xxh.out);
+  clz2.out[clz2.out_len - 1] ^= 0x01;
+
+  /* Compressed payload bitflip rejected */
+  clz2.out[clz2.out_len / 2] ^= 0x01;
+  MemCtx dlz2_flip = {clz2.out, clz2.out_len, 0, NULL, 0, 0, "", 0};
+  assert(lzma2(CLS_DECOMPRESS, mem_cb, &dlz2_flip) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dlz2_flip.out);
+  free(clz2.out);
+
+  /* 0-byte empty input roundtrip */
+  MemCtx clz2_z = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(lzma2(CLS_COMPRESS, mem_cb, &clz2_z) == CLS_OK);
+  assert(clz2_z.out_len == 6);
+  MemCtx dlz2_z = {clz2_z.out, clz2_z.out_len, 0, NULL, 0, 0, "", 17};
+  assert(lzma2(CLS_DECOMPRESS, mem_cb, &dlz2_z) == CLS_OK);
+  assert(dlz2_z.out_len == 0);
+  free(dlz2_z.out);
+  free(clz2_z.out);
+
+  MemCtx bad_lz2_opt = {NULL, 0, 0, NULL, 0, 0, "strategy=bad", 0};
+  assert(lzma2(CLS_PREPARE_METHOD, mem_cb, &bad_lz2_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
+  static const uint8_t lz2_bad_hdr[8] = {0xFF, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+  MemCtx dlz2_b = {lz2_bad_hdr, sizeof(lz2_bad_hdr), 0, NULL, 0, 0, "", 0};
+  assert(lzma2(CLS_DECOMPRESS, mem_cb, &dlz2_b) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dlz2_b.out);
+
+  MemCtx dlz2_e = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(lzma2(CLS_DECOMPRESS, mem_cb, &dlz2_e) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dlz2_e.out);
+
   return 0;
 }
 EOF
@@ -2942,8 +3066,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-precomp.so" \
   "$ROOT_DIR/cls/build/linux/cls-xtool.so" \
   "$ROOT_DIR/cls/build/linux/cls-zlib.so" \
-  "$ROOT_DIR/cls/build/linux/cls-bsc.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-bsc.so" \
+  "$ROOT_DIR/cls/build/linux/cls-lzma2.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2 malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"
