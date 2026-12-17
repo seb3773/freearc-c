@@ -1187,6 +1187,191 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-base64.so" ] && command -v qemu-aar
   pass_case "Bundled Linux ARM64 cls-base64.so NEON64 roundtrip via QEMU"
 fi
 
+# 13c. cls-wavpack (RIFF float32, AIFF big-endian, 24-bit odd/chunks, 8-bit unsigned, raw PCM, noise literal fallback, split b=256k, 4x4)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-wavpack.so" ]; then
+  make -C "$ROOT_DIR/cls" -j"$(nproc)" >/dev/null
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-wavpack.so" "$TMP/lin_bin/cls-wavpack.so"
+mkdir -p "$TMP/wvpk_payload" "$TMP/wvpk_raw" "$TMP/wvpk_out1" "$TMP/wvpk_out_split" "$TMP/wvpk_out_4x4" "$TMP/wvpk_raw_out"
+python3 - <<PY
+import hashlib, math, os, struct
+
+def make_wav_f32(path, sr=48000, nframes=16384):
+    pcm = bytearray()
+    for i in range(nframes):
+        l = 0.6 * math.sin(2.0 * math.pi * 440.0 * i / sr) + 0.15 * math.sin(2.0 * math.pi * 1320.0 * i / sr)
+        r = 0.55 * math.sin(2.0 * math.pi * 440.0 * i / sr + 0.08) + 0.12 * math.cos(2.0 * math.pi * 880.0 * i / sr)
+        pcm += struct.pack("<ff", l, r)
+    fmt = struct.pack("<HHIIHH", 3, 2, sr, sr * 8, 8, 32)
+    fact = struct.pack("<I", nframes)
+    riff_body = (
+        b"WAVE" +
+        b"fmt " + struct.pack("<I", len(fmt)) + fmt +
+        b"fact" + struct.pack("<I", len(fact)) + fact +
+        b"data" + struct.pack("<I", len(pcm)) + bytes(pcm)
+    )
+    open(path, "wb").write(b"RIFF" + struct.pack("<I", len(riff_body)) + riff_body)
+
+def make_aiff_i16(path, sr=44100, nframes=20480):
+    pcm = bytearray()
+    for i in range(nframes):
+        l = int(20000.0 * math.sin(2.0 * math.pi * 330.0 * i / sr))
+        r = int(19500.0 * math.sin(2.0 * math.pi * 330.0 * i / sr + 0.05))
+        pcm += struct.pack(">hh", l, r)
+    # 80-bit IEEE 754 extended representation of 44100.0 Hz: 0x400E AC44 0000 0000 0000
+    sr80 = b"\x40\x0e\xac\x44\x00\x00\x00\x00\x00\x00"
+    comm = struct.pack(">hIh", 2, nframes, 16) + sr80
+    ssnd = struct.pack(">II", 0, 0) + bytes(pcm)
+    form_body = (
+        b"AIFF" +
+        b"COMM" + struct.pack(">I", len(comm)) + comm +
+        b"SSND" + struct.pack(">I", len(ssnd)) + ssnd
+    )
+    open(path, "wb").write(b"FORM" + struct.pack(">I", len(form_body)) + form_body)
+
+def make_odd24_wav_with_chunks(path, sr=44100, nframes=24001):
+    # Odd byte length (24001 * 3 = 72003) + JUNK + trailing LIST without RIFF pad byte
+    pcm = bytearray()
+    for i in range(nframes):
+        v = int(6000000.0 * math.sin(2.0 * math.pi * 220.0 * i / sr))
+        u = v & 0xFFFFFF
+        pcm += bytes((u & 0xFF, (u >> 8) & 0xFF, (u >> 16) & 0xFF))
+    junk = b"JUNK_META_12345"  # 15 bytes odd + explicit pad byte in RIFF chunk
+    junk_pad = b"\x00"
+    fmt = struct.pack("<HHIIHH", 1, 1, sr, sr * 3, 3, 24)
+    list_payload = b"INFO" + b"INAM" + struct.pack("<I", 6) + b"Track\x00"
+    riff_body = (
+        b"WAVE" +
+        b"JUNK" + struct.pack("<I", len(junk)) + junk + junk_pad +
+        b"fmt " + struct.pack("<I", len(fmt)) + fmt +
+        b"data" + struct.pack("<I", len(pcm)) + bytes(pcm) +
+        b"LIST" + struct.pack("<I", len(list_payload)) + list_payload
+    )
+    open(path, "wb").write(b"RIFF" + struct.pack("<I", len(riff_body)) + riff_body)
+
+def make_u8_wav(path, sr=22050, nframes=16384):
+    pcm = bytearray()
+    for i in range(nframes):
+        l = max(0, min(255, int(128 + 90 * math.sin(2.0 * math.pi * 300.0 * i / sr))))
+        r = max(0, min(255, int(128 + 85 * math.sin(2.0 * math.pi * 300.0 * i / sr + 0.1))))
+        pcm += bytes((l, r))
+    fmt = struct.pack("<HHIIHH", 1, 2, sr, sr * 2, 2, 8)
+    riff_body = b"WAVEfmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + struct.pack("<I", len(pcm)) + bytes(pcm)
+    open(path, "wb").write(b"RIFF" + struct.pack("<I", len(riff_body)) + riff_body)
+
+def make_noise_wav(path, sr=44100, nframes=8192):
+    pcm = bytearray()
+    for blk in range((nframes * 4 + 31) // 32):
+        pcm += hashlib.sha256(b"noise_wav_" + blk.to_bytes(4, "little")).digest()
+    pcm = bytes(pcm[:nframes * 4])
+    fmt = struct.pack("<HHIIHH", 1, 2, sr, sr * 4, 4, 16)
+    riff_body = b"WAVEfmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + struct.pack("<I", len(pcm)) + pcm
+    open(path, "wb").write(b"RIFF" + struct.pack("<I", len(riff_body)) + riff_body)
+
+def make_big_wav(path, sr=48000, nframes=102400):
+    pcm = bytearray()
+    for i in range(nframes):
+        l = int(22000.0 * math.sin(2.0 * math.pi * 512.0 * i / sr))
+        r = int(21000.0 * math.sin(2.0 * math.pi * 512.0 * i / sr + 0.04))
+        pcm += struct.pack("<hh", l, r)
+    fmt = struct.pack("<HHIIHH", 1, 2, sr, sr * 4, 4, 16)
+    riff_body = b"WAVEfmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + struct.pack("<I", len(pcm)) + bytes(pcm)
+    open(path, "wb").write(b"RIFF" + struct.pack("<I", len(riff_body)) + riff_body)
+
+def make_raw_f32(path, sr=44100, nframes=8192):
+    pcm = bytearray()
+    for i in range(nframes):
+        l = 0.5 * math.sin(2.0 * math.pi * 660.0 * i / sr)
+        r = 0.45 * math.sin(2.0 * math.pi * 660.0 * i / sr + 0.07)
+        pcm += struct.pack("<ff", l, r)
+    open(path, "wb").write(bytes(pcm))
+
+make_wav_f32("$TMP/wvpk_payload/float32.wav")
+make_aiff_i16("$TMP/wvpk_payload/piano.aiff")
+make_odd24_wav_with_chunks("$TMP/wvpk_payload/odd24_chunks.wav")
+make_u8_wav("$TMP/wvpk_payload/pcm8u.wav")
+make_noise_wav("$TMP/wvpk_payload/noise_incompressible.wav")
+make_big_wav("$TMP/wvpk_payload/multi_chunk.wav")
+make_raw_f32("$TMP/wvpk_raw/raw_f32.pcm")
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -mwavpack:hh "$TMP/wvpk_f32.arc" -dp"$TMP/wvpk_payload" float32.wav >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -mtta "$TMP/tta_f32.arc" -dp"$TMP/wvpk_payload" float32.wav >/dev/null
+WVPK_F32_SZ=$(stat -c%s "$TMP/wvpk_f32.arc")
+TTA_F32_SZ=$(stat -c%s "$TMP/tta_f32.arc")
+if [ "$WVPK_F32_SZ" -ge "$TTA_F32_SZ" ]; then
+  echo "ERROR: wavpack:hh on float32.wav ($WVPK_F32_SZ) did not beat -mtta ($TTA_F32_SZ)!" >&2
+  exit 1
+fi
+
+"$TMP/lin_bin/arc" a -cfg- -mwavpack:h "$TMP/wvpk_aiff.arc" -dp"$TMP/wvpk_payload" piano.aiff >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -mtta "$TMP/tta_aiff.arc" -dp"$TMP/wvpk_payload" piano.aiff >/dev/null
+WVPK_AIFF_SZ=$(stat -c%s "$TMP/wvpk_aiff.arc")
+TTA_AIFF_SZ=$(stat -c%s "$TMP/tta_aiff.arc")
+if [ "$WVPK_AIFF_SZ" -ge "$TTA_AIFF_SZ" ]; then
+  echo "ERROR: wavpack:h on piano.aiff ($WVPK_AIFF_SZ) did not beat -mtta ($TTA_AIFF_SZ)!" >&2
+  exit 1
+fi
+
+"$TMP/lin_bin/arc" a -cfg- -mwavpack:h "$TMP/wvpk_all.arc" -dp"$TMP/wvpk_payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/wvpk_out1" "$TMP/wvpk_all.arc" >/dev/null
+diff -qr "$TMP/wvpk_payload" "$TMP/wvpk_out1"
+cmp "$TMP/wvpk_payload/odd24_chunks.wav" "$TMP/wvpk_out1/odd24_chunks.wav"
+
+"$TMP/lin_bin/arc" a -cfg- -mwavpack:b=256k:d "$TMP/wvpk_split.arc" -dp"$TMP/wvpk_payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/wvpk_out_split" "$TMP/wvpk_split.arc" >/dev/null
+diff -qr "$TMP/wvpk_payload" "$TMP/wvpk_out_split"
+
+RAW_PCM_ORIG=$(stat -c%s "$TMP/wvpk_raw/raw_f32.pcm")
+"$TMP/lin_bin/arc" a -cfg- -mwavpack:raw=44100,32f,2:hh:x2 "$TMP/wvpk_raw.arc" -dp"$TMP/wvpk_raw" -r . >/dev/null
+RAW_PCM_ARC=$(stat -c%s "$TMP/wvpk_raw.arc")
+if [ "$RAW_PCM_ARC" -ge "$RAW_PCM_ORIG" ]; then
+  echo "ERROR: wavpack raw=44100,32f,2 ($RAW_PCM_ARC) did not shrink below $RAW_PCM_ORIG B!" >&2
+  exit 1
+fi
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/wvpk_raw_out" "$TMP/wvpk_raw.arc" >/dev/null
+diff -qr "$TMP/wvpk_raw" "$TMP/wvpk_raw_out"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b64k:wavpack:f "$TMP/wvpk_4x4.arc" -dp"$TMP/wvpk_payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/wvpk_out_4x4" "$TMP/wvpk_4x4.arc" >/dev/null
+diff -qr "$TMP/wvpk_payload" "$TMP/wvpk_out_4x4"
+
+for bad_wv_opt in "wavpack:bogus" "wavpack:x=9" "wavpack:raw=bad"; do
+  if "$TMP/lin_bin/arc" a -cfg- -m"$bad_wv_opt" "$TMP/bad_wv.arc" -dp"$TMP/wvpk_payload" pcm8u.wav >/dev/null 2>&1; then
+    echo "ERROR: -m$bad_wv_opt should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-wavpack.so (float32 $TTA_F32_SZ->$WVPK_F32_SZ B, AIFF $TTA_AIFF_SZ->$WVPK_AIFF_SZ B, odd24/8u/noise/raw=$RAW_PCM_ARC B, b=256k, 4x4)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-wavpack.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-wavpack.dll" "$TMP/win_bin/cls-wavpack.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-wavpack.dll" "$TMP/win_dll_only/cls-wavpack.dll"
+  mkdir -p "$TMP/win_wvpk_out" "$TMP/win_dll_wvpk_out" "$TMP/lin_from_win_wvpk"
+
+  (cd "$TMP/wvpk_payload" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mwavpack:h "$TMP/win_wvpk.arc" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_wvpk_out")" "$(winepath -w "$TMP/win_wvpk.arc")" >/dev/null
+  diff -qr "$TMP/wvpk_payload" "$TMP/win_wvpk_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_wvpk" "$TMP/win_wvpk.arc" >/dev/null
+  diff -qr "$TMP/wvpk_payload" "$TMP/lin_from_win_wvpk"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_wvpk_out")" "$(winepath -w "$TMP/wvpk_all.arc")"
+  diff -qr "$TMP/wvpk_payload" "$TMP/win_dll_wvpk_out"
+  pass_case "Bundled Win64 cls-wavpack.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-wavpack.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-wavpack.so" "$TMP/arm_bin/cls-wavpack.so"
+  mkdir -p "$TMP/arm_wvpk_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mwavpack:h "$TMP/arm_wvpk.arc" -dp"$TMP/wvpk_payload" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_wvpk_out" "$TMP/arm_wvpk.arc" >/dev/null
+  diff -qr "$TMP/wvpk_payload" "$TMP/arm_wvpk_out"
+  pass_case "Bundled Linux ARM64 cls-wavpack.so roundtrip via QEMU"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -1380,12 +1565,13 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 6);
+  assert(argc == 7);
   ClsMainFn zpaq = load_cls(argv[1]);
   ClsMainFn bcm  = load_cls(argv[2]);
   ClsMainFn bz3  = load_cls(argv[3]);
   ClsMainFn lz4  = load_cls(argv[4]);
   ClsMainFn b64  = load_cls(argv[5]);
+  ClsMainFn wvpk = load_cls(argv[6]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -1475,6 +1661,66 @@ int main(int argc, char **argv) {
   assert(b64(CLS_DECOMPRESS, mem_cb, &db64_t) == CLS_ERROR_BAD_COMPRESSED_DATA);
   free(db64_t.out);
 
+  /* 6. wavpack trickle 17B reads + malformed WVPK header/flags/unaligned/zero-size reject */
+  uint8_t wav_sample[44 + 1200 * 4];
+  uint32_t pcm_sz = 1200U * 4U;
+  uint32_t riff_sz = 36U + pcm_sz;
+  memcpy(wav_sample, "RIFF", 4);
+  memcpy(wav_sample + 4, &riff_sz, 4);
+  memcpy(wav_sample + 8, "WAVEfmt ", 8);
+  uint32_t fmt_sz = 16U, sr = 44100U, br = 44100U * 4U;
+  uint16_t pcm_fmt = 1U, ch = 2U, ba = 4U, bits = 16U;
+  memcpy(wav_sample + 16, &fmt_sz, 4);
+  memcpy(wav_sample + 20, &pcm_fmt, 2);
+  memcpy(wav_sample + 22, &ch, 2);
+  memcpy(wav_sample + 24, &sr, 4);
+  memcpy(wav_sample + 28, &br, 4);
+  memcpy(wav_sample + 32, &ba, 2);
+  memcpy(wav_sample + 34, &bits, 2);
+  memcpy(wav_sample + 36, "data", 4);
+  memcpy(wav_sample + 40, &pcm_sz, 4);
+  for (size_t i = 0; i < 1200; i++) {
+    int phase = (int)(i % 64U);
+    int tri = (phase < 32) ? phase : (64 - phase);
+    int16_t sl = (int16_t)(tri * 900 - 14400);
+    int16_t srec = (int16_t)(tri * 860 - 13700);
+    memcpy(wav_sample + 44 + i * 4, &sl, 2);
+    memcpy(wav_sample + 44 + i * 4 + 2, &srec, 2);
+  }
+  MemCtx cwv = {wav_sample, sizeof(wav_sample), 0, NULL, 0, 0, "h", 17};
+  assert(wvpk(CLS_PREPARE_METHOD, mem_cb, &cwv) == CLS_OK);
+  assert(wvpk(CLS_COMPRESS, mem_cb, &cwv) == CLS_OK);
+  assert(cwv.out_len > 24 && cwv.out_len < sizeof(wav_sample));
+  MemCtx dwv = {cwv.out, cwv.out_len, 0, NULL, 0, 0, "", 17};
+  assert(wvpk(CLS_DECOMPRESS, mem_cb, &dwv) == CLS_OK);
+  assert(dwv.out_len == sizeof(wav_sample) &&
+         memcmp(dwv.out, wav_sample, dwv.out_len) == 0);
+  free(dwv.out);
+  free(cwv.out);
+
+  MemCtx bad_wv_opt = {NULL, 0, 0, NULL, 0, 0, "raw=bad", 0};
+  assert(wvpk(CLS_PREPARE_METHOD, mem_cb, &bad_wv_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
+  static const uint8_t wv_bad_hdr[6] = {'W','V','P','K',99, 0xFF};
+  MemCtx dwv_h = {wv_bad_hdr, sizeof(wv_bad_hdr), 0, NULL, 0, 0, "", 0};
+  assert(wvpk(CLS_DECOMPRESS, mem_cb, &dwv_h) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dwv_h.out);
+
+  static const uint8_t wv_bad_flg[18] = {'W','V','P','K',1, 0x01, 0xF0, 2, 2,0, 4,0,0,0, 32,0,0,0};
+  MemCtx dwv_f = {wv_bad_flg, sizeof(wv_bad_flg), 0, NULL, 0, 0, "", 0};
+  assert(wvpk(CLS_DECOMPRESS, mem_cb, &dwv_f) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dwv_f.out);
+
+  static const uint8_t wv_bad_align[18] = {'W','V','P','K',1, 0x01, 0x00, 2, 2,0, 5,0,0,0, 32,0,0,0};
+  MemCtx dwv_a = {wv_bad_align, sizeof(wv_bad_align), 0, NULL, 0, 0, "", 0};
+  assert(wvpk(CLS_DECOMPRESS, mem_cb, &dwv_a) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dwv_a.out);
+
+  static const uint8_t wv_bad_zero[18] = {'W','V','P','K',1, 0x01, 0x00, 2, 2,0, 4,0,0,0, 0,0,0,0};
+  MemCtx dwv_z = {wv_bad_zero, sizeof(wv_bad_zero), 0, NULL, 0, 0, "", 0};
+  assert(wvpk(CLS_DECOMPRESS, mem_cb, &dwv_z) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dwv_z.out);
+
   return 0;
 }
 EOF
@@ -1484,8 +1730,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-bcm.so" \
   "$ROOT_DIR/cls/build/linux/cls-bzip3.so" \
   "$ROOT_DIR/cls/build/linux/cls-lz4.so" \
-  "$ROOT_DIR/cls/build/linux/cls-base64.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64 malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-base64.so" \
+  "$ROOT_DIR/cls/build/linux/cls-wavpack.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"

@@ -1,4 +1,4 @@
-# Build 12 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-base64, cls-uharc) for Linux, Windows x64, and Linux ARM64
+# Build 13 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-base64, cls-wavpack, cls-uharc) for Linux, Windows x64, and Linux ARM64
 #
 # Targets:
 #   make               - Build Linux x86_64 (.so) plugins into cls/build/linux/
@@ -28,6 +28,7 @@ ZLIB_INC   = -Ithird_party/zlib
 LDEF_INC   = -Ithird_party/libdeflate -Ithird_party/libdeflate/lib
 UHARC_INC  = -Ithird_party/uharc
 BASE64_INC = -Ithird_party/base64/include -Ithird_party/base64/lib
+WAVPACK_INC = -Ithird_party/wavpack/include -Ithird_party/wavpack/src
 
 LZ4_SRCS = cls-lz4/cls-lz4.c \
            third_party/lz4/lz4.c \
@@ -53,6 +54,8 @@ BASE64_LIN_SSE42_FLAGS  =
 BASE64_LIN_AVX_FLAGS    =
 BASE64_LIN_AVX2_FLAGS   =
 BASE64_LIN_AVX512_FLAGS =
+WAVPACK_LIN_ASM_FLAGS   =
+WAVPACK_LIN_ASM_OBJS    =
 else
 ZPAQ_LIN_ARCH_FLAGS  =
 BASE64_LIN_SSSE3_FLAGS  = -mssse3
@@ -61,7 +64,16 @@ BASE64_LIN_SSE42_FLAGS  = -msse4.2
 BASE64_LIN_AVX_FLAGS    = -mavx
 BASE64_LIN_AVX2_FLAGS   = -mavx2
 BASE64_LIN_AVX512_FLAGS = -mavx512vl -mavx512vbmi
+WAVPACK_LIN_ASM_FLAGS   = -DOPT_ASM_X64
+WAVPACK_LIN_ASM_OBJS    = build/linux/obj_wavpack/pack_x64.o build/linux/obj_wavpack/unpack_x64.o
 endif
+
+WAVPACK_C_SRCS = $(wildcard third_party/wavpack/src/*.c)
+WAVPACK_LIN_OBJS   = $(patsubst third_party/wavpack/src/%.c,build/linux/obj_wavpack/%.o,$(WAVPACK_C_SRCS)) $(WAVPACK_LIN_ASM_OBJS)
+WAVPACK_WIN64_OBJS = $(patsubst third_party/wavpack/src/%.c,build/win64/obj_wavpack/%.o,$(WAVPACK_C_SRCS)) \
+                     build/win64/obj_wavpack/pack_x64.o build/win64/obj_wavpack/unpack_x64.o
+WAVPACK_ARM64_OBJS = $(patsubst third_party/wavpack/src/%.c,build/linux-arm64/obj_wavpack/%.o,$(WAVPACK_C_SRCS))
+WAVPACK_COMMON_DEF = -DHAVE___BUILTIN_CLZ -DHAVE___BUILTIN_CTZ
 
 BASE64_COMMON_SRCS = third_party/base64/lib/lib.c \
                      third_party/base64/lib/codec_choose.c \
@@ -118,15 +130,15 @@ LIB_FLAGS_O3_CPP = -O3 -std=c++11 -w
 
 all: linux
 
-linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-uharc.so
+linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so
 	@echo "=== Linux x86_64 CLS plugins updated in cls/build/linux/ ==="
 	@ls -lh build/linux/
 
-win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-uharc.dll
+win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll
 	@echo "=== Windows x64 CLS plugins updated in cls/build/win64/ ==="
 	@ls -lh build/win64/
 
-arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-uharc.so
+arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so
 	@echo "=== Linux ARM64 CLS plugins updated in cls/build/linux-arm64/ ==="
 	@ls -lh build/linux-arm64/
 
@@ -247,6 +259,18 @@ build/linux/cls-base64.so: cls-base64/cls-base64.cpp $(BASE64_LIN_OBJS) third_pa
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -DBASE64_STATIC_DEFINE $(CLS_INC) $(BASE64_INC) cls-base64/cls-base64.cpp \
 	  $(BASE64_LIN_OBJS) -Wl,--gc-sections -o $@
 
+build/linux/obj_wavpack/%.o: third_party/wavpack/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(WAVPACK_COMMON_DEF) $(WAVPACK_LIN_ASM_FLAGS) $(WAVPACK_INC) $< -o $@
+
+build/linux/obj_wavpack/%.o: third_party/wavpack/src/%.S
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(WAVPACK_LIN_ASM_FLAGS) $(WAVPACK_INC) $< -o $@
+
+build/linux/cls-wavpack.so: cls-wavpack/cls-wavpack.cpp $(WAVPACK_LIN_OBJS) third_party/wavpack/include/wavpack.h ../src/Compression/_CLS/cls.h
+	$(CXX_LIN) -shared $(LIN_CXXFLAGS) $(CLS_INC) $(WAVPACK_INC) cls-wavpack/cls-wavpack.cpp \
+	  $(WAVPACK_LIN_OBJS) -lm -Wl,--gc-sections -o $@
+
 build/win64/cls-lz4.dll: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/win64/obj_lz4
 	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(LZ4_INC) third_party/lz4/lz4.c -o build/win64/obj_lz4/lz4.o
@@ -360,6 +384,18 @@ build/win64/cls-base64.dll: cls-base64/cls-base64.cpp $(BASE64_WIN64_OBJS) third
 	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -DBASE64_STATIC_DEFINE $(CLS_INC) $(BASE64_INC) cls-base64/cls-base64.cpp \
 	  $(BASE64_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -o $@
 
+build/win64/obj_wavpack/%.o: third_party/wavpack/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(WAVPACK_COMMON_DEF) -DOPT_ASM_X64 $(WAVPACK_INC) $< -o $@
+
+build/win64/obj_wavpack/%.o: third_party/wavpack/src/%.S
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) -DOPT_ASM_X64 $(WAVPACK_INC) $< -o $@
+
+build/win64/cls-wavpack.dll: cls-wavpack/cls-wavpack.cpp $(WAVPACK_WIN64_OBJS) third_party/wavpack/include/wavpack.h ../src/Compression/_CLS/cls.h
+	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) $(CLS_INC) $(WAVPACK_INC) cls-wavpack/cls-wavpack.cpp \
+	  $(WAVPACK_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -o $@
+
 build/linux-arm64/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-arm64/obj_lz4
 	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4.c -o build/linux-arm64/obj_lz4/lz4.o
@@ -448,6 +484,14 @@ build/linux-arm64/obj_base64/%.o: third_party/base64/lib/%.c
 build/linux-arm64/cls-base64.so: cls-base64/cls-base64.cpp $(BASE64_ARM64_OBJS) third_party/base64/include/libbase64.h ../src/Compression/_CLS/cls.h
 	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -DBASE64_STATIC_DEFINE $(CLS_INC) $(BASE64_INC) cls-base64/cls-base64.cpp \
 	  $(BASE64_ARM64_OBJS) -lstdc++ -Wl,--gc-sections -o $@
+
+build/linux-arm64/obj_wavpack/%.o: third_party/wavpack/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(WAVPACK_COMMON_DEF) $(WAVPACK_INC) $< -o $@
+
+build/linux-arm64/cls-wavpack.so: cls-wavpack/cls-wavpack.cpp $(WAVPACK_ARM64_OBJS) third_party/wavpack/include/wavpack.h ../src/Compression/_CLS/cls.h
+	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) $(CLS_INC) $(WAVPACK_INC) cls-wavpack/cls-wavpack.cpp \
+	  $(WAVPACK_ARM64_OBJS) -lm -lstdc++ -Wl,--gc-sections -o $@
 
 clean:
 	rm -rf build

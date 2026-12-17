@@ -21,9 +21,10 @@ See [**`CLS_64BITS.md`**](../CLS_64BITS.md) for the full 64-bit CLS architecture
 | [`cls-reflate/`](cls-reflate/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming DEFLATE/ZLIB/GZIP/ZIP/PNG pre-expander (`zlib` + `libdeflate`, lossless) + `arc.ini` |
 | [`cls-base64/`](cls-base64/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming structural Base64 pre-decoder (`aklomp/base64`, `b=`, `min=`, `url`/`wrap`/`relaxed`, lossless) + `arc.ini` |
 | [`cls-uharc/`](cls-uharc/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Chunked UHARC 0.6b (`ALZ` `m1`–`m3`, `PPM-II` `mx`, `LZP` `mz`, `b=`, `md=`, `exe+`/`mm+`) + `arc.ini` |
+| [`cls-wavpack/`](cls-wavpack/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming lossless audio via `libwavpack` (RIFF/RF64/BW64 WAV incl. IEEE float32, AIFF/AIFF-C, `raw=`, `f`/`d`/`h`/`hh`, `x=0..6`, `b=`) + `arc.ini` |
 | [`presets/precomp/`](presets/precomp/) | `cls_stdio_bridge.hpp` + `arc.ini` | Win64 / Linux CLI wrapper | ~30-line CLS stdio wrapper & preset for external `precomp` CLI binary |
 | [`presets/lolz/`](presets/lolz/) | `arc.ini` preset (`header = 0`) | Win64 CLI (+ future Linux CLI) | Drop-in `[External compressor:lolz]` config for `lolz_x64.exe` / `cls-lolz_x64.exe` |
-| [`third_party/`](third_party/) | Vendored upstream codec sources | — | Self-contained sources for all 12 plugins (`lz4` BSD-2-Clause, `zstd` BSD-3-Clause, `zpaq` Public Domain, `brotli` MIT, `bzip3` LGPL-3.0-or-later, `lizard` BSD-2-Clause, `lzav` MIT, `bcm`/`libsais` Apache-2.0, `bitshuffle` MIT, `zlib` zlib, `libdeflate` MIT, `base64` BSD-2-Clause, `uharc` MIT) |
+| [`third_party/`](third_party/) | Vendored upstream codec sources | — | Self-contained sources for all 13 plugins (`lz4` BSD-2-Clause, `zstd` BSD-3-Clause, `zpaq` Public Domain, `brotli` MIT, `bzip3` LGPL-3.0-or-later, `lizard` BSD-2-Clause, `lzav` MIT, `bcm`/`libsais` Apache-2.0, `bitshuffle` MIT, `zlib` zlib, `libdeflate` MIT, `base64` BSD-2-Clause, `uharc` MIT, `wavpack` BSD-3-Clause) |
 
 ## Quick Build
 

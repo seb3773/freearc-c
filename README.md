@@ -306,13 +306,14 @@ Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit serv
   * `[Compression methods]`: Custom compression method aliases, multi-group pipelines with `/` (e.g. `$text:ppmd / $wav:tta / lzma`), and numeric wildcard `#` (e.g. `lzma# = lzma:#m`).
   * `[External compressor:NAME]`: Registration and piping rules for external tools (`lolz`, `xtool`, etc.) across `arc`, `unarc`, and `unarc.dll` (including Inno Setup wrappers: `unarc.dll` auto-discovers `arc.ini` in its own directory and resolves relative tool binaries next to `arc.ini` or `unarc.dll` before falling back to `PATH`). For `srep`, both compression (`arc`) and decompression (`unarc` / `unarc.dll`) use the built-in engine automatically by default; pass `--external-srep` to force `[External compressor:srep]` explicitly.
   * **Native 64-Bit CLS Plugins (`cls-*.dll` / `cls-*.so`)**: FreeArc-c includes a modernized cross-platform CLS v0.10 host (`C_CLS.cpp`) supporting **64-bit `cls-*.dll`** on Windows x64 (`LoadLibraryW`, searched alongside `unarc.dll`, the executable, and `arc.ini`) and **`cls-*.so`** on Linux x86_64/ARM64 (`dlopen`).
-    * *Why dedicated 64-bit CLS builds?* Legacy FreeArc `0.67` binaries were 32-bit, so older community `cls-*.dll` files (including 32-bit bridge DLLs like `cls-lolz.dll`) are 32-bit (`i386`) and cannot be loaded in-process by 64-bit `arc.exe` / `unarc.dll`. FreeArc-c ships open-source portable **64-bit Win64 + Linux** plugins in [`cls/`](cls/) (`cls-zstd`, `cls-lz4`, `cls-zpaq`, `cls-brotli`, `cls-bzip3`, `cls-lizard`, `cls-lzav`, `cls-bcm`, `cls-bitshuffle`, `cls-reflate`, `cls-base64`, `cls-uharc`, plus [`cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp)) that build natively for both OSes and stream in-memory without temporary files:
+    * *Why dedicated 64-bit CLS builds?* Legacy FreeArc `0.67` binaries were 32-bit, so older community `cls-*.dll` files (including 32-bit bridge DLLs like `cls-lolz.dll`) are 32-bit (`i386`) and cannot be loaded in-process by 64-bit `arc.exe` / `unarc.dll`. FreeArc-c ships open-source portable **64-bit Win64 + Linux** plugins in [`cls/`](cls/) (`cls-zstd`, `cls-lz4`, `cls-zpaq`, `cls-brotli`, `cls-bzip3`, `cls-lizard`, `cls-lzav`, `cls-bcm`, `cls-bitshuffle`, `cls-reflate`, `cls-base64`, `cls-uharc`, `cls-wavpack`, plus [`cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp)) that build natively for both OSes and stream in-memory without temporary files:
       ```bash
       make -C cls all-platforms
       # Drop cls-zstd.dll (Win64) or cls-zstd.so (Linux) beside arc / unarc / unarc.dll:
       arc a -mzstd:l=19:ldm archive.arc folder/
       ```
     * See [**`CLS_64BITS.md`**](CLS_64BITS.md) for the full 32-bit vs 64-bit explanation, Linux/Windows custom plugin compilation guide, and examples.
+    * *Audio specialist ([`cls-wavpack`](cls/cls-wavpack/) vs built-in `tta`):* Built-in `-mtta` typically remains slightly smaller on ordinary 16/24-bit integer WAV and 7.1 PCM, while `cls-wavpack` complements it on **32-bit IEEE float WAV** (`~9–50` percentage points better), **AIFF / AIFF-C** (`tta` leaves non-RIFF AIFF uncompressed), **RF64 / BW64** (`> 4 GiB`), headerless `raw=` PCM, and **~2×–4× faster decoding**.
     * For closed-source external CLI tools (`lolz_x64.exe` / `cls-lolz_x64.exe`, `xtool`), declare `[External compressor:NAME]` with `header = 0` in `arc.ini` (see [`cls/presets/lolz/`](cls/presets/lolz/) and [`arc.ini.example`](arc.ini.example)):
   ```ini
   [External compressor:lolz]
@@ -527,7 +528,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── nbx_feat.h/.cpp  # Fast -nobitexact content feature & multimedia/incompressibility analyzer
 │   ├── WinCompat.h      # Windows 64-bit POSIX compatibility shims
 │   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, SREP enc/dec, CLS, Filters, asm/)
-├── cls/                 # 12 native 64-bit CLS v0.10 plugins (zstd, lz4, zpaq, brotli, bzip3, lizard, lzav, bcm, bitshuffle, reflate, base64, uharc), common/cls_stdio_bridge.hpp & presets (lolz, precomp)
+├── cls/                 # 13 native 64-bit CLS v0.10 plugins (zstd, lz4, zpaq, brotli, bzip3, lizard, lzav, bcm, bitshuffle, reflate, base64, uharc, wavpack), common/cls_stdio_bridge.hpp & presets (lolz, precomp)
 ├── gui/                 # Optional lightweight Rust (eframe) CLI wrapper GUI for quick testing
 ├── bench/               # Decoder & encoder A/B benchmark harnesses and fuzzers
 ├── tests/
@@ -541,7 +542,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── test_parity_067.sh  # Direct 0.67 Wine parity across -m1..-m9x, multi-chunk dict, MT 4x4:lzma & sort orders
 │   ├── test_arc_ini.sh     # arc.ini configuration parity & external compressor safety suite
 │   ├── test_checksum.sh    # MD5 / SHA-256 sidecar generation & pre-extraction verification suite
-│   ├── test_cls.sh         # CLS v0.10 cross-platform host & all 12 bundled plugins test suite
+│   ├── test_cls.sh         # CLS v0.10 cross-platform host & all 13 bundled plugins test suite
 │   ├── test_srep_decoder.sh # Built-in SREP v1..v4 decoder conformance & fuzz suite
 │   ├── test_srep_encoder.sh # Built-in SREP encoder, -lc spill & 0.67 interop suite
 │   ├── test_security.sh    # Adversarial archive, path traversal & bounds-hardening suite
@@ -589,6 +590,7 @@ sudo dpkg -i freearc_1.4.8_amd64.deb
   * `cls-reflate`: [madler/zlib](https://github.com/madler/zlib) (v1.3.1, zlib) & [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) (v1.24, MIT)
   * `cls-base64`: [aklomp/base64](https://github.com/aklomp/base64) (BSD-2-Clause)
   * `cls-uharc`: [seb3773/uharc](https://github.com/seb3773/uharc) (pure C99 UHARC 0.6b ALZ/PPM/LZP reimplementation, MIT)
+  * `cls-wavpack`: [dbry/WavPack](https://github.com/dbry/WavPack) (`libwavpack`, BSD-3-Clause)
 * **Licensing**: The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed under **GPL-2.0**. Bundled `cls-*.so` / `cls-*.dll` plugins are optional, independently compiled dynamic libraries loaded via the CLS v0.10 ABI (`ClsMain`), each remaining under its upstream codec license above.
 
 ### Disclaimer & Author's Note
