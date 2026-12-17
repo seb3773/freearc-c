@@ -83,12 +83,12 @@ def main():
     print("=" * 80)
 
     # 1. Run Bit-Exact Mode
-    sz_be, dt_be = run_archive("1. Mode Bit-Exact (-mx)", ["-mx"], ARC_BITEXACT)
+    sz_be, dt_be = run_archive("1. Bit-Exact Mode (-mx)", ["-mx"], ARC_BITEXACT)
     if not sz_be:
         sys.exit(1)
 
     # 2. Run Nobitexact Mode
-    sz_nbx, dt_nbx = run_archive("2. Mode Nobitexact (-nobitexact -mx)", ["-nobitexact", "-mx"], ARC_NOBITEXACT)
+    sz_nbx, dt_nbx = run_archive("2. Nobitexact Mode (-nobitexact -mx)", ["-nobitexact", "-mx"], ARC_NOBITEXACT)
     if not sz_nbx:
         sys.exit(1)
 
@@ -107,25 +107,25 @@ def main():
 
     report = []
     report.append("=" * 85)
-    report.append("RÉSULTATS DU BENCHMARK DUAL 10 GO MATT MAHONEY (79 431 fichiers)")
+    report.append("DUAL 10 GB MATT MAHONEY BENCHMARK RESULTS (79,431 files)")
     report.append("=" * 85)
-    report.append(f"{'Métrique':<32} | {'Bit-Exact (-mx)':<20} | {'Nobitexact (-mx)':<20} | {'Évolution'}")
+    report.append(f"{'Metric':<32} | {'Bit-Exact (-mx)':<20} | {'Nobitexact (-mx)':<20} | {'Delta'}")
     report.append("-" * 85)
-    report.append(f"{'Taille de l archive':<32} | {sz_be:>16,} o | {sz_nbx:>16,} o | -{gain_bytes:,} o (-{gain_pct:.2f}%)")
-    report.append(f"{'Taille en GiB':<32} | {sz_be/(1024**3):>17.3f} GiB | {sz_nbx/(1024**3):>17.3f} GiB | -{gain_bytes/(1024**2):.1f} MiB")
-    report.append(f"{'Temps d encodage':<32} | {dt_be:>17.1f} s | {dt_nbx:>17.1f} s | {time_diff:+.1f} s ({time_diff_pct:+.1f}%)")
-    report.append(f"{'Durée en minutes':<32} | {dt_be/60:>16.1f} min | {dt_nbx/60:>16.1f} min | {time_diff/60:+.1f} min")
-    report.append(f"{'Décompression Wine 0.67':<32} | {('All OK' if ok_be else 'FAIL'):>20} | {('All OK' if ok_nbx else 'FAIL'):>20} | 100% compatible")
+    report.append(f"{'Archive Size':<32} | {sz_be:>16,} B | {sz_nbx:>16,} B | -{gain_bytes:,} B (-{gain_pct:.2f}%)")
+    report.append(f"{'Size in GiB':<32} | {sz_be/(1024**3):>17.3f} GiB | {sz_nbx/(1024**3):>17.3f} GiB | -{gain_bytes/(1024**2):.1f} MiB")
+    report.append(f"{'Encoding Time':<32} | {dt_be:>17.1f} s | {dt_nbx:>17.1f} s | {time_diff:+.1f} s ({time_diff_pct:+.1f}%)")
+    report.append(f"{'Duration in Minutes':<32} | {dt_be/60:>16.1f} min | {dt_nbx/60:>16.1f} min | {time_diff/60:+.1f} min")
+    report.append(f"{'Wine 0.67 Decompression':<32} | {('All OK' if ok_be else 'FAIL'):>20} | {('All OK' if ok_nbx else 'FAIL'):>20} | 100% compatible")
     report.append("-" * 85)
-    report.append("COMPARAISON VS 7-ZIP 26.02 ULTRA (-mx=9, taille: 3 652 683 873 o / 3.402 GiB) :")
+    report.append("COMPARISON VS 7-ZIP 26.02 ULTRA (-mx=9, size: 3,652,683,873 B / 3.402 GiB):")
     if gap_vs_7z <= 0:
-        report.append(f"  >>> VICTOIRE : FreeArc -nobitexact est plus compact que 7-Zip de {-gap_vs_7z:,} octets ({-gap_vs_7z/(1024*1024):.2f} Mo) ! <<<")
+        report.append(f"  >>> WIN: FreeArc -nobitexact is smaller than 7-Zip by {-gap_vs_7z:,} bytes ({-gap_vs_7z/(1024*1024):.2f} MiB)! <<<")
     else:
-        report.append(f"  Écart résiduel vs 7-Zip : +{gap_vs_7z:,} octets (+{gap_7z_pct:.2f}%)")
+        report.append(f"  Remaining gap vs 7-Zip: +{gap_vs_7z:,} bytes (+{gap_7z_pct:.2f}%)")
         total_gap = sz_be - SEVENZIP_SIZE
         if total_gap > 0:
             closed = (sz_be - sz_nbx) / total_gap * 100
-            report.append(f"  Part de l'écart historique comblée : {closed:.1f}%")
+            report.append(f"  Historical gap closed : {closed:.1f}%")
     report.append("=" * 85)
 
     report_text = "\n".join(report)
@@ -133,8 +133,7 @@ def main():
 
     with open(RESULTS_FILE, "w") as f:
         f.write(report_text + "\n")
-    print(f"\nRapport sauvegardé dans : {RESULTS_FILE}")
+    print(f"\nReport saved to: {RESULTS_FILE}")
 
 if __name__ == "__main__":
     main()
-

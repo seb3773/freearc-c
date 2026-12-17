@@ -1,15 +1,15 @@
 =====================================================================================
-RÉSULTATS DU BENCHMARK DUAL 10 GO MATT MAHONEY (79 431 fichiers)
+DUAL 10 GB MATT MAHONEY BENCHMARK RESULTS (79,431 files)
 =====================================================================================
-Métrique                         | Bit-Exact (-mx)      | Nobitexact (-mx)     | Évolution
+Metric                           | Bit-Exact (-mx)      | Nobitexact (-mx)     | Delta
 -------------------------------------------------------------------------------------
-Taille de l archive              |    3,961,247,524 o |    3,865,304,925 o | -95,942,599 o (-2.42%)
-Taille en GiB                    |             3.689 GiB |             3.600 GiB | -91.5 MiB
-Temps d encodage                 |            1217.9 s |            1258.0 s | -40.0 s (-3.3%)
-Durée en minutes                 |             20.3 min |             21.0 min | -0.7 min
-Décompression Wine 0.67          |               All OK |               All OK | 100% compatible
+Archive Size                     |    3,961,247,524 B |    3,865,304,925 B | -95,942,599 B (-2.42%)
+Size in GiB                      |             3.689 GiB |             3.600 GiB | -91.5 MiB
+Encoding Time                    |            1217.9 s |            1258.0 s | -40.0 s (-3.3%)
+Duration in Minutes              |             20.3 min |             21.0 min | -0.7 min
+Wine 0.67 Decompression          |               All OK |               All OK | 100% compatible
 -------------------------------------------------------------------------------------
-COMPARAISON VS 7-ZIP 26.02 ULTRA (-mx=9, taille: 3 652 683 873 o / 3.402 GiB) :
-  Écart résiduel vs 7-Zip : +212,621,052 octets (+5.82%)
-  Part de l'écart historique comblée : 31.1%
+COMPARISON VS 7-ZIP 26.02 ULTRA (-mx=9, size: 3,652,683,873 B / 3.402 GiB):
+  Remaining gap vs 7-Zip: +212,621,052 bytes (+5.82%)
+  Historical gap closed : 31.1%
 =====================================================================================

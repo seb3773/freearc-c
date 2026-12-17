@@ -93,7 +93,7 @@ mode: 32-bit FreeArc 0.67 DLL via `unarc_dll_bench32.exe` vs 64-bit FreeArc-c DL
 via `unarc_dll_bench.exe`, compiled from `bench/unarc_dll_bench.c`), cleaning
 extracted trees and archives after every step to avoid filling disk.
 
-- **Build portable kit**: run `make win-bench-kit` (executes `bench/make_win_bench_kit.sh`, assembling `bench_portable/` with `modern\arc.exe`, `unarc.exe`, `unarc.dll`, `unarc_dll_bench.exe`, `legacy\unarc_dll_bench32.exe` + FreeArc 0.67 binaries from `research_bin\FreeArc\` if present, `win_bench_10gb.{bat,ps1}`, and `LISEZMOI.txt`).
+- **Build portable kit**: run `make win-bench-kit` (executes `bench/make_win_bench_kit.sh`, assembling `bench_portable/` with `modern\arc.exe`, `unarc.exe`, `unarc.dll`, `unarc_dll_bench.exe`, `legacy\unarc_dll_bench32.exe` + FreeArc 0.67 binaries from `research_bin\FreeArc\` if present, `win_bench_10gb.{bat,ps1}`, and `README.txt`).
 - **Auto / USB portable kit**: place `mm_10gb\` (or `10gb\` or `10gb.zpaq`), optional
   `modern\` (`arc.exe`, `unarc.exe`, `unarc.dll`, `unarc_dll_bench.exe`), and `legacy\` (`Arc.exe`, `unarc.exe`, `unarc.dll`, `unarc_dll_bench32.exe`, `arc.ini`,
   `arc.groups`) next to `win_bench_10gb.ps1`, or let the script download `10gb.zpaq` +

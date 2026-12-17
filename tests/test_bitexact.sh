@@ -1,24 +1,24 @@
 #!/bin/bash
 # ==============================================================================
-# FreeArc Native C/C++ — Harnais de régression bit-exact
+# FreeArc Native C/C++ — Bit-Exact Regression Harness
 # ==============================================================================
-# Capture la sortie binaire exacte de `arc a` pour un ensemble fixe de commandes
-# (codecs, filtres, chiffrement), puis compare au bit près (cmp) les archives
-# produites par le binaire courant. Toute divergence = régression.
+# Captures the exact binary output of `arc a` for a fixed command matrix
+# (codecs, filters, encryption), then compares subsequent builds bit-for-bit
+# (cmp). Any divergence indicates a regression.
 #
-# Usage :
-#   ./tests/test_bitexact.sh --capture   # établit la référence (binaire sain)
-#   ./tests/test_bitexact.sh --verify    # compare le binaire courant
+# Usage:
+#   ./tests/test_bitexact.sh --capture   # record reference archives (clean build)
+#   ./tests/test_bitexact.sh --verify    # compare current build against references
 #
-# Les références vont dans tests/reference/. IMPORTANT : le corpus est UN
-# répertoire FIXE (tests/reference/corpus) dont les mtimes sont figés à
-# chaque exécution, car les headers .arc incluent les mtimes des fichiers.
+# References live in tests/reference/. IMPORTANT: the corpus is a FIXED
+# directory (tests/reference/corpus) whose mtimes are pinned on every run,
+# because .arc headers embed file modification timestamps.
 # ==============================================================================
 set -eu
 
-# Les headers .arc stockent l'heure locale des fichiers. TZ fixe rend la
-# capture identique sur toute machine, quel que soit son fuseau. LC_ALL=C
-# garde les messages de cmp/stat/sed stables pour l'analyse des échecs.
+# .arc headers store local file timestamps. Pinning TZ ensures identical
+# captures across machines regardless of timezone. LC_ALL=C keeps cmp/stat/sed
+# output stable when inspecting failures.
 export TZ=UTC
 export LC_ALL=C
 
@@ -33,12 +33,12 @@ WORK=$(mktemp -d /tmp/arc_bitexact_XXXXXX)
 trap 'rm -rf "$WORK"' EXIT
 
 if [ ! -x "$ARC" ]; then
-    echo "ERROR: binaire introuvable. Faites 'make' d'abord."
+    echo "ERROR: arc binary not found. Run 'make' first."
     exit 1
 fi
 
 # ------------------------------------------------------------------
-# Corpus fixe (mtimes normalisés à chaque exécution)
+# Fixed corpus (mtimes normalized on every run)
 # ------------------------------------------------------------------
 build_corpus() {
   if [ ! -d "$CORPUS" ]; then
@@ -47,7 +47,7 @@ build_corpus() {
     python3 - <<PYEOF
 base = "$CORPUS"
 import random
-random.seed(20261012)                       # déterministe
+random.seed(20261012)                       # deterministic
 open(f"{base}/zeros.bin","wb").write(b"\0"*65536)
 open(f"{base}/rand.bin","wb").write(bytes(random.getrandbits(8) for _ in range(65536)))
 open(f"{base}/pattern.bin","wb").write(b"FreeArc2026"*10000)
@@ -55,13 +55,13 @@ open(f"{base}/text-ish.bin","wb").write(bytes(random.getrandbits(8) | 0x20 for _
 open(f"{base}/sub/mix.bin","wb").write(bytes(random.getrandbits(8) for _ in range(131072)))
 PYEOF
   fi
-  # mtimes figés au 2026-01-01 12:00:00 (les headers .arc les stockent).
-  # Git ne conserve pas les mtimes : on les normalise à CHAQUE exécution,
-  # sinon un checkout neuf produit 20/20 échecs.
+  # Pin mtimes to 2026-01-01 12:00:00 (.arc headers record mtimes).
+  # Git does not preserve mtimes: normalize on EVERY run, otherwise a fresh
+  # checkout fails 20/20 checks.
   find "$CORPUS" -exec touch -d "2026-01-01 12:00:00" {} +
 }
 
-# Tableau des cas : nom:flags (-mt1 = mono-thread, la plus déterministe)
+# Test case table: name:flags (-mt1 = single-thread, most deterministic)
 declare -a CASES=(
   "m1:        -mt1 -m1"
   "m5:        -mt1 -m5"
@@ -103,13 +103,12 @@ case_list() {
   echo "${file_list[@]}"
 }
 
-# Crée une archive depuis le corpus avec des chemins relatifs : l'archive ne
-# dépend ni du chemin absolu du dépôt ni de son emplacement sur le disque.
+# Create archive from corpus using relative paths so output never depends on
+# absolute workspace path or mount location.
 arc_add() {
   local flags="$1" out="$2"
   shift 2
-  # $flags n'est pas quoté : chaque cas contient plusieurs options séparées
-  # par des espaces (par ex. "-mt1 -m5").
+  # $flags is intentionally unquoted because each entry contains space-separated options (e.g. "-mt1 -m5").
   ( cd "$CORPUS" && "$ARC" a $flags "$out" "$@" )
 }
 
@@ -128,11 +127,11 @@ capture() {
       cp "$arc_new" "$arc_ref"
       pass=$((pass+1))
     else
-      echo "  [FAIL-CAPTURE] génération impossible pour [$name]"
+      echo "  [FAIL-CAPTURE] generation failed for [$name]"
       fail=$((fail+1))
     fi
   done
-  echo "Capture: $pass ok, $fail échec → $REF_DIR"
+  echo "Capture: $pass ok, $fail failed -> $REF_DIR"
   [ "$fail" -eq 0 ]
 }
 
@@ -148,14 +147,14 @@ verify() {
       skip_crypto=$((skip_crypto+1)); continue ;;
     esac
     if [ ! -f "$arc_ref" ]; then
-      echo "  [SKIP] pas de référence pour [$name] — relancez avec --capture"
+      echo "  [SKIP] no reference for [$name] — re-run with --capture"
       fail=$((fail+1))
       continue
     fi
     local file_list
     file_list=($(case_list "$name"))
     if ! arc_add "$flags" "$arc_new" "${file_list[@]}" >/dev/null 2>&1; then
-      echo "  [FAIL-GEN] génération impossible pour [$name]"
+      echo "  [FAIL-GEN] generation failed for [$name]"
       fail=$((fail+1))
       continue
     fi
@@ -167,28 +166,27 @@ verify() {
       sz_ref=$(stat -c%s "$arc_ref"); sz_new=$(stat -c%s "$arc_new")
       local off
       off=$(cmp -l "$arc_ref" "$arc_new" 2>/dev/null | head -1 | awk '{print $1}')
-      printf "  [FAIL]  %-14s diffère — ref=%d octets, new=%d octets, 1er diff @ octet %s\n" \
+      printf "  [FAIL]  %-14s differs — ref=%d bytes, new=%d bytes, 1st diff @ byte %s\n" \
              "$name" "$sz_ref" "$sz_new" "${off:-?}"
       fail=$((fail+1))
     fi
   done
-  echo "  [SKIP]   7 cas crypto : sorties non-déterministes par design (IV aléatoire à chaque création) — vérifiés en roundtrip ci-dessous"
-  # Le binaire courant doit aussi relire exactement les références.
-  # NOTE crypto : GenerateEncryptionMethod injecte un IV aléatoire à CHAQUE
-  # création (comportement voulu de FreeArc), donc une archive chiffrée est
-  # non-déterministe par design : la crypto n'est PAS comparée au bit près (
-  # [FAIL] ignoré), on vérifie seulement le roundtrip avec le binaire courant.
+  echo "  [SKIP]   7 crypto cases: non-deterministic by design (random IV per run) — roundtrip-verified below"
+  # Current binary must also verify existing reference archives.
+  # NOTE (crypto): GenerateEncryptionMethod injects a fresh random IV on EVERY
+  # archive creation (intentional FreeArc behavior), so encrypted output is
+  # non-deterministic by design: skip bit-exact cmp and verify roundtrip below.
   for entry in "${CASES[@]}"; do
     local name="${entry%%:*}"
     case "$name" in crypto*|aes*|blowfish*|twofish*|serpent*) continue;; esac
     local arc_ref="$REF_DIR/$name.arc"
     [ -f "$arc_ref" ] || continue
     if ! "$UNARC" t "$arc_ref" >/dev/null 2>&1; then
-      echo "  [FAIL-TEST] décompression impossible pour [$name]"
+      echo "  [FAIL-TEST] decompression test failed for [$name]"
       fail=$((fail+1))
     fi
   done
-  # Roundtrip crypto (avec le corpus fixe) : génère + teste + extrait + diff
+  # Crypto roundtrip (fixed corpus): create + test
   for entry in "${CASES[@]}"; do
     local name="${entry%%:*}"
     case "$name" in crypto*|aes*|blowfish*|twofish*|serpent*) ;; *) continue;; esac
@@ -198,34 +196,34 @@ verify() {
     file_list=($(case_list "$name"))
     if ! arc_add "$flags" "$arc_new" "${file_list[@]}" >/dev/null 2>&1 \
        || ! "$UNARC" t -p"Secret123" "$arc_new" >/dev/null 2>&1; then
-      echo "  [FAIL-CRYPTO] roundtrip impossible pour [$name]"
+      echo "  [FAIL-CRYPTO] roundtrip failed for [$name]"
       fail=$((fail+1))
     else
-      printf "  [OK-RT] %-14s roundtrip OK (non-déterministe par design: IV aléatoire)\n" "$name"
+      printf "  [OK-RT] %-14s roundtrip OK (non-deterministic by design: random IV)\n" "$name"
     fi
   done
   echo ""
-  echo "Bit-exact verify: $pass ok, $fail échec ($skip_crypto cas crypto en roundtrip uniquement)"
+  echo "Bit-exact verify: $pass ok, $fail failed ($skip_crypto crypto cases roundtrip-only)"
   [ "$fail" -eq 0 ]
 }
 
 case "${1:-}" in
   --capture)
-    echo "=== Capture des archives de référence ==="
+    echo "=== Capturing reference archives ==="
     capture
     ;;
   --verify)
-    echo "=== Vérification bit-exact vs référence ==="
+    echo "=== Verifying bit-exact parity vs reference ==="
     verify
     ;;
   *)
     cat <<'USAGE'
 Usage: ./tests/test_bitexact.sh --capture | --verify
 
-  --capture   Capture les archives de référence avec le BINAIRE ACTUEL.
-              À ne faire que sur un commit validé make test + test-win64.
-  --verify    Recrée les mêmes archives avec le binaire courant et les
-              compare au bit près. Exit 0 = aucune divergence.
+  --capture   Capture reference archives using the CURRENT BINARY.
+              Only run on a validated commit (make test + test-win64).
+  --verify    Recreate the same archives with the current binary and
+              compare bit-for-bit. Exit 0 = zero divergence.
 USAGE
     exit 1
     ;;

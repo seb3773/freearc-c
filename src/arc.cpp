@@ -6191,8 +6191,8 @@ static BlockInfo compress_range(IArchiveWriter *out, const char *method,
     return b;
   }
 
-  // Si mono-thread explicite (-mt1), très petit volume (<64KB), ou pipeline
-  // désactivé (worker parallèle)
+  // Single-threaded explicitly (-mt1), tiny volume (<64KB), or pipeline
+  // disabled (parallel worker)
   if (!allow_io_pipeline || GetCompressionThreads() <= 1 || orig < 65536) {
     SolidInFileOut sctx;
     memset(&sctx, 0, sizeof(sctx));

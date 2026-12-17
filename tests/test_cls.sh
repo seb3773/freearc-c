@@ -438,7 +438,7 @@ if [ -f "$ROOT_DIR/cls/build/win64/cls-zstd.dll" ] && [ -f "$ROOT_DIR/cls/build/
   pass_case "Bundled Win64 cls-zstd.dll & cls-lz4.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
 fi
 
-# 5. Étape 0: cls_stdio_bridge.hpp 2-thread anti-deadlock pipe wrapper (> 2 MiB stream, Linux + Win64 + ARM64)
+# 5. Step 0: cls_stdio_bridge.hpp 2-thread anti-deadlock pipe wrapper (> 2 MiB stream, Linux + Win64 + ARM64)
 cat > "$TMP/stdio_xor_tool.c" << 'EOF'
 #include <stdio.h>
 #include <stdlib.h>
@@ -578,7 +578,7 @@ if command -v aarch64-linux-gnu-g++ >/dev/null 2>&1 && command -v qemu-aarch64 >
   pass_case "Linux ARM64 cls_stdio_bridge.hpp roundtrip via QEMU"
 fi
 
-# 6. Étape 1: cls-zpaq (libzpaq v7.12: levels 1/3/4, 4x4:zpaq, Linux<->Win64<->ARM64 NOJIT cross-compat)
+# 6. Step 1: cls-zpaq (libzpaq v7.12: levels 1/3/4, 4x4:zpaq, Linux<->Win64<->ARM64 NOJIT cross-compat)
 if [ ! -f "$ROOT_DIR/cls/build/linux/cls-zpaq.so" ]; then
   make -C "$ROOT_DIR/cls" linux >/dev/null
 fi
@@ -633,7 +633,7 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-zpaq.so" ] && command -v qemu-aarch
   pass_case "Bundled Linux ARM64 cls-zpaq.so (NOJIT roundtrip + x86_64 JIT->ARM64 cross-compat)"
 fi
 
-# 7. Étape 2: cls-brotli (google/brotli v1.2.1: q=11:t, large window w=26, 4x4, Win64 + ARM64)
+# 7. Step 2: cls-brotli (google/brotli v1.2.1: q=11:t, large window w=26, 4x4, Win64 + ARM64)
 if [ ! -f "$ROOT_DIR/cls/build/linux/cls-brotli.so" ]; then
   make -C "$ROOT_DIR/cls" linux >/dev/null
 fi
@@ -686,7 +686,7 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-brotli.so" ] && command -v qemu-aar
   pass_case "Bundled Linux ARM64 cls-brotli.so roundtrip via QEMU"
 fi
 
-# 8. Étape 3: cls-bzip3 (iczelia/bzip3 v1.5.5 BZ3v1: multi-block b=65k, 4x4, Win64 + ARM64)
+# 8. Step 3: cls-bzip3 (iczelia/bzip3 v1.5.5 BZ3v1: multi-block b=65k, 4x4, Win64 + ARM64)
 if [ ! -f "$ROOT_DIR/cls/build/linux/cls-bzip3.so" ]; then
   make -C "$ROOT_DIR/cls" linux >/dev/null
 fi
@@ -739,7 +739,7 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-bzip3.so" ] && command -v qemu-aarc
   pass_case "Bundled Linux ARM64 cls-bzip3.so roundtrip via QEMU"
 fi
 
-# 9. Étape 4a: cls-lizard (inikep/lizard v1.0 LizardF: levels 10/37/49, 4x4, Win64 + ARM64)
+# 9. Step 4a: cls-lizard (inikep/lizard v1.0 LizardF: levels 10/37/49, 4x4, Win64 + ARM64)
 if [ ! -f "$ROOT_DIR/cls/build/linux/cls-lizard.so" ]; then
   make -C "$ROOT_DIR/cls" linux >/dev/null
 fi
@@ -792,7 +792,7 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-lizard.so" ] && command -v qemu-aar
   pass_case "Bundled Linux ARM64 cls-lizard.so roundtrip via QEMU"
 fi
 
-# 10. Étape 4b: cls-lzav (avaneev/lzav v7.0: default, hi, raw-fallback on random, 4x4, Win64 + ARM64)
+# 10. Step 4b: cls-lzav (avaneev/lzav v7.0: default, hi, raw-fallback on random, 4x4, Win64 + ARM64)
 if [ ! -f "$ROOT_DIR/cls/build/linux/cls-lzav.so" ]; then
   make -C "$ROOT_DIR/cls" linux >/dev/null
 fi
@@ -848,7 +848,7 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-lzav.so" ] && command -v qemu-aarch
   pass_case "Bundled Linux ARM64 cls-lzav.so roundtrip via QEMU"
 fi
 
-# 11. Étape 5: cls-bcm (Ilya Muravyov BCM + libsais: multi-block b=64k, 4x4, Win64 + ARM64)
+# 11. Step 5: cls-bcm (Ilya Muravyov BCM + libsais: multi-block b=64k, 4x4, Win64 + ARM64)
 if [ ! -f "$ROOT_DIR/cls/build/linux/cls-bcm.so" ]; then
   make -C "$ROOT_DIR/cls" linux >/dev/null
 fi
@@ -901,7 +901,7 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-bcm.so" ] && command -v qemu-aarch6
   pass_case "Bundled Linux ARM64 cls-bcm.so roundtrip via QEMU"
 fi
 
-# 12. Étape 6: cls-bitshuffle (kiyo-masui/bitshuffle: float32/float64+unaligned tail, ratio vs raw zstd, Win64 + ARM64)
+# 12. Step 6: cls-bitshuffle (kiyo-masui/bitshuffle: float32/float64+unaligned tail, ratio vs raw zstd, Win64 + ARM64)
 if [ ! -f "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" ]; then
   make -C "$ROOT_DIR/cls" linux >/dev/null
 fi
@@ -971,7 +971,7 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-bitshuffle.so" ] && command -v qemu
   pass_case "Bundled Linux ARM64 cls-bitshuffle.so NEON roundtrip via QEMU"
 fi
 
-# 13. Étape 7: cls-reflate (streaming DEFLATE/ZLIB/GZIP/ZIP/PNG multi-IDAT expansion + bit-exact reconstruction)
+# 13. Step 7: cls-reflate (streaming DEFLATE/ZLIB/GZIP/ZIP/PNG multi-IDAT expansion + bit-exact reconstruction)
 if [ ! -f "$ROOT_DIR/cls/build/linux/cls-reflate.so" ]; then
   make -C "$ROOT_DIR/cls" linux >/dev/null
 fi

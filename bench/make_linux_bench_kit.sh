@@ -62,28 +62,28 @@ exec python3 "$KIT_DIR/linux_bench.py" "$@"
 EOF
 chmod +x "$KIT_DIR/run_bench.sh"
 
-cat > "$KIT_DIR/LISEZMOI.txt" <<'EOF'
-FreeArc-c — Kit Benchmark Linux (Portable x86_64)
-=================================================
+cat > "$KIT_DIR/README.txt" <<'EOF'
+FreeArc-c — Portable Linux x86_64 Benchmark Kit
+================================================
 
-1. Prerequis : Python 3 (`python3`). Optionnel : `zpaq` si vous voulez
-   telecharger/extraire automatiquement le corpus Matt Mahoney 10 Go (`10gb.zpaq`),
-   et `wine` si vous souhaitez activer la comparaison avec FreeArc 0.67 dans `legacy/`.
+1. Prerequisites: Python 3 (`python3`). Optional: `zpaq` to automatically
+   download/extract the Matt Mahoney 10 GB corpus (`10gb.zpaq`), and `wine`
+   if you want to enable FreeArc 0.67 comparison under `legacy/`.
 
-2. Lancement interactif (sans arguments) :
+2. Interactive launch (no arguments):
    ./run_bench.sh
 
-   Vous pouvez choisir :
-   - Corpus Matt Mahoney 10 Go (placez `mm_10gb/`, `10gb/` ou `10gb.zpaq` a cote),
-     ou n'importe quel dossier personnalise (les rapports/logs sont isoles par tag).
-   - Extraction avec `unarc` CLI + en option `libunarc.so` via `unarc_lib_bench`
-     (`FreeArcExtract` et/ou `unarc_run`).
-   - Optionnel : comparaison `legacy/` 0.67 sous `wine` (WINEPREFIX isole auto-gere).
+   Options include:
+   - Matt Mahoney 10 GB corpus (place `mm_10gb/`, `10gb/`, or `10gb.zpaq` beside it),
+     or any custom folder (reports/logs are isolated by tag).
+   - Extraction via `unarc` CLI + optional `libunarc.so` via `unarc_lib_bench`
+     (`FreeArcExtract` and/or `unarc_run`).
+   - Optional: `legacy/` FreeArc 0.67 comparison via `wine` (auto-managed isolated WINEPREFIX).
 
-3. Exemple en ligne de commande :
-   ./run_bench.sh --corpus-dir /chemin/corpus --corpus-name mon_jeu --preset Quick --test-lib FreeArcExtract
+3. CLI example:
+   ./run_bench.sh --corpus-dir /path/to/corpus --corpus-name my_dataset --preset Quick --test-lib FreeArcExtract
 
-4. Rapports :
+4. Reports:
    `<WorkDir>/reports/bench_results_<MachineID>[_<CorpusTag>].json`
    `<WorkDir>/reports/bench_report_<MachineID>[_<CorpusTag>].md`
 EOF

@@ -59,39 +59,38 @@ data = open(sys.argv[1], "rb").read().replace(b"\r\n", b"\n").replace(b"\n", b"\
 open(sys.argv[2], "wb").write(data)
 PY
 
-cat > "$KIT_DIR/LISEZMOI.txt" <<'EOF'
-FreeArc / FreeArc-c — Kit Benchmark Windows 10 Go (Portable)
+cat > "$KIT_DIR/README.txt" <<'EOF'
+FreeArc / FreeArc-c — Portable Windows 10 GB Benchmark Kit
 ==========================================================
 
-1. Copier tout ce dossier sur la clé USB (ou un SSD local).
-   Optionnel : vous pouvez aussi placer le dossier du corpus `mm_10gb\`
-   (ou `10gb\`, ou l'archive `10gb.zpaq`) directement à côté de `win_bench_10gb.bat`
-   pour éviter le téléchargement automatique (~3,45 Gio).
+1. Copy this entire folder onto a USB drive (or a local SSD).
+   Optional: you may place the `mm_10gb\` corpus folder (or `10gb\`, or `10gb.zpaq`)
+   directly alongside `win_bench_10gb.bat` to skip automatic download (~3.45 GiB).
 
-2. Sur le PC Windows cible :
-   Double-cliquer sur `win_bench_10gb.bat` (élévation Admin demandée
-   automatiquement pour la priorité High).
+2. On the target Windows PC:
+   Double-click `win_bench_10gb.bat` (requests Admin elevation automatically
+   for High process priority).
 
-3. Dans l'assistant interactif (sans arguments) :
-   - Etape 1 (Working directory) : choisir un chemin COURT sur le SSD local
-     (ex. `C:\arc_bench` ou `D:\arc_bench`) — ne pas utiliser la clé USB pour
-     les fichiers temporaires / extractions.
-   - Etape 2 (Corpus) : Entrée pour utiliser le corpus local détecté
-     (Matt Mahoney 10 Go ou un autre dossier local placé dans `corpus\`),
-     ou indiquer n'importe quel dossier personnalisé (+ tag pour isoler
-     les rapports/logs du 10 Go). En CLI : `-CorpusDir <chemin> -CorpusName <tag>`.
-   - Etapes 3 & 4 : `modern\` et `legacy\` sont déjà détectés automatiquement
-     à côté du script (il suffit d'appuyer sur Entrée).
-   - Etapes 5..12 : choisir le preset (`Full`, `Core`, `Quick`), l'ordre,
-     l'exclusion Defender, et (étape 12) si l'on souhaite aussi comparer
-     l'extraction via `unarc.dll` en plus de `unarc.exe` :
-       * `legacy\unarc.dll` (FreeArc 0.67, 32 bits via `unarc_dll_bench32.exe`)
-       * `modern\unarc.dll` (FreeArc-c en remplacement via `FreeArcExtract`, 64 bits via `unarc_dll_bench.exe`)
-   - En ligne de commande : `-TestDll None|Legacy|Modern|Both`.
+3. In the interactive wizard (when run with no arguments):
+   - Step 1 (Working directory): pick a SHORT path on a local SSD
+     (e.g. `C:\arc_bench` or `D:\arc_bench`) — do not use a USB drive for
+     temporary files / extractions.
+   - Step 2 (Corpus): press Enter to use the detected local corpus
+     (Matt Mahoney 10 GB or another folder under `corpus\`), or specify any
+     custom folder (+ tag to isolate reports/logs from the 10 GB runs).
+     CLI equivalent: `-CorpusDir <path> -CorpusName <tag>`.
+   - Steps 3 & 4: `modern\` and `legacy\` are auto-detected alongside the script
+     (just press Enter).
+   - Steps 5..12: choose the preset (`Full`, `Core`, `Quick`), run order,
+     Defender exclusion, and (Step 12) whether to also benchmark `unarc.dll`
+     extraction alongside `unarc.exe`:
+       * `legacy\unarc.dll` (FreeArc 0.67, 32-bit via `unarc_dll_bench32.exe`)
+       * `modern\unarc.dll` (FreeArc-c drop-in replacement via `FreeArcExtract`, 64-bit via `unarc_dll_bench.exe`)
+   - CLI equivalent: `-TestDll None|Legacy|Modern|Both`.
 
-4. Rapports générés au fur et à mesure dans `<WorkDir>\reports\` :
-   - `bench_results_<MachineID>[_<CorpusTag>].json` (reprise `-Resume` + télémétrie)
-   - `bench_report_<MachineID>[_<CorpusTag>].md` (tableaux comparatifs lisibles)
+4. Progressive reports written under `<WorkDir>\reports\`:
+   - `bench_results_<MachineID>[_<CorpusTag>].json` (`-Resume` state + telemetry)
+   - `bench_report_<MachineID>[_<CorpusTag>].md` (readable comparison tables)
 EOF
 
 echo "=== Portable Windows benchmark kit ready in $KIT_DIR ==="

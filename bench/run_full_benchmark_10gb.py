@@ -202,14 +202,14 @@ def run_decompression_7z(name, arc_path):
 
 def save_report(results):
     lines = [
-        "# Benchmark Comparatif Global : Corpus 10 Go (79 431 fichiers)",
-        f"- **Date** : {time.strftime('%Y-%m-%d %H:%M:%S')}",
-        f"- **Taille originale non compressée** : {ORIG_BYTES:,} octets ({ORIG_GIB:.3f} GiB / {ORIG_MB:.1f} Mo)",
-        f"- **Machine** : 11th Gen Intel(R) Core(TM) i3-1115G4 @ 3.00GHz (2 cœurs / 4 threads, AVX2/AVX-512, SSD NVMe)",
+        "# Global Comparative Benchmark: 10 GB Corpus (79,431 files)",
+        f"- **Date**: {time.strftime('%Y-%m-%d %H:%M:%S')}",
+        f"- **Uncompressed original size**: {ORIG_BYTES:,} bytes ({ORIG_GIB:.3f} GiB / {ORIG_MB:.1f} MiB)",
+        f"- **Machine**: 11th Gen Intel(R) Core(TM) i3-1115G4 @ 3.00GHz (2 cores / 4 threads, AVX2/AVX-512, NVMe SSD)",
         "",
-        "## Résultats Comparatifs Détaillés",
+        "## Detailed Comparative Results",
         "",
-        "| Compresseur | Profil / Méthode | Taille Archive (o) | Taille (GiB) | Ratio (%) | Gain vs Orig | Tps Encodage | Débit Encodage | Tps Décodage | Débit Décodage |",
+        "| Compressor | Profile / Method | Archive Size (B) | Size (GiB) | Ratio (%) | Gain vs Orig | Encoding Time | Encoding Speed | Decoding Time | Decoding Speed |",
         "|---|---|---|---|---|---|---|---|---|---|"
     ]
 
@@ -223,16 +223,16 @@ def save_report(results):
         dt = r["decomp_time"]
         ds = ORIG_MB / dt if dt else 0.0
         dt_str = f"{dt:.1f} s ({dt/60:.1f} m)" if dt else "N/A"
-        ds_str = f"{ds:.1f} Mo/s" if dt else "N/A"
+        ds_str = f"{ds:.1f} MiB/s" if dt else "N/A"
 
         lines.append(
-            f"| **{r['name']}** | `{r['profile']}` | {sz:,} o | {sz_gib:.3f} GiB | "
-            f"{ratio:.2f}% | {gain:.2f}% | {ct:.1f} s ({ct/60:.1f} m) | {cs:.2f} Mo/s | "
+            f"| **{r['name']}** | `{r['profile']}` | {sz:,} B | {sz_gib:.3f} GiB | "
+            f"{ratio:.2f}% | {gain:.2f}% | {ct:.1f} s ({ct/60:.1f} m) | {cs:.2f} MiB/s | "
             f"{dt_str} | {ds_str} |"
         )
 
     lines.append("")
-    lines.append("## Analyses & Points Clés")
+    lines.append("## Analysis & Key Takeaways")
     
     r_be = next((r for r in results if r["key"] == "freearc_be"), None)
     r_nbx = next((r for r in results if r["key"] == "freearc_nbx"), None)
@@ -243,31 +243,31 @@ def save_report(results):
         diff_sz = r_be["arc_size"] - r_nbx["arc_size"]
         diff_pct = (diff_sz / r_be["arc_size"]) * 100
         time_diff = r_be["comp_time"] - r_nbx["comp_time"]
-        lines.append(f"- **FreeArc-c `-nobitexact` vs `bit-exact`** :")
-        lines.append(f"  * Gain en compression : **-{diff_sz:,} octets** (-{diff_pct:.2f}%)")
-        lines.append(f"  * Vitesse d'encodage : diff {time_diff:+.1f} s ({'plus rapide' if time_diff > 0 else 'temps équivalent'})")
+        lines.append(f"- **FreeArc-c `-nobitexact` vs `bit-exact`**:")
+        lines.append(f"  * Size gain: **-{diff_sz:,} bytes** (-{diff_pct:.2f}%)")
+        lines.append(f"  * Encoding speed: diff {time_diff:+.1f} s ({'faster' if time_diff > 0 else 'similar speed'})")
 
     if r_nbx and r_7z:
         gap_sz = r_nbx["arc_size"] - r_7z["arc_size"]
         gap_pct = (gap_sz / r_7z["arc_size"]) * 100
         speedup = r_7z["comp_time"] / r_nbx["comp_time"]
-        lines.append(f"- **FreeArc-c `-nobitexact` vs 7-Zip Ultra (-mx=9)** :")
+        lines.append(f"- **FreeArc-c `-nobitexact` vs 7-Zip Ultra (-mx=9)**:")
         if gap_sz <= 0:
-            lines.append(f"  * Taille : FreeArc-c est **{-gap_sz:,} octets plus compact** que 7-Zip !")
+            lines.append(f"  * Size: FreeArc-c is **{-gap_sz:,} bytes smaller** than 7-Zip!")
         else:
-            lines.append(f"  * Écart résiduel : +{gap_sz:,} octets (+{gap_pct:.2f}%)")
-        lines.append(f"  * Vitesse d'encodage : FreeArc-c est **{speedup:.2f}x plus rapide** que 7-Zip Ultra !")
+            lines.append(f"  * Remaining gap: +{gap_sz:,} bytes (+{gap_pct:.2f}%)")
+        lines.append(f"  * Encoding speed: FreeArc-c is **{speedup:.2f}x faster** than 7-Zip Ultra!")
         if r_nbx["decomp_time"] and r_7z["decomp_time"]:
             d_speedup = r_7z["decomp_time"] / r_nbx["decomp_time"]
-            lines.append(f"  * Vitesse de décompression : FreeArc-c est **{d_speedup:.2f}x plus rapide** ({r_nbx['decomp_time']:.1f}s vs {r_7z['decomp_time']:.1f}s)")
+            lines.append(f"  * Decoding speed: FreeArc-c is **{d_speedup:.2f}x faster** ({r_nbx['decomp_time']:.1f}s vs {r_7z['decomp_time']:.1f}s)")
 
     if r_nbx and r_zstd:
         z_gap = r_zstd["arc_size"] - r_nbx["arc_size"]
         z_gap_pct = (z_gap / r_nbx["arc_size"]) * 100
-        lines.append(f"- **FreeArc-c `-nobitexact` vs Zstandard (--ultra -22)** :")
-        lines.append(f"  * Ratio : FreeArc-c bat Zstandard Ultra de **{z_gap:,} octets** (Zstd est {z_gap_pct:+.2f}% plus volumineux)")
+        lines.append(f"- **FreeArc-c `-nobitexact` vs Zstandard (--ultra -22)**:")
+        lines.append(f"  * Ratio: FreeArc-c beats Zstandard Ultra by **{z_gap:,} bytes** (Zstd is {z_gap_pct:+.2f}% larger)")
         if r_nbx["decomp_time"] and r_zstd["decomp_time"]:
-            lines.append(f"  * Décompression : Zstandard = {r_zstd['decomp_time']:.1f}s vs FreeArc-c = {r_nbx['decomp_time']:.1f}s")
+            lines.append(f"  * Decoding: Zstandard = {r_zstd['decomp_time']:.1f}s vs FreeArc-c = {r_nbx['decomp_time']:.1f}s")
 
     report_text = "\n".join(lines)
     with open(RESULTS_MD, "w", encoding="utf-8") as f:
@@ -276,9 +276,9 @@ def save_report(results):
 
 def main():
     log("=========================================================================")
-    log("LANCEMENT DU GRAND BENCHMARK COMPARATIF 10 GO")
-    log(f"Corpus : {CORPUS_DIR} ({TOTAL_FILES:,} fichiers, {ORIG_GIB:.3f} GiB)")
-    log(f"Sorties : {BENCH_OUT}")
+    log("STARTING 10 GB COMPARATIVE BENCHMARK")
+    log(f"Corpus: {CORPUS_DIR} ({TOTAL_FILES:,} files, {ORIG_GIB:.3f} GiB)")
+    log(f"Outputs: {BENCH_OUT}")
     log("=========================================================================")
 
     results = []
@@ -344,8 +344,8 @@ def main():
         save_report(results)
 
     log("=========================================================================")
-    log("BENCHMARK COMPLET TERMINÉ AVEC SUCCÈS !")
-    log(f"Rapport final écrit dans : {RESULTS_MD}")
+    log("FULL BENCHMARK COMPLETED SUCCESSFULLY!")
+    log(f"Final report written to: {RESULTS_MD}")
     log("=========================================================================")
 
 if __name__ == "__main__":
