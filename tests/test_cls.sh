@@ -1620,6 +1620,582 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-precomp.so" ] && command -v qemu-aa
   pass_case "Bundled Linux ARM64 cls-precomp.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13g. cls-xtool (DEFLATE/GZIP/PNG multi-IDAT/preflate, LZ4F, Zstd, LZO1x, GDeflate CPU, dedup, nested d=2, XOR, mock Oodle, _PrecompFuncs plugin, PrecompEXE CLI, 4x4 MT, Win64 + ARM64)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-xtool.so" ]; then
+  echo "ERROR: $ROOT_DIR/cls/build/linux/cls-xtool.so missing. Run 'make -C cls all-platforms'." >&2
+  exit 1
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-xtool.so" "$TMP/lin_bin/cls-xtool.so"
+mkdir -p "$TMP/xt_in" "$TMP/xt_in/cli_work" "$TMP/xt_in/cli_work_file" \
+         "$TMP/xt_out" "$TMP/xt_out_4x4" "$TMP/xt_out_extra" "$TMP/xt_out_pexe"
+
+cat > "$TMP/xt_gen.cpp" << 'EOF'
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <string>
+#include <vector>
+extern "C" {
+#include "libdeflate.h"
+#include "lz4frame.h"
+#include "minilzo.h"
+#include "zlib.h"
+#include "zstd.h"
+}
+using V = std::vector<uint8_t>;
+static void put_le32(V& v, uint32_t x) {
+  for (int i = 0; i < 4; i++) v.push_back((uint8_t)(x >> (8 * i)));
+}
+static void put_be32(V& v, uint32_t x) {
+  v.push_back((uint8_t)(x >> 24)); v.push_back((uint8_t)(x >> 16));
+  v.push_back((uint8_t)(x >> 8)); v.push_back((uint8_t)x);
+}
+static V make_text(size_t n) {
+  const char* line = "cls-xtool synthetic stream data block payload alpha beta gamma delta 0123456789\n";
+  size_t ll = strlen(line);
+  V v;
+  v.reserve(n);
+  while (v.size() < n) {
+    size_t take = (n - v.size() < ll) ? (n - v.size()) : ll;
+    v.insert(v.end(), line, line + take);
+  }
+  return v;
+}
+static V zlib_wrap(const V& in) {
+  libdeflate_compressor* c = libdeflate_alloc_compressor(6);
+  if (!c) exit(1);
+  V out(libdeflate_zlib_compress_bound(c, in.size()) + 32);
+  size_t n = libdeflate_zlib_compress(c, in.data(), in.size(), out.data(), out.size());
+  libdeflate_free_compressor(c);
+  if (!n) exit(1);
+  out.resize(n);
+  return out;
+}
+static void wr_file(const std::string& p, const V& d) {
+  FILE* f = fopen(p.c_str(), "wb");
+  if (!f || (!d.empty() && fwrite(d.data(), 1, d.size(), f) != d.size())) exit(1);
+  fclose(f);
+}
+int main(int argc, char** argv) {
+  if (argc != 2 || lzo_init() != LZO_E_OK) return 1;
+  std::string dir = argv[1];
+  V txt = make_text(80000);
+
+  // LZ4F frame
+  {
+    LZ4F_preferences_t prefs;
+    memset(&prefs, 0, sizeof(prefs));
+    prefs.frameInfo.blockSizeID = LZ4F_max64KB;
+    size_t cap = LZ4F_compressFrameBound(txt.size(), &prefs);
+    V out(cap);
+    size_t n = LZ4F_compressFrame(out.data(), cap, txt.data(), txt.size(), &prefs);
+    if (LZ4F_isError(n)) return 1;
+    out.resize(n);
+    V wrap(12, 'L');
+    wrap.insert(wrap.end(), out.begin(), out.end());
+    wr_file(dir + "/xt_lz4f.bin", wrap);
+  }
+  // Zstd frame
+  {
+    V out(ZSTD_compressBound(txt.size()));
+    size_t n = ZSTD_compress(out.data(), out.size(), txt.data(), txt.size(), 3);
+    if (ZSTD_isError(n)) return 1;
+    out.resize(n);
+    V wrap(12, 'Z');
+    wrap.insert(wrap.end(), out.begin(), out.end());
+    wr_file(dir + "/xt_zstd.bin", wrap);
+  }
+  // LZO1x stream
+  {
+    V out(txt.size() + txt.size() / 16 + 64 + 3);
+    lzo_uint olen = 0;
+    V wrk(LZO1X_1_MEM_COMPRESS);
+    if (lzo1x_1_compress(txt.data(), (lzo_uint)txt.size(), out.data(), &olen, wrk.data()) != LZO_E_OK) return 1;
+    out.resize(olen);
+    V wrap(12, 'O');
+    wrap.insert(wrap.end(), out.begin(), out.end());
+    wr_file(dir + "/xt_lzo.bin", wrap);
+  }
+  // GDeflate CPU stream
+  {
+    libdeflate_gdeflate_compressor* gc = libdeflate_alloc_gdeflate_compressor(6);
+    if (!gc) return 1;
+    size_t npages = 0;
+    size_t bound = libdeflate_gdeflate_compress_bound(gc, txt.size(), &npages);
+    std::vector<libdeflate_gdeflate_out_page> pages(npages);
+    V buf(bound * npages);
+    for (size_t i = 0; i < npages; i++) {
+      pages[i].data = buf.data() + i * bound;
+      pages[i].nbytes = bound;
+    }
+    size_t got = libdeflate_gdeflate_compress(gc, txt.data(), txt.size(), pages.data(), npages);
+    libdeflate_free_gdeflate_compressor(gc);
+    if (!got) return 1;
+    V wrap(12, 'G');
+    for (size_t i = 0; i < npages; i++) {
+      const uint8_t* p = (const uint8_t*)pages[i].data;
+      wrap.insert(wrap.end(), p, p + pages[i].nbytes);
+    }
+    wr_file(dir + "/xt_gdeflate.bin", wrap);
+  }
+  // Dedup repeated compressed stream
+  {
+    V z = zlib_wrap(make_text(32000));
+    V dup;
+    for (int i = 0; i < 6; i++) dup.insert(dup.end(), z.begin(), z.end());
+    wr_file(dir + "/xt_dedup.bin", dup);
+  }
+  // XOR masked zlib stream
+  {
+    static const uint8_t k[4] = {0x12, 0x34, 0x56, 0x78};
+    V z = zlib_wrap(make_text(32000));
+    for (size_t i = 0; i < z.size(); i++) z[i] ^= k[i & 3];
+    V wrap(16, 0xAA);
+    wrap.insert(wrap.end(), z.begin(), z.end());
+    wr_file(dir + "/xt_xor.bin", wrap);
+  }
+  // Mock Oodle 0x8C 0x06 RLE stream
+  {
+    V dec;
+    for (int i = 0; i < 120; i++) dec.insert(dec.end(), 250, (uint8_t)('A' + (i % 26)));
+    V rle;
+    for (size_t i = 0; i < dec.size();) {
+      uint8_t val = dec[i];
+      size_t c = 1;
+      while (i + c < dec.size() && dec[i + c] == val && c < 255) c++;
+      rle.push_back((uint8_t)c);
+      rle.push_back(val);
+      i += c;
+    }
+    size_t total = 13 + rle.size();
+    V od(total, 0);
+    od[0] = 0x8C; od[1] = 0x06;
+    uint32_t v1 = (uint32_t)(total - 6);
+    od[2] = (uint8_t)(v1 >> 16); od[3] = (uint8_t)(v1 >> 8); od[4] = (uint8_t)v1;
+    uint32_t v2 = (uint32_t)(total - 8);
+    od[6] = (uint8_t)(v2 >> 8); od[7] = (uint8_t)v2;
+    put_le32(od, 0);
+    od.resize(total);
+    od[9] = (uint8_t)(dec.size()); od[10] = (uint8_t)(dec.size() >> 8);
+    od[11] = (uint8_t)(dec.size() >> 16); od[12] = (uint8_t)(dec.size() >> 24);
+    memcpy(od.data() + 13, rle.data(), rle.size());
+    V wrap(16, 'O');
+    wrap.insert(wrap.end(), od.begin(), od.end());
+    wr_file(dir + "/xt_oodle.bin", wrap);
+  }
+  // Custom .ini [Stream1] XTIN record (zlib wrapped with 4-byte signature)
+  {
+    V z = zlib_wrap(make_text(32000));
+    V s = {'X','T','I','N'};
+    put_be32(s, 32000);
+    put_be32(s, (uint32_t)z.size());
+    s.insert(s.end(), z.begin(), z.end());
+    wr_file(dir + "/xt_custom_ini.bin", s);
+  }
+  // External _PrecompFuncs plugin XMKP stream
+  {
+    V pay(20000, 'Q');
+    for (size_t i = 0; i < pay.size(); i += 500) pay[i] = 'Z';
+    V s = {'X','M','K','P'};
+    put_le32(s, (uint32_t)pay.size());
+    s.insert(s.end(), pay.begin(), pay.end());
+    wr_file(dir + "/xt_plugin.bin", s);
+  }
+  // PrecompEXE stream payload + marker frame
+  {
+    V raw(16000, 'P');
+    for (size_t i = 0; i < raw.size(); i++) raw[i] = (uint8_t)('A' + (i % 17));
+    V frame = {'P','X','E','X'};
+    put_be32(frame, (uint32_t)raw.size());
+    put_be32(frame, (uint32_t)raw.size());
+    frame.insert(frame.end(), raw.begin(), raw.end());
+    wr_file(dir + "/xt_pexe_stream.bin", frame);
+    wr_file(dir + "/xt_pexe_whole.bin", raw);
+  }
+  return 0;
+}
+EOF
+g++ -std=c++17 -O2 -I"$ROOT_DIR/cls/third_party/zlib" -I"$ROOT_DIR/cls/third_party/lz4" \
+  -I"$ROOT_DIR/cls/third_party/zstd" -I"$ROOT_DIR/cls/third_party/xtool/lzo" \
+  -I"$ROOT_DIR/cls/third_party/xtool/gdeflate" "$TMP/xt_gen.cpp" \
+  "$ROOT_DIR"/cls/build/linux/obj_xtool/zlib/*.o \
+  "$ROOT_DIR"/cls/build/linux/obj_xtool/lz4/*.o \
+  "$ROOT_DIR"/cls/build/linux/obj_xtool/zstd/*.o \
+  "$ROOT_DIR"/cls/build/linux/obj_xtool/lzo/*.o \
+  "$ROOT_DIR"/cls/build/linux/obj_xtool/gdeflate/*.o \
+  "$ROOT_DIR"/cls/build/linux/obj_xtool/gdeflate/x86/*.o \
+  -lm -o "$TMP/xt_gen"
+"$TMP/xt_gen" "$TMP/xt_in"
+cp "$TMP/pc_in/sample.gz" "$TMP/pc_in/sample_multi.png" "$TMP/pc_in/nested.gz" "$TMP/pc_in/big.gz" "$TMP/xt_in/"
+
+cat > "$TMP/xt_custom.ini" << 'EOF'
+[Stream1]
+Name=xtini
+Codec=zlib
+BigEndian=1
+Signature=5854494E
+Structure=Signature(4),DSize(4),CSize(4),Stream
+CompressedSize=CSize
+DecompressedSize=DSize
+Condition1=DSize > 0
+EOF
+
+cat > "$TMP/mock_oo2core.cpp" << 'EOF'
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+#ifdef _WIN32
+#define MOCK_EXPORT extern "C" __declspec(dllexport)
+#else
+#define MOCK_EXPORT extern "C" __attribute__((visibility("default")))
+#endif
+static uint8_t g_opts[256];
+static uint32_t rd_le32(const uint8_t* p) {
+  return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+static size_t mock_enc(const uint8_t* src, size_t n, uint8_t* dst, size_t cap) {
+  size_t rle = 0;
+  for (size_t i = 0; i < n;) { uint8_t v = src[i]; size_t c = 1; while (i + c < n && src[i + c] == v && c < 255) c++; rle += 2; i += c; }
+  size_t total = 13 + rle;
+  if (total < 64) total = 64;
+  if (total > cap) return 0;
+  memset(dst, 0, total);
+  dst[0] = 0x8C; dst[1] = 0x06;
+  uint32_t v1 = (uint32_t)(total - 6), v2 = (uint32_t)(total - 8);
+  dst[2] = (uint8_t)(v1 >> 16); dst[3] = (uint8_t)(v1 >> 8); dst[4] = (uint8_t)v1;
+  dst[6] = (uint8_t)(v2 >> 8); dst[7] = (uint8_t)v2;
+  dst[9] = (uint8_t)n; dst[10] = (uint8_t)(n >> 8); dst[11] = (uint8_t)(n >> 16); dst[12] = (uint8_t)(n >> 24);
+  size_t ip = 13;
+  for (size_t i = 0; i < n;) { uint8_t v = src[i]; size_t c = 1; while (i + c < n && src[i + c] == v && c < 255) c++; dst[ip++] = (uint8_t)c; dst[ip++] = v; i += c; }
+  return total;
+}
+static size_t mock_dec(const uint8_t* src, size_t src_size, uint8_t* dst, size_t dst_size) {
+  if (!src || !dst || src_size < 13 || src[0] != 0x8C || src[1] != 0x06) return 0;
+  uint32_t l1 = (((uint32_t)src[2] << 16) | ((uint32_t)src[3] << 8) | src[4]) + 6;
+  uint32_t l2 = (((uint32_t)src[6] << 8) | src[7]) + 8;
+  if (l1 != l2 || l1 != src_size) return 0;
+  uint32_t n = rd_le32(src + 9);
+  if (n > dst_size) return 0;
+  size_t ip = 13, op = 0;
+  while (op < n) {
+    if (ip + 2 > src_size || src[ip] == 0) return 0;
+    size_t take = src[ip] > (n - op) ? (n - op) : src[ip];
+    memset(dst + op, src[ip + 1], take);
+    op += take; ip += 2;
+  }
+  return n;
+}
+MOCK_EXPORT void* Oodle_CheckVersion(uint32_t v, uint32_t* o) { (void)v; if (o) *o = 0x2E090000u; return 0; }
+MOCK_EXPORT size_t OodleLZ_Decompress(const void* s, size_t sn, void* d, size_t dn, int a, int b, int c, const void* e, size_t f, void* g, void* h, void* i, size_t j) {
+  (void)a; (void)b; (void)c; (void)e; (void)f; (void)g; (void)h; (void)i; (void)j;
+  return mock_dec((const uint8_t*)s, sn, (uint8_t*)d, dn);
+}
+MOCK_EXPORT size_t OodleLZ_Compress(int c, const void* s, size_t n, void* d, int l, const void* o, const void* p1, const void* p2, void* sc, size_t sn) {
+  (void)c; (void)l; (void)o; (void)p1; (void)p2; (void)sc; (void)sn;
+  return d ? mock_enc((const uint8_t*)s, n, (uint8_t*)d, 65543) : 0;
+}
+MOCK_EXPORT void* OodleLZ_CompressOptions_GetDefault(int c, int l) { (void)c; (void)l; memset(g_opts, 0, sizeof(g_opts)); return g_opts; }
+MOCK_EXPORT size_t OodleLZ_GetCompressedBufferSizeNeeded(int c, size_t n) { (void)c; return n * 2 + 4096; }
+MOCK_EXPORT size_t OodleLZ_GetCompressScratchMemBound(int c, int l, size_t n, const void* o) { (void)c; (void)l; (void)n; (void)o; return 0; }
+EOF
+
+cat > "$TMP/mock_plugin.cpp" << 'EOF'
+#include "xtool_plugin_abi.h"
+#include <stdlib.h>
+#include <string.h>
+#ifdef _WIN32
+static const XChar kCodecName[] = u"xmock";
+#else
+static const XChar kCodecName[] = "xmock";
+#endif
+static uint32_t rd32(const uint8_t* p) {
+  return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+static void wr32(uint8_t* p, uint32_t v) {
+  p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
+}
+XT_PLUGIN_EXPORT bool XT_CALL PrecompInit(const XChar* Cmd, int Cnt, XPrecompFuncs* F) {
+  (void)Cmd; (void)Cnt;
+#if !defined(_WIN32) && defined(__x86_64__)
+  if (F && F->Exec && F->ExecStdin) {
+    if (!F->Exec("/bin/sh", "-c \"exit 0\"", "/tmp")) return false;
+    if (F->Exec("/bin/sh", "-c \"exit 7\"", "/tmp")) return false;
+    const char in[] = "ping";
+    if (!F->ExecStdin("/bin/sh", "-c \"cat >/dev/null\"", "/tmp", (void*)in, 4)) return false;
+  }
+#else
+  (void)F;
+#endif
+  return true;
+}
+XT_PLUGIN_EXPORT void XT_CALL PrecompFree(XPrecompFuncs* F) { (void)F; }
+XT_PLUGIN_EXPORT const XChar* XT_CALL PrecompCodec(int i) { return i == 0 ? kCodecName : nullptr; }
+XT_PLUGIN_EXPORT void XT_CALL PrecompScan1(int inst, const void* in, intptr_t sz, intptr_t ex, XPrecompOutput out, XPrecompAdd add, XPrecompFuncs* f) {
+  (void)out; (void)f;
+  const uint8_t* p = (const uint8_t*)in;
+  intptr_t lim = sz < ex ? sz : ex;
+  for (intptr_t pos = 0; pos + 8 <= lim; pos++) {
+    if (p[pos] == 'X' && p[pos+1] == 'M' && p[pos+2] == 'K' && p[pos+3] == 'P') {
+      uint32_t len = rd32(p + pos + 4);
+      if (len == 0 || (uint64_t)len > (uint64_t)(lim - pos - 8)) continue;
+      LStrInfo1 info; memset(&info, 0, sizeof(info));
+      info.Position = pos; info.OldSize = (int32_t)(8 + len); info.NewSize = (int32_t)(8 + len);
+      add(inst, &info, kCodecName, nullptr);
+      pos += (intptr_t)(8 + len) - 1;
+    }
+  }
+}
+XT_PLUGIN_EXPORT bool XT_CALL PrecompScan2(int inst, const void* in, intptr_t sz, LStrInfo2* si, XPrecompOutput out, XPrecompFuncs* f) {
+  (void)f;
+  const uint8_t* p = (const uint8_t*)in;
+  if (!p || !si || sz < 8 || memcmp(p, "XMKP", 4) != 0) return false;
+  uint32_t len = rd32(p + 4);
+  if ((intptr_t)len != sz - 8) return false;
+  uint8_t buf[512]; int outn = 0;
+  for (uint32_t i = 0; i < len;) {
+    uint8_t v = p[8 + i]; uint32_t c = 1;
+    while (i + c < len && p[8 + i + c] == v && c < 255) c++;
+    if (outn + 2 > (int)sizeof(buf)) { out(inst, buf, outn); outn = 0; }
+    buf[outn++] = (uint8_t)c; buf[outn++] = v; i += c;
+  }
+  if (outn > 0) out(inst, buf, outn);
+  return true;
+}
+XT_PLUGIN_EXPORT bool XT_CALL PrecompProcess(int i, const void* o, const void* n, LStrInfo2* s, XPrecompOutput out, XPrecompFuncs* f) {
+  (void)i; (void)o; (void)n; (void)s; (void)out; (void)f; return true;
+}
+XT_PLUGIN_EXPORT bool XT_CALL PrecompRestore(int inst, const void* in, const void* ext, LStrInfo3 si, XPrecompOutput out, XPrecompFuncs* f) {
+  (void)ext; (void)f;
+  if (!in || si.OldSize < 8) return false;
+  const uint8_t* p = (const uint8_t*)in;
+  uint32_t need = (uint32_t)(si.OldSize - 8);
+  uint8_t* buf = (uint8_t*)malloc((size_t)si.OldSize);
+  if (!buf) return false;
+  memcpy(buf, "XMKP", 4); wr32(buf + 4, need);
+  uint32_t op = 0; intptr_t ip = 0; bool ok = true;
+  while (op < need) {
+    if (ip + 2 > si.NewSize || p[ip] == 0) { ok = false; break; }
+    uint32_t take = p[ip] > (need - op) ? (need - op) : p[ip];
+    memset(buf + 8 + op, p[ip + 1], take);
+    op += take; ip += 2;
+  }
+  if (ok && op == need && ip == si.NewSize) out(inst, buf, si.OldSize);
+  free(buf);
+  return ok;
+}
+EOF
+
+cat > "$TMP/mock_cli.cpp" << 'EOF'
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+#ifdef _WIN32
+#  include <direct.h>
+#  include <fcntl.h>
+#  include <io.h>
+#  define getcwd _getcwd
+#else
+#  include <unistd.h>
+#endif
+static std::string cwd_basename() {
+  char buf[4096];
+  if (!getcwd(buf, sizeof(buf))) return "?";
+  std::string s(buf);
+  while (s.size() > 1 && (s.back() == '/' || s.back() == '\\')) s.pop_back();
+  size_t p = s.find_last_of("/\\");
+  return (p != std::string::npos) ? s.substr(p + 1) : (s.empty() ? "/" : s);
+}
+int main(int argc, char** argv) {
+#ifdef _WIN32
+  _setmode(_fileno(stdin), _O_BINARY);
+  _setmode(_fileno(stdout), _O_BINARY);
+#endif
+  bool decode = false, fail_mode = false;
+  std::string args_joined, file_in, file_out;
+  for (int i = 1; i < argc; i++) {
+    std::string a = argv[i];
+    if (a == "--file" && i + 2 < argc) { file_in = argv[i + 1]; file_out = argv[i + 2]; i += 2; continue; }
+    if (a == "-d" || a == "--decode") decode = true;
+    else if (a == "--fail") fail_mode = true;
+    if (!args_joined.empty()) args_joined += " ";
+    args_joined += a;
+  }
+  if (fail_mode) return 3;
+  std::vector<unsigned char> data;
+  FILE* fin = file_in.empty() ? stdin : fopen(file_in.c_str(), "rb");
+  if (!fin) return 4;
+  unsigned char buf[65536]; size_t n;
+  while ((n = fread(buf, 1, sizeof(buf), fin)) > 0) data.insert(data.end(), buf, buf + n);
+  if (!file_in.empty()) fclose(fin);
+  std::vector<unsigned char> res;
+  if (decode) {
+    if (data.size() < 10 || memcmp(data.data(), "PEXE_MOCK|", 10) != 0) return 2;
+    size_t pos = 0; while (pos < data.size() && data[pos] != '\n') pos++;
+    if (pos >= data.size()) return 2;
+    res.assign(data.begin() + (long)(pos + 1), data.end());
+  } else {
+    std::string h = "PEXE_MOCK|v=1|args=" + args_joined + "|cwd=" + cwd_basename() + "\n";
+    res.assign(h.begin(), h.end());
+    res.insert(res.end(), data.begin(), data.end());
+  }
+  FILE* fout = file_out.empty() ? stdout : fopen(file_out.c_str(), "wb");
+  if (!fout) return 5;
+  if (!res.empty() && fwrite(res.data(), 1, res.size(), fout) != res.size()) { if (!file_out.empty()) fclose(fout); return 5; }
+  if (!file_out.empty()) fclose(fout);
+  return 0;
+}
+EOF
+
+g++ -std=c++17 -O2 -shared -fPIC "$TMP/mock_oo2core.cpp" -o "$TMP/lin_bin/liboo2core_mock.so"
+g++ -std=c++17 -O2 -shared -fPIC -I"$ROOT_DIR/cls/cls-xtool" -I"$ROOT_DIR/src/Compression/_CLS" \
+  "$TMP/mock_plugin.cpp" -o "$TMP/lin_bin/xtool_mock_plugin.so"
+g++ -std=c++17 -O2 "$TMP/mock_cli.cpp" -o "$TMP/pcli_mock"
+chmod +x "$TMP/pcli_mock"
+mkdir -p "$TMP/cli_work" "$TMP/cli_work_file"
+
+cat > "$TMP/xt_pexe.ini" << 'EOF'
+[Stream1]
+Name=xtpexe
+Codec=precomp
+BigEndian=1
+Signature=50584558
+Structure=Signature(4),DSize(4),CSize(4),Stream
+CompressedSize=CSize
+DecompressedSize=DSize
+PrecompEXE=pcli_mock
+PrecompArgs=-e --tag=alpha
+PrecompDecodeArgs=-d
+PrecompWorkDir=cli_work
+EOF
+
+cat > "$TMP/xt_pfile.ini" << 'EOF'
+[PrecompEXE]
+Name=xtpfile
+PrecompEXE=pcli_mock
+PrecompMode=file
+PrecompArgs=--file <filein> <fileout>
+PrecompDecodeArgs=-d --file <filein> <fileout>
+PrecompWorkDir=cli_work_file
+EOF
+
+cat > "$TMP/xt_missing_exe.ini" << 'EOF'
+[PrecompEXE]
+Name=xtmissing
+PrecompEXE=missing_pcli_binary_xyz
+EOF
+
+# Core codecs + dedup + recursive nesting (d=2) + 4x4 MT + big.gz shrinkage
+"$TMP/lin_bin/arc" a -cfg- -mxtool:dd:d=2+lzma "$TMP/xt_main.arc" -dp"$TMP/xt_in" \
+  sample.gz sample_multi.png nested.gz big.gz xt_lz4f.bin xt_zstd.bin xt_lzo.bin xt_gdeflate.bin xt_dedup.bin >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_out" "$TMP/xt_main.arc" >/dev/null
+for f in sample.gz sample_multi.png nested.gz big.gz xt_lz4f.bin xt_zstd.bin xt_lzo.bin xt_gdeflate.bin xt_dedup.bin; do
+  cmp -s "$TMP/xt_in/$f" "$TMP/xt_out/$f"
+done
+
+XT_RAW_SZ=$(( $(stat -c %s "$TMP/xt_in/big.gz") + $(stat -c %s "$TMP/xt_in/xt_dedup.bin") ))
+"$TMP/lin_bin/arc" a -cfg- -mxtool:dd:d=2+lzma "$TMP/xt_shrink.arc" -dp"$TMP/xt_in" big.gz xt_dedup.bin >/dev/null
+XT_ARC_SZ=$(stat -c %s "$TMP/xt_shrink.arc")
+if [ "$XT_ARC_SZ" -ge "$XT_RAW_SZ" ]; then
+  echo "ERROR: -mxtool:dd:d=2+lzma did not shrink big.gz+xt_dedup.bin ($XT_ARC_SZ >= $XT_RAW_SZ)" >&2
+  exit 1
+fi
+
+"$TMP/lin_bin/arc" a -cfg- -mt2 -m4x4:b4m:xtool:dd:d=2+lzma "$TMP/xt_4x4.arc" -dp"$TMP/xt_in" \
+  sample.gz xt_lz4f.bin xt_gdeflate.bin xt_dedup.bin >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_out_4x4" "$TMP/xt_4x4.arc" >/dev/null
+for f in sample.gz xt_lz4f.bin xt_gdeflate.bin xt_dedup.bin; do
+  cmp -s "$TMP/xt_in/$f" "$TMP/xt_out_4x4/$f"
+done
+
+# Crypto XOR, INI custom stream, mock Oodle, mock _PrecompFuncs plugin, PrecompEXE stdin & file modes
+(cd "$TMP/xt_in" && "$TMP/lin_bin/arc" a -cfg- -mxtool:xor=12345678+lzma "$TMP/xt_xor.arc" xt_xor.bin >/dev/null)
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_out_extra" "$TMP/xt_xor.arc" >/dev/null
+cmp -s "$TMP/xt_in/xt_xor.bin" "$TMP/xt_out_extra/xt_xor.bin"
+
+(cd "$TMP" && "$TMP/lin_bin/arc" a -cfg- -mxtool:ini=xt_custom.ini:xtini+lzma "$TMP/xt_ini.arc" -dp"$TMP/xt_in" xt_custom_ini.bin >/dev/null)
+(cd "$TMP" && "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_out_extra" "$TMP/xt_ini.arc" >/dev/null)
+cmp -s "$TMP/xt_in/xt_custom_ini.bin" "$TMP/xt_out_extra/xt_custom_ini.bin"
+
+(cd "$TMP/lin_bin" && "$TMP/lin_bin/arc" a -cfg- -mxtool:oodle=liboo2core_mock.so+lzma "$TMP/xt_od.arc" -dp"$TMP/xt_in" xt_oodle.bin >/dev/null)
+(cd "$TMP/lin_bin" && "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_out_extra" "$TMP/xt_od.arc" >/dev/null)
+cmp -s "$TMP/xt_in/xt_oodle.bin" "$TMP/xt_out_extra/xt_oodle.bin"
+
+"$TMP/lin_bin/arc" a -cfg- -mxtool:xmock+lzma "$TMP/xt_plg.arc" -dp"$TMP/xt_in" xt_plugin.bin >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_out_extra" "$TMP/xt_plg.arc" >/dev/null
+cmp -s "$TMP/xt_in/xt_plugin.bin" "$TMP/xt_out_extra/xt_plugin.bin"
+
+(cd "$TMP" && "$TMP/lin_bin/arc" a -cfg- -mxtool:ini=xt_pexe.ini:xtpexe+lzma "$TMP/xt_pexe.arc" -dp"$TMP/xt_in" xt_pexe_stream.bin >/dev/null)
+(cd "$TMP" && "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_out_pexe" "$TMP/xt_pexe.arc" >/dev/null)
+cmp -s "$TMP/xt_in/xt_pexe_stream.bin" "$TMP/xt_out_pexe/xt_pexe_stream.bin"
+
+(cd "$TMP" && "$TMP/lin_bin/arc" a -cfg- -mxtool:ini=xt_pfile.ini:xtpfile+lzma "$TMP/xt_pfile.arc" -dp"$TMP/xt_in" xt_pexe_whole.bin >/dev/null)
+(cd "$TMP" && "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_out_pexe" "$TMP/xt_pfile.arc" >/dev/null)
+cmp -s "$TMP/xt_in/xt_pexe_whole.bin" "$TMP/xt_out_pexe/xt_pexe_whole.bin"
+
+for bad_xt_opt in "xtool:bogus" "xtool:b=1m" "xtool:d=9" "xtool:k=bad" "xtool:oodle=missing_oodle.so"; do
+  if (cd "$TMP/xt_in" && "$TMP/lin_bin/arc" a -cfg- "-m${bad_xt_opt}" "$TMP/bad_xt.arc" sample.gz >/dev/null 2>&1); then
+    echo "ERROR: -m${bad_xt_opt} should have failed" >&2
+    exit 1
+  fi
+done
+if (cd "$TMP" && "$TMP/lin_bin/arc" a -cfg- -mxtool:ini=xt_missing_exe.ini:xtmissing+lzma "$TMP/bad_xt_exe.arc" -dp"$TMP/xt_in" xt_pexe_whole.bin >/dev/null 2>&1); then
+  echo "ERROR: missing PrecompEXE binary should have failed" >&2
+  exit 1
+fi
+pass_case "Bundled cls-xtool.so (DEFLATE/LZ4F/Zstd/LZO/GDeflate/dedup/d=2/4x4, big.gz+dedup $XT_RAW_SZ->$XT_ARC_SZ B, XOR/.ini/Oodle/_PrecompFuncs/PrecompEXE, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-xtool.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-xtool.dll" "$TMP/win_bin/cls-xtool.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-xtool.dll" "$TMP/win_dll_only/cls-xtool.dll"
+  x86_64-w64-mingw32-g++ -std=c++17 -O2 -shared -static-libgcc -static-libstdc++ "$TMP/mock_oo2core.cpp" -o "$TMP/win_bin/oo2core_mock.dll"
+  x86_64-w64-mingw32-g++ -std=c++17 -O2 -shared -static-libgcc -static-libstdc++ -I"$ROOT_DIR/cls/cls-xtool" -I"$ROOT_DIR/src/Compression/_CLS" \
+    "$TMP/mock_plugin.cpp" -o "$TMP/win_bin/xtool_mock_plugin.dll"
+  x86_64-w64-mingw32-g++ -std=c++17 -O2 -static-libgcc -static-libstdc++ "$TMP/mock_cli.cpp" -o "$TMP/pcli_mock.exe"
+  mkdir -p "$TMP/win_xt_out" "$TMP/win_dll_xt_out" "$TMP/lin_from_win_xt" "$TMP/win_xt_pexe_out"
+
+  (cd "$TMP/xt_in" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mxtool:dd:d=2+lzma "$(winepath -w "$TMP/win_xt.arc")" \
+    sample.gz sample_multi.png xt_lz4f.bin xt_zstd.bin xt_lzo.bin xt_gdeflate.bin xt_dedup.bin >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_xt_out")" "$(winepath -w "$TMP/win_xt.arc")" >/dev/null
+  for f in sample.gz sample_multi.png xt_lz4f.bin xt_zstd.bin xt_lzo.bin xt_gdeflate.bin xt_dedup.bin; do
+    cmp -s "$TMP/xt_in/$f" "$TMP/win_xt_out/$f"
+  done
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_xt" "$TMP/win_xt.arc" >/dev/null
+  for f in sample.gz sample_multi.png xt_lz4f.bin xt_zstd.bin xt_lzo.bin xt_gdeflate.bin xt_dedup.bin; do
+    cmp -s "$TMP/xt_in/$f" "$TMP/lin_from_win_xt/$f"
+  done
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_xt_out")" "$(winepath -w "$TMP/xt_main.arc")"
+  for f in sample.gz sample_multi.png nested.gz big.gz xt_lz4f.bin xt_zstd.bin xt_lzo.bin xt_gdeflate.bin xt_dedup.bin; do
+    cmp -s "$TMP/xt_in/$f" "$TMP/win_dll_xt_out/$f"
+  done
+
+  (cd "$TMP" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mxtool:ini=xt_pexe.ini:xtpexe+lzma "$(winepath -w "$TMP/win_xt_pexe.arc")" -dp"$(winepath -w "$TMP/xt_in")" xt_pexe_stream.bin >/dev/null)
+  (cd "$TMP" && WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_xt_pexe_out")" "$(winepath -w "$TMP/win_xt_pexe.arc")" >/dev/null)
+  cmp -s "$TMP/xt_in/xt_pexe_stream.bin" "$TMP/win_xt_pexe_out/xt_pexe_stream.bin"
+  pass_case "Bundled Win64 cls-xtool.dll (Wine roundtrip, PrecompEXE, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-xtool.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-xtool.so" "$TMP/arm_bin/cls-xtool.so"
+  mkdir -p "$TMP/arm_xt_out" "$TMP/arm_from_lin_xt"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mxtool:dd:d=2+lzma "$TMP/arm_xt.arc" -dp"$TMP/xt_in" \
+    sample.gz sample_multi.png xt_lz4f.bin xt_zstd.bin xt_lzo.bin xt_gdeflate.bin xt_dedup.bin >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_xt_out" "$TMP/arm_xt.arc" >/dev/null
+  for f in sample.gz sample_multi.png xt_lz4f.bin xt_zstd.bin xt_lzo.bin xt_gdeflate.bin xt_dedup.bin; do
+    cmp -s "$TMP/xt_in/$f" "$TMP/arm_xt_out/$f"
+  done
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_xt" "$TMP/xt_main.arc" >/dev/null
+  for f in sample.gz sample_multi.png nested.gz big.gz xt_lz4f.bin xt_zstd.bin xt_lzo.bin xt_gdeflate.bin xt_dedup.bin; do
+    cmp -s "$TMP/xt_in/$f" "$TMP/arm_from_lin_xt/$f"
+  done
+  pass_case "Bundled Linux ARM64 cls-xtool.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -1813,7 +2389,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 10);
+  assert(argc == 11);
   ClsMainFn zpaq = load_cls(argv[1]);
   ClsMainFn bcm  = load_cls(argv[2]);
   ClsMainFn bz3  = load_cls(argv[3]);
@@ -1823,6 +2399,7 @@ int main(int argc, char **argv) {
   ClsMainFn knz  = load_cls(argv[7]);
   ClsMainFn nz   = load_cls(argv[8]);
   ClsMainFn pc   = load_cls(argv[9]);
+  ClsMainFn xt   = load_cls(argv[10]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -2056,6 +2633,34 @@ int main(int argc, char **argv) {
   assert(pc(CLS_DECOMPRESS, mem_cb, &dpc_e) == CLS_ERROR_BAD_COMPRESSED_DATA);
   free(dpc_e.out);
 
+  /* 10. xtool trickle 17B reads + CRC/XTPK corruption + malformed reject */
+  MemCtx cxt = {plain, sizeof(plain), 0, NULL, 0, 0, "b=4m:d=2:dd", 17};
+  assert(xt(CLS_PREPARE_METHOD, mem_cb, &cxt) == CLS_OK);
+  assert(xt(CLS_COMPRESS, mem_cb, &cxt) == CLS_OK);
+  assert(cxt.out_len > 32 && cxt.out[0] == 'X' && cxt.out[1] == 'T' &&
+         cxt.out[2] == 'P' && cxt.out[3] == 'K' && cxt.out[4] == 1);
+  MemCtx dxt_ok = {cxt.out, cxt.out_len, 0, NULL, 0, 0, "", 17};
+  assert(xt(CLS_DECOMPRESS, mem_cb, &dxt_ok) == CLS_OK);
+  assert(dxt_ok.out_len == sizeof(plain) && memcmp(dxt_ok.out, plain, sizeof(plain)) == 0);
+  free(dxt_ok.out);
+  cxt.out[cxt.out_len / 2] ^= 0x01;
+  MemCtx dxt_flip = {cxt.out, cxt.out_len, 0, NULL, 0, 0, "", 0};
+  assert(xt(CLS_DECOMPRESS, mem_cb, &dxt_flip) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dxt_flip.out);
+  free(cxt.out);
+
+  MemCtx bad_xt_opt = {NULL, 0, 0, NULL, 0, 0, "b=1m", 0};
+  assert(xt(CLS_PREPARE_METHOD, mem_cb, &bad_xt_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
+  static const uint8_t xt_bad_hdr[16] = {'X','T','P','K', 1, 0, 0, 0, 0x00, 0x00, 0x10, 0x00, 0};
+  MemCtx dxt_b = {xt_bad_hdr, sizeof(xt_bad_hdr), 0, NULL, 0, 0, "", 0};
+  assert(xt(CLS_DECOMPRESS, mem_cb, &dxt_b) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dxt_b.out);
+
+  MemCtx dxt_e = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(xt(CLS_DECOMPRESS, mem_cb, &dxt_e) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dxt_e.out);
+
   return 0;
 }
 EOF
@@ -2069,8 +2674,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-wavpack.so" \
   "$ROOT_DIR/cls/build/linux/cls-kanzi.so" \
   "$ROOT_DIR/cls/build/linux/cls-nanozip.so" \
-  "$ROOT_DIR/cls/build/linux/cls-precomp.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-precomp.so" \
+  "$ROOT_DIR/cls/build/linux/cls-xtool.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"
