@@ -1,0 +1,67 @@
+#pragma once
+
+#include <stddef.h>
+#include <tmmintrin.h>
+
+#include "enc_reshuffle.h"
+#include "enc_translate.h"
+
+static BASE64_FORCE_INLINE void
+enc_loop_ssse3_inner (struct base64_params *p)
+{
+	// Load input.
+	__m128i str = _mm_loadu_si128((__m128i *) p->src.buf);
+
+	// Reshuffle.
+	str = enc_reshuffle(str);
+
+	// Translate reshuffled bytes to the Base64 alphabet.
+	str = enc_translate(str);
+
+	// Store.
+	_mm_storeu_si128((__m128i *) p->dst.buf, str);
+
+	p->src.buf += 12;
+	p->dst.buf += 16;
+}
+
+static BASE64_FORCE_INLINE void
+enc_loop_ssse3 (struct base64_params *p)
+{
+	if (p->src.len < 16) {
+		return;
+	}
+
+	// Process blocks of 12 bytes at a time. Because blocks are loaded 16
+	// bytes at a time, ensure that there will be at least 4 remaining
+	// bytes after the last round, so that the final read will not pass
+	// beyond the bounds of the input buffer.
+	const size_t rounds = (p->src.len - 4) / 12;
+
+	for (size_t i = rounds / 8; i > 0; i--) {
+		enc_loop_ssse3_inner(p);
+		enc_loop_ssse3_inner(p);
+		enc_loop_ssse3_inner(p);
+		enc_loop_ssse3_inner(p);
+		enc_loop_ssse3_inner(p);
+		enc_loop_ssse3_inner(p);
+		enc_loop_ssse3_inner(p);
+		enc_loop_ssse3_inner(p);
+	}
+
+	if ((rounds & 7) >= 4) {
+		enc_loop_ssse3_inner(p);
+		enc_loop_ssse3_inner(p);
+		enc_loop_ssse3_inner(p);
+		enc_loop_ssse3_inner(p);
+	}
+
+	if ((rounds & 3) >= 2) {
+		enc_loop_ssse3_inner(p);
+		enc_loop_ssse3_inner(p);
+	}
+
+	if (rounds & 1) {
+		enc_loop_ssse3_inner(p);
+	}
+}

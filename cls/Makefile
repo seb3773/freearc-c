@@ -1,4 +1,4 @@
-# Build 11 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-uharc) for Linux, Windows x64, and Linux ARM64
+# Build 12 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-base64, cls-uharc) for Linux, Windows x64, and Linux ARM64
 #
 # Targets:
 #   make               - Build Linux x86_64 (.so) plugins into cls/build/linux/
@@ -27,6 +27,7 @@ BSHUF_INC  = -Ithird_party/bitshuffle
 ZLIB_INC   = -Ithird_party/zlib
 LDEF_INC   = -Ithird_party/libdeflate -Ithird_party/libdeflate/lib
 UHARC_INC  = -Ithird_party/uharc
+BASE64_INC = -Ithird_party/base64/include -Ithird_party/base64/lib
 
 LZ4_SRCS = cls-lz4/cls-lz4.c \
            third_party/lz4/lz4.c \
@@ -46,9 +47,37 @@ ZLIB_ARM64_OBJS = $(patsubst third_party/zlib/%.c,build/linux-arm64/obj_reflate/
 LIN_ARCH := $(shell $(CC_LIN) -dumpmachine)
 ifeq ($(filter x86_64% i%86%,$(LIN_ARCH)),)
 ZPAQ_LIN_ARCH_FLAGS  = -DNOJIT
+BASE64_LIN_SSSE3_FLAGS  =
+BASE64_LIN_SSE41_FLAGS  =
+BASE64_LIN_SSE42_FLAGS  =
+BASE64_LIN_AVX_FLAGS    =
+BASE64_LIN_AVX2_FLAGS   =
+BASE64_LIN_AVX512_FLAGS =
 else
 ZPAQ_LIN_ARCH_FLAGS  =
+BASE64_LIN_SSSE3_FLAGS  = -mssse3
+BASE64_LIN_SSE41_FLAGS  = -msse4.1
+BASE64_LIN_SSE42_FLAGS  = -msse4.2
+BASE64_LIN_AVX_FLAGS    = -mavx
+BASE64_LIN_AVX2_FLAGS   = -mavx2
+BASE64_LIN_AVX512_FLAGS = -mavx512vl -mavx512vbmi
 endif
+
+BASE64_COMMON_SRCS = third_party/base64/lib/lib.c \
+                     third_party/base64/lib/codec_choose.c \
+                     third_party/base64/lib/tables/tables.c \
+                     third_party/base64/lib/arch/generic/codec.c \
+                     third_party/base64/lib/arch/neon32/codec.c \
+                     third_party/base64/lib/arch/neon64/codec.c \
+                     third_party/base64/lib/arch/ssse3/codec.c \
+                     third_party/base64/lib/arch/sse41/codec.c \
+                     third_party/base64/lib/arch/sse42/codec.c \
+                     third_party/base64/lib/arch/avx/codec.c \
+                     third_party/base64/lib/arch/avx2/codec.c \
+                     third_party/base64/lib/arch/avx512/codec.c
+BASE64_LIN_OBJS   = $(patsubst third_party/base64/lib/%.c,build/linux/obj_base64/%.o,$(BASE64_COMMON_SRCS))
+BASE64_WIN64_OBJS = $(patsubst third_party/base64/lib/%.c,build/win64/obj_base64/%.o,$(BASE64_COMMON_SRCS))
+BASE64_ARM64_OBJS = $(patsubst third_party/base64/lib/%.c,build/linux-arm64/obj_base64/%.o,$(BASE64_COMMON_SRCS))
 
 LDEF_COMMON_SRCS = $(wildcard third_party/libdeflate/lib/*.c)
 LDEF_LIN_OBJS    = $(patsubst third_party/libdeflate/lib/%.c,build/linux/obj_reflate/ldef/%.o,$(LDEF_COMMON_SRCS) third_party/libdeflate/lib/x86/cpu_features.c third_party/libdeflate/lib/arm/cpu_features.c)
@@ -89,15 +118,15 @@ LIB_FLAGS_O3_CPP = -O3 -std=c++11 -w
 
 all: linux
 
-linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-uharc.so
+linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-uharc.so
 	@echo "=== Linux x86_64 CLS plugins updated in cls/build/linux/ ==="
 	@ls -lh build/linux/
 
-win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-uharc.dll
+win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-uharc.dll
 	@echo "=== Windows x64 CLS plugins updated in cls/build/win64/ ==="
 	@ls -lh build/win64/
 
-arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-uharc.so
+arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-uharc.so
 	@echo "=== Linux ARM64 CLS plugins updated in cls/build/linux-arm64/ ==="
 	@ls -lh build/linux-arm64/
 
@@ -186,6 +215,38 @@ build/linux/cls-uharc.so: cls-uharc/cls-uharc.c $(UHARC_LIN_OBJS) ../src/Compres
 	$(CC_LIN) -shared -std=c99 $(LIN_CFLAGS) $(CLS_INC) $(UHARC_INC) cls-uharc/cls-uharc.c \
 	  $(UHARC_LIN_OBJS) -lm -Wl,--gc-sections -o $@
 
+build/linux/obj_base64/arch/ssse3/codec.o: third_party/base64/lib/arch/ssse3/codec.c
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DBASE64_STATIC_DEFINE $(BASE64_LIN_SSSE3_FLAGS) $(BASE64_INC) $< -o $@
+
+build/linux/obj_base64/arch/sse41/codec.o: third_party/base64/lib/arch/sse41/codec.c
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DBASE64_STATIC_DEFINE $(BASE64_LIN_SSE41_FLAGS) $(BASE64_INC) $< -o $@
+
+build/linux/obj_base64/arch/sse42/codec.o: third_party/base64/lib/arch/sse42/codec.c
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DBASE64_STATIC_DEFINE $(BASE64_LIN_SSE42_FLAGS) $(BASE64_INC) $< -o $@
+
+build/linux/obj_base64/arch/avx/codec.o: third_party/base64/lib/arch/avx/codec.c
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DBASE64_STATIC_DEFINE $(BASE64_LIN_AVX_FLAGS) $(BASE64_INC) $< -o $@
+
+build/linux/obj_base64/arch/avx2/codec.o: third_party/base64/lib/arch/avx2/codec.c
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DBASE64_STATIC_DEFINE $(BASE64_LIN_AVX2_FLAGS) $(BASE64_INC) $< -o $@
+
+build/linux/obj_base64/arch/avx512/codec.o: third_party/base64/lib/arch/avx512/codec.c
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DBASE64_STATIC_DEFINE $(BASE64_LIN_AVX512_FLAGS) $(BASE64_INC) $< -o $@
+
+build/linux/obj_base64/%.o: third_party/base64/lib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DBASE64_STATIC_DEFINE $(BASE64_INC) $< -o $@
+
+build/linux/cls-base64.so: cls-base64/cls-base64.cpp $(BASE64_LIN_OBJS) third_party/base64/include/libbase64.h ../src/Compression/_CLS/cls.h
+	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -DBASE64_STATIC_DEFINE $(CLS_INC) $(BASE64_INC) cls-base64/cls-base64.cpp \
+	  $(BASE64_LIN_OBJS) -Wl,--gc-sections -o $@
+
 build/win64/cls-lz4.dll: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/win64/obj_lz4
 	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(LZ4_INC) third_party/lz4/lz4.c -o build/win64/obj_lz4/lz4.o
@@ -267,6 +328,38 @@ build/win64/cls-uharc.dll: cls-uharc/cls-uharc.c $(UHARC_WIN64_OBJS) ../src/Comp
 	$(CC_WIN64) -shared -std=c99 $(WIN64_CFLAGS) $(CLS_INC) $(UHARC_INC) cls-uharc/cls-uharc.c \
 	  $(UHARC_WIN64_OBJS) -static-libgcc -lm -Wl,--gc-sections -o $@
 
+build/win64/obj_base64/arch/ssse3/codec.o: third_party/base64/lib/arch/ssse3/codec.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c -std=c99 $(LIB_FLAGS_O3_C) -DBASE64_STATIC_DEFINE -mssse3 $(BASE64_INC) $< -o $@
+
+build/win64/obj_base64/arch/sse41/codec.o: third_party/base64/lib/arch/sse41/codec.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c -std=c99 $(LIB_FLAGS_O3_C) -DBASE64_STATIC_DEFINE -msse4.1 $(BASE64_INC) $< -o $@
+
+build/win64/obj_base64/arch/sse42/codec.o: third_party/base64/lib/arch/sse42/codec.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c -std=c99 $(LIB_FLAGS_O3_C) -DBASE64_STATIC_DEFINE -msse4.2 $(BASE64_INC) $< -o $@
+
+build/win64/obj_base64/arch/avx/codec.o: third_party/base64/lib/arch/avx/codec.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c -std=c99 $(LIB_FLAGS_O3_C) -DBASE64_STATIC_DEFINE -mavx $(BASE64_INC) $< -o $@
+
+build/win64/obj_base64/arch/avx2/codec.o: third_party/base64/lib/arch/avx2/codec.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c -std=c99 $(LIB_FLAGS_O3_C) -DBASE64_STATIC_DEFINE -mavx2 $(BASE64_INC) $< -o $@
+
+build/win64/obj_base64/arch/avx512/codec.o: third_party/base64/lib/arch/avx512/codec.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c -std=c99 $(LIB_FLAGS_O3_C) -DBASE64_STATIC_DEFINE -mavx512vl -mavx512vbmi $(BASE64_INC) $< -o $@
+
+build/win64/obj_base64/%.o: third_party/base64/lib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c -std=c99 $(LIB_FLAGS_O3_C) -DBASE64_STATIC_DEFINE $(BASE64_INC) $< -o $@
+
+build/win64/cls-base64.dll: cls-base64/cls-base64.cpp $(BASE64_WIN64_OBJS) third_party/base64/include/libbase64.h ../src/Compression/_CLS/cls.h
+	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -DBASE64_STATIC_DEFINE $(CLS_INC) $(BASE64_INC) cls-base64/cls-base64.cpp \
+	  $(BASE64_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -o $@
+
 build/linux-arm64/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-arm64/obj_lz4
 	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4.c -o build/linux-arm64/obj_lz4/lz4.o
@@ -347,6 +440,14 @@ build/linux-arm64/obj_uharc/%.o: third_party/uharc/%.c
 build/linux-arm64/cls-uharc.so: cls-uharc/cls-uharc.c $(UHARC_ARM64_OBJS) ../src/Compression/_CLS/cls.h
 	$(CC_ARM64) -shared -std=c99 $(ARM64_CFLAGS) $(CLS_INC) $(UHARC_INC) cls-uharc/cls-uharc.c \
 	  $(UHARC_ARM64_OBJS) -lm -Wl,--gc-sections -o $@
+
+build/linux-arm64/obj_base64/%.o: third_party/base64/lib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_ARM64) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DBASE64_STATIC_DEFINE $(BASE64_INC) $< -o $@
+
+build/linux-arm64/cls-base64.so: cls-base64/cls-base64.cpp $(BASE64_ARM64_OBJS) third_party/base64/include/libbase64.h ../src/Compression/_CLS/cls.h
+	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -DBASE64_STATIC_DEFINE $(CLS_INC) $(BASE64_INC) cls-base64/cls-base64.cpp \
+	  $(BASE64_ARM64_OBJS) -lstdc++ -Wl,--gc-sections -o $@
 
 clean:
 	rm -rf build

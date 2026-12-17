@@ -49,6 +49,7 @@ The [`cls/`](cls/) directory provides portable, self-contained native CLS v0.10 
 | [`cls-bcm`](cls/cls-bcm/) | BCM + `libsais` | Compact thread-safe BWT+CM (`BCM!`, zero globals) |
 | [`cls-bitshuffle`](cls/cls-bitshuffle/) | Bitshuffle | SSE2/NEON float & tensor bit-transposition preprocessor |
 | [`cls-reflate`](cls/cls-reflate/) | zlib + libdeflate | Streaming lossless ZIP/GZIP/ZLIB/PNG-`IDAT` pre-expander |
+| [`cls-base64`](cls/cls-base64/) | aklomp/base64 | Structural XML/JSON/MIME Base64 lossless pre-decoder (SIMD + `base64+reflate` synergy) |
 | [`cls-uharc`](cls/cls-uharc/) | `seb3773/uharc` 0.6b | Chunked UHARC ALZ (`m1`–`m3`), PPM-II (`mx`), LZP (`mz`), EXE/MM filters |
 
 ```bash

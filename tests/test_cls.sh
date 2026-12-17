@@ -1074,6 +1074,119 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-reflate.so" ] && command -v qemu-aa
   pass_case "Bundled Linux ARM64 cls-reflate.so roundtrip via QEMU"
 fi
 
+# 13b. cls-base64 (structural XML/JSON/MIME Base64 pre-decoder, base64+reflate+srep synergy, split streaming, edge cases)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-base64.so" ]; then
+  make -C "$ROOT_DIR/cls" linux >/dev/null
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-base64.so" "$TMP/lin_bin/cls-base64.so"
+
+mkdir -p "$TMP/b64_payload" "$TMP/b64_out1" "$TMP/b64_out_4x4" "$TMP/b64_out_split"
+python3 - <<PY
+import base64, os, struct, zlib
+
+# 1) XML with zlib-compressed Base64 save slots + CRLF wrapped 76-char structured binary
+rng_buf = bytearray()
+for i in range(8192):
+    rng_buf.extend(struct.pack("<II", i * 13 + (i % 7), (i * 29) & 0xFFFFFFFF))
+xml_parts = [b'<?xml version="1.0"?>\r\n<Save>\r\n']
+for v in range(8):
+    mut = bytearray(rng_buf)
+    for k in range(0, len(mut), 512):
+        mut[k] = (mut[k] + v * 5) & 255
+    z = zlib.compress(bytes(mut), 6)
+    xml_parts.append(f'  <Slot id="{v}">'.encode() + base64.b64encode(z) + b'</Slot>\r\n')
+    b64_w = base64.b64encode(bytes(mut))
+    wrapped = b"\r\n        ".join(b64_w[j:j + 76] for j in range(0, len(b64_w), 76))
+    xml_parts.append(b'  <Mesh>\r\n        ' + wrapped + b'\r\n  </Mesh>\r\n')
+xml_parts.append(b'</Save>\r\n')
+open("$TMP/b64_payload/save.xml", "wb").write(b"".join(xml_parts))
+
+# 2) Edge-case JSON: URL-safe no-pad, JSON escaped \/, non-canonical tail bits U==, hex/url false-positive traps
+raw_u = bytes((i * 19 + 3) & 255 for i in range(250))
+b_url = base64.urlsafe_b64encode(raw_u).rstrip(b"=")
+b_esc = base64.b64encode(b"\xff\xfe\xfd" * 80).replace(b"/", br"\/")
+b_dirty = base64.b64encode(b"A" * 100)[:-3] + b"U=="  # non-zero unused low bits!
+b_fp = (b"/www/www" * 30) + b'"' + (b"0123456789abcdef" * 20)
+edge_json = (
+    b'{"url":"' + b_url +
+    b'","esc":"' + b_esc +
+    b'","dirty":"' + b_dirty +
+    b'","trap":"' + b_fp + b'"}\n'
+)
+open("$TMP/b64_payload/edge.json", "wb").write(edge_json)
+
+# 3) Phase-shifted 0/+1/+2 mod-3 binary state in JSON (SREP test)
+shared = bytes(((i * 37) ^ (i >> 3)) & 255 for i in range(48 * 1024))
+sh_parts = []
+for p in range(3):
+    sh_parts.append(base64.b64encode((b"\xaa" * p) + shared))
+open("$TMP/b64_payload/shifted.json", "wb").write(b'{"a":"' + b'","b":"'.join(sh_parts) + b'"}\n')
+
+# 4) Huge single-line Base64 string (>320 KiB) + boundary-straddling wrapped blob to exercise b=256k split & guard
+huge_bin = bytes(((i * 53 + 11) ^ (i >> 5)) & 255 for i in range(240 * 1024))
+huge_b64 = base64.b64encode(huge_bin)
+pad_lit = b"PAD_LIT_" * 20000  # ~160 KiB literal so split hits b=256k boundaries cleanly
+open("$TMP/b64_payload/split.json", "wb").write(pad_lit + b' "' + huge_b64 + b'"\n')
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -mreflate+srep+zstd:6 "$TMP/raw_rflt_only.arc" -dp"$TMP/b64_payload" save.xml shifted.json >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -mbase64+reflate+srep+zstd:6 "$TMP/b64_rflt_srep.arc" -dp"$TMP/b64_payload" -r . >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -mbase64+reflate+srep+zstd:6 "$TMP/b64_rflt_cmp.arc" -dp"$TMP/b64_payload" save.xml shifted.json >/dev/null
+RAW_B64_SZ=$(stat -c%s "$TMP/raw_rflt_only.arc")
+DEC_B64_SZ=$(stat -c%s "$TMP/b64_rflt_cmp.arc")
+if [ "$DEC_B64_SZ" -ge "$RAW_B64_SZ" ]; then
+  echo "ERROR: base64+reflate+srep+zstd:6 ($DEC_B64_SZ) did not beat raw reflate+srep+zstd:6 ($RAW_B64_SZ)!" >&2
+  exit 1
+fi
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/b64_out1" "$TMP/b64_rflt_srep.arc" >/dev/null
+diff -qr "$TMP/b64_payload" "$TMP/b64_out1"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b64k:base64:min=64+zstd:3 "$TMP/b64_4x4.arc" -dp"$TMP/b64_payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/b64_out_4x4" "$TMP/b64_4x4.arc" >/dev/null
+diff -qr "$TMP/b64_payload" "$TMP/b64_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -mbase64:b=256k:relaxed+zstd:3 "$TMP/b64_split.arc" -dp"$TMP/b64_payload" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/b64_out_split" "$TMP/b64_split.arc" >/dev/null
+diff -qr "$TMP/b64_payload" "$TMP/b64_out_split"
+
+if "$TMP/lin_bin/arc" a -cfg- -mbase64:bogus "$TMP/bad_b64_opt.arc" -dp"$TMP/b64_payload" edge.json >/dev/null 2>&1; then
+  echo "ERROR: -mbase64:bogus should have failed" >&2
+  exit 1
+fi
+if "$TMP/lin_bin/arc" a -cfg- -mbase64:min=5 "$TMP/bad_b64_min.arc" -dp"$TMP/b64_payload" edge.json >/dev/null 2>&1; then
+  echo "ERROR: -mbase64:min=5 should have failed" >&2
+  exit 1
+fi
+pass_case "Bundled cls-base64.so (XML/zlib+reflate+srep $RAW_B64_SZ->$DEC_B64_SZ B, URL-safe, \\/, tail_bits, b=256k split, 4x4)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-base64.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-base64.dll" "$TMP/win_bin/cls-base64.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-base64.dll" "$TMP/win_dll_only/cls-base64.dll"
+  mkdir -p "$TMP/win_b64_out" "$TMP/win_dll_b64_out" "$TMP/lin_from_win_b64"
+
+  (cd "$TMP/b64_payload" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mbase64+reflate+srep+zstd:6 "$TMP/win_b64.arc" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_b64_out")" "$(winepath -w "$TMP/win_b64.arc")" >/dev/null
+  diff -qr "$TMP/b64_payload" "$TMP/win_b64_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_b64" "$TMP/win_b64.arc" >/dev/null
+  diff -qr "$TMP/b64_payload" "$TMP/lin_from_win_b64"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_b64_out")" "$(winepath -w "$TMP/b64_rflt_srep.arc")"
+  diff -qr "$TMP/b64_payload" "$TMP/win_dll_b64_out"
+  pass_case "Bundled Win64 cls-base64.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-base64.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-base64.so" "$TMP/arm_bin/cls-base64.so"
+  mkdir -p "$TMP/arm_b64_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mbase64+zstd:3 "$TMP/arm_b64.arc" -dp"$TMP/b64_payload" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_b64_out" "$TMP/arm_b64.arc" >/dev/null
+  diff -qr "$TMP/b64_payload" "$TMP/arm_b64_out"
+  pass_case "Bundled Linux ARM64 cls-base64.so NEON64 roundtrip via QEMU"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -1218,6 +1331,7 @@ typedef struct {
   uint8_t *out;
   size_t out_len, out_cap;
   char params[256];
+  int max_read_chunk;
 } MemCtx;
 
 static int __cdecl mem_cb(void *inst, int op, void *ptr, int n) {
@@ -1226,7 +1340,11 @@ static int __cdecl mem_cb(void *inst, int op, void *ptr, int n) {
   case CLS_FULL_READ:
   case CLS_PARTIAL_READ: {
     size_t avail = c->in_len - c->in_pos;
-    size_t take = ((size_t)n < avail) ? (size_t)n : avail;
+    size_t cap = (op == CLS_PARTIAL_READ && c->max_read_chunk > 0 &&
+                  (size_t)c->max_read_chunk < (size_t)n)
+                     ? (size_t)c->max_read_chunk
+                     : (size_t)n;
+    size_t take = (cap < avail) ? cap : avail;
     if (take > 0) { memcpy(ptr, c->in + c->in_pos, take); c->in_pos += take; }
     return (int)take;
   }
@@ -1262,11 +1380,12 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 5);
+  assert(argc == 6);
   ClsMainFn zpaq = load_cls(argv[1]);
   ClsMainFn bcm  = load_cls(argv[2]);
   ClsMainFn bz3  = load_cls(argv[3]);
   ClsMainFn lz4  = load_cls(argv[4]);
+  ClsMainFn b64  = load_cls(argv[5]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -1318,6 +1437,44 @@ int main(int argc, char **argv) {
   assert(lz4(CLS_DECOMPRESS, mem_cb, &dl4_empty) == CLS_ERROR_BAD_COMPRESSED_DATA);
   free(dl4_empty.out);
 
+  /* 5. base64 trickle 17B reads + rejects malformed flags/wrap/tail/raw_len */
+  static const char b64_sample[] =
+    "{\"k\":\"VGhpcyBpcyBhIHJlbGlhYmxlIDE2MC1jaGFyIGJhc2U2NCB0ZXN0IHBheWxvYWQgdGhhdC"
+    "BpbmNsdWRlcyB1cHBlciwgbG93ZXIsIGFuZCBkaWdpdHMgMTIzNDU2Nzg5MCBmb3IgQ0xTIHN0"
+    "cmVhbSB0ZXN0aW5nISEh\"}\n";
+  MemCtx cb64 = {(const uint8_t *)b64_sample, sizeof(b64_sample) - 1, 0, NULL, 0, 0, "", 17};
+  assert(b64(CLS_COMPRESS, mem_cb, &cb64) == CLS_OK);
+  assert(cb64.out_len > 10 && cb64.out_len < sizeof(b64_sample) - 1);
+  MemCtx db64 = {cb64.out, cb64.out_len, 0, NULL, 0, 0, "", 17};
+  assert(b64(CLS_DECOMPRESS, mem_cb, &db64) == CLS_OK);
+  assert(db64.out_len == sizeof(b64_sample) - 1 &&
+         memcmp(db64.out, b64_sample, db64.out_len) == 0);
+  free(db64.out);
+  free(cb64.out);
+
+  static const uint8_t b64_bad_hdr[8] = {'B','6','4','P',99, 0xFF};
+  MemCtx db64_h = {b64_bad_hdr, sizeof(b64_bad_hdr), 0, NULL, 0, 0, "", 0};
+  assert(b64(CLS_DECOMPRESS, mem_cb, &db64_h) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(db64_h.out);
+
+  /* Reserved flag bit 0x80 on REC_BASE64 */
+  static const uint8_t b64_bad_flg[15] = {'B','6','4','P',1, 0x01, 0x80, 0, 0, 1,0,0,0, 'A', 0xFF};
+  MemCtx db64_f = {b64_bad_flg, sizeof(b64_bad_flg), 0, NULL, 0, 0, "", 0};
+  assert(b64(CLS_DECOMPRESS, mem_cb, &db64_f) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(db64_f.out);
+
+  /* wrap=0 with CRLF flag invalid */
+  static const uint8_t b64_bad_crlf[15] = {'B','6','4','P',1, 0x01, 0x04, 0, 0, 1,0,0,0, 'A', 0xFF};
+  MemCtx db64_c = {b64_bad_crlf, sizeof(b64_bad_crlf), 0, NULL, 0, 0, "", 0};
+  assert(b64(CLS_DECOMPRESS, mem_cb, &db64_c) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(db64_c.out);
+
+  /* HAS_TAIL_BITS with non-base64 tail_char '!' */
+  static const uint8_t b64_bad_tail[16] = {'B','6','4','P',1, 0x01, 0x10, 0, 0, '!', 1,0,0,0, 'A', 0xFF};
+  MemCtx db64_t = {b64_bad_tail, sizeof(b64_bad_tail), 0, NULL, 0, 0, "", 0};
+  assert(b64(CLS_DECOMPRESS, mem_cb, &db64_t) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(db64_t.out);
+
   return 0;
 }
 EOF
@@ -1326,8 +1483,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-zpaq.so" \
   "$ROOT_DIR/cls/build/linux/cls-bcm.so" \
   "$ROOT_DIR/cls/build/linux/cls-bzip3.so" \
-  "$ROOT_DIR/cls/build/linux/cls-lz4.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4 malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-lz4.so" \
+  "$ROOT_DIR/cls/build/linux/cls-base64.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64 malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"
