@@ -170,7 +170,7 @@ static const char *g_usage =
     "  -dict              activate dictionary filter\n"
     "  -lzp               activate LZP filter\n"
     "  -mm                activate multimedia filter\n"
-    "  -v<size>           create multi-volume archive (e.g. -v10m, -v1440k)\n"
+    "  -v<size>[,<rest>]  create multi-volume archive (e.g. -v10m, -v390m,400m)\n"
     "  -s                 solid archive (default)\n"
     "  -s-                one data block per file (nonsolid)\n"
     "  -s<size>           solid block size (e.g. -s64m)\n"
@@ -359,27 +359,94 @@ public:
   void writeString(const char *s) { write_raw(s, strlen(s) + 1); }
 };
 
+static bool parse_single_vol_size(const char *s, size_t len, uint64 &out) {
+  out = 0;
+  if (!s || len == 0)
+    return false;
+  while (len > 0 && isspace((unsigned char)*s)) {
+    s++;
+    len--;
+  }
+  while (len > 0 && isspace((unsigned char)s[len - 1]))
+    len--;
+  if (len == 0 || !isdigit((unsigned char)s[0]))
+    return false;
+
+  uint64 val = 0;
+  size_t i = 0;
+  while (i < len && isdigit((unsigned char)s[i])) {
+    uint64 d = (uint64)(s[i] - '0');
+    if (val > (UINT64_MAX - d) / 10ULL)
+      return false;
+    val = val * 10ULL + d;
+    i++;
+  }
+  while (i < len && isspace((unsigned char)s[i]))
+    i++;
+
+  uint64 mult = 1ULL;
+  if (i < len) {
+    char c = (char)tolower((unsigned char)s[i]);
+    if (c == 'k')
+      mult = 1024ULL;
+    else if (c == 'm')
+      mult = 1024ULL * 1024ULL;
+    else if (c == 'g')
+      mult = 1024ULL * 1024ULL * 1024ULL;
+    else if (c == 'b')
+      mult = 1ULL;
+    else
+      return false;
+    i++;
+    if (c != 'b' && i < len && tolower((unsigned char)s[i]) == 'b')
+      i++;
+    if (i != len)
+      return false;
+  }
+  if (mult > 1ULL && val > UINT64_MAX / mult)
+    return false;
+  out = val * mult;
+  return true;
+}
+
 static uint64 parse_vol_size(const char *s) {
   if (!s || !*s)
     return 0;
   if (*s == '=')
     s++;
-  char *endp = NULL;
-  unsigned long long val = strtoull(s, &endp, 10);
-  if (!endp || endp == s)
+  uint64 val = 0;
+  if (!parse_single_vol_size(s, strlen(s), val))
     return 0;
-  while (*endp == ' ')
-    endp++;
-  if (*endp == 'k' || *endp == 'K') {
-    val *= 1024ULL;
-  } else if (*endp == 'm' || *endp == 'M') {
-    val *= 1024ULL * 1024ULL;
-  } else if (*endp == 'g' || *endp == 'G') {
-    val *= 1024ULL * 1024ULL * 1024ULL;
-  } else if (*endp == 'b' || *endp == 'B' || *endp == '\0') {
-    // bytes
+  return val;
+}
+
+static bool parse_vol_spec(const char *s, uint64 &first_sz, uint64 &rest_sz) {
+  first_sz = 0;
+  rest_sz = 0;
+  if (!s || !*s)
+    return false;
+  if (*s == '=')
+    s++;
+  const char *comma = strchr(s, ',');
+  if (!comma) {
+    uint64 val = 0;
+    if (!parse_single_vol_size(s, strlen(s), val))
+      return false;
+    first_sz = val;
+    rest_sz = val;
+    return true;
   }
-  return (uint64)val;
+  if (strchr(comma + 1, ',') != NULL)
+    return false;
+  uint64 v1 = 0, v2 = 0;
+  if (!parse_single_vol_size(s, (size_t)(comma - s), v1) ||
+      !parse_single_vol_size(comma + 1, strlen(comma + 1), v2))
+    return false;
+  if (v1 == 0 || v2 == 0)
+    return false;
+  first_sz = v1;
+  rest_sz = v2;
+  return true;
 }
 
 static std::string clean_option_path(const std::string &raw) {
@@ -850,21 +917,27 @@ struct IArchiveWriter {
 class VolumeWriter : public IArchiveWriter {
 public:
   std::string base_name;
-  uint64 vol_size;
+  uint64 vol_first_size;
+  uint64 vol_rest_size;
   uint64 total_written;
   uint64 cur_vol_written;
   int cur_vol_num;
   FILE *cur_f;
   std::vector<std::string> volume_names;
 
-  VolumeWriter(const std::string &base, uint64 v_size)
-      : base_name(base), vol_size(v_size), total_written(0), cur_vol_written(0),
-        cur_vol_num(0), cur_f(NULL) {}
+  VolumeWriter(const std::string &base, uint64 v_first, uint64 v_rest = 0)
+      : base_name(base), vol_first_size(v_first),
+        vol_rest_size(v_rest ? v_rest : v_first), total_written(0),
+        cur_vol_written(0), cur_vol_num(0), cur_f(NULL) {}
 
   ~VolumeWriter() { close(); }
 
+  uint64 current_vol_limit() const {
+    return (cur_vol_num <= 1) ? vol_first_size : vol_rest_size;
+  }
+
   std::string get_vol_name(int num) {
-    if (vol_size == 0)
+    if (vol_first_size == 0)
       return base_name;
     char buf[MY_FILENAME_MAX * 4];
     snprintf(buf, sizeof(buf), "%s.%03d", base_name.c_str(), num);
@@ -887,7 +960,7 @@ public:
     }
     volume_names.push_back(vname);
     cur_vol_written = 0;
-    if (vol_size > 0) {
+    if (current_vol_limit() > 0) {
       msg("Creating volume %s...\n", vname.c_str());
     }
     return true;
@@ -904,12 +977,14 @@ public:
         return false;
 
       size_t to_write = n;
-      if (vol_size > 0) {
-        if (cur_vol_written >= vol_size) {
+      uint64 limit = current_vol_limit();
+      if (limit > 0) {
+        if (cur_vol_written >= limit) {
           if (!open_next_vol())
             return false;
+          limit = current_vol_limit();
         }
-        uint64 space_in_vol = vol_size - cur_vol_written;
+        uint64 space_in_vol = limit - cur_vol_written;
         if ((uint64)to_write > space_in_vol)
           to_write = (size_t)space_in_vol;
       }
@@ -7259,8 +7334,8 @@ static bool write_archive(
     int solid_block_files = 0,
     const std::vector<std::string> &extra_filters = std::vector<std::string>(),
     bool sort_files = true, uint64 limit_decomp_mem = 0,
-    uint64 limit_comp_mem = 0) {
-  VolumeWriter out(arcname, vol_size);
+    uint64 limit_comp_mem = 0, uint64 vol_rest_size = 0) {
+  VolumeWriter out(arcname, vol_size, vol_rest_size);
   CHECK(out.open(), (s, "ERROR: can't create archive %s", arcname.c_str()));
 
   if (!sfx_stub.empty()) {
@@ -8336,6 +8411,7 @@ struct ExistingArchiveInfo {
   bool is_multivol;
   bool is_sfx;
   uint64 first_vol_size;
+  uint64 rest_vol_size;
   std::string comment;
   std::vector<ExistingFile> files;
   int num_blocks;
@@ -8358,6 +8434,7 @@ static bool inspect_archive(const std::string &arcname, const char *password,
   info.is_multivol = false;
   info.is_sfx = false;
   info.first_vol_size = 0;
+  info.rest_vol_size = 0;
   info.files.clear();
   info.data_blocks.clear();
   info.comment.clear();
@@ -8375,6 +8452,8 @@ static bool inspect_archive(const std::string &arcname, const char *password,
   if (arc.arcfile.num_vols > 1) {
     info.is_multivol = true;
     info.first_vol_size = arc.arcfile.vols[0].size;
+    info.rest_vol_size = (arc.arcfile.num_vols > 2) ? arc.arcfile.vols[1].size
+                                                    : info.first_vol_size;
   }
 
   arc.read_structure();
@@ -8695,6 +8774,7 @@ int main(int argc, char **argv) {
   bool checksum_stem = false;
   std::string sfx_stub_path;
   uint64 vol_size = 0;
+  uint64 vol_rest_size = 0;
   std::string comment;
   std::string arcprefix;
   std::vector<std::string> excludes;
@@ -9088,11 +9168,19 @@ int main(int argc, char **argv) {
           val = argv[++argi];
         if (val)
           g_opt_fb = atoi(val);
-      } else if (strequ(a, "-v") && argi + 1 < argc)
-        vol_size = parse_vol_size(argv[++argi]);
-      else if (start_with(a, "-v"))
-        vol_size = parse_vol_size(a + 2);
-      else if (strequ(a, "-m") && argi + 1 < argc)
+      } else if (strequ(a, "-v") && argi + 1 < argc) {
+        const char *spec = argv[++argi];
+        if (!parse_vol_spec(spec, vol_size, vol_rest_size)) {
+          err_msg("ERROR: invalid volume size specification '%s' (expected e.g. -v10m or -v390m,400m)\n", spec);
+          return FREEARC_EXIT_ERROR;
+        }
+      } else if (start_with(a, "-v")) {
+        const char *spec = a + 2;
+        if (!parse_vol_spec(spec, vol_size, vol_rest_size)) {
+          err_msg("ERROR: invalid volume size specification '%s' (expected e.g. -v10m or -v390m,400m)\n", spec);
+          return FREEARC_EXIT_ERROR;
+        }
+      } else if (strequ(a, "-m") && argi + 1 < argc)
         method = argv[++argi];
       else if (start_with(a, "-m"))
         method = a + 2;
@@ -9169,9 +9257,10 @@ int main(int argc, char **argv) {
     CHECK(!inputs.empty(), (s, "ERROR: no files to archive"));
   }
 
-  if (vol_size > 0 && vol_size < 10240) {
+  if ((vol_size > 0 && vol_size < 10240) ||
+      (vol_rest_size > 0 && vol_rest_size < 10240)) {
     err_msg(
-        "ERROR: volume size must be at least 10KB (e.g. -v10m or -v500k)\n");
+        "ERROR: volume size must be at least 10KB (e.g. -v10m or -v390m,400m)\n");
     return FREEARC_EXIT_ERROR;
   }
 
@@ -9380,6 +9469,7 @@ int main(int argc, char **argv) {
 
     if (vol_size == 0 && existing_info.is_multivol) {
       vol_size = existing_info.first_vol_size;
+      vol_rest_size = existing_info.rest_vol_size;
     }
     std::string tmp_arc = arcname + ".tmp_update";
     std::vector<std::string> out_vols;
@@ -9388,7 +9478,7 @@ int main(int argc, char **argv) {
                   hp_password, algorithm,
                   comment.empty() ? existing_info.comment : comment, out_vols,
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
-                  extra_filters);
+                  extra_filters, true, 0, 0, vol_rest_size);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
     remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
@@ -9484,6 +9574,7 @@ int main(int argc, char **argv) {
     }
     if (vol_size == 0 && existing_info.is_multivol) {
       vol_size = existing_info.first_vol_size;
+      vol_rest_size = existing_info.rest_vol_size;
     }
     std::string tmp_arc = arcname + ".tmp_update";
     std::vector<std::string> out_vols;
@@ -9492,7 +9583,7 @@ int main(int argc, char **argv) {
                   hp_password, algorithm,
                   comment.empty() ? existing_info.comment : comment, out_vols,
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
-                  extra_filters);
+                  extra_filters, true, 0, 0, vol_rest_size);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
     remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
@@ -9592,6 +9683,7 @@ int main(int argc, char **argv) {
     }
     if (vol_size == 0 && existing_info.is_multivol) {
       vol_size = existing_info.first_vol_size;
+      vol_rest_size = existing_info.rest_vol_size;
     }
     std::string tmp_arc = arcname + ".tmp_update";
     std::vector<std::string> out_vols;
@@ -9600,7 +9692,7 @@ int main(int argc, char **argv) {
                   hp_password, algorithm,
                   comment.empty() ? existing_info.comment : comment, out_vols,
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
-                  extra_filters);
+                  extra_filters, true, 0, 0, vol_rest_size);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
     remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
@@ -9665,6 +9757,7 @@ int main(int argc, char **argv) {
     }
     if (vol_size == 0 && existing_info.is_multivol) {
       vol_size = existing_info.first_vol_size;
+      vol_rest_size = existing_info.rest_vol_size;
     }
     std::string tmp_arc = arcname + ".tmp_update";
     std::vector<std::string> out_vols;
@@ -9673,7 +9766,7 @@ int main(int argc, char **argv) {
                   hp_password, algorithm,
                   comment.empty() ? existing_info.comment : comment, out_vols,
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
-                  extra_filters);
+                  extra_filters, true, 0, 0, vol_rest_size);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
     remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
@@ -9718,7 +9811,7 @@ int main(int argc, char **argv) {
   write_archive(arcname, vol_size, files, solid, method, password, hp_password,
                 algorithm, comment, out_vols, total_w, active_sfx_stub,
                 solid_block_size, solid_block_files, extra_filters, sort_files,
-                limit_decomp_mem, limit_comp_mem);
+                limit_decomp_mem, limit_comp_mem, vol_rest_size);
   if (!active_sfx_stub.empty()) {
     chmod(arcname.c_str(), 0755);
     msg("Created SFX archive %s (%llu bytes)\n", arcname.c_str(),

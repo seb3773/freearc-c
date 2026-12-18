@@ -13,6 +13,9 @@ Because **FreeArc-c** is natively **64-bit (`x86_64` / `aarch64` / `riscv64`)**:
 2. **Closed-source 32-bit bridge DLLs (e.g. `cls-lolz.dll`)**: Many repacking tools already ship a **64-bit worker `.exe`** (`lolz_x64.exe` / `cls-lolz_x64.exe`) paired with a tiny 32-bit `cls-lolz.dll` bridge meant for 32-bit `unarc`. With FreeArc-c, skip the 32-bit bridge DLL and drive the 64-bit `.exe` directly via `[External compressor:lolz]` with `header = 0` in `arc.ini` (ready-to-copy snippet in [`cls/presets/lolz/`](cls/presets/lolz/)).
 3. **True Linux CLS support (`cls-*.so`)**: Legacy `C_CLS.cpp` was `#ifdef FREEARC_WIN`-only. FreeArc-c modernizes `C_CLS.cpp` (`CLS v0.10`) so **Linux (`x86_64`, `ARM64`, `RISC-V 64`)** loads `cls-<name>.so` natively via `dlopen` / `dlsym(..., "ClsMain")`, giving full parity with Windows `cls-<name>.dll`.
 
+> [!NOTE]
+> **Why there is no `cls-diskspan` plugin:** Legacy `cls-diskspan.dll` was a Windows-only workaround to split solid archives across discs without temporary disk merging. **FreeArc-c natively replaces it across all platforms** via `-v<SIZE>[,<REST>]` (for example `arc a -v4200m,4480m -msrep+lzma data.arc files/`, reserving space for a setup binary on disc 1 and filling subsequent `.002`, `.003`, ... volumes to 4480 MiB), and `unarc` / `unarc.dll` / `libunarc.so` stream `.001` / `.partN.arc` volumes directly without reassembly.
+
 > **Compatibility reminder:** Like all external compressors, archives packed with a CLS plugin (`zstd`, `lz4`, etc.) require that same `cls-<name>.dll` / `cls-<name>.so` (or compatible decoder) at extraction time. Built-in codecs (`lzma`, `tor`, `ppmd`, `grzip`, `tta`, `srep`, `rep`, `delta`, `dict`, `lzp`, `bcj`, `mm`) remain embedded in every FreeArc-c binary and need no external plugins.
 
 ---

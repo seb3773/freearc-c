@@ -207,6 +207,19 @@ test_multivol_win64() {
     mkdir -p "$out"
     run_wine "$UNARC_WIN" x -dp"$out" "$arc.001" || return 1
     diff -q "$T/corpus/pattern.bin" "$out/pattern.bin" >/dev/null 2>&1 || return 1
+
+    # Asymmetric first/rest volume sizing (-v16k,32k)
+    local src2="$T/mv_asym_win.bin"
+    local arc2="$T/multivol_asym_win.arc"
+    local out2="$T/out_multivol_asym_win"
+    dd if=/dev/urandom of="$src2" bs=1024 count=70 >/dev/null 2>&1 || return 1
+    run_wine "$ARC_WIN" a -ep -m0 -v16k,32k "$arc2" "$src2" || return 1
+    [ -f "$arc2.001" ] && [ -f "$arc2.002" ] && [ -f "$arc2.003" ] || return 1
+    [ "$(stat -c '%s' "$arc2.001")" = "16384" ] || return 1
+    [ "$(stat -c '%s' "$arc2.002")" = "32768" ] || return 1
+    mkdir -p "$out2"
+    run_wine "$UNARC_WIN" x -dp"$out2" "$arc2.001" || return 1
+    diff -q "$src2" "$out2/mv_asym_win.bin" >/dev/null 2>&1 || return 1
     return 0
 }
 

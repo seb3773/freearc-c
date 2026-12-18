@@ -232,6 +232,30 @@ test_multivol() {
 
 check "Multi-volume split and reassembly (-v32k)" test_multivol
 
+test_multivol_first_rest() {
+    local src="$T/mv_asym.bin"
+    local arc="$T/multivol_asym.arc"
+    local out="$T/out_multivol_asym"
+
+    dd if=/dev/urandom of="$src" bs=1024 count=70 >/dev/null 2>&1 || return 1
+    "$ARC" a -ep -m0 -v16k,32k "$arc" "$src" >/dev/null 2>&1 || return 1
+    [ -f "$arc.001" ] && [ -f "$arc.002" ] && [ -f "$arc.003" ] || return 1
+    [ "$(stat -c '%s' "$arc.001")" = "16384" ] || return 1
+    [ "$(stat -c '%s' "$arc.002")" = "32768" ] || return 1
+
+    "$UNARC" t "$arc.001" >/dev/null 2>&1 || return 1
+    mkdir -p "$out"
+    "$UNARC" x -dp"$out" "$arc.001" >/dev/null 2>&1 || return 1
+    diff -q "$src" "$out/mv_asym.bin" >/dev/null 2>&1 || return 1
+
+    # Invalid specs rejected cleanly
+    if "$ARC" a -v16k, "$T/mv_bad1.arc" "$src" >/dev/null 2>&1; then return 1; fi
+    if "$ARC" a -v5k,32k "$T/mv_bad2.arc" "$src" >/dev/null 2>&1; then return 1; fi
+    return 0
+}
+
+check "Multi-volume asymmetric split (-v16k,32k + validation)" test_multivol_first_rest
+
 # ------------------------------------------------------------------
 # Test 7: CLI Filtering, Exclusions, and Pipes
 # ------------------------------------------------------------------
