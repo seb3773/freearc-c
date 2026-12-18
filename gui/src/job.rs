@@ -327,6 +327,209 @@ pub struct Filters {
     pub tta: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum SfxVariant {
+    #[default]
+    Standard,
+    Mini,
+    Gui,
+    Installer,
+}
+
+impl SfxVariant {
+    pub const ALL: [SfxVariant; 4] = [
+        SfxVariant::Standard,
+        SfxVariant::Mini,
+        SfxVariant::Gui,
+        SfxVariant::Installer,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SfxVariant::Standard => "Standard CLI (arc.sfx — full codecs, crypto, checksums)",
+            SfxVariant::Mini => "Mini CLI (arc-mini.sfx — ~50% smaller: LZMA/SREP/REP/4x4/CLS)",
+            SfxVariant::Gui => "GUI (arc-gui.sfx — Win32 / X11 Zip-SFX dialog)",
+            SfxVariant::Installer => "Installer (arc-inst.sfx — temp extract + Run= + cleanup)",
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            SfxVariant::Standard => "Standard CLI",
+            SfxVariant::Mini => "Mini (~50% smaller)",
+            SfxVariant::Gui => "GUI (Win32 / X11)",
+            SfxVariant::Installer => "Installer (-z Run=)",
+        }
+    }
+
+    pub fn alias(self) -> &'static str {
+        match self {
+            SfxVariant::Standard => "std",
+            SfxVariant::Mini => "mini",
+            SfxVariant::Gui => "gui",
+            SfxVariant::Installer => "inst",
+        }
+    }
+
+    pub fn stub_stem(self) -> &'static str {
+        match self {
+            SfxVariant::Standard => "arc",
+            SfxVariant::Mini => "arc-mini",
+            SfxVariant::Gui => "arc-gui",
+            SfxVariant::Installer => "arc-inst",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum SfxTarget {
+    #[default]
+    Host,
+    Win64,
+    LinuxX64,
+    LinuxArm64,
+    LinuxRiscv64,
+}
+
+impl SfxTarget {
+    pub const ALL: [SfxTarget; 5] = [
+        SfxTarget::Host,
+        SfxTarget::Win64,
+        SfxTarget::LinuxX64,
+        SfxTarget::LinuxArm64,
+        SfxTarget::LinuxRiscv64,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SfxTarget::Host => "Host OS (default)",
+            SfxTarget::Win64 => "Windows x64 (.exe)",
+            SfxTarget::LinuxX64 => "Linux x86_64 (.sfx)",
+            SfxTarget::LinuxArm64 => "Linux ARM64 (.sfx)",
+            SfxTarget::LinuxRiscv64 => "Linux RISC-V 64 (.sfx)",
+        }
+    }
+
+    pub fn alias(self) -> Option<&'static str> {
+        match self {
+            SfxTarget::Host => None,
+            SfxTarget::Win64 => Some("win64"),
+            SfxTarget::LinuxX64 => Some("linux"),
+            SfxTarget::LinuxArm64 => Some("arm64"),
+            SfxTarget::LinuxRiscv64 => Some("riscv64"),
+        }
+    }
+
+    pub fn is_exe(self) -> bool {
+        match self {
+            SfxTarget::Host => cfg!(windows),
+            SfxTarget::Win64 => true,
+            SfxTarget::LinuxX64 | SfxTarget::LinuxArm64 | SfxTarget::LinuxRiscv64 => false,
+        }
+    }
+
+    pub fn build_sub(self) -> &'static str {
+        match self {
+            SfxTarget::Host => {
+                if cfg!(windows) {
+                    "build/win64"
+                } else if cfg!(target_arch = "aarch64") {
+                    "build/linux-arm64"
+                } else if cfg!(target_arch = "riscv64") {
+                    "build/linux-riscv64"
+                } else {
+                    "build/linux"
+                }
+            }
+            SfxTarget::Win64 => "build/win64",
+            SfxTarget::LinuxX64 => "build/linux",
+            SfxTarget::LinuxArm64 => "build/linux-arm64",
+            SfxTarget::LinuxRiscv64 => "build/linux-riscv64",
+        }
+    }
+
+    pub fn stub_filename(self, variant: SfxVariant) -> String {
+        let stem = variant.stub_stem();
+        if self.is_exe() {
+            format!("{stem}.sfx.exe")
+        } else {
+            format!("{stem}.sfx")
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct SfxInstallerDraft {
+    pub title: String,
+    pub run_win: String,
+    pub run_unix: String,
+    pub temp: bool,
+    pub keep_temp: bool,
+    pub silent: bool,
+}
+
+impl Default for SfxInstallerDraft {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            run_win: String::new(),
+            run_unix: String::new(),
+            temp: true,
+            keep_temp: false,
+            silent: false,
+        }
+    }
+}
+
+impl SfxInstallerDraft {
+    pub fn build_comment(&self) -> Option<String> {
+        let has_any = !self.title.trim().is_empty()
+            || !self.run_win.trim().is_empty()
+            || !self.run_unix.trim().is_empty()
+            || !self.temp
+            || self.keep_temp
+            || self.silent;
+        if !has_any {
+            return None;
+        }
+        let mut lines = vec![";!@FreeArc-Installer@!".to_string()];
+        if !self.title.trim().is_empty() {
+            lines.push(format!("Title={}", self.title.trim()));
+        }
+        if !self.run_win.trim().is_empty() {
+            lines.push(format!("RunWin={}", self.run_win.trim()));
+        }
+        if !self.run_unix.trim().is_empty() {
+            lines.push(format!("RunUnix={}", self.run_unix.trim()));
+        }
+        lines.push(format!("Temp={}", if self.temp { 1 } else { 0 }));
+        if self.keep_temp {
+            lines.push("KeepTemp=1".to_string());
+        }
+        if self.silent {
+            lines.push("Silent=1".to_string());
+        }
+        Some(lines.join("\n"))
+    }
+}
+
+pub fn effective_sfx_spec(
+    variant: SfxVariant,
+    target: SfxTarget,
+    custom_stub: &str,
+) -> Option<String> {
+    let custom = custom_stub.trim();
+    if !custom.is_empty() {
+        return Some(custom.to_string());
+    }
+    match (target.alias(), variant) {
+        (None, SfxVariant::Standard) => None,
+        (None, v) => Some(v.alias().to_string()),
+        (Some(p), SfxVariant::Standard) => Some(p.to_string()),
+        (Some(p), v) => Some(format!("{p}-{}", v.alias())),
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct CompressOptions {
     pub action: ArchiveAction,
@@ -369,6 +572,9 @@ pub struct CompressOptions {
     pub encrypt_headers: bool,
     pub encryption_algo: String,
     pub sfx: bool,
+    pub sfx_variant: SfxVariant,
+    pub sfx_target: SfxTarget,
+    pub sfx_installer: SfxInstallerDraft,
     pub sfx_stub: String,
     pub nobitexact: bool,
     pub volumes: String,
@@ -417,6 +623,9 @@ impl Default for CompressOptions {
             encrypt_headers: false,
             encryption_algo: String::new(),
             sfx: false,
+            sfx_variant: SfxVariant::Standard,
+            sfx_target: SfxTarget::Host,
+            sfx_installer: SfxInstallerDraft::default(),
             sfx_stub: String::new(),
             nobitexact: true,
             volumes: String::new(),
@@ -586,13 +795,17 @@ impl CompressOptions {
             attach(&mut a, "-v", self.volumes.trim());
             if !self.comment.trim().is_empty() {
                 attach(&mut a, "-z", self.comment.trim());
+            } else if self.sfx
+                && self.sfx_variant == SfxVariant::Installer
+                && let Some(inst_cmt) = self.sfx_installer.build_comment()
+            {
+                a.push("-z".into());
+                a.push(inst_cmt);
             }
             if self.sfx {
-                let stub = self.sfx_stub.trim();
-                if stub.is_empty() {
-                    a.push("-sfx".into());
-                } else {
-                    a.push(format!("-sfx={stub}"));
+                match effective_sfx_spec(self.sfx_variant, self.sfx_target, &self.sfx_stub) {
+                    None => a.push("-sfx".into()),
+                    Some(spec) => a.push(format!("-sfx={spec}")),
                 }
             }
         }
@@ -828,11 +1041,16 @@ pub fn delete_entry_args(opt: &ExtractOptions, archive: &str, names: &[String]) 
     a
 }
 
-pub fn sfx_convert_args(archive_in: &str, sfx_out: &str, sfx_stub: &str) -> Vec<String> {
+pub fn sfx_convert_args(
+    archive_in: &str,
+    sfx_out: &str,
+    variant: SfxVariant,
+    target: SfxTarget,
+    sfx_stub: &str,
+) -> Vec<String> {
     let mut a = vec!["s".to_string()];
-    let stub = sfx_stub.trim();
-    if !stub.is_empty() {
-        a.push(format!("-sfx={stub}"));
+    if let Some(spec) = effective_sfx_spec(variant, target, sfx_stub) {
+        a.push(format!("-sfx={spec}"));
     }
     let outs: Vec<String> = if sfx_out.trim().is_empty() {
         Vec::new()
@@ -1054,11 +1272,22 @@ pub fn find_binary(name: &str) -> Option<PathBuf> {
 
 /// Locate the platform SFX stub (`arc.sfx.exe` on Windows, falling back to `arc.sfx`).
 pub fn find_sfx_stub() -> Option<PathBuf> {
-    if cfg!(windows) {
-        find_named("arc.sfx.exe").or_else(|| find_named("arc.sfx"))
-    } else {
-        find_named("arc.sfx")
+    find_sfx_stub_for(SfxVariant::Standard, SfxTarget::Host)
+}
+
+pub fn find_sfx_stub_for(variant: SfxVariant, target: SfxTarget) -> Option<PathBuf> {
+    let file = target.stub_filename(variant);
+    let sub = target.build_sub();
+    for root in search_roots_for(sub) {
+        let cand = root.join(&file);
+        if cand.is_file() {
+            return Some(cand.canonicalize().unwrap_or(cand));
+        }
     }
+    if target == SfxTarget::Host {
+        return find_named(&file);
+    }
+    None
 }
 
 fn find_named(file: &str) -> Option<PathBuf> {
@@ -1080,16 +1309,11 @@ fn find_named(file: &str) -> Option<PathBuf> {
 }
 
 fn search_roots() -> Vec<PathBuf> {
-    let build_sub = if cfg!(windows) {
-        "build/win64"
-    } else if cfg!(target_arch = "aarch64") {
-        "build/linux-arm64"
-    } else if cfg!(target_arch = "riscv64") {
-        "build/linux-riscv64"
-    } else {
-        "build/linux"
-    };
+    let build_sub = SfxTarget::Host.build_sub();
+    search_roots_for(build_sub)
+}
 
+fn search_roots_for(build_sub: &str) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
@@ -1116,6 +1340,10 @@ fn search_roots() -> Vec<PathBuf> {
 
     #[cfg(unix)]
     {
+        roots.push(PathBuf::from("/usr/local/lib/freearc"));
+        roots.push(PathBuf::from("/usr/lib/freearc"));
+        roots.push(PathBuf::from("/usr/local/lib/arc"));
+        roots.push(PathBuf::from("/usr/lib/arc"));
         roots.push(PathBuf::from("/usr/local/bin"));
         roots.push(PathBuf::from("/usr/bin"));
     }
@@ -2035,8 +2263,43 @@ mod tests {
             vec!["p", "--", "a.arc", "README.md"]
         );
         assert_eq!(
-            sfx_convert_args("a.arc", "a.run", ""),
+            sfx_convert_args("a.arc", "a.run", SfxVariant::Standard, SfxTarget::Host, ""),
             vec!["s", "--", "a.arc", "a.run"]
+        );
+        assert_eq!(
+            sfx_convert_args(
+                "a.arc",
+                "setup.exe",
+                SfxVariant::Gui,
+                SfxTarget::Win64,
+                ""
+            ),
+            vec!["s", "-sfx=win64-gui", "--", "a.arc", "setup.exe"]
+        );
+
+        let mut comp = CompressOptions {
+            sfx: true,
+            sfx_variant: SfxVariant::Installer,
+            sfx_target: SfxTarget::LinuxX64,
+            sfx_installer: SfxInstallerDraft {
+                title: "My App".into(),
+                run_win: "setup.exe /S".into(),
+                run_unix: "./install.sh".into(),
+                temp: true,
+                keep_temp: false,
+                silent: true,
+            },
+            ..Default::default()
+        };
+        let args = comp.arc_args("setup.run", &["dir".into()]);
+        assert!(args.contains(&"-sfx=linux-inst".to_string()));
+        assert!(args.contains(&"-z".to_string()));
+        assert!(args.iter().any(|x| x.contains("RunUnix=./install.sh")));
+        comp.sfx_variant = SfxVariant::Mini;
+        comp.sfx_target = SfxTarget::Host;
+        assert_eq!(
+            effective_sfx_spec(comp.sfx_variant, comp.sfx_target, ""),
+            Some("mini".to_string())
         );
         let del = ExtractOptions {
             password: "pw".into(),

@@ -16,8 +16,8 @@ impl ExtPreset {
     pub fn label(self) -> &'static str {
         match self {
             ExtPreset::Custom => "Custom",
-            ExtPreset::Lolz => "lolz (high-ratio LZ/context)",
-            ExtPreset::Ztool => "ztool / precomp",
+            ExtPreset::Lolz => "lolz (external x64 high-ratio LZ/CM)",
+            ExtPreset::Ztool => "ztool CLI (legacy; prefer native cls-xtool)",
         }
     }
 }

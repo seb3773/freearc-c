@@ -1,10 +1,15 @@
 //! Cross-platform GUI for the FreeArc-c (`arc` / `unarc`) archiver.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod cls;
 mod ini;
 mod job;
 mod settings;
 
+use cls::{
+    BUNDLED_CLS_PLUGINS, ClsCategory, DiscoveredCls, apply_cls_method, cls_search_dirs,
+    discover_cls_plugins,
+};
 use eframe::egui::{self, Align, Color32, Layout, RichText};
 use ini::{
     ExtIoMode, ExtPreset, ExternalCompressorDraft, default_arc_ini_target,
@@ -12,10 +17,10 @@ use ini::{
 };
 use job::{
     ArchiveAction, AutodetectMode, Codec, CompressOptions, Event, ExtractOptions, GroupsMode, Job,
-    Level, Overwrite, PathMode, ProgressState, QuickProfile, RecurseMode, Solid, SortMode,
-    delete_entry_args, find_binary, find_sfx_stub, is_status_tick, parse_list_filename, plan_items,
-    preview_redacted, probe_archive_totals, probe_binary_version, scan_input_totals,
-    sfx_convert_args,
+    Level, Overwrite, PathMode, ProgressState, QuickProfile, RecurseMode, SfxTarget, SfxVariant,
+    Solid, SortMode, delete_entry_args, effective_sfx_spec, find_binary, find_sfx_stub,
+    find_sfx_stub_for, is_status_tick, parse_list_filename, plan_items, preview_redacted,
+    probe_archive_totals, probe_binary_version, scan_input_totals, sfx_convert_args,
 };
 use settings::UserSettings;
 use std::collections::{HashSet, VecDeque};
@@ -62,6 +67,7 @@ enum Mode {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AdvancedTab {
     Options,
+    Cls,
     ArcIni,
     Binaries,
 }
@@ -191,6 +197,13 @@ struct App {
     print_config_output: String,
     ext_draft: ExternalCompressorDraft,
 
+    // CLS plugins catalog & discovery
+    cls_cat: ClsCategory,
+    cls_filter: String,
+    cls_only_installed: bool,
+    cls_discovered: Vec<DiscoveredCls>,
+    cls_dirs: Vec<PathBuf>,
+
     // Runtime & Progress
     log: Vec<LogLine>,
     collect_listing: bool,
@@ -226,6 +239,7 @@ impl App {
         app.apply_launch(launch);
         app.refresh_binary_versions();
         app.load_discovered_ini();
+        app.refresh_cls_plugins();
         app
     }
 
@@ -270,6 +284,11 @@ impl App {
             ini_status: String::new(),
             print_config_output: String::new(),
             ext_draft: ExternalCompressorDraft::default(),
+            cls_cat: ClsCategory::All,
+            cls_filter: String::new(),
+            cls_only_installed: false,
+            cls_discovered: Vec::new(),
+            cls_dirs: Vec::new(),
             log: Vec::new(),
             collect_listing: false,
             job: None,
@@ -363,15 +382,40 @@ impl App {
 
     fn effective_comp(&self) -> CompressOptions {
         let mut c = self.comp.clone();
-        if c.sfx_stub.trim().is_empty() && !self.sfx_path.trim().is_empty() {
+        if c.sfx_stub.trim().is_empty()
+            && c.sfx_variant == SfxVariant::Standard
+            && c.sfx_target == SfxTarget::Host
+            && !self.sfx_path.trim().is_empty()
+        {
             c.sfx_stub = self.sfx_path.trim().to_string();
         }
         c
     }
 
     fn sfx_is_present(&self) -> bool {
-        let stub = self.effective_comp().sfx_stub;
-        !stub.is_empty() && Path::new(&stub).is_file()
+        let custom = self.comp.sfx_stub.trim();
+        if !custom.is_empty() {
+            if Path::new(custom).is_file() {
+                return true;
+            }
+            return self
+                .arc_bin()
+                .and_then(|arc| {
+                    arc.parent().map(|d| {
+                        d.join(custom).is_file()
+                            || d.join("..").join("win64").join(custom).is_file()
+                    })
+                })
+                .unwrap_or(false);
+        }
+        if self.comp.sfx_variant == SfxVariant::Standard
+            && self.comp.sfx_target == SfxTarget::Host
+            && !self.sfx_path.trim().is_empty()
+            && Path::new(self.sfx_path.trim()).is_file()
+        {
+            return true;
+        }
+        find_sfx_stub_for(self.comp.sfx_variant, self.comp.sfx_target).is_some()
     }
 
     // -- logging ----------------------------------------------------------
@@ -430,6 +474,14 @@ impl App {
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_default();
         self.refresh_binary_versions();
+        self.refresh_cls_plugins();
+    }
+
+    fn refresh_cls_plugins(&mut self) {
+        let arc_b = self.arc_bin();
+        let ini_p = (!self.ini_path.trim().is_empty()).then(|| Path::new(self.ini_path.trim()));
+        self.cls_dirs = cls_search_dirs(arc_b.as_deref(), ini_p);
+        self.cls_discovered = discover_cls_plugins(arc_b.as_deref(), ini_p);
     }
 
     // -- arc.ini helpers --------------------------------------------------
@@ -690,7 +742,11 @@ impl App {
         let first = &self.items[0];
         let parent = first.parent().map(Path::to_path_buf).unwrap_or_default();
         let ext = if self.comp.sfx {
-            if cfg!(windows) { "exe" } else { "run" }
+            if self.comp.sfx_target.is_exe() {
+                "exe"
+            } else {
+                "run"
+            }
         } else {
             "arc"
         };
@@ -947,8 +1003,13 @@ impl App {
                 .to_string_lossy()
                 .to_string()
         };
-        let stub = self.effective_comp().sfx_stub;
-        let args = sfx_convert_args(&archive, &out, &stub);
+        let args = sfx_convert_args(
+            &archive,
+            &out,
+            self.comp.sfx_variant,
+            self.comp.sfx_target,
+            &self.comp.sfx_stub,
+        );
         self.begin_operation();
         self.queue.clear();
         self.collect_listing = false;
@@ -1223,7 +1284,7 @@ impl App {
         ui.horizontal(|ui| {
             let changed = ui
                 .checkbox(&mut self.comp.sfx, "Self-extracting executable (-sfx)")
-                .on_hover_text("Embeds arc.sfx stub so recipients can extract without unarc")
+                .on_hover_text("Embeds an SFX stub (Standard, Mini, GUI, or Installer)")
                 .changed();
             if changed && !self.archive_touched {
                 self.refresh_archive_name();
@@ -1234,12 +1295,8 @@ impl App {
                     .color(MUTED),
             );
         });
-        if self.comp.sfx && !self.sfx_is_present() {
-            ui.label(
-                RichText::new("arc.sfx was not found — set its path in Advanced → Binaries.")
-                    .small()
-                    .color(WARN_AMBER),
-            );
+        if self.comp.sfx {
+            self.ui_sfx_selector(ui, "comp_sfx", true);
         }
 
         ui.add_space(6.0);
@@ -1592,11 +1649,13 @@ impl App {
         egui::CollapsingHeader::new("Convert Existing Archive to SFX (arc s)")
             .default_open(false)
             .show(ui, |ui| {
+                self.ui_sfx_selector(ui, "ext_sfx", false);
+                ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     ui.label("Output SFX:");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.sfx_out)
-                            .hint_text("optional (defaults to <archive>.sfx / .run)")
+                            .hint_text("optional (defaults to <archive>.sfx / .exe)")
                             .desired_width(260.0),
                     );
                     let enabled = !self.archive_in.trim().is_empty() && self.job.is_none();
@@ -1607,15 +1666,6 @@ impl App {
                         self.start_sfx_convert();
                     }
                 });
-                if !self.sfx_is_present() {
-                    ui.label(
-                        RichText::new(
-                            "arc.sfx was not found — set its path in Advanced → Binaries.",
-                        )
-                        .small()
-                        .color(WARN_AMBER),
-                    );
-                }
             });
 
         if !self.listing.is_empty() {
@@ -1822,6 +1872,7 @@ impl App {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.selectable_value(&mut self.adv_tab, AdvancedTab::Options, "CLI Options");
+                    ui.selectable_value(&mut self.adv_tab, AdvancedTab::Cls, "CLS Plugins");
                     ui.selectable_value(
                         &mut self.adv_tab,
                         AdvancedTab::ArcIni,
@@ -1835,6 +1886,7 @@ impl App {
                     .auto_shrink([false, false])
                     .show(ui, |ui| match self.adv_tab {
                         AdvancedTab::Options => self.ui_adv_options(ui),
+                        AdvancedTab::Cls => self.ui_adv_cls(ui),
                         AdvancedTab::ArcIni => self.ui_adv_arc_ini(ui),
                         AdvancedTab::Binaries => self.ui_adv_binaries(ui),
                     });
@@ -2264,15 +2316,18 @@ impl App {
                     ui.label("Volumes (-v)");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.comp.volumes)
-                            .hint_text("e.g. 10m, 4700m")
-                            .desired_width(140.0),
+                            .hint_text("e.g. 10m, or 4200m,4480m (DiskSpan)")
+                            .desired_width(220.0),
+                    )
+                    .on_hover_text(
+                        "Split into .001/.partN volumes. Pass <first>,<rest> (e.g. 4200m,4480m) for DiskSpan-style DVD sizing.",
                     );
                     ui.end_row();
 
                     ui.label("Custom SFX stub");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.comp.sfx_stub)
-                            .hint_text("optional path to arc.sfx")
+                            .hint_text("optional path or alias (win64-gui, mini)")
                             .desired_width(260.0),
                     );
                     ui.end_row();
@@ -2594,6 +2649,275 @@ impl App {
         }
     }
 
+    fn ui_sfx_selector(&mut self, ui: &mut egui::Ui, salt: &str, show_installer_opts: bool) {
+        ui.indent(salt, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Variant:");
+                egui::ComboBox::from_id_salt(format!("{salt}_var"))
+                    .selected_text(self.comp.sfx_variant.short_label())
+                    .width(175.0)
+                    .show_ui(ui, |ui| {
+                        for v in SfxVariant::ALL {
+                            ui.selectable_value(&mut self.comp.sfx_variant, v, v.label());
+                        }
+                    });
+                ui.label("Target:");
+                let prev_exe = self.comp.sfx_target.is_exe();
+                let mut target_changed = false;
+                egui::ComboBox::from_id_salt(format!("{salt}_tgt"))
+                    .selected_text(self.comp.sfx_target.label())
+                    .width(165.0)
+                    .show_ui(ui, |ui| {
+                        for t in SfxTarget::ALL {
+                            if ui
+                                .selectable_value(&mut self.comp.sfx_target, t, t.label())
+                                .changed()
+                            {
+                                target_changed = true;
+                            }
+                        }
+                    });
+                if target_changed
+                    && !self.archive_touched
+                    && prev_exe != self.comp.sfx_target.is_exe()
+                {
+                    self.refresh_archive_name();
+                }
+
+                let present = self.sfx_is_present();
+                let spec = effective_sfx_spec(
+                    self.comp.sfx_variant,
+                    self.comp.sfx_target,
+                    &self.comp.sfx_stub,
+                );
+                let flag_lbl = match spec {
+                    Some(s) => format!("-sfx={s}"),
+                    None => "-sfx".to_string(),
+                };
+                ui.label(
+                    RichText::new(if present {
+                        format!("{flag_lbl} (found)")
+                    } else {
+                        format!("{flag_lbl} (stub not found)")
+                    })
+                    .small()
+                    .color(if present { OK_GREEN } else { WARN_AMBER }),
+                );
+            });
+
+            if show_installer_opts && self.comp.sfx_variant == SfxVariant::Installer {
+                ui.add_space(3.0);
+                egui::Frame::new()
+                    .fill(ui.visuals().extreme_bg_color)
+                    .inner_margin(8)
+                    .corner_radius(4)
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(
+                                "Installer SFX directives (-z metadata; overridden if Custom Comment is set in Advanced)",
+                            )
+                            .small()
+                            .color(MUTED),
+                        );
+                        egui::Grid::new(format!("{salt}_inst_grid"))
+                            .num_columns(2)
+                            .spacing([8.0, 4.0])
+                            .show(ui, |ui| {
+                                ui.label("Title");
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.comp.sfx_installer.title)
+                                        .hint_text("My App Installer")
+                                        .desired_width(280.0),
+                                );
+                                ui.end_row();
+                                ui.label("RunWin");
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.comp.sfx_installer.run_win)
+                                        .hint_text("setup.exe /S")
+                                        .desired_width(280.0),
+                                );
+                                ui.end_row();
+                                ui.label("RunUnix");
+                                ui.add(
+                                    egui::TextEdit::singleline(
+                                        &mut self.comp.sfx_installer.run_unix,
+                                    )
+                                    .hint_text("./install.sh")
+                                    .desired_width(280.0),
+                                );
+                                ui.end_row();
+                            });
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut self.comp.sfx_installer.temp, "Temp dir (Temp=1)");
+                            ui.checkbox(&mut self.comp.sfx_installer.keep_temp, "KeepTemp=1");
+                            ui.checkbox(&mut self.comp.sfx_installer.silent, "Silent=1");
+                        });
+                    });
+            }
+        });
+    }
+
+    fn ui_adv_cls(&mut self, ui: &mut egui::Ui) {
+        let installed_count = self
+            .cls_discovered
+            .iter()
+            .filter(|d| d.found_path.is_some())
+            .count();
+        let total_count = self.cls_discovered.len();
+
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(format!(
+                    "64-bit CLS v0.10 Plugins ({installed_count}/{total_count} detected)"
+                ))
+                .strong(),
+            );
+            if ui.small_button("Rescan").clicked() {
+                self.refresh_cls_plugins();
+            }
+        });
+        ui.label(
+            RichText::new(
+                "No arc.ini needed: drop cls-*.so / cls-*.dll beside arc & unarc (or build with `make -C cls all-platforms`).",
+            )
+            .small()
+            .color(MUTED),
+        );
+
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label("Active -m:");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.comp.method_expr)
+                    .hint_text("auto (click 'Use as -m' or 'Append +' below)")
+                    .desired_width(320.0),
+            );
+            if !self.comp.method_expr.is_empty() && ui.small_button("Clear").clicked() {
+                self.comp.method_expr.clear();
+            }
+        });
+
+        ui.horizontal(|ui| {
+            ui.label("Filter:");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.cls_filter)
+                    .hint_text("name, extension, use (dds, ogg, xtool...)")
+                    .desired_width(220.0),
+            );
+            ui.checkbox(&mut self.cls_only_installed, "Only installed");
+        });
+
+        ui.horizontal_wrapped(|ui| {
+            for cat in ClsCategory::ALL {
+                ui.selectable_value(&mut self.cls_cat, cat, cat.label());
+            }
+        });
+        ui.separator();
+
+        let query = self.cls_filter.trim().to_ascii_lowercase();
+        let mut apply_action: Option<(String, bool)> = None;
+        let items = self.cls_discovered.clone();
+
+        for d in &items {
+            let installed = d.found_path.is_some();
+            if self.cls_only_installed && !installed {
+                continue;
+            }
+            let spec = d.spec_index.map(|i| BUNDLED_CLS_PLUGINS[i]);
+            if self.cls_cat != ClsCategory::All {
+                match spec {
+                    Some(sp) if sp.category == self.cls_cat => {}
+                    _ => continue,
+                }
+            }
+            if !query.is_empty() {
+                let hay = match spec {
+                    Some(sp) => format!(
+                        "{} {} {} {}",
+                        sp.method, sp.binary, sp.typical_use, sp.params_hint
+                    )
+                    .to_ascii_lowercase(),
+                    None => d.method.to_ascii_lowercase(),
+                };
+                if !hay.contains(&query) {
+                    continue;
+                }
+            }
+
+            let is_filter = spec.map(|s| s.is_filter).unwrap_or(false);
+            let ts = spec.map(|s| s.thread_safe).unwrap_or(false);
+            let typical = spec
+                .map(|s| s.typical_use)
+                .unwrap_or("Custom third-party CLS v0.10 plugin detected on disk");
+            let params = spec.map(|s| s.params_hint).unwrap_or("plugin-specific options");
+            let example = spec.map(|s| s.example_method).unwrap_or(d.method.as_str());
+
+            egui::Frame::new()
+                .fill(ui.visuals().faint_bg_color)
+                .inner_margin(7)
+                .corner_radius(5)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(&d.method).strong());
+                        ui.label(
+                            RichText::new(format!("({})", d.binary_name))
+                                .small()
+                                .color(MUTED),
+                        );
+                        ui.label(
+                            RichText::new(if is_filter { "Filter" } else { "Codec" })
+                                .small()
+                                .color(ACCENT),
+                        );
+                        if spec.is_some() {
+                            ui.label(
+                                RichText::new(if ts { "MT" } else { "Mutex" })
+                                    .small()
+                                    .color(MUTED),
+                            );
+                        }
+                        ui.label(
+                            RichText::new(if installed { "Installed" } else { "Missing" })
+                                .small()
+                                .color(if installed { OK_GREEN } else { WARN_AMBER }),
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui
+                                .small_button("Append +")
+                                .on_hover_text(format!("Append `+{example}` to active -m"))
+                                .clicked()
+                            {
+                                apply_action = Some((example.to_string(), true));
+                            }
+                            if ui
+                                .small_button("Use as -m")
+                                .on_hover_text(format!("Set `-m` to `{example}`"))
+                                .clicked()
+                            {
+                                apply_action = Some((example.to_string(), false));
+                            }
+                        });
+                    });
+                    ui.label(RichText::new(typical).small());
+                    ui.label(RichText::new(format!("Params: {params}")).small().color(MUTED));
+                });
+            ui.add_space(3.0);
+        }
+
+        if let Some((expr, append)) = apply_action {
+            self.comp.method_expr = apply_cls_method(&self.comp.method_expr, &expr, append);
+        }
+
+        if !self.cls_dirs.is_empty() {
+            ui.add_space(6.0);
+            ui.label(RichText::new("Scanned plugin directories:").small().color(MUTED));
+            for d in &self.cls_dirs {
+                ui.label(RichText::new(format!("  {}", d.display())).small().color(MUTED));
+            }
+        }
+    }
+
     fn ui_adv_binaries(&mut self, ui: &mut egui::Ui) {
         egui::Grid::new("adv_bin")
             .num_columns(2)
@@ -2672,11 +2996,35 @@ impl App {
         }
         ui.label(
             RichText::new(
-                "Auto-search order: next to GUI binary, repo build/{linux,win64,linux-arm64}, src/, /usr/local/bin, then PATH.",
+                "Auto-search order: next to GUI binary, repo build/{linux,win64,linux-arm64}, src/, /usr/local/lib/freearc, /usr/local/bin, PATH.",
             )
             .small()
             .color(MUTED),
         );
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(format!(
+                "Detected SFX stubs for {}:",
+                self.comp.sfx_target.label()
+            ))
+            .small()
+            .strong(),
+        );
+        for v in SfxVariant::ALL {
+            let fname = self.comp.sfx_target.stub_filename(v);
+            let found = find_sfx_stub_for(v, self.comp.sfx_target);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("  {fname}")).small().monospace());
+                match found {
+                    Some(p) => ui.label(
+                        RichText::new(format!("found ({})", p.display()))
+                            .small()
+                            .color(OK_GREEN),
+                    ),
+                    None => ui.label(RichText::new("not found").small().color(MUTED)),
+                };
+            });
+        }
     }
 
     // -- UI: About modal --------------------------------------------------
@@ -3032,6 +3380,9 @@ mod ui_tests {
         app.show_about = true;
         frame(&mut app);
         app.pending = None;
+
+        app.adv_tab = AdvancedTab::Cls;
+        frame(&mut app);
 
         app.adv_tab = AdvancedTab::ArcIni;
         frame(&mut app);
