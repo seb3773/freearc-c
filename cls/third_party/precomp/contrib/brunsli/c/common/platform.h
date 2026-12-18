@@ -500,12 +500,6 @@ struct NullLog {
 #define BRUNSLI_LOG_(LEVEL) std::cerr
 #define BRUNSLI_ENDL() std::endl
 
-#if defined(BRUNSLI_DISABLE_LOG)
-#define BRUNSLI_LOG_DEBUG() BRUNSLI_VOID_LOG()
-#define BRUNSLI_LOG_INFO() BRUNSLI_VOID_LOG()
-#define BRUNSLI_LOG_WARNING() BRUNSLI_VOID_LOG()
-#define BRUNSLI_LOG_ERROR() BRUNSLI_VOID_LOG()
-#else // defined(BRUNSLI_DISABLE_LOG)
 // TODO: get rid of base/logging.h dependency
 #if defined(BRUNSLI_ENABLE_LOG)
 #define BRUNSLI_LOG_DEBUG() BRUNSLI_LOG_(INFO)

@@ -993,7 +993,7 @@ UNARC_API int UNARC_CALL unarc_run(
 }
 
 UNARC_API const char * UNARC_CALL unarc_version(void) {
-  return "1.4.8";
+  return "1.5.0";
 }
 
 UNARC_API const char * UNARC_CALL unarc_last_error(void) {

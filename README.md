@@ -78,44 +78,44 @@ This project fills this 15-year gap with a **100% native C/C++ suite** built dir
 
 ## Generated Binaries
 
-Binaries are stripped production builds organized cleanly by target platform (`v1.4.8`):
+Binaries are stripped production builds organized cleanly by target platform (`v1.5.0`):
 
 ### Linux (x86_64) — `./build/linux/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/linux/arc` | 1.40 MiB (`1,469,368 B`) | Full archiver and archive manager (create, update, freshen, delete, move, lt, SFX conversion) |
+| `build/linux/arc` | 1.42 MiB (`1,489,848 B`) | Full archiver and archive manager (create, update, freshen, delete, move, lt, SFX conversion) |
 | `build/linux/unarc` | 465 KiB (`475,832 B`) | Standalone unpacker, lister, and integrity tester |
-| `build/linux/arc.sfx` | 461 KiB (`471,736 B`) | Full Linux ELF SFX stub (CLI, all codecs + encryption + CLS + `--verify-checksum`) |
-| `build/linux/arc-mini.sfx` | 216 KiB (`221,204 B`) | Lightweight Linux ELF SFX stub (`LZMA`/`SREP`/`REP`/`BCJ`/`Delta`/`4x4`/CLS) |
-| `build/linux/arc-gui.sfx` | 489 KiB (`500,408 B`) | Minimalist Linux X11 GUI SFX stub (zero X11 link deps; console fallback headless) |
-| `build/linux/arc-inst.sfx` | 473 KiB (`484,024 B`) | Linux Installer SFX stub (temp extract, `-z` `Run=` execution, auto-cleanup) |
+| `build/linux/arc.sfx` | 473 KiB (`484,024 B`) | Full Linux ELF SFX stub (CLI, all codecs + encryption + CLS/`--embed-cls` + `--verify-checksum`) |
+| `build/linux/arc-mini.sfx` | 228 KiB (`233,492 B`) | Lightweight Linux ELF SFX stub (`LZMA`/`SREP`/`REP`/`BCJ`/`Delta`/`4x4`/CLS/`--embed-cls`) |
+| `build/linux/arc-gui.sfx` | 497 KiB (`508,600 B`) | Minimalist Linux X11 GUI SFX stub (zero X11 link deps; console fallback headless) |
+| `build/linux/arc-inst.sfx` | 481 KiB (`492,216 B`) | Linux Installer SFX stub (temp extract, `-z` `Run=` execution, auto-cleanup) |
 | `build/linux/libunarc.so` | 527 KiB (`539,968 B`) | Shared C/C++ decoder library (`dlopen` / `-lunarc`) |
-| `build/linux/libunarc.a` | 1.15 MiB (`1,202,574 B`) | Static C/C++ decoder archive (link with `-lstdc++ -lpthread -lm`) |
+| `build/linux/libunarc.a` | 1.15 MiB (`1,207,400 B`) | Static C/C++ decoder archive (link with `-lstdc++ -lpthread -lm`) |
 | `build/linux/unarc.h` | 6.1 KiB (`6,227 B`) | Public C header (legacy `FreeArcExtract` + modern `unarc_run` API) |
 
 ### Linux ARM64 (aarch64) — `./build/linux-arm64/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/linux-arm64/arc` | 1.45 MiB (`1,521,112 B`) | Full archiver and archive manager compiled natively for Linux ARM64 (AArch64) |
+| `build/linux-arm64/arc` | 1.51 MiB (`1,586,664 B`) | Full archiver and archive manager compiled natively for Linux ARM64 (AArch64) |
 | `build/linux-arm64/unarc` | 648 KiB (`663,160 B`) | Standalone unpacker, lister, and integrity tester for Linux ARM64 |
-| `build/linux-arm64/arc.sfx` | 648 KiB (`663,160 B`) | Full Linux ARM64 ELF SFX stub |
-| `build/linux-arm64/arc-mini.sfx` | 323 KiB (`330,912 B`) | Lightweight Linux ARM64 ELF SFX stub |
-| `build/linux-arm64/arc-gui.sfx` | 648 KiB (`663,208 B`) | Minimalist Linux ARM64 X11 GUI SFX stub |
-| `build/linux-arm64/arc-inst.sfx` | 648 KiB (`663,192 B`) | Linux ARM64 Installer SFX stub |
+| `build/linux-arm64/arc.sfx` | 648 KiB (`663,176 B`) | Full Linux ARM64 ELF SFX stub |
+| `build/linux-arm64/arc-mini.sfx` | 323 KiB (`330,936 B`) | Lightweight Linux ARM64 ELF SFX stub |
+| `build/linux-arm64/arc-gui.sfx` | 648 KiB (`663,224 B`) | Minimalist Linux ARM64 X11 GUI SFX stub |
+| `build/linux-arm64/arc-inst.sfx` | 648 KiB (`663,208 B`) | Linux ARM64 Installer SFX stub |
 | `build/linux-arm64/libunarc.so` | 707 KiB (`724,320 B`) | Shared C/C++ decoder library for Linux ARM64 |
-| `build/linux-arm64/libunarc.a` | 1.15 MiB (`1,202,658 B`) | Static C/C++ decoder archive for Linux ARM64 |
+| `build/linux-arm64/libunarc.a` | 1.15 MiB (`1,207,556 B`) | Static C/C++ decoder archive for Linux ARM64 |
 | `build/linux-arm64/unarc.h` | 6.1 KiB (`6,227 B`) | Public C header |
 
 ### Windows (x86_64) — `./build/win64/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/win64/arc.exe` | 1.68 MiB (`1,763,840 B`) | Standalone Windows 64-bit archiver (static MinGW-w64, zero runtime DLL dependencies) |
-| `build/win64/unarc.exe` | 773 KiB (`791,040 B`) | Standalone Windows 64-bit unpacker and integrity tester |
-| `build/win64/arc.sfx.exe` | 772 KiB (`790,528 B`) | Full Windows 64-bit CLI SFX stub |
-| `build/win64/arc-mini.sfx.exe` | 447 KiB (`457,728 B`) | Lightweight Windows 64-bit SFX stub (`LZMA`/`SREP`/`REP`/`BCJ`/`Delta`/`4x4`/CLS) |
-| `build/win64/arc-gui.sfx.exe` | 788 KiB (`806,912 B`) | Native Win32 GUI SFX stub (`-mwindows`, destination picker, progress bar, password prompt) |
-| `build/win64/arc-inst.sfx.exe` | 791 KiB (`809,472 B`) | Windows 64-bit Installer SFX stub (`-z` `Run=` execution + tempdir cleanup) |
-| `build/win64/unarc.dll` | 766 KiB (`784,896 B`) | Windows 64-bit decoder DLL (static C/C++ runtime, OS DLLs only) |
+| `build/win64/arc.exe` | 1.71 MiB (`1,794,048 B`) | Standalone Windows 64-bit archiver (static MinGW-w64, zero runtime DLL dependencies) |
+| `build/win64/unarc.exe` | 778 KiB (`796,672 B`) | Standalone Windows 64-bit unpacker and integrity tester |
+| `build/win64/arc.sfx.exe` | 789 KiB (`807,424 B`) | Full Windows 64-bit CLI SFX stub |
+| `build/win64/arc-mini.sfx.exe` | 463 KiB (`474,112 B`) | Lightweight Windows 64-bit SFX stub (`LZMA`/`SREP`/`REP`/`BCJ`/`Delta`/`4x4`/CLS/`--embed-cls`) |
+| `build/win64/arc-gui.sfx.exe` | 804 KiB (`822,784 B`) | Native Win32 GUI SFX stub (`-mwindows`, destination picker, progress bar, password prompt) |
+| `build/win64/arc-inst.sfx.exe` | 804 KiB (`822,784 B`) | Windows 64-bit Installer SFX stub (`-z` `Run=` execution + tempdir cleanup) |
+| `build/win64/unarc.dll` | 772 KiB (`790,016 B`) | Windows 64-bit decoder DLL (static C/C++ runtime, OS DLLs only) |
 | `build/win64/libunarc.dll.a` | 5.2 KiB (`5,298 B`) | MinGW-w64 import library for `unarc.dll` |
 | `build/win64/unarc.h` | 6.1 KiB (`6,227 B`) | Public C header |
 
@@ -123,13 +123,13 @@ Binaries are stripped production builds organized cleanly by target platform (`v
 | Binary | Size | Description |
 |---|---|---|
 | `build/linux-riscv64/arc` | 1.11 MiB (`1,164,952 B`) | Full archiver and archive manager cross-compiled for Linux RISC-V 64 |
-| `build/linux-riscv64/unarc` | 436 KiB (`446,312 B`) | Standalone unpacker, lister, and integrity tester for Linux RISC-V 64 |
+| `build/linux-riscv64/unarc` | 440 KiB (`450,408 B`) | Standalone unpacker, lister, and integrity tester for Linux RISC-V 64 |
 | `build/linux-riscv64/arc.sfx` | 436 KiB (`446,312 B`) | Full Linux RISC-V 64 ELF SFX stub |
-| `build/linux-riscv64/arc-mini.sfx` | 179 KiB (`183,672 B`) | Lightweight Linux RISC-V 64 ELF SFX stub |
+| `build/linux-riscv64/arc-mini.sfx` | 179 KiB (`183,680 B`) | Lightweight Linux RISC-V 64 ELF SFX stub |
 | `build/linux-riscv64/arc-gui.sfx` | 456 KiB (`466,832 B`) | Minimalist Linux RISC-V 64 X11 GUI SFX stub |
-| `build/linux-riscv64/arc-inst.sfx` | 444 KiB (`454,536 B`) | Linux RISC-V 64 Installer SFX stub |
+| `build/linux-riscv64/arc-inst.sfx` | 448 KiB (`458,632 B`) | Linux RISC-V 64 Installer SFX stub |
 | `build/linux-riscv64/libunarc.so` | 405 KiB (`414,768 B`) | Shared C/C++ decoder library for Linux RISC-V 64 |
-| `build/linux-riscv64/libunarc.a` | 2.00 MiB (`2,094,846 B`) | Static C/C++ decoder archive for Linux RISC-V 64 |
+| `build/linux-riscv64/libunarc.a` | 2.01 MiB (`2,106,638 B`) | Static C/C++ decoder archive for Linux RISC-V 64 |
 | `build/linux-riscv64/unarc.h` | 6.1 KiB (`6,227 B`) | Public C header |
 
 ---
@@ -581,11 +581,11 @@ Build a standard `.deb` package with a single command:
 ```bash
 ./build_deb.sh
 ```
-This automatically compiles the Linux x86_64 suite, runs the test suite, and packages stripped binaries, manpages, and documentation into a standalone Debian package (`freearc_1.4.8_amd64.deb`).
+This automatically compiles the Linux x86_64 suite, runs the test suite, and packages stripped binaries, manpages, and documentation into a standalone Debian package (`freearc_1.5.0_amd64.deb`).
 
 To install the generated package:
 ```bash
-sudo dpkg -i freearc_1.4.8_amd64.deb
+sudo dpkg -i freearc_1.5.0_amd64.deb
 ```
 
 ---

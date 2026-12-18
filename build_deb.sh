@@ -3,14 +3,15 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PKG_DIR="${SCRIPT_DIR}/pkg_root"
-VERSION="1.4.8"
+VERSION="1.5.0"
 ARCH="amd64"
 DEB_NAME="freearc_${VERSION}_${ARCH}.deb"
 
 echo "=== Building FreeArc Native from source ==="
 cd "${SCRIPT_DIR}"
 make clean
-make -j$(nproc) all
+make -j$(nproc) all lib
+make -C cls -j$(nproc) linux
 
 echo "=== Running test suite before packaging ==="
 make test
@@ -33,6 +34,12 @@ chmod 755 "${PKG_DIR}/usr/bin/unarc"
 
 cp -f "${SCRIPT_DIR}/build/linux/arc.sfx" "${PKG_DIR}/usr/lib/freearc/arc.sfx"
 chmod 755 "${PKG_DIR}/usr/lib/freearc/arc.sfx"
+for stub in arc-mini.sfx arc-gui.sfx arc-inst.sfx; do
+    if [ -f "${SCRIPT_DIR}/build/linux/${stub}" ]; then
+        cp -f "${SCRIPT_DIR}/build/linux/${stub}" "${PKG_DIR}/usr/lib/freearc/${stub}"
+        chmod 755 "${PKG_DIR}/usr/lib/freearc/${stub}"
+    fi
+done
 
 # Symlink compatibility for /usr/lib/arc/arc.sfx
 ln -sfn ../freearc/arc.sfx "${PKG_DIR}/usr/lib/arc/arc.sfx"
@@ -54,6 +61,9 @@ if [ -f "${SCRIPT_DIR}/CLI_REFERENCE.md" ]; then
 fi
 if [ -f "${SCRIPT_DIR}/CLS_64BITS.md" ]; then
     cp "${SCRIPT_DIR}/CLS_64BITS.md" "${PKG_DIR}/usr/share/doc/freearc/"
+fi
+if [ -f "${SCRIPT_DIR}/SFX_REFERENCE.md" ]; then
+    cp "${SCRIPT_DIR}/SFX_REFERENCE.md" "${PKG_DIR}/usr/share/doc/freearc/"
 fi
 if [ -f "${SCRIPT_DIR}/FORMAT.md" ]; then
     cp "${SCRIPT_DIR}/FORMAT.md" "${PKG_DIR}/usr/share/doc/freearc/"
