@@ -2893,6 +2893,184 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-dds.so" ] && command -v qemu-aarch6
   pass_case "Bundled Linux ARM64 cls-dds.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13n. cls-pcap (Classic PCAP LE/BE us/ns & PCAPNG LE/BE SHB/IDB/EPB/SPB precompressor)
+cp "$ROOT_DIR/cls/build/linux/cls-pcap.so" "$TMP/lin_bin/cls-pcap.so"
+mkdir -p "$TMP/pcap_in" "$TMP/pcap_out_def" "$TMP/pcap_out_pln" "$TMP/pcap_out_ntr" "$TMP/pcap_out_chk" "$TMP/pcap_out_mt" "$TMP/pcap_out_sub"
+TMP="$TMP" python3 - <<'PY'
+import os, random, struct
+
+d = os.path.join(os.environ["TMP"], "pcap_in")
+rng = random.Random(42)
+
+def make_modbus_pkt(seq, coil_base):
+    eth = b"\x00\x11\x22\x33\x44\x55\x66\x77\x88\x99\xaa\xbb\x08\x00"
+    ip = struct.pack(">BBHHHBBH4s4s",
+                     0x45, 0x00, 52, seq & 0xFFFF, 0x4000, 64, 6, 0x1234,
+                     b"\xc0\xa8\x01\x0a", b"\xc0\xa8\x01\x14")
+    tcp = struct.pack(">HHIIBBHHH",
+                      50200 + (seq & 3), 502,
+                      10000 + seq * 12, 20000 + seq * 12,
+                      0x50, 0x18, 65535, 0xabcd, 0)
+    mb = struct.pack(">HHHBBHH", seq & 0xFFFF, 0, 6, 1, 3, coil_base + (seq & 7), (seq * 7) & 0xFFFF)
+    return eth + ip + tcp + mb
+
+# 1. Modbus/TCP Classic PCAP LE us (also used for ratio check vs -mlzma / -m9)
+with open(os.path.join(d, "modbus_poll.pcap"), "wb") as f:
+    f.write(struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1))
+    t = 1700000000 * 1000000
+    for i in range(4000):
+        t += 1000 + (i % 7) - 3
+        pkt = make_modbus_pkt(i, 100)
+        f.write(struct.pack("<IIII", t // 1000000, t % 1000000, len(pkt), len(pkt)))
+        f.write(pkt)
+
+# 2. Classic PCAP Big-Endian ns + orig_len != incl_len + backwards timestamp jump
+with open(os.path.join(d, "be_ns.pcap"), "wb") as f:
+    f.write(struct.pack(">IHHiIII", 0xA1B23C4D, 2, 4, -3600, 0, 65535, 1))
+    for i in range(64):
+        sec = 1700000100 + (10 - i if i == 30 else i)
+        ns = (i * 1234567) % 1000000000
+        pkt = make_modbus_pkt(i, 200)
+        f.write(struct.pack(">IIII", sec, ns, len(pkt), len(pkt) + 12))
+        f.write(pkt)
+
+# 3. SocketCAN LinkType 227 Classic PCAP
+with open(os.path.join(d, "socketcan.pcap"), "wb") as f:
+    f.write(struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 64, 227))
+    t = 50000000
+    for i in range(300):
+        t += 500 + (i & 3)
+        can_id = 0x100 + (i & 7)
+        frame = struct.pack(">IB3x8s", can_id, 8, bytes([(i + j) & 255 for j in range(8)]))
+        f.write(struct.pack("<IIII", t // 1000000, t % 1000000, len(frame), len(frame)))
+        f.write(frame)
+
+# 4. Multi-section LE+BE PCAPNG with IDB, EPB (options + non-zero padding), SPB, truncated SPB, unknown block & tail
+def ng_pad4(n):
+    return (4 - (n & 3)) & 3
+
+def ng_block(btype, body, bo="<"):
+    tot = 12 + len(body)
+    return struct.pack(bo + "II", btype, tot) + body + struct.pack(bo + "I", tot)
+
+with open(os.path.join(d, "multi.pcapng"), "wb") as f:
+    # Section 1: LE
+    shb_le = struct.pack("<IHHq", 0x1A2B3C4D, 1, 0, -1)
+    f.write(ng_block(0x0A0D0D0A, shb_le, "<"))
+    idb_le = struct.pack("<HHI", 1, 0, 65535)
+    f.write(ng_block(0x00000001, idb_le, "<"))
+    for i in range(120):
+        pkt = make_modbus_pkt(i, 300)[:-1] # odd length -> padding
+        pad = b"\xA5" * ng_pad4(len(pkt))
+        opts = struct.pack("<HH", 2, 2) + b"ok\xAA\xBB" + struct.pack("<HH", 0, 0)
+        ts = 1700000200_000000 + i * 250
+        epb = struct.pack("<IIIII", 0, ts >> 32, ts & 0xFFFFFFFF, len(pkt), len(pkt)) + pkt + pad + opts
+        f.write(ng_block(0x00000006, epb, "<"))
+    # Normal SPB (len(spkt) == orig_len)
+    spkt = make_modbus_pkt(5, 310)
+    spb = struct.pack("<I", len(spkt)) + spkt + (b"\x5A" * ng_pad4(len(spkt)))
+    f.write(ng_block(0x00000003, spb, "<"))
+    # Truncated SPB (orig_len > captured bytes in block body)
+    tspb_body = struct.pack("<I", 256) + make_modbus_pkt(6, 310)[:28]
+    f.write(ng_block(0x00000003, tspb_body, "<"))
+    # Unknown block (Interface Statistics Block 0x05 or custom)
+    f.write(ng_block(0x00000BAD, b"RAW_UNKNOWN_BLOCK_BODY!!", "<"))
+
+    # Section 2: BE with truncated SPB + EPB
+    shb_be = struct.pack(">IHHq", 0x1A2B3C4D, 1, 0, -1)
+    f.write(ng_block(0x0A0D0D0A, shb_be, ">"))
+    idb_be = struct.pack(">HHI", 1, 0, 65535)
+    f.write(ng_block(0x00000001, idb_be, ">"))
+    for i in range(60):
+        pkt = make_modbus_pkt(i, 400)
+        ts = 1700000300_000000 + i * 100
+        epb = struct.pack(">IIIII", 0, ts >> 32, ts & 0xFFFFFFFF, len(pkt), len(pkt) + 4) + pkt + (b"\x11" * ng_pad4(len(pkt)))
+        f.write(ng_block(0x00000006, epb, ">"))
+    f.write(ng_block(0x00000003, struct.pack(">I", 128) + b"\x99" * 20, ">"))
+    f.write(b"TRAILING_GARBAGE")
+
+# 5. Mixed noise + bogus PCAP/PCAPNG magics + empty
+with open(os.path.join(d, "mixed_noise.bin"), "wb") as f:
+    f.write(bytes(rng.getrandbits(8) for _ in range(1024)))
+    f.write(struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1) + b"NOT_PACKETS" * 16)
+    f.write(b"\x0a\x0d\x0d\x0a" + b"\xff" * 64)
+with open(os.path.join(d, "empty.pcap"), "wb") as f:
+    pass
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -mpcap+lzma "$TMP/pcap_def.arc" -dp"$TMP/pcap_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/pcap_out_def" "$TMP/pcap_def.arc" >/dev/null
+diff -qr "$TMP/pcap_in" "$TMP/pcap_out_def"
+
+# Strict ratio gain check on Modbus/TCP polling capture vs -mlzma and -m9
+"$TMP/lin_bin/arc" a -cfg- -mlzma "$TMP/pcap_mod_lzma.arc" -dp"$TMP/pcap_in" modbus_poll.pcap >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -m9    "$TMP/pcap_mod_m9.arc"   -dp"$TMP/pcap_in" modbus_poll.pcap >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -mpcap+lzma "$TMP/pcap_mod_cls.arc" -dp"$TMP/pcap_in" modbus_poll.pcap >/dev/null
+PCAP_LZMA_SZ=$(stat -c '%s' "$TMP/pcap_mod_lzma.arc")
+PCAP_M9_SZ=$(stat -c '%s' "$TMP/pcap_mod_m9.arc")
+PCAP_CLS_SZ=$(stat -c '%s' "$TMP/pcap_mod_cls.arc")
+[ "$PCAP_CLS_SZ" -lt "$PCAP_LZMA_SZ" ] || { echo "ERROR: expected pcap+lzma ($PCAP_CLS_SZ) < lzma ($PCAP_LZMA_SZ)" >&2; exit 1; }
+[ "$PCAP_CLS_SZ" -lt "$PCAP_M9_SZ" ]   || { echo "ERROR: expected pcap+lzma ($PCAP_CLS_SZ) < m9 ($PCAP_M9_SZ)" >&2; exit 1; }
+
+# Modes + chained backends (zstd, lzma2, bsc) + >b=256k chunking + 4x4 MT + solid subset
+"$TMP/lin_bin/arc" a -cfg- -mpcap:plain+zstd:3 "$TMP/pcap_pln.arc" -dp"$TMP/pcap_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/pcap_out_pln" "$TMP/pcap_pln.arc" >/dev/null
+diff -qr "$TMP/pcap_in" "$TMP/pcap_out_pln"
+
+"$TMP/lin_bin/arc" a -cfg- -mpcap:notranspose+lzma2 "$TMP/pcap_ntr.arc" -dp"$TMP/pcap_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/pcap_out_ntr" "$TMP/pcap_ntr.arc" >/dev/null
+diff -qr "$TMP/pcap_in" "$TMP/pcap_out_ntr"
+
+"$TMP/lin_bin/arc" a -cfg- -mpcap:b=256k:min=64+bsc:m=6:e=2 "$TMP/pcap_chk.arc" -dp"$TMP/pcap_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/pcap_out_chk" "$TMP/pcap_chk.arc" >/dev/null
+diff -qr "$TMP/pcap_in" "$TMP/pcap_out_chk"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b1m:pcap+lzma "$TMP/pcap_mt.arc" -dp"$TMP/pcap_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/pcap_out_mt" "$TMP/pcap_mt.arc" >/dev/null
+diff -qr "$TMP/pcap_in" "$TMP/pcap_out_mt"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mpcap+lzma "$TMP/pcap_solid.arc" -dp"$TMP/pcap_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/pcap_out_sub" "$TMP/pcap_solid.arc" multi.pcapng >/dev/null
+cmp -s "$TMP/pcap_in/multi.pcapng" "$TMP/pcap_out_sub/multi.pcapng"
+
+for bad_pcap_opt in "pcap:bogus" "pcap:b=64k" "pcap:b=129m" "pcap:min=16" "pcap:min=2m" "pcap:nopcap:nopcapng"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_pcap_opt}" "$TMP/bad_pcap.arc" -dp"$TMP/pcap_in" multi.pcapng >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_pcap_opt} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-pcap.so (PCAP LE/BE ns/SocketCAN + multi-sec PCAPNG/trunc-SPB roundtrip, Modbus lzma $PCAP_LZMA_SZ/m9 $PCAP_M9_SZ->pcap $PCAP_CLS_SZ B, plain/notranspose/b=256k, 4x4 MT, solid, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-pcap.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-pcap.dll" "$TMP/win_bin/cls-pcap.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-pcap.dll" "$TMP/win_dll_only/cls-pcap.dll"
+  mkdir -p "$TMP/win_pcap_out" "$TMP/win_dll_pcap_out" "$TMP/lin_from_win_pcap"
+
+  (cd "$TMP/pcap_in" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mpcap+lzma "$(winepath -w "$TMP/win_pcap.arc")" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_pcap_out")" "$(winepath -w "$TMP/win_pcap.arc")" >/dev/null
+  diff -qr "$TMP/pcap_in" "$TMP/win_pcap_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_pcap" "$TMP/win_pcap.arc" >/dev/null
+  diff -qr "$TMP/pcap_in" "$TMP/lin_from_win_pcap"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_pcap_out")" "$(winepath -w "$TMP/pcap_mod_cls.arc")"
+  cmp -s "$TMP/pcap_in/modbus_poll.pcap" "$TMP/win_dll_pcap_out/modbus_poll.pcap"
+  pass_case "Bundled Win64 cls-pcap.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-pcap.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-pcap.so" "$TMP/arm_bin/cls-pcap.so"
+  mkdir -p "$TMP/arm_pcap_out" "$TMP/arm_from_lin_pcap"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mpcap+lzma "$TMP/arm_pcap.arc" -dp"$TMP/pcap_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_pcap_out" "$TMP/arm_pcap.arc" >/dev/null
+  diff -qr "$TMP/pcap_in" "$TMP/arm_pcap_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_pcap" "$TMP/pcap_def.arc" >/dev/null
+  diff -qr "$TMP/pcap_in" "$TMP/arm_from_lin_pcap"
+  pass_case "Bundled Linux ARM64 cls-pcap.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -3086,7 +3264,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 17);
+  assert(argc == 18);
   ClsMainFn zpaq  = load_cls(argv[1]);
   ClsMainFn bcm   = load_cls(argv[2]);
   ClsMainFn bz3   = load_cls(argv[3]);
@@ -3103,6 +3281,7 @@ int main(int argc, char **argv) {
   ClsMainFn webp  = load_cls(argv[14]);
   ClsMainFn ump2  = load_cls(argv[15]);
   ClsMainFn dds   = load_cls(argv[16]);
+  ClsMainFn pcap  = load_cls(argv[17]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -3717,6 +3896,88 @@ int main(int argc, char **argv) {
   assert(dds(CLS_DECOMPRESS, mem_cb, &ddds_b) == CLS_ERROR_BAD_COMPRESSED_DATA);
   free(ddds_b.out);
 
+  /* 17. cls-pcap PCPP container + 17B trickle reads + CRC-32/payload/metadata flips + forged bounds */
+  uint8_t pcap_probe_in[24 + 32 * (16 + 60)];
+  memset(pcap_probe_in, 0, sizeof(pcap_probe_in));
+  /* Classic PCAP LE us header */
+  pcap_probe_in[0] = 0xD4; pcap_probe_in[1] = 0xC3; pcap_probe_in[2] = 0xB2; pcap_probe_in[3] = 0xA1;
+  pcap_probe_in[4] = 2; pcap_probe_in[6] = 4; /* 2.4 */
+  pcap_probe_in[17] = 0x01; /* snaplen = 65536 */
+  pcap_probe_in[20] = 1;    /* Ethernet */
+  for (size_t i = 0; i < 32u; i++) {
+    uint8_t *pk = pcap_probe_in + 24u + i * (16u + 60u);
+    uint32_t ts_s = (uint32_t)(1700000000u + i);
+    uint32_t ts_u = (uint32_t)(i * 1000u);
+    memcpy(pk + 0, &ts_s, 4);
+    memcpy(pk + 4, &ts_u, 4);
+    pk[8] = 60; pk[12] = 60;
+    pk[16 + 12] = 0x08; pk[16 + 13] = 0x00; pk[16 + 14] = 0x45; pk[16 + 23] = 6;
+    for (size_t j = 0; j < 60u; j++) {
+      if (j != 12 && j != 13 && j != 14 && j != 23)
+        pk[16u + j] = (uint8_t)((i + j * 3u) & 0xffu);
+    }
+  }
+  MemCtx cpcap = {pcap_probe_in, sizeof(pcap_probe_in), 0, NULL, 0, 0, "", 17};
+  assert(pcap(CLS_COMPRESS, mem_cb, &cpcap) == CLS_OK);
+  assert(cpcap.out_len > 24 && cpcap.out[0] == 'P' && cpcap.out[1] == 'C' && cpcap.out[2] == 'P' && cpcap.out[3] == 'P');
+  assert(cpcap.out[8] == 0x01); /* REC_PCAP */
+
+  /* Bit-exact roundtrip under 17-byte trickle reads */
+  MemCtx dpcap_ok = {cpcap.out, cpcap.out_len, 0, NULL, 0, 0, "", 17};
+  assert(pcap(CLS_DECOMPRESS, mem_cb, &dpcap_ok) == CLS_OK);
+  assert(dpcap_ok.out_len == sizeof(pcap_probe_in) && memcmp(dpcap_ok.out, pcap_probe_in, sizeof(pcap_probe_in)) == 0);
+  free(dpcap_ok.out);
+
+  /* Trailing extra byte after REC_EOF rejected */
+  uint8_t *pcap_trail = (uint8_t *)malloc(cpcap.out_len + 1u);
+  assert(pcap_trail != NULL);
+  memcpy(pcap_trail, cpcap.out, cpcap.out_len);
+  pcap_trail[cpcap.out_len] = 0x55;
+  MemCtx dpcap_trail = {pcap_trail, cpcap.out_len + 1u, 0, NULL, 0, 0, "", 17};
+  assert(pcap(CLS_DECOMPRESS, mem_cb, &dpcap_trail) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dpcap_trail.out);
+  free(pcap_trail);
+
+  /* Truncated stream rejected */
+  MemCtx dpcap_trunc = {cpcap.out, cpcap.out_len - 5u, 0, NULL, 0, 0, "", 0};
+  assert(pcap(CLS_DECOMPRESS, mem_cb, &dpcap_trunc) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dpcap_trunc.out);
+
+  /* Payload bitflip rejected via CRC-32 */
+  cpcap.out[cpcap.out_len - 10u] ^= 0x01;
+  MemCtx dpcap_pflip = {cpcap.out, cpcap.out_len, 0, NULL, 0, 0, "", 0};
+  assert(pcap(CLS_DECOMPRESS, mem_cb, &dpcap_pflip) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dpcap_pflip.out);
+  cpcap.out[cpcap.out_len - 10u] ^= 0x01;
+
+  /* Stored CRC-32 bitflip rejected (REC_PCAP header starts at byte 8: tag(1) + crc32(4)) */
+  cpcap.out[10] ^= 0x01;
+  MemCtx dpcap_cflip = {cpcap.out, cpcap.out_len, 0, NULL, 0, 0, "", 0};
+  assert(pcap(CLS_DECOMPRESS, mem_cb, &dpcap_cflip) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dpcap_cflip.out);
+  free(cpcap.out);
+
+  /* 0-byte empty input roundtrip */
+  MemCtx cpcap_z = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(pcap(CLS_COMPRESS, mem_cb, &cpcap_z) == CLS_OK);
+  assert(cpcap_z.out_len == 9u);
+  MemCtx dpcap_z = {cpcap_z.out, cpcap_z.out_len, 0, NULL, 0, 0, "", 0};
+  assert(pcap(CLS_DECOMPRESS, mem_cb, &dpcap_z) == CLS_OK);
+  assert(dpcap_z.out_len == 0);
+  free(dpcap_z.out);
+  free(cpcap_z.out);
+
+  /* Invalid options and forged REC_PCAP raw_len over default budget rejected */
+  MemCtx bad_pcap_opt = {NULL, 0, 0, NULL, 0, 0, "b=999m", 0};
+  assert(pcap(CLS_PREPARE_METHOD, mem_cb, &bad_pcap_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
+  static const uint8_t pcap_bad_hdr[22] = {
+    'P','C','P','P', 1, 0, 0, 0, 0x01, 0,0,0,0, 0x00,0x00,0x00,0x08, 0, 1,0,0,0
+  };
+  MemCtx dpcap_b = {pcap_bad_hdr, sizeof(pcap_bad_hdr), 0, NULL, 0, 0, "", 0};
+  assert(pcap(CLS_DECOMPRESS, mem_cb, &dpcap_b) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dpcap_b.out);
+
   return 0;
 }
 EOF
@@ -3737,8 +3998,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-lzma2.so" \
   "$ROOT_DIR/cls/build/linux/cls-webp.so" \
   "$ROOT_DIR/cls/build/linux/cls-unpackmp2.so" \
-  "$ROOT_DIR/cls/build/linux/cls-dds.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-dds.so" \
+  "$ROOT_DIR/cls/build/linux/cls-pcap.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"
