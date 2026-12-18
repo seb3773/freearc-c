@@ -3,18 +3,26 @@
 #include <string>
 #include <limits.h>
 #include <unistd.h>
-#ifndef FREEARC_SFX
+#ifndef FREEARC_SFX_MINI
 #include "Checksum.h"
 #endif
 
 // SFX module is just unarc.cpp compiled with FREEARC_SFX defined
 #ifdef FREEARC_SFX
-#define NAME           "SFX"
+#  ifdef FREEARC_GUI
+#    define NAME       "GUI SFX"
+#  elif defined(FREEARC_INSTALLER)
+#    define NAME       "Installer SFX"
+#  elif defined(FREEARC_SFX_MINI)
+#    define NAME       "Mini SFX"
+#  else
+#    define NAME       "SFX"
+#  endif
 #else
 #define NAME           "unpacker"
 #endif
 
-#define HEADER1        "UnArc 0.60RC "
+#define HEADER1        "FreeArc-c "
 #define HEADER2        "*** FreeArc-c - Copyright (c) Bulat Ziganshin\n" \
                        "c-reimplementation and enhancements by seb3773\n" \
                        "https://github.com/seb3773/freearc-c ***\n\n"
@@ -25,11 +33,7 @@
 ******************************************************************************/
 class COMMAND;
 
-#if defined(FREEARC_WIN) && defined(FREEARC_GUI)
-typedef CFILENAME MYFILENAME;
-#else
-typedef  FILENAME MYFILENAME;
-#endif
+typedef FILENAME MYFILENAME;
 
 class BASEUI
 {
@@ -44,7 +48,7 @@ public:
   virtual bool ProgressFile  (bool isdir, const char *operation, MYFILENAME filename, uint64 filesize)  {return TRUE;}
   virtual void EndProgress(COMMAND*) {}
   virtual char AskOverwrite (MYFILENAME filename, uint64 size, time_t modified) {return 'n';}
-#ifdef FREEARC_LIBRARY
+#if defined(FREEARC_LIBRARY) || defined(FREEARC_GUI)
   virtual int  AskPassword (char *buf, int bufsize, int attempt) {return 'n';}
   virtual void ListItem (const char *path, uint64 size, uint32 crc, bool isdir) {}
 #endif
@@ -276,6 +280,11 @@ public:
   MYFILE   runme;       // SFX executable
   BOOL tempdir;
   BOOL wipeoutdir;
+  BOOL user_set_outpath;
+  BOOL keep_temp;
+  BOOL force_temp;
+  std::string installer_run_override;
+  std::vector<std::string> installer_extra_args;
   BOOL ok;
   BOOL is_help;
   int  silent;          // Silent mode -s
@@ -309,9 +318,11 @@ public:
 /******************************************************************************
 ** External compressors support ***********************************************
 ******************************************************************************/
+#ifndef FREEARC_SFX_MINI
 extern "C" {
 #include "Compression/External/C_External.h"
 }
+#endif
 #include "ArcIni.h"
 
 // Register external compressors declared in arc.ini
@@ -455,6 +466,9 @@ COMMAND::COMMAND (int argc, char *argv[])
   workdir.setname("");
   runme.setname("");
   wipeoutdir = FALSE;
+  user_set_outpath = FALSE;
+  keep_temp = FALSE;
+  force_temp = FALSE;
   tempdir = FALSE;
   yes = FALSE;
   no  = FALSE;
@@ -505,38 +519,20 @@ COMMAND::COMMAND (int argc, char *argv[])
 #endif
   cmd     = 'x';
 
-#ifdef FREEARC_INSTALLER
-  // Installer by default extracts itself into some temp directory, runs setup.exe and then remove directory's contents
-  if (argv[1] == NULL)
-  {
-      silent = 2;
-
-      // Create unique tempdir
-      if (!outpath.create_tempdir()) {
-#ifdef FREEARC_GUI
-        MessageBoxW (NULL, _T("Error creating temporary directory"), _T("Extraction impossible"), MB_OK | MB_ICONERROR);
-#else
-        printf("Error creating temporary directory");
-#endif
-        ok = false;
-        return;
-      }
-      tempdir = TRUE;
-
-      // Run setup.exe from this dir
-      runme.setname (outpath, "setup.exe");
-
-      // Delete extracted files afterwards
-      wipeoutdir = TRUE;
-  }
-#endif
-
   if (is_help) {
     ok = FALSE;
   } else {
     // Parse options
     for (ok=TRUE; ok && *++argv; )
     {
+      if (strequ(argv[0],"--")) {
+        nooptions = TRUE;
+#ifdef FREEARC_INSTALLER
+        while (*++argv)
+          installer_extra_args.push_back(argv[0]);
+#endif
+        break;
+      }
       if (argv[0][0]=='-' || strequ(argv[0],"/?") || strequ(argv[0],"/help"))
       {
         std::string dp_val;
@@ -545,6 +541,7 @@ COMMAND::COMMAND (int argc, char *argv[])
         bool opt_next = false;
              if (strequ(argv[0],"-l"))       cmd = 'l', silent = silent || 2;
         else if (strequ(argv[0],"-v"))       cmd = 'v', silent = silent || 2;
+        else if (strequ(argv[0],"-lt"))      cmd = 'L', silent = silent || 2;
         else if (strequ(argv[0],"-e"))       cmd = 'e', silent = silent || 2;
         else if (strequ(argv[0],"-x"))       cmd = 'x', silent = silent || 2;
         else if (strequ(argv[0],"-t"))       cmd = 't', silent = silent || 2;
@@ -557,15 +554,18 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (strequ(argv[0],"-d") && argv[1]) {
           clean_outpath_storage = clean_option_path(*++argv);
           outpath.setname((char*)clean_outpath_storage.c_str());
+          user_set_outpath = TRUE;
         }
         else if (start_with(argv[0],"-d") && !start_with(argv[0],"-dp")) {
           clean_outpath_storage = clean_option_path(argv[0]+2);
           outpath.setname((char*)clean_outpath_storage.c_str());
+          user_set_outpath = TRUE;
         }
         else if (is_diskpath_opt(argv[0], dp_val, dp_next)) {
           if (dp_next && argv[1]) clean_outpath_storage = clean_option_path(*++argv);
           else clean_outpath_storage = clean_option_path(dp_val);
           outpath.setname((char*)clean_outpath_storage.c_str());
+          user_set_outpath = TRUE;
         }
         else if (start_with(argv[0],"-w"))   workdir.setname(argv[0]+2);
         else if (start_with(argv[0],"-ap"))  arcprefix = argv[0]+3;
@@ -576,9 +576,14 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (strequ(argv[0],"-s") || strequ(argv[0],"-s1") || strequ(argv[0],"-q")) silent = 1;
         else if (strequ(argv[0],"-s0"))      silent = 0;
         else if (strequ(argv[0],"-s2"))      silent = 2;
-        else if (strequ(argv[0],"--"))       nooptions=TRUE;
         else if (strcasecmp(argv[0],"--external-srep")==0) external_srep=TRUE;
-#ifndef FREEARC_SFX
+#ifdef FREEARC_INSTALLER
+        else if (strequ(argv[0],"--keep-temp")) keep_temp = TRUE;
+        else if (strequ(argv[0],"--temp"))      force_temp = TRUE;
+        else if (strequ(argv[0],"--run") && argv[1]) installer_run_override = *++argv;
+        else if (start_with(argv[0],"--run=")) installer_run_override = argv[0] + 6;
+#endif
+#ifndef FREEARC_SFX_MINI
         else if (parse_verify_checksum_flag(argv[0], verify_checksum_mode)) {}
 #endif
         else if (is_limit_decomp_opt(argv[0], opt_val, opt_next)) {
@@ -643,40 +648,48 @@ COMMAND::COMMAND (int argc, char *argv[])
   }
 
   // Display help
-  char *helpMsg = (char*) malloc_msg(1000+strlen(arcname));
+  char *helpMsg = (char*) malloc_msg(2048+strlen(arcname));
   sprintf (helpMsg,
-#ifdef FREEARC_GUI
-         HEADER1 NAME HEADER2
-#else
+         HEADER1 NAME "\n"
          HEADER2
-#endif
          "Usage: %s [options] [filenames...]\n"
          "Available options:\n"
-#ifndef FREEARC_GUI
-         "  -l       - display archive listing\n"
-         "  -v       - display verbose archive listing\n"
+         "  -l / -v / -lt        - list / verbose / technical archive listing\n"
+         "  -x / -e              - extract with / without pathnames (default: -x)\n"
+         "  -t / -p / -so        - test integrity / extract to stdout\n"
+         "  -dp{Path} / -d{Path} - set destination directory\n"
+         "  -w{Path}             - set temporary working directory\n"
+         "  -p{Pass}             - archive password\n"
+         "  -y / -n              - overwrite All / skip All existing files\n"
+         "  -s / -s1 / -s2       - silent / minimal console mode\n"
+         "  -mt{N} / -ld{Size}   - thread count / max decompression memory\n"
+         "  -x{Pat} / -i{Pat}    - exclude / include pattern (@listfile supported)\n"
+         "  --logfile={File}     - write extraction log to file\n"
+#ifndef FREEARC_SFX_MINI
+         "  --verify-checksum      - verify .md5 / .sha256 sidecar checksum\n"
+         "  --external-srep        - force external SREP instead of built-in decoder\n"
 #endif
-         "  -x       - extract files with pathnames (default)\n"
-         "  -e       - extract files without pathnames\n"
-         "  -t       - test archive integrity\n"
-         "  -p       - extract files to standard output (pipe)\n"
-         "  -d{Path} - set destination path\n"
-         "  -p{Pass} - archive password\n"
-         "  -w{Path} - set temporary files directory\n"
-         "  -y       - answer Yes on all overwrite queries\n"
-         "  -n       - answer No  on all overwrite queries\n"
-         "  -s       - silent mode\n"
-         "  -x{Pat}  - exclude pattern (@listfile supported)\n"
-         "  -i{Pat}  - include pattern (@listfile supported)\n"
-         "  -cfg{File} - use configuration file\n"
-         "  --no-config- disable reading configuration file\n"
-         "  --       - no more options\n"
+#ifdef FREEARC_INSTALLER
+         "  --run={Cmd}          - override post-extraction installer command\n"
+         "  --temp / --keep-temp - force temp extraction / preserve temp directory\n"
+         "  -- [args...]         - forward remaining arguments to installer\n"
+#endif
+         "  -cfg{File}, --no-config - use or disable arc.ini configuration\n"
          , drop_dirname(arcname));
-#ifdef FREEARC_GUI
-  MessageBoxW (NULL, MYFILE(helpMsg).displayname(), _T("Command-line help"), MB_OK | MB_ICONERROR);
+#if defined(FREEARC_WIN) && defined(FREEARC_GUI)
+  {
+    std::wstring wmsg;
+    int wn = MultiByteToWideChar(CP_UTF8, 0, helpMsg, -1, NULL, 0);
+    if (wn > 0) {
+      wmsg.resize((size_t)wn);
+      MultiByteToWideChar(CP_UTF8, 0, helpMsg, -1, &wmsg[0], wn);
+      MessageBoxW(NULL, wmsg.c_str(), L"FreeArc-c GUI SFX Help", MB_OK | MB_ICONINFORMATION);
+    }
+  }
 #else
   printf("%s", MYFILE(helpMsg).displayname());
 #endif
+  free(helpMsg);
 
 #else
   if (is_help) {

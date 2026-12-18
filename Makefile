@@ -4,7 +4,7 @@
 PREFIX ?= /usr/local
 DESTDIR ?=
 
-.PHONY: all win64 arm64 riscv64 both all-platforms cls debug clean test test-win64 test-arm64 test-riscv64 test-security test-srep test-cls test-asan test-all lib dll lib-win64 lib-arm64 lib-riscv64 lib-all test-lib test-lib-win64 test-lib-arm64 test-lib-riscv64 win-bench-kit linux-bench-kit install uninstall deb help
+.PHONY: all win64 arm64 riscv64 both all-platforms cls debug clean test test-win64 test-arm64 test-riscv64 test-sfx test-security test-srep test-cls test-asan test-all lib dll lib-win64 lib-arm64 lib-riscv64 lib-all test-lib test-lib-win64 test-lib-arm64 test-lib-riscv64 win-bench-kit linux-bench-kit install uninstall deb help
 
 all:
 	$(MAKE) -C src all
@@ -92,6 +92,10 @@ test-checksum: all lib
 	@chmod +x tests/test_checksum.sh
 	./tests/test_checksum.sh
 
+test-sfx: all win64 arm64
+	@chmod +x tests/test_sfx.sh
+	./tests/test_sfx.sh
+
 test-lib-arm64: lib-arm64
 	@chmod +x tests/run_tests_lib.sh
 	./tests/run_tests_lib.sh arm64
@@ -153,6 +157,7 @@ help:
 	@echo "  make test-cls    - Run 64-bit CLS v0.10 plugin integration test suite"
 	@echo "  make test-srep   - Run built-in SREP encoder/decoder test suites"
 	@echo "  make test-checksum - Run MD5/SHA-256 archive sidecar test suite"
+	@echo "  make test-sfx      - Run modern SFX stubs test suite (std, mini, gui, inst)"
 	@echo "  make test-security - Run hostile archive & security regression suite"
 	@echo "  make test-asan   - Run security & core test suite under ASan+UBSan, then restore release binaries"
 	@echo "  make test-win64  - Run Windows 64-bit automated test suite (bit-for-bit exact & cross-platform via Wine)"

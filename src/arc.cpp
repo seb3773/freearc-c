@@ -182,7 +182,7 @@ static const char *g_usage =
     "  -ed, --nodirs      do not store directory entries / empty dirs\n"
     "  -ep                store basenames only\n"
     "  -ep1               strip the first path component\n"
-    "  -sfx[=STUB]        create self-extracting executable (.sfx/.run)\n"
+    "  -sfx[=STUB]        create SFX executable (aliases: mini, gui, inst, win64[-gui|-mini|-inst], linux, arm64, riscv64)\n"
     "  -ap<path>          set archive path prefix\n"
     "  -z TEXT            archive comment (or -zFILE to read a file)\n"
     "  -x PATTERN         exclude files matching pattern (@listfile "
@@ -5431,14 +5431,137 @@ static std::string find_unarc_binary(const char *argv0) {
 #endif
 }
 
-static std::string find_sfx_stub(const char *argv0, const std::string &custom) {
-  if (!custom.empty()) {
-    if (access(custom.c_str(), R_OK) == 0)
-      return custom;
-    err_msg(
-        "WARNING: specified SFX stub '%s' not found, searching defaults...\n",
-        custom.c_str());
+static bool parse_sfx_alias(const std::string &spec, std::string &plat_dir,
+                            std::string &stub_name, bool &explicit_foreign_plat,
+                            bool &target_is_exe) {
+#ifdef _WIN32
+  plat_dir = "win64";
+  target_is_exe = true;
+#elif defined(__aarch64__)
+  plat_dir = "linux-arm64";
+  target_is_exe = false;
+#elif defined(__riscv)
+  plat_dir = "linux-riscv64";
+  target_is_exe = false;
+#else
+  plat_dir = "linux";
+  target_is_exe = false;
+#endif
+  explicit_foreign_plat = false;
+  std::string variant = "arc";
+
+  if (!spec.empty()) {
+    std::vector<std::string> toks;
+    std::string cur;
+    for (size_t i = 0; i <= spec.size(); i++) {
+      char c = (i < spec.size()) ? spec[i] : '-';
+      if (c == '-' || c == '_') {
+        if (!cur.empty()) {
+          for (size_t j = 0; j < cur.size(); j++)
+            cur[j] = (char)tolower((unsigned char)cur[j]);
+          toks.push_back(cur);
+          cur.clear();
+        }
+      } else {
+        cur.push_back(c);
+      }
+    }
+    bool has_plat = false;
+    bool has_var = false;
+    for (size_t i = 0; i < toks.size(); i++) {
+      const std::string &t = toks[i];
+      if (t == "win" || t == "win64" || t == "win32" || t == "windows") {
+        plat_dir = "win64";
+        target_is_exe = true;
+        has_plat = true;
+#ifndef _WIN32
+        explicit_foreign_plat = true;
+#endif
+      } else if (t == "linux" || t == "linux64" || t == "x64" || t == "amd64") {
+        plat_dir = "linux";
+        target_is_exe = false;
+        has_plat = true;
+#ifdef _WIN32
+        explicit_foreign_plat = true;
+#endif
+      } else if (t == "arm64" || t == "aarch64") {
+        plat_dir = "linux-arm64";
+        target_is_exe = false;
+        has_plat = true;
+#ifndef __aarch64__
+        explicit_foreign_plat = true;
+#endif
+      } else if (t == "riscv64" || t == "rv64") {
+        plat_dir = "linux-riscv64";
+        target_is_exe = false;
+        has_plat = true;
+#ifndef __riscv
+        explicit_foreign_plat = true;
+#endif
+      } else if (t == "std" || t == "default" || t == "full" || t == "cli") {
+        variant = "arc";
+        has_var = true;
+      } else if (t == "mini" || t == "tiny") {
+        variant = "arc-mini";
+        has_var = true;
+      } else if (t == "gui") {
+        variant = "arc-gui";
+        has_var = true;
+      } else if (t == "inst" || t == "installer") {
+        variant = "arc-inst";
+        has_var = true;
+      } else {
+        return false;
+      }
+    }
+    if (!has_plat && !has_var) return false;
   }
+
+  stub_name = variant + (target_is_exe ? ".sfx.exe" : ".sfx");
+  return true;
+}
+
+static bool sfx_spec_prefers_exe(const std::string &spec) {
+  std::string p, s;
+  bool foreign = false, is_exe = false;
+  if (parse_sfx_alias(spec, p, s, foreign, is_exe)) return is_exe;
+  if (spec.size() >= 4 && strcasecmp(spec.c_str() + spec.size() - 4, ".exe") == 0)
+    return true;
+#ifdef _WIN32
+  return true;
+#else
+  return false;
+#endif
+}
+
+static bool sfx_is_regular_file(const std::string &path) {
+  if (path.empty()) return false;
+  struct stat st;
+  if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return false;
+#ifdef _WIN32
+  return access(path.c_str(), 0) == 0;
+#else
+  return access(path.c_str(), R_OK) == 0;
+#endif
+}
+
+static std::string find_sfx_stub(const char *argv0, const std::string &custom) {
+  std::string plat_dir, stub_name;
+  bool foreign_plat = false, is_exe = false;
+  if (!custom.empty()) {
+    if (!parse_sfx_alias(custom, plat_dir, stub_name, foreign_plat, is_exe)) {
+      if (sfx_is_regular_file(custom))
+        return custom;
+      err_msg(
+          "WARNING: specified SFX stub '%s' not found, searching defaults...\n",
+          custom.c_str());
+      parse_sfx_alias("", plat_dir, stub_name, foreign_plat, is_exe);
+    }
+  } else {
+    parse_sfx_alias("", plat_dir, stub_name, foreign_plat, is_exe);
+  }
+
+  std::vector<std::string> exe_dirs;
 #ifdef _WIN32
   wchar_t self_exe[32768];
   DWORD len = GetModuleFileNameW(
@@ -5447,68 +5570,58 @@ static std::string find_sfx_stub(const char *argv0, const std::string &custom) {
     self_exe[len] = L'\0';
     std::string s = win_wide_to_utf8(self_exe);
     size_t slash = s.find_last_of("\\/");
-    if (slash != std::string::npos) {
-      std::string path = s.substr(0, slash + 1) + "arc.sfx.exe";
-      if (access(path.c_str(), 0) == 0)
-        return path;
-    }
+    if (slash != std::string::npos) exe_dirs.push_back(s.substr(0, slash + 1));
   }
-  if (argv0) {
-    std::string s = argv0;
-    size_t slash = s.find_last_of("\\/");
-    if (slash != std::string::npos) {
-      std::string path = s.substr(0, slash + 1) + "arc.sfx.exe";
-      if (access(path.c_str(), 0) == 0)
-        return path;
-    }
-  }
-  if (access("build/win64/arc.sfx.exe", 0) == 0)
-    return "build/win64/arc.sfx.exe";
-  if (access("./arc.sfx.exe", 0) == 0)
-    return "./arc.sfx.exe";
-  if (access("../build/win64/arc.sfx.exe", 0) == 0)
-    return "../build/win64/arc.sfx.exe";
 #else
   char self_exe[PATH_MAX];
   ssize_t len = readlink("/proc/self/exe", self_exe, sizeof(self_exe) - 1);
   if (len > 0) {
     self_exe[len] = '\0';
-    std::string s = self_exe;
+    std::string s(self_exe);
     size_t slash = s.rfind('/');
-    if (slash != std::string::npos) {
-      std::string path = s.substr(0, slash + 1) + "arc.sfx";
-      if (access(path.c_str(), R_OK) == 0)
-        return path;
-    }
+    if (slash != std::string::npos) exe_dirs.push_back(s.substr(0, slash + 1));
   }
+#endif
   if (argv0) {
     std::string s = argv0;
     size_t slash = s.find_last_of("\\/");
     if (slash != std::string::npos) {
-      std::string path = s.substr(0, slash + 1) + "arc.sfx";
-      if (access(path.c_str(), R_OK) == 0)
-        return path;
+      std::string d = s.substr(0, slash + 1);
+      if (exe_dirs.empty() || exe_dirs[0] != d) exe_dirs.push_back(d);
     }
   }
-  if (access("build/linux/arc.sfx", R_OK) == 0)
-    return "build/linux/arc.sfx";
-  if (access("build/linux-arm64/arc.sfx", R_OK) == 0)
-    return "build/linux-arm64/arc.sfx";
-  if (access("./arc.sfx", R_OK) == 0)
-    return "./arc.sfx";
-  if (access("../build/linux/arc.sfx", R_OK) == 0)
-    return "../build/linux/arc.sfx";
-  if (access("../build/linux-arm64/arc.sfx", R_OK) == 0)
-    return "../build/linux-arm64/arc.sfx";
-  if (access("/usr/local/lib/freearc/arc.sfx", R_OK) == 0)
-    return "/usr/local/lib/freearc/arc.sfx";
-  if (access("/usr/lib/freearc/arc.sfx", R_OK) == 0)
-    return "/usr/lib/freearc/arc.sfx";
-  if (access("/usr/local/lib/arc/arc.sfx", R_OK) == 0)
-    return "/usr/local/lib/arc/arc.sfx";
-  if (access("/usr/lib/arc/arc.sfx", R_OK) == 0)
-    return "/usr/lib/arc/arc.sfx";
+
+  std::vector<std::string> candidates;
+  if (!foreign_plat) {
+    for (size_t i = 0; i < exe_dirs.size(); i++)
+      candidates.push_back(exe_dirs[i] + stub_name);
+    candidates.push_back("./" + stub_name);
+  }
+  for (size_t i = 0; i < exe_dirs.size(); i++) {
+    candidates.push_back(exe_dirs[i] + "../" + plat_dir + "/" + stub_name);
+    candidates.push_back(exe_dirs[i] + plat_dir + "/" + stub_name);
+    if (foreign_plat) candidates.push_back(exe_dirs[i] + stub_name);
+  }
+  candidates.push_back("build/" + plat_dir + "/" + stub_name);
+  candidates.push_back("../build/" + plat_dir + "/" + stub_name);
+  if (foreign_plat) candidates.push_back("./" + stub_name);
+#ifndef _WIN32
+  candidates.push_back("/usr/local/lib/freearc/" + plat_dir + "/" + stub_name);
+  candidates.push_back("/usr/lib/freearc/" + plat_dir + "/" + stub_name);
+  if (!foreign_plat) {
+    candidates.push_back("/usr/local/lib/freearc/" + stub_name);
+    candidates.push_back("/usr/lib/freearc/" + stub_name);
+    candidates.push_back("/usr/local/lib/arc/" + stub_name);
+    candidates.push_back("/usr/lib/arc/" + stub_name);
+  } else {
+    candidates.push_back("/usr/local/lib/freearc/" + stub_name);
+    candidates.push_back("/usr/lib/freearc/" + stub_name);
+  }
 #endif
+  for (size_t i = 0; i < candidates.size(); i++) {
+    if (sfx_is_regular_file(candidates[i]))
+      return candidates[i];
+  }
   return "";
 }
 
@@ -5540,7 +5653,8 @@ static std::string load_comment(const char *z) {
 }
 
 static std::string ensure_arc_ext(const char *name, int noarcext,
-                                  bool is_sfx = false) {
+                                  bool is_sfx = false,
+                                  bool sfx_prefer_exe = false) {
   std::string s = name;
   if (noarcext)
     return s;
@@ -5554,11 +5668,7 @@ static std::string ensure_arc_ext(const char *name, int noarcext,
   if (is_sfx) {
     if (n >= 4 && strcasecmp(s.c_str() + n - 4, ".exe") == 0)
       return s;
-#ifdef _WIN32
-    s += ".exe";
-#else
-    s += ".sfx";
-#endif
+    s += sfx_prefer_exe ? ".exe" : ".sfx";
     return s;
   }
   s += ".arc";
@@ -7344,11 +7454,15 @@ static bool write_archive(
                        sfx_stub.c_str(), strerror(errno)));
     char sfx_buf[65536];
     size_t nr;
+    uint64 stub_bytes = 0;
     while ((nr = fread(sfx_buf, 1, sizeof(sfx_buf), sf)) > 0) {
       CHECK(out.write(sfx_buf, nr),
             (s, "ERROR: failed writing SFX stub into %s", arcname.c_str()));
+      stub_bytes += nr;
     }
     fclose(sf);
+    CHECK(stub_bytes > 0, (s, "ERROR: SFX stub %s is empty or unreadable",
+                              sfx_stub.c_str()));
   }
 
   bool use_auto =
@@ -9233,7 +9347,8 @@ int main(int argc, char **argv) {
       }
       if (arcname.empty()) {
         arcname = ensure_arc_ext(clean_option_path(a).c_str(), noarcext,
-                                 create_sfx || cmd == 's');
+                                 create_sfx || cmd == 's',
+                                 sfx_spec_prefers_exe(sfx_stub_path));
       } else {
         if (a[0] == '@')
           read_listfile(clean_option_path(a + 1).c_str(), inputs, diskpath);
@@ -9398,8 +9513,8 @@ int main(int argc, char **argv) {
   if (create_sfx || (archive_exists && existing_info.is_sfx)) {
     active_sfx_stub = find_sfx_stub(argv[0], sfx_stub_path);
     CHECK(!active_sfx_stub.empty(),
-          (s, "ERROR: SFX stub 'arc.sfx' not found. Ensure build/linux/arc.sfx "
-              "exists or specify -sfx=<stub>"));
+          (s, "ERROR: SFX stub '%s' not found; build SFX targets or specify -sfx=<path>",
+              sfx_stub_path.empty() ? "arc.sfx" : sfx_stub_path.c_str()));
   }
 
   if (cmd == 'd') {

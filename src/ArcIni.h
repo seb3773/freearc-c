@@ -23,6 +23,24 @@ extern "C" {
   void SetExternalToolDirs(const char *ini_dir, const char *exe_dir);
 }
 
+static inline void arcini_set_tool_dirs(const char *ini_dir, const char *exe_dir) {
+#ifdef FREEARC_SFX_MINI
+  (void)ini_dir;
+  (void)exe_dir;
+#else
+  SetExternalToolDirs(ini_dir, exe_dir);
+#endif
+}
+
+static inline int arcini_add_ext_compressor(char *params) {
+#ifdef FREEARC_SFX_MINI
+  (void)params;
+  return -1;
+#else
+  return AddExternalCompressor(params);
+#endif
+}
+
 class ArcIni {
 public:
   struct DefaultRule {
@@ -234,11 +252,11 @@ public:
   static std::string find_arc_ini(const char *argv0, const std::string &custom_cfg, bool cfg_disabled) {
     std::string exe_dir = make_abs_dir(get_executable_dir(argv0));
     if (cfg_disabled) {
-      SetExternalToolDirs("", exe_dir.c_str());
+      arcini_set_tool_dirs("", exe_dir.c_str());
       return "";
     }
     if (!custom_cfg.empty()) {
-      SetExternalToolDirs(make_abs_dir(dir_from_path(custom_cfg.c_str())).c_str(), exe_dir.c_str());
+      arcini_set_tool_dirs(make_abs_dir(dir_from_path(custom_cfg.c_str())).c_str(), exe_dir.c_str());
       return custom_cfg;
     }
 
@@ -248,7 +266,7 @@ public:
     FILE *f = open_rb(exe_ini);
     if (f) {
       fclose(f);
-      SetExternalToolDirs(exe_dir.c_str(), exe_dir.c_str());
+      arcini_set_tool_dirs(exe_dir.c_str(), exe_dir.c_str());
       return exe_ini;
     }
 
@@ -257,7 +275,7 @@ public:
     f = open_rb(cwd_ini);
     if (f) {
       fclose(f);
-      SetExternalToolDirs(make_abs_dir("").c_str(), exe_dir.c_str());
+      arcini_set_tool_dirs(make_abs_dir("").c_str(), exe_dir.c_str());
       return cwd_ini;
     }
 
@@ -267,12 +285,12 @@ public:
     f = open_rb(etc_ini);
     if (f) {
       fclose(f);
-      SetExternalToolDirs("/etc/", exe_dir.c_str());
+      arcini_set_tool_dirs("/etc/", exe_dir.c_str());
       return etc_ini;
     }
 #endif
 
-    SetExternalToolDirs("", exe_dir.c_str());
+    arcini_set_tool_dirs("", exe_dir.c_str());
     return "";
   }
 
@@ -429,13 +447,13 @@ public:
 
   void register_external_compressors() const {
     if (!filepath.empty()) {
-      SetExternalToolDirs(make_abs_dir(dir_from_path(filepath.c_str())).c_str(), NULL);
+      arcini_set_tool_dirs(make_abs_dir(dir_from_path(filepath.c_str())).c_str(), NULL);
     }
     if (external_compressor_sections.empty()) return;
     ClearExternalCompressorsTable();
     for (size_t i = 0; i < external_compressor_sections.size(); i++) {
       std::string sec = external_compressor_sections[i];
-      AddExternalCompressor((char*)sec.c_str());
+      arcini_add_ext_compressor((char*)sec.c_str());
     }
   }
 

@@ -137,6 +137,7 @@ WIN64_CFLAGS_NO_SA     = $(WIN64_CFLAGS) -fno-strict-aliasing
 WIN64_ENC_CFLAGS       = $(CODE_FLAGS) $(WIN64_OPT_FLAGS) $(WIN64_DEFINES) -I. -ICompression
 WIN64_ENC_CFLAGS_NO_SA = $(WIN64_ENC_CFLAGS) -fno-strict-aliasing
 WIN64_LINK_FLAGS       = -static -static-libgcc -static-libstdc++ -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -lkernel32 -luser32 -lshell32 -ladvapi32 -lole32 -s
+WIN64_GUI_LINK_FLAGS   = $(WIN64_LINK_FLAGS) -mwindows -lcomctl32 -lgdi32
 
 # --- ARM64 configuration ---
 ARM64_DEFINES = -DFREEARC_UNIX -DFREEARC_INTEL_BYTE_ORDER -DFREEARC_64BIT
@@ -154,7 +155,7 @@ DEC_ARM64_OBJDIR = dec_arm64
 ENC_ARM64_OBJDIR = enc_arm64
 
 HEADERS       = Compression/Compression.h Compression/Common.h Compression/External/C_External.h Compression/CLS/C_CLS.h Compression/_CLS/cls.h
-UNARC_HEADERS = ArcStructure.h ArcCommand.h ArcProcess.h CUI.h WinCompat.h ArcIni.h Checksum.h $(HEADERS)
+UNARC_HEADERS = ArcStructure.h ArcCommand.h ArcProcess.h CUI.h WinCompat.h ArcIni.h Checksum.h SfxInstaller.h SfxGui.h $(HEADERS)
 
 DEC_LINKOBJ = $(DEC_OBJDIR)/unarc.o $(DEC_OBJDIR)/Environment.o $(DEC_OBJDIR)/Common.o $(DEC_OBJDIR)/Checksum.o \
               $(DEC_OBJDIR)/CompressionLibrary.o $(DEC_OBJDIR)/C_LZMA.o $(DEC_OBJDIR)/lzma_fastdec.o $(LZMA_ASM_DEC) $(DEC_OBJDIR)/C_BCJ.o \
@@ -163,12 +164,20 @@ DEC_LINKOBJ = $(DEC_OBJDIR)/unarc.o $(DEC_OBJDIR)/Environment.o $(DEC_OBJDIR)/Co
               $(DEC_OBJDIR)/C_MM.o $(DEC_OBJDIR)/C_TTA.o $(DEC_OBJDIR)/C_Tornado.o \
               $(DEC_OBJDIR)/C_GRZip.o $(DEC_OBJDIR)/C_4x4.o $(DEC_OBJDIR)/C_Encryption.o
 
-SFX_LINKOBJ = $(DEC_OBJDIR)/unarc_sfx.o $(DEC_OBJDIR)/Environment.o $(DEC_OBJDIR)/Common.o \
+SFX_LINKOBJ = $(DEC_OBJDIR)/unarc_sfx.o $(DEC_OBJDIR)/Environment.o $(DEC_OBJDIR)/Common.o $(DEC_OBJDIR)/Checksum.o \
               $(DEC_OBJDIR)/CompressionLibrary.o $(DEC_OBJDIR)/C_LZMA.o $(DEC_OBJDIR)/lzma_fastdec.o $(LZMA_ASM_DEC) $(DEC_OBJDIR)/C_BCJ.o \
               $(DEC_OBJDIR)/C_Dict.o $(DEC_OBJDIR)/C_Delta.o $(DEC_OBJDIR)/C_REP.o $(DEC_OBJDIR)/C_SREP.o $(DEC_OBJDIR)/srep_dec.o \
               $(DEC_OBJDIR)/C_LZP.o $(DEC_OBJDIR)/C_PPMD.o $(DEC_OBJDIR)/C_External.o $(DEC_OBJDIR)/C_CLS.o \
               $(DEC_OBJDIR)/C_MM.o $(DEC_OBJDIR)/C_TTA.o $(DEC_OBJDIR)/C_Tornado.o \
               $(DEC_OBJDIR)/C_GRZip.o $(DEC_OBJDIR)/C_4x4.o $(DEC_OBJDIR)/C_Encryption.o
+
+SFX_MINI_LINKOBJ = $(DEC_OBJDIR)/unarc_sfx_mini.o $(DEC_OBJDIR)/Environment.o $(DEC_OBJDIR)/Common.o \
+                   $(DEC_OBJDIR)/CompressionLibrary.o $(DEC_OBJDIR)/C_LZMA.o $(DEC_OBJDIR)/lzma_fastdec.o $(LZMA_ASM_DEC) $(DEC_OBJDIR)/C_BCJ.o \
+                   $(DEC_OBJDIR)/C_Delta.o $(DEC_OBJDIR)/C_REP.o $(DEC_OBJDIR)/C_SREP.o $(DEC_OBJDIR)/srep_dec.o \
+                   $(DEC_OBJDIR)/C_CLS.o $(DEC_OBJDIR)/C_4x4.o
+
+SFX_GUI_LINKOBJ  = $(subst unarc_sfx.o,unarc_sfx_gui.o,$(SFX_LINKOBJ))
+SFX_INST_LINKOBJ = $(subst unarc_sfx.o,unarc_sfx_inst.o,$(SFX_LINKOBJ))
 
 ENC_LINKOBJ = $(ENC_OBJDIR)/arc.o $(ENC_OBJDIR)/nbx_feat.o $(ENC_OBJDIR)/Environment.o $(ENC_OBJDIR)/Common.o $(ENC_OBJDIR)/Checksum.o \
               $(ENC_OBJDIR)/CompressionLibrary.o $(ENC_OBJDIR)/C_LZMA.o $(ENC_OBJDIR)/lzma_fastdec.o $(ENC_OBJDIR)/lzma_fastenc.o $(LZMA_ASM_ENC) $(MF_ASM_ENC) $(ENC_OBJDIR)/C_BCJ.o \
@@ -184,12 +193,20 @@ DEC_WIN64_LINKOBJ = $(DEC_WIN64_OBJDIR)/unarc.o $(DEC_WIN64_OBJDIR)/Environment.
                     $(DEC_WIN64_OBJDIR)/C_MM.o $(DEC_WIN64_OBJDIR)/C_TTA.o $(DEC_WIN64_OBJDIR)/C_Tornado.o \
                     $(DEC_WIN64_OBJDIR)/C_GRZip.o $(DEC_WIN64_OBJDIR)/C_4x4.o $(DEC_WIN64_OBJDIR)/C_Encryption.o
 
-SFX_WIN64_LINKOBJ = $(DEC_WIN64_OBJDIR)/unarc_sfx.o $(DEC_WIN64_OBJDIR)/Environment.o $(DEC_WIN64_OBJDIR)/Common.o \
+SFX_WIN64_LINKOBJ = $(DEC_WIN64_OBJDIR)/unarc_sfx.o $(DEC_WIN64_OBJDIR)/Environment.o $(DEC_WIN64_OBJDIR)/Common.o $(DEC_WIN64_OBJDIR)/Checksum.o \
                     $(DEC_WIN64_OBJDIR)/CompressionLibrary.o $(DEC_WIN64_OBJDIR)/C_LZMA.o $(DEC_WIN64_OBJDIR)/lzma_fastdec.o $(DEC_WIN64_OBJDIR)/LzmaDecOpt.o $(DEC_WIN64_OBJDIR)/C_BCJ.o \
                     $(DEC_WIN64_OBJDIR)/C_Dict.o $(DEC_WIN64_OBJDIR)/C_Delta.o $(DEC_WIN64_OBJDIR)/C_REP.o $(DEC_WIN64_OBJDIR)/C_SREP.o $(DEC_WIN64_OBJDIR)/srep_dec.o \
                     $(DEC_WIN64_OBJDIR)/C_LZP.o $(DEC_WIN64_OBJDIR)/C_PPMD.o $(DEC_WIN64_OBJDIR)/C_External.o $(DEC_WIN64_OBJDIR)/C_CLS.o \
                     $(DEC_WIN64_OBJDIR)/C_MM.o $(DEC_WIN64_OBJDIR)/C_TTA.o $(DEC_WIN64_OBJDIR)/C_Tornado.o \
                     $(DEC_WIN64_OBJDIR)/C_GRZip.o $(DEC_WIN64_OBJDIR)/C_4x4.o $(DEC_WIN64_OBJDIR)/C_Encryption.o
+
+SFX_MINI_WIN64_LINKOBJ = $(DEC_WIN64_OBJDIR)/unarc_sfx_mini.o $(DEC_WIN64_OBJDIR)/Environment.o $(DEC_WIN64_OBJDIR)/Common.o \
+                         $(DEC_WIN64_OBJDIR)/CompressionLibrary.o $(DEC_WIN64_OBJDIR)/C_LZMA.o $(DEC_WIN64_OBJDIR)/lzma_fastdec.o $(DEC_WIN64_OBJDIR)/LzmaDecOpt.o $(DEC_WIN64_OBJDIR)/C_BCJ.o \
+                         $(DEC_WIN64_OBJDIR)/C_Delta.o $(DEC_WIN64_OBJDIR)/C_REP.o $(DEC_WIN64_OBJDIR)/C_SREP.o $(DEC_WIN64_OBJDIR)/srep_dec.o \
+                         $(DEC_WIN64_OBJDIR)/C_CLS.o $(DEC_WIN64_OBJDIR)/C_4x4.o
+
+SFX_GUI_WIN64_LINKOBJ  = $(subst unarc_sfx.o,unarc_sfx_gui.o,$(SFX_WIN64_LINKOBJ))
+SFX_INST_WIN64_LINKOBJ = $(subst unarc_sfx.o,unarc_sfx_inst.o,$(SFX_WIN64_LINKOBJ))
 
 ENC_WIN64_LINKOBJ = $(ENC_WIN64_OBJDIR)/arc.o $(ENC_WIN64_OBJDIR)/nbx_feat.o $(ENC_WIN64_OBJDIR)/Environment.o $(ENC_WIN64_OBJDIR)/Common.o $(ENC_WIN64_OBJDIR)/Checksum.o \
                     $(ENC_WIN64_OBJDIR)/CompressionLibrary.o $(ENC_WIN64_OBJDIR)/C_LZMA.o $(ENC_WIN64_OBJDIR)/lzma_fastdec.o $(ENC_WIN64_OBJDIR)/lzma_fastenc.o $(ENC_WIN64_OBJDIR)/LzmaDecOpt.o $(MF_ASM_ENC_WIN64) $(ENC_WIN64_OBJDIR)/C_BCJ.o \
@@ -205,12 +222,20 @@ DEC_ARM64_LINKOBJ = $(DEC_ARM64_OBJDIR)/unarc.o $(DEC_ARM64_OBJDIR)/Environment.
                     $(DEC_ARM64_OBJDIR)/C_MM.o $(DEC_ARM64_OBJDIR)/C_TTA.o $(DEC_ARM64_OBJDIR)/C_Tornado.o \
                     $(DEC_ARM64_OBJDIR)/C_GRZip.o $(DEC_ARM64_OBJDIR)/C_4x4.o $(DEC_ARM64_OBJDIR)/C_Encryption.o
 
-SFX_ARM64_LINKOBJ = $(DEC_ARM64_OBJDIR)/unarc_sfx.o $(DEC_ARM64_OBJDIR)/Environment.o $(DEC_ARM64_OBJDIR)/Common.o \
+SFX_ARM64_LINKOBJ = $(DEC_ARM64_OBJDIR)/unarc_sfx.o $(DEC_ARM64_OBJDIR)/Environment.o $(DEC_ARM64_OBJDIR)/Common.o $(DEC_ARM64_OBJDIR)/Checksum.o \
                     $(DEC_ARM64_OBJDIR)/CompressionLibrary.o $(DEC_ARM64_OBJDIR)/C_LZMA.o $(DEC_ARM64_OBJDIR)/lzma_fastdec.o $(LZMA_ASM_DEC_ARM64) $(DEC_ARM64_OBJDIR)/C_BCJ.o \
                     $(DEC_ARM64_OBJDIR)/C_Dict.o $(DEC_ARM64_OBJDIR)/C_Delta.o $(DEC_ARM64_OBJDIR)/C_REP.o $(DEC_ARM64_OBJDIR)/C_SREP.o $(DEC_ARM64_OBJDIR)/srep_dec.o \
                     $(DEC_ARM64_OBJDIR)/C_LZP.o $(DEC_ARM64_OBJDIR)/C_PPMD.o $(DEC_ARM64_OBJDIR)/C_External.o $(DEC_ARM64_OBJDIR)/C_CLS.o \
                     $(DEC_ARM64_OBJDIR)/C_MM.o $(DEC_ARM64_OBJDIR)/C_TTA.o $(DEC_ARM64_OBJDIR)/C_Tornado.o \
                     $(DEC_ARM64_OBJDIR)/C_GRZip.o $(DEC_ARM64_OBJDIR)/C_4x4.o $(DEC_ARM64_OBJDIR)/C_Encryption.o
+
+SFX_MINI_ARM64_LINKOBJ = $(DEC_ARM64_OBJDIR)/unarc_sfx_mini.o $(DEC_ARM64_OBJDIR)/Environment.o $(DEC_ARM64_OBJDIR)/Common.o \
+                         $(DEC_ARM64_OBJDIR)/CompressionLibrary.o $(DEC_ARM64_OBJDIR)/C_LZMA.o $(DEC_ARM64_OBJDIR)/lzma_fastdec.o $(LZMA_ASM_DEC_ARM64) $(DEC_ARM64_OBJDIR)/C_BCJ.o \
+                         $(DEC_ARM64_OBJDIR)/C_Delta.o $(DEC_ARM64_OBJDIR)/C_REP.o $(DEC_ARM64_OBJDIR)/C_SREP.o $(DEC_ARM64_OBJDIR)/srep_dec.o \
+                         $(DEC_ARM64_OBJDIR)/C_CLS.o $(DEC_ARM64_OBJDIR)/C_4x4.o
+
+SFX_GUI_ARM64_LINKOBJ  = $(subst unarc_sfx.o,unarc_sfx_gui.o,$(SFX_ARM64_LINKOBJ))
+SFX_INST_ARM64_LINKOBJ = $(subst unarc_sfx.o,unarc_sfx_inst.o,$(SFX_ARM64_LINKOBJ))
 
 ENC_ARM64_LINKOBJ = $(ENC_ARM64_OBJDIR)/arc.o $(ENC_ARM64_OBJDIR)/nbx_feat.o $(ENC_ARM64_OBJDIR)/Environment.o $(ENC_ARM64_OBJDIR)/Common.o $(ENC_ARM64_OBJDIR)/Checksum.o \
                     $(ENC_ARM64_OBJDIR)/CompressionLibrary.o $(ENC_ARM64_OBJDIR)/C_LZMA.o $(ENC_ARM64_OBJDIR)/lzma_fastdec.o $(ENC_ARM64_OBJDIR)/lzma_fastenc.o $(LZMA_ASM_ENC_ARM64) $(ENC_ARM64_OBJDIR)/C_BCJ.o \
@@ -221,32 +246,41 @@ ENC_ARM64_LINKOBJ = $(ENC_ARM64_OBJDIR)/arc.o $(ENC_ARM64_OBJDIR)/nbx_feat.o $(E
 
 .PHONY: all win64 arm64 riscv64 both all-platforms debug clean info info_win64 info_arm64 info_riscv64 install uninstall lib dll lib-win64 lib-arm64 lib-riscv64 lib-all
 
-all: info arc unarc arc.sfx
+all: info arc unarc arc.sfx arc-mini.sfx arc-gui.sfx arc-inst.sfx
 	@mkdir -p ../build/linux
 	cp -f arc ../build/linux/arc
 	cp -f unarc ../build/linux/unarc
 	cp -f arc.sfx ../build/linux/arc.sfx
+	cp -f arc-mini.sfx ../build/linux/arc-mini.sfx
+	cp -f arc-gui.sfx ../build/linux/arc-gui.sfx
+	cp -f arc-inst.sfx ../build/linux/arc-inst.sfx
 	@if [ -f ../arc.ini.example ]; then cp -f ../arc.ini.example ../build/linux/arc.ini.example; fi
 	@echo "=== Linux binaries updated in ../build/linux/ ==="
-	@ls -lh ../build/linux/arc ../build/linux/unarc ../build/linux/arc.sfx
+	@ls -lh ../build/linux/arc ../build/linux/unarc ../build/linux/arc*.sfx
 
-win64: info_win64 arc.exe unarc.exe arc.sfx.exe
+win64: info_win64 arc.exe unarc.exe arc.sfx.exe arc-mini.sfx.exe arc-gui.sfx.exe arc-inst.sfx.exe
 	@mkdir -p ../build/win64
 	cp -f arc.exe ../build/win64/arc.exe
 	cp -f unarc.exe ../build/win64/unarc.exe
 	cp -f arc.sfx.exe ../build/win64/arc.sfx.exe
+	cp -f arc-mini.sfx.exe ../build/win64/arc-mini.sfx.exe
+	cp -f arc-gui.sfx.exe ../build/win64/arc-gui.sfx.exe
+	cp -f arc-inst.sfx.exe ../build/win64/arc-inst.sfx.exe
 	@if [ -f ../arc.ini.example ]; then cp -f ../arc.ini.example ../build/win64/arc.ini.example; fi
 	@echo "=== Windows 64-bit binaries updated in ../build/win64/ ==="
-	@ls -lh ../build/win64/arc.exe ../build/win64/unarc.exe ../build/win64/arc.sfx.exe
+	@ls -lh ../build/win64/arc.exe ../build/win64/unarc.exe ../build/win64/arc*.sfx.exe
 
-arm64: info_arm64 arc-arm64 unarc-arm64 arc.sfx-arm64
+arm64: info_arm64 arc-arm64 unarc-arm64 arc.sfx-arm64 arc-mini.sfx-arm64 arc-gui.sfx-arm64 arc-inst.sfx-arm64
 	@mkdir -p ../build/linux-arm64
 	cp -f arc-arm64 ../build/linux-arm64/arc
 	cp -f unarc-arm64 ../build/linux-arm64/unarc
 	cp -f arc.sfx-arm64 ../build/linux-arm64/arc.sfx
+	cp -f arc-mini.sfx-arm64 ../build/linux-arm64/arc-mini.sfx
+	cp -f arc-gui.sfx-arm64 ../build/linux-arm64/arc-gui.sfx
+	cp -f arc-inst.sfx-arm64 ../build/linux-arm64/arc-inst.sfx
 	@if [ -f ../arc.ini.example ]; then cp -f ../arc.ini.example ../build/linux-arm64/arc.ini.example; fi
 	@echo "=== Linux ARM64 binaries updated in ../build/linux-arm64/ ==="
-	@ls -lh ../build/linux-arm64/arc ../build/linux-arm64/unarc ../build/linux-arm64/arc.sfx
+	@ls -lh ../build/linux-arm64/arc ../build/linux-arm64/unarc ../build/linux-arm64/arc*.sfx
 
 both: all win64
 
@@ -265,8 +299,10 @@ debug:
 	$(MAKE) DEBUG=1
 
 clean:
-	rm -rf arc unarc arc.sfx arc.exe unarc.exe arc.sfx.exe arc-arm64 unarc-arm64 arc.sfx-arm64 \
-	       arc-riscv64 unarc-riscv64 arc.sfx-riscv64 \
+	rm -rf arc unarc arc.sfx arc-mini.sfx arc-gui.sfx arc-inst.sfx \
+	       arc.exe unarc.exe arc.sfx.exe arc-mini.sfx.exe arc-gui.sfx.exe arc-inst.sfx.exe \
+	       arc-arm64 unarc-arm64 arc.sfx-arm64 arc-mini.sfx-arm64 arc-gui.sfx-arm64 arc-inst.sfx-arm64 \
+	       arc-riscv64 unarc-riscv64 arc.sfx-riscv64 arc-mini.sfx-riscv64 arc-gui.sfx-riscv64 arc-inst.sfx-riscv64 \
 	       unarc.dll libunarc.dll.a libunarc.so libunarc.a \
 	       libunarc-arm64.so libunarc-arm64.a libunarc-riscv64.so libunarc-riscv64.a \
 	       $(DEC_OBJDIR) $(ENC_OBJDIR) $(DEC_WIN64_OBJDIR) $(ENC_WIN64_OBJDIR) $(DEC_ARM64_OBJDIR) $(ENC_ARM64_OBJDIR) \
@@ -282,8 +318,14 @@ install: all
 	install -m 755 arc $(DESTDIR)$(BINDIR)/arc
 	install -m 755 unarc $(DESTDIR)$(BINDIR)/unarc
 	install -m 755 arc.sfx $(DESTDIR)$(LIBDIR)/arc.sfx
+	install -m 755 arc-mini.sfx $(DESTDIR)$(LIBDIR)/arc-mini.sfx
+	install -m 755 arc-gui.sfx $(DESTDIR)$(LIBDIR)/arc-gui.sfx
+	install -m 755 arc-inst.sfx $(DESTDIR)$(LIBDIR)/arc-inst.sfx
 	install -d $(DESTDIR)$(PREFIX)/lib/arc
 	ln -sfn ../freearc/arc.sfx $(DESTDIR)$(PREFIX)/lib/arc/arc.sfx
+	ln -sfn ../freearc/arc-mini.sfx $(DESTDIR)$(PREFIX)/lib/arc/arc-mini.sfx
+	ln -sfn ../freearc/arc-gui.sfx $(DESTDIR)$(PREFIX)/lib/arc/arc-gui.sfx
+	ln -sfn ../freearc/arc-inst.sfx $(DESTDIR)$(PREFIX)/lib/arc/arc-inst.sfx
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/arc $(DESTDIR)$(BINDIR)/unarc
@@ -305,6 +347,18 @@ arc.sfx: $(SFX_LINKOBJ)
 	$(CXX) $(SFX_LINKOBJ) $(UNIX_LINK_FLAGS) -o $@
 	@$(STRIP_CMD)
 
+arc-mini.sfx: $(SFX_MINI_LINKOBJ)
+	$(CXX) $(SFX_MINI_LINKOBJ) $(UNIX_LINK_FLAGS) -o $@
+	@$(STRIP_CMD)
+
+arc-gui.sfx: $(SFX_GUI_LINKOBJ)
+	$(CXX) $(SFX_GUI_LINKOBJ) $(UNIX_LINK_FLAGS) -o $@
+	@$(STRIP_CMD)
+
+arc-inst.sfx: $(SFX_INST_LINKOBJ)
+	$(CXX) $(SFX_INST_LINKOBJ) $(UNIX_LINK_FLAGS) -o $@
+	@$(STRIP_CMD)
+
 # --- Linux unarc (decoder) objects ---
 
 $(DEC_OBJDIR):
@@ -315,6 +369,15 @@ $(DEC_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_OBJDIR)
 
 $(DEC_OBJDIR)/unarc_sfx.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_OBJDIR)
 	$(CXX) -c $(call AS_OWNED,$(CFLAGS)) -DFREEARC_SFX -o $@ $<
+
+$(DEC_OBJDIR)/unarc_sfx_mini.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_OBJDIR)
+	$(CXX) -c $(call AS_OWNED,$(CFLAGS)) -DFREEARC_SFX -DFREEARC_SFX_MINI -o $@ $<
+
+$(DEC_OBJDIR)/unarc_sfx_gui.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_OBJDIR)
+	$(CXX) -c $(call AS_OWNED,$(CFLAGS)) -DFREEARC_SFX -DFREEARC_GUI -o $@ $<
+
+$(DEC_OBJDIR)/unarc_sfx_inst.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_OBJDIR)
+	$(CXX) -c $(call AS_OWNED,$(CFLAGS)) -DFREEARC_SFX -DFREEARC_INSTALLER -o $@ $<
 
 $(DEC_OBJDIR)/Environment.o: Environment.cpp Environment.h $(HEADERS) | $(DEC_OBJDIR)
 	$(CXX) -c $(call AS_OWNED,$(CFLAGS)) -o $@ $<
@@ -469,6 +532,15 @@ unarc.exe: $(DEC_WIN64_LINKOBJ)
 arc.sfx.exe: $(SFX_WIN64_LINKOBJ)
 	$(CXX_WIN64) $(SFX_WIN64_LINKOBJ) $(WIN64_LINK_FLAGS) -o $@
 
+arc-mini.sfx.exe: $(SFX_MINI_WIN64_LINKOBJ)
+	$(CXX_WIN64) $(SFX_MINI_WIN64_LINKOBJ) $(WIN64_LINK_FLAGS) -o $@
+
+arc-gui.sfx.exe: $(SFX_GUI_WIN64_LINKOBJ)
+	$(CXX_WIN64) $(SFX_GUI_WIN64_LINKOBJ) $(WIN64_GUI_LINK_FLAGS) -o $@
+
+arc-inst.sfx.exe: $(SFX_INST_WIN64_LINKOBJ)
+	$(CXX_WIN64) $(SFX_INST_WIN64_LINKOBJ) $(WIN64_LINK_FLAGS) -o $@
+
 # --- Win64 unarc (decoder) objects ---
 
 $(DEC_WIN64_OBJDIR):
@@ -479,6 +551,15 @@ $(DEC_WIN64_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_WIN64_OBJDIR)
 
 $(DEC_WIN64_OBJDIR)/unarc_sfx.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_CFLAGS)) -DFREEARC_SFX -o $@ $<
+
+$(DEC_WIN64_OBJDIR)/unarc_sfx_mini.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_WIN64_OBJDIR)
+	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_CFLAGS)) -DFREEARC_SFX -DFREEARC_SFX_MINI -o $@ $<
+
+$(DEC_WIN64_OBJDIR)/unarc_sfx_gui.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_WIN64_OBJDIR)
+	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_CFLAGS)) -DFREEARC_SFX -DFREEARC_GUI -o $@ $<
+
+$(DEC_WIN64_OBJDIR)/unarc_sfx_inst.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_WIN64_OBJDIR)
+	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_CFLAGS)) -DFREEARC_SFX -DFREEARC_INSTALLER -o $@ $<
 
 $(DEC_WIN64_OBJDIR)/Environment.o: Environment.cpp Environment.h $(HEADERS) | $(DEC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_CFLAGS)) -o $@ $<
@@ -672,6 +753,15 @@ unarc-arm64: $(DEC_ARM64_LINKOBJ)
 arc.sfx-arm64: $(SFX_ARM64_LINKOBJ)
 	$(CXX_ARM64) $(SFX_ARM64_LINKOBJ) $(ARM64_LINK_FLAGS) -o $@
 
+arc-mini.sfx-arm64: $(SFX_MINI_ARM64_LINKOBJ)
+	$(CXX_ARM64) $(SFX_MINI_ARM64_LINKOBJ) $(ARM64_LINK_FLAGS) -o $@
+
+arc-gui.sfx-arm64: $(SFX_GUI_ARM64_LINKOBJ)
+	$(CXX_ARM64) $(SFX_GUI_ARM64_LINKOBJ) $(ARM64_LINK_FLAGS) -o $@
+
+arc-inst.sfx-arm64: $(SFX_INST_ARM64_LINKOBJ)
+	$(CXX_ARM64) $(SFX_INST_ARM64_LINKOBJ) $(ARM64_LINK_FLAGS) -o $@
+
 # --- ARM64 unarc (decoder) objects ---
 
 $(DEC_ARM64_OBJDIR):
@@ -682,6 +772,15 @@ $(DEC_ARM64_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_ARM64_OBJDIR)
 
 $(DEC_ARM64_OBJDIR)/unarc_sfx.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_CFLAGS)) -DFREEARC_SFX -o $@ $<
+
+$(DEC_ARM64_OBJDIR)/unarc_sfx_mini.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_ARM64_OBJDIR)
+	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_CFLAGS)) -DFREEARC_SFX -DFREEARC_SFX_MINI -o $@ $<
+
+$(DEC_ARM64_OBJDIR)/unarc_sfx_gui.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_ARM64_OBJDIR)
+	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_CFLAGS)) -DFREEARC_SFX -DFREEARC_GUI -o $@ $<
+
+$(DEC_ARM64_OBJDIR)/unarc_sfx_inst.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_ARM64_OBJDIR)
+	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_CFLAGS)) -DFREEARC_SFX -DFREEARC_INSTALLER -o $@ $<
 
 $(DEC_ARM64_OBJDIR)/Environment.o: Environment.cpp Environment.h $(HEADERS) | $(DEC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_CFLAGS)) -o $@ $<
@@ -1009,7 +1108,13 @@ lib-arm64: libunarc-arm64.so libunarc-arm64.a
 
 # --- Linux RISC-V 64 (riscv64) CLI & Libraries ---
 DEC_RISCV64_LINKOBJ = $(subst $(DEC_LIB_RISCV64_OBJDIR),$(DEC_RISCV64_OBJDIR),$(subst unarc_dll.o,unarc.o,$(call LIB_DEC_OBJECTS,$(DEC_LIB_RISCV64_OBJDIR),)))
-SFX_RISCV64_LINKOBJ = $(filter-out $(DEC_RISCV64_OBJDIR)/Checksum.o,$(subst unarc.o,unarc_sfx.o,$(DEC_RISCV64_LINKOBJ)))
+SFX_RISCV64_LINKOBJ = $(subst unarc.o,unarc_sfx.o,$(DEC_RISCV64_LINKOBJ))
+SFX_MINI_RISCV64_LINKOBJ = $(DEC_RISCV64_OBJDIR)/unarc_sfx_mini.o $(DEC_RISCV64_OBJDIR)/Environment.o $(DEC_RISCV64_OBJDIR)/Common.o \
+                           $(DEC_RISCV64_OBJDIR)/CompressionLibrary.o $(DEC_RISCV64_OBJDIR)/C_LZMA.o $(DEC_RISCV64_OBJDIR)/lzma_fastdec.o $(DEC_RISCV64_OBJDIR)/C_BCJ.o \
+                           $(DEC_RISCV64_OBJDIR)/C_Delta.o $(DEC_RISCV64_OBJDIR)/C_REP.o $(DEC_RISCV64_OBJDIR)/C_SREP.o $(DEC_RISCV64_OBJDIR)/srep_dec.o \
+                           $(DEC_RISCV64_OBJDIR)/C_CLS.o $(DEC_RISCV64_OBJDIR)/C_4x4.o
+SFX_GUI_RISCV64_LINKOBJ  = $(subst unarc_sfx.o,unarc_sfx_gui.o,$(SFX_RISCV64_LINKOBJ))
+SFX_INST_RISCV64_LINKOBJ = $(subst unarc_sfx.o,unarc_sfx_inst.o,$(SFX_RISCV64_LINKOBJ))
 ENC_RISCV64_LINKOBJ = $(ENC_RISCV64_OBJDIR)/arc.o $(ENC_RISCV64_OBJDIR)/nbx_feat.o $(subst $(DEC_RISCV64_OBJDIR),$(ENC_RISCV64_OBJDIR),$(filter-out $(DEC_RISCV64_OBJDIR)/unarc.o,$(DEC_RISCV64_LINKOBJ))) $(ENC_RISCV64_OBJDIR)/lzma_fastenc.o $(ENC_RISCV64_OBJDIR)/srep_enc.o
 DEC_LIB_RISCV64_LINKOBJ = $(call LIB_DEC_OBJECTS,$(DEC_LIB_RISCV64_OBJDIR),)
 
@@ -1018,6 +1123,12 @@ $(DEC_RISCV64_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_RISCV64_OBJDIR
 	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_CFLAGS)) -o $@ $<
 $(DEC_RISCV64_OBJDIR)/unarc_sfx.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_RISCV64_OBJDIR)
 	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_CFLAGS)) -DFREEARC_SFX -o $@ $<
+$(DEC_RISCV64_OBJDIR)/unarc_sfx_mini.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_RISCV64_OBJDIR)
+	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_CFLAGS)) -DFREEARC_SFX -DFREEARC_SFX_MINI -o $@ $<
+$(DEC_RISCV64_OBJDIR)/unarc_sfx_gui.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_RISCV64_OBJDIR)
+	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_CFLAGS)) -DFREEARC_SFX -DFREEARC_GUI -o $@ $<
+$(DEC_RISCV64_OBJDIR)/unarc_sfx_inst.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_RISCV64_OBJDIR)
+	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_CFLAGS)) -DFREEARC_SFX -DFREEARC_INSTALLER -o $@ $<
 
 $(eval $(call FREEARC_CODEC_RULES,$(ENC_RISCV64_OBJDIR),$(CXX_RISCV64),$(CC_RISCV64),$(RISCV64_ENC_CFLAGS),$(RISCV64_ENC_CFLAGS_NO_SA),-O3))
 $(ENC_RISCV64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h $(HEADERS) | $(ENC_RISCV64_OBJDIR)
@@ -1043,11 +1154,23 @@ unarc-riscv64: $(DEC_RISCV64_LINKOBJ)
 arc.sfx-riscv64: $(SFX_RISCV64_LINKOBJ)
 	$(CXX_RISCV64) $(SFX_RISCV64_LINKOBJ) $(RISCV64_LINK_FLAGS) -o $@
 
-riscv64: info_riscv64 arc-riscv64 unarc-riscv64 arc.sfx-riscv64
+arc-mini.sfx-riscv64: $(SFX_MINI_RISCV64_LINKOBJ)
+	$(CXX_RISCV64) $(SFX_MINI_RISCV64_LINKOBJ) $(RISCV64_LINK_FLAGS) -o $@
+
+arc-gui.sfx-riscv64: $(SFX_GUI_RISCV64_LINKOBJ)
+	$(CXX_RISCV64) $(SFX_GUI_RISCV64_LINKOBJ) $(RISCV64_LINK_FLAGS) -o $@
+
+arc-inst.sfx-riscv64: $(SFX_INST_RISCV64_LINKOBJ)
+	$(CXX_RISCV64) $(SFX_INST_RISCV64_LINKOBJ) $(RISCV64_LINK_FLAGS) -o $@
+
+riscv64: info_riscv64 arc-riscv64 unarc-riscv64 arc.sfx-riscv64 arc-mini.sfx-riscv64 arc-gui.sfx-riscv64 arc-inst.sfx-riscv64
 	@mkdir -p ../build/linux-riscv64
 	cp -f arc-riscv64 ../build/linux-riscv64/arc
 	cp -f unarc-riscv64 ../build/linux-riscv64/unarc
 	cp -f arc.sfx-riscv64 ../build/linux-riscv64/arc.sfx
+	cp -f arc-mini.sfx-riscv64 ../build/linux-riscv64/arc-mini.sfx
+	cp -f arc-gui.sfx-riscv64 ../build/linux-riscv64/arc-gui.sfx
+	cp -f arc-inst.sfx-riscv64 ../build/linux-riscv64/arc-inst.sfx
 	@if [ -f ../arc.ini.example ]; then cp -f ../arc.ini.example ../build/linux-riscv64/arc.ini.example; fi
 	@echo "=== Linux RISC-V 64 binaries updated in ../build/linux-riscv64/ ==="
 

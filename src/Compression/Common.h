@@ -525,8 +525,9 @@ extern FILE *g_logfile;
 #ifndef CHECK
 #  ifdef FREEARC_DLL
 #    define CHECK(a,b)           {if (!(a))  {char *s=(char*)malloc(MY_FILENAME_MAX*4);  if (s) {sprintf b; freearc_dll_report_error(s); free(s);} else {freearc_dll_report_error("ERROR: out of memory");}  freearc_dll_on_check_fail();  if (jmpready) longjmp(jumper,1);  abort();}}
-#  elif defined(FREEARC_WIN) && defined(FREEARC_GUI)
-#    define CHECK(a,b)           {if (!(a))  {if (jmpready) longjmp(jumper,1);  char *s=(char*)malloc(MY_FILENAME_MAX*4);  WCHAR *utf16=(WCHAR*) malloc(MY_FILENAME_MAX*4);  sprintf b;  utf8_to_utf16(s,utf16);  MessageBoxW(NULL, utf16, L"Error encountered", MB_ICONERROR);  ON_CHECK_FAIL();  exit(FREEARC_EXIT_ERROR);}}
+#  elif defined(FREEARC_GUI)
+     void freearc_gui_check_fail(const char *msg);
+#    define CHECK(a,b)           {if (!(a))  {if (jmpready) longjmp(jumper,1);  char *s=(char*)malloc(MY_FILENAME_MAX*4);  if (s) {sprintf b; freearc_gui_check_fail(s); free(s);} else {freearc_gui_check_fail("ERROR: out of memory");}  ON_CHECK_FAIL();  exit(FREEARC_EXIT_ERROR);}}
 #  elif defined(FREEARC_WIN)
 #    define CHECK(a,b)           {if (!(a))  {if (jmpready) longjmp(jumper,1);  char *s=(char*)malloc(MY_FILENAME_MAX*4);  if (s) {sprintf b; UINT cp=GetConsoleOutputCP(); if (cp==CP_UTF8 || cp==0) {printf("\n%s",s);} else {char *oem=(char*)malloc(MY_FILENAME_MAX*4); if (oem) {utf8_to_oem(s,oem); printf("\n%s",oem); free(oem);} else printf("\n%s",s);} if (g_logfile) {fprintf(g_logfile, "\n%s\n", s); fflush(g_logfile);} free(s);} ON_CHECK_FAIL();  exit(FREEARC_EXIT_ERROR);}}
 #  else

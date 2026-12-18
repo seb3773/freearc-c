@@ -30,6 +30,7 @@ src/arc.sfx-arm64
 src/unarc-arm64
 src/arc-riscv64
 src/arc.sfx-riscv64
+src/arc-*.sfx*
 src/unarc-riscv64
 cls/build/
 bench/work/

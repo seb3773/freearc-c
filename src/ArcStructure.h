@@ -20,8 +20,14 @@ static char *g_archive_password = NULL;
 static inline void SetArchivePassword (char *p) { g_archive_password = p; }
 static inline char *GetArchivePassword (void)   { return g_archive_password; }
 
+#if defined(FREEARC_LIBRARY) || defined(FREEARC_GUI)
 #ifdef FREEARC_LIBRARY
 extern int freearc_dll_ask_password(int attempt);
+static inline int freearc_prompt_password(int attempt) { return freearc_dll_ask_password(attempt); }
+#else
+extern int sfx_gui_ask_password(int attempt);
+static inline int freearc_prompt_password(int attempt) { return sfx_gui_ask_password(attempt); }
+#endif
 static inline int ResolveArchiveBlockPassword (char *compressor, char *resolved)
 {
   int attempt = 0;
@@ -29,7 +35,7 @@ static inline int ResolveArchiveBlockPassword (char *compressor, char *resolved)
     int prc = ApplyPasswordToCompressor (compressor, GetArchivePassword(), resolved);
     if (prc != FREEARC_ERRCODE_GENERAL && prc != FREEARC_ERRCODE_BAD_COMPRESSED_DATA)
       return prc;
-    int action = freearc_dll_ask_password (attempt++);
+    int action = freearc_prompt_password (attempt++);
     if (action == 'q') return FREEARC_ERRCODE_OPERATION_TERMINATED;
     if (action != 'y') return prc;
   }
@@ -119,8 +125,9 @@ public:
       char *origbuf = (char*) malloc ((size_t)origsize + 8);
       CHECK (origbuf, (s,"ERROR: can't alloc %lu memory bytes", (unsigned long)(origsize+8)));
       char resolved[MAX_METHOD_STRLEN];
-#ifdef FREEARC_LIBRARY
+#if defined(FREEARC_LIBRARY) || defined(FREEARC_GUI)
       int prc = ResolveArchiveBlockPassword (compressor, resolved);
+#ifdef FREEARC_LIBRARY
       if (prc < 0) {
         free(origbuf);
         freearc_dll_set_errcode (prc == FREEARC_ERRCODE_BAD_COMPRESSED_DATA ? FREEARC_ERRCODE_BAD_COMPRESSED_DATA :
@@ -128,6 +135,7 @@ public:
                                  prc == FREEARC_ERRCODE_GENERAL ? FREEARC_ERRCODE_GENERAL :
                                  FREEARC_ERRCODE_INVALID_COMPRESSOR);
       }
+#endif
       CHECK (prc!=FREEARC_ERRCODE_OPERATION_TERMINATED, (s,"ERROR: operation terminated by user"));
 #else
       int prc = ApplyPasswordToCompressor (compressor, GetArchivePassword(), resolved);

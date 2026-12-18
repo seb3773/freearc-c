@@ -62,10 +62,10 @@ This project fills this 15-year gap with a **100% native C/C++ suite** built dir
 * **Strong Encryption**:
   * AES (128/192/256-bit), Blowfish, Twofish, and Serpent (CTR/CFB modes with PKCS#5 PBKDF2 HMAC-SHA-512).
   * Encrypt data blocks (`-p`) or full header + data (`-hp`).
-* **Autonomous SFX Engine (Linux & Windows x64)**:
-  * Create standalone `.sfx`/`.run` executables on Linux or `.exe` installers on Windows (`arc a -sfx setup ...`).
-  * Direct archive conversion (`arc s archive.arc` / `arc s archive.arc installer.exe`).
-  * Concatenation support (`cat build/linux/arc.sfx my.arc > my.run && chmod +x my.run`, or `copy /b arc.sfx.exe+my.arc setup.exe` on Windows).
+* **Autonomous SFX Engine (Linux, Windows x64, ARM64, RISC-V 64)**:
+  * Four modern C/C++ variants per platform ([**`SFX.md`**](SFX.md)): full CLI (`arc.sfx`), compact (`arc-mini.sfx`), minimalist native GUI (`arc-gui.sfx`: Win32 + zero-dep X11), and temporary self-cleanup installer (`arc-inst.sfx` driven via `-z` comment metadata).
+  * Create native or cross-platform SFX packages directly (`arc a -sfx setup ...`, `arc a -sfx=win64-gui Setup ...`, `arc a -sfx=mini ...`) or convert existing archives (`arc s archive.arc`).
+  * Concatenation support (`cat build/linux/arc.sfx my.arc > my.run && chmod +x my.run`, or `copy /b arc-gui.sfx.exe+my.arc setup.exe` on Windows).
 * **Full POSIX Fidelity**:
   * Preserves exact Unix file modes and permissions (`chmod 0755`, etc.).
   * Restores symbolic links (`symlink -> target`) transparently.
@@ -82,11 +82,14 @@ Binaries are stripped production builds organized cleanly by target platform (`v
 ### Linux (x86_64) — `./build/linux/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/linux/arc` | 1.39 MiB (`1,461,176 B`) | Full archiver and archive manager (create, update, freshen, delete, move, lt, SFX conversion) |
+| `build/linux/arc` | 1.40 MiB (`1,469,368 B`) | Full archiver and archive manager (create, update, freshen, delete, move, lt, SFX conversion) |
 | `build/linux/unarc` | 465 KiB (`475,832 B`) | Standalone unpacker, lister, and integrity tester |
-| `build/linux/arc.sfx` | 429 KiB (`438,968 B`) | Standalone Linux ELF stub for self-extracting packages (`.sfx` / `.run`) |
+| `build/linux/arc.sfx` | 461 KiB (`471,736 B`) | Full Linux ELF SFX stub (CLI, all codecs + encryption + CLS + `--verify-checksum`) |
+| `build/linux/arc-mini.sfx` | 216 KiB (`221,204 B`) | Lightweight Linux ELF SFX stub (`LZMA`/`SREP`/`REP`/`BCJ`/`Delta`/`4x4`/CLS) |
+| `build/linux/arc-gui.sfx` | 489 KiB (`500,408 B`) | Minimalist Linux X11 GUI SFX stub (zero X11 link deps; console fallback headless) |
+| `build/linux/arc-inst.sfx` | 473 KiB (`484,024 B`) | Linux Installer SFX stub (temp extract, `-z` `Run=` execution, auto-cleanup) |
 | `build/linux/libunarc.so` | 527 KiB (`539,968 B`) | Shared C/C++ decoder library (`dlopen` / `-lunarc`) |
-| `build/linux/libunarc.a` | 1.15 MiB (`1,202,486 B`) | Static C/C++ decoder archive (link with `-lstdc++ -lpthread -lm`) |
+| `build/linux/libunarc.a` | 1.15 MiB (`1,202,574 B`) | Static C/C++ decoder archive (link with `-lstdc++ -lpthread -lm`) |
 | `build/linux/unarc.h` | 6.1 KiB (`6,227 B`) | Public C header (legacy `FreeArcExtract` + modern `unarc_run` API) |
 
 ### Linux ARM64 (aarch64) — `./build/linux-arm64/`
@@ -94,17 +97,23 @@ Binaries are stripped production builds organized cleanly by target platform (`v
 |---|---|---|
 | `build/linux-arm64/arc` | 1.45 MiB (`1,521,112 B`) | Full archiver and archive manager compiled natively for Linux ARM64 (AArch64) |
 | `build/linux-arm64/unarc` | 648 KiB (`663,160 B`) | Standalone unpacker, lister, and integrity tester for Linux ARM64 |
-| `build/linux-arm64/arc.sfx` | 584 KiB (`597,608 B`) | Standalone Linux ARM64 ELF stub for self-extracting packages (`.sfx` / `.run`) |
+| `build/linux-arm64/arc.sfx` | 648 KiB (`663,160 B`) | Full Linux ARM64 ELF SFX stub |
+| `build/linux-arm64/arc-mini.sfx` | 323 KiB (`330,912 B`) | Lightweight Linux ARM64 ELF SFX stub |
+| `build/linux-arm64/arc-gui.sfx` | 648 KiB (`663,208 B`) | Minimalist Linux ARM64 X11 GUI SFX stub |
+| `build/linux-arm64/arc-inst.sfx` | 648 KiB (`663,192 B`) | Linux ARM64 Installer SFX stub |
 | `build/linux-arm64/libunarc.so` | 707 KiB (`724,320 B`) | Shared C/C++ decoder library for Linux ARM64 |
-| `build/linux-arm64/libunarc.a` | 1.15 MiB (`1,202,594 B`) | Static C/C++ decoder archive for Linux ARM64 |
+| `build/linux-arm64/libunarc.a` | 1.15 MiB (`1,202,658 B`) | Static C/C++ decoder archive for Linux ARM64 |
 | `build/linux-arm64/unarc.h` | 6.1 KiB (`6,227 B`) | Public C header |
 
 ### Windows (x86_64) — `./build/win64/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/win64/arc.exe` | 1.68 MiB (`1,757,696 B`) | Standalone Windows 64-bit archiver (static MinGW-w64, zero runtime DLL dependencies) |
-| `build/win64/unarc.exe` | 772 KiB (`790,528 B`) | Standalone Windows 64-bit unpacker and integrity tester |
-| `build/win64/arc.sfx.exe` | 713 KiB (`730,112 B`) | Standalone Windows 64-bit SFX stub for self-extracting `.exe` installers |
+| `build/win64/arc.exe` | 1.68 MiB (`1,763,840 B`) | Standalone Windows 64-bit archiver (static MinGW-w64, zero runtime DLL dependencies) |
+| `build/win64/unarc.exe` | 773 KiB (`791,040 B`) | Standalone Windows 64-bit unpacker and integrity tester |
+| `build/win64/arc.sfx.exe` | 772 KiB (`790,528 B`) | Full Windows 64-bit CLI SFX stub |
+| `build/win64/arc-mini.sfx.exe` | 447 KiB (`457,728 B`) | Lightweight Windows 64-bit SFX stub (`LZMA`/`SREP`/`REP`/`BCJ`/`Delta`/`4x4`/CLS) |
+| `build/win64/arc-gui.sfx.exe` | 788 KiB (`806,912 B`) | Native Win32 GUI SFX stub (`-mwindows`, destination picker, progress bar, password prompt) |
+| `build/win64/arc-inst.sfx.exe` | 791 KiB (`809,472 B`) | Windows 64-bit Installer SFX stub (`-z` `Run=` execution + tempdir cleanup) |
 | `build/win64/unarc.dll` | 766 KiB (`784,896 B`) | Windows 64-bit decoder DLL (static C/C++ runtime, OS DLLs only) |
 | `build/win64/libunarc.dll.a` | 5.2 KiB (`5,298 B`) | MinGW-w64 import library for `unarc.dll` |
 | `build/win64/unarc.h` | 6.1 KiB (`6,227 B`) | Public C header |
@@ -112,11 +121,14 @@ Binaries are stripped production builds organized cleanly by target platform (`v
 ### Linux RISC-V 64 (`riscv64`) — `./build/linux-riscv64/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/linux-riscv64/arc` | 1.10 MiB (`1,156,752 B`) | Full archiver and archive manager cross-compiled for Linux RISC-V 64 |
+| `build/linux-riscv64/arc` | 1.11 MiB (`1,164,952 B`) | Full archiver and archive manager cross-compiled for Linux RISC-V 64 |
 | `build/linux-riscv64/unarc` | 436 KiB (`446,312 B`) | Standalone unpacker, lister, and integrity tester for Linux RISC-V 64 |
-| `build/linux-riscv64/arc.sfx` | 396 KiB (`405,320 B`) | Standalone Linux RISC-V 64 ELF stub for `.sfx` / `.run` self-extractors |
+| `build/linux-riscv64/arc.sfx` | 436 KiB (`446,312 B`) | Full Linux RISC-V 64 ELF SFX stub |
+| `build/linux-riscv64/arc-mini.sfx` | 179 KiB (`183,672 B`) | Lightweight Linux RISC-V 64 ELF SFX stub |
+| `build/linux-riscv64/arc-gui.sfx` | 456 KiB (`466,832 B`) | Minimalist Linux RISC-V 64 X11 GUI SFX stub |
+| `build/linux-riscv64/arc-inst.sfx` | 444 KiB (`454,536 B`) | Linux RISC-V 64 Installer SFX stub |
 | `build/linux-riscv64/libunarc.so` | 405 KiB (`414,768 B`) | Shared C/C++ decoder library for Linux RISC-V 64 |
-| `build/linux-riscv64/libunarc.a` | 2.00 MiB (`2,094,078 B`) | Static C/C++ decoder archive for Linux RISC-V 64 |
+| `build/linux-riscv64/libunarc.a` | 2.00 MiB (`2,094,846 B`) | Static C/C++ decoder archive for Linux RISC-V 64 |
 | `build/linux-riscv64/unarc.h` | 6.1 KiB (`6,227 B`) | Public C header |
 
 ---
@@ -235,16 +247,20 @@ arc m archive.arc old_logs/
 ### Self-Extracting Executables (SFX)
 
 ```bash
-# Create a standalone self-extracting executable directly (setup.sfx on Linux, setup.exe on Windows)
+# Create a standard self-extracting executable (setup.sfx on Linux, setup.exe on Windows)
 arc a -sfx setup app_payload/
 
-# Run the installer anywhere (extracts autonomously)
-./setup.sfx -d /opt/my_app
-# (or on Windows: setup.exe -dC:\my_app)
+# Lightweight mini, GUI, or installer variants (including cross-OS creation from Linux)
+arc a -sfx=mini -msrep+lzma light_bundle app_payload/
+arc a -sfx=win64-gui WindowsSetup app_payload/
+arc a -sfx=inst -zinstall.cfg installer.run app_payload/
 
-# Convert an existing .arc archive to an SFX executable
+# Run an SFX executable or convert an existing .arc archive
+./setup.sfx -d /opt/my_app
 arc s package.arc package.sfx
 ```
+
+> See [**`SFX.md`**](SFX.md) for all four SFX variants (`arc.sfx`, `arc-mini.sfx`, `arc-gui.sfx`, `arc-inst.sfx`), cross-platform `-sfx=` aliases, runtime options, and `-z` installer metadata directives.
 
 ### Extracting & Listing
 

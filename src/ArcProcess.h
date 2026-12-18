@@ -1088,14 +1088,16 @@ void BLOCK_EXTRACTOR::ExtractBlock (DIRECTORY_BLOCK *dirblock, int block_num, co
     if (pre_resolved) {
       strncopy(resolved, (char*)pre_resolved, sizeof(resolved));
     } else {
-#ifdef FREEARC_LIBRARY
+#if defined(FREEARC_LIBRARY) || defined(FREEARC_GUI)
       int prc = ResolveArchiveBlockPassword(data_block.compressor, resolved);
+#ifdef FREEARC_LIBRARY
       if (prc < 0) {
         freearc_dll_set_errcode(prc == FREEARC_ERRCODE_BAD_COMPRESSED_DATA ? FREEARC_ERRCODE_BAD_COMPRESSED_DATA :
                                 prc == FREEARC_ERRCODE_OPERATION_TERMINATED ? FREEARC_ERRCODE_OPERATION_TERMINATED :
                                 prc == FREEARC_ERRCODE_GENERAL ? FREEARC_ERRCODE_GENERAL :
                                 FREEARC_ERRCODE_INVALID_COMPRESSOR);
       }
+#endif
       CHECK(prc != FREEARC_ERRCODE_OPERATION_TERMINATED, (s, "ERROR: operation terminated by user"));
 #else
       int prc = ApplyPasswordToCompressor(data_block.compressor, GetArchivePassword(), resolved);
@@ -1510,14 +1512,16 @@ void PROCESS::ExtractDirBlockParallel (DIRECTORY_BLOCK *dirblock, bool use_async
     task.started = false;
     if (has_non_empty) {
       char resolved[MAX_METHOD_STRLEN];
-#ifdef FREEARC_LIBRARY
+#if defined(FREEARC_LIBRARY) || defined(FREEARC_GUI)
       int prc = ResolveArchiveBlockPassword(dirblock->data_block[b].compressor, resolved);
+#ifdef FREEARC_LIBRARY
       if (prc < 0) {
         freearc_dll_set_errcode(prc == FREEARC_ERRCODE_BAD_COMPRESSED_DATA ? FREEARC_ERRCODE_BAD_COMPRESSED_DATA :
                                 prc == FREEARC_ERRCODE_OPERATION_TERMINATED ? FREEARC_ERRCODE_OPERATION_TERMINATED :
                                 prc == FREEARC_ERRCODE_GENERAL ? FREEARC_ERRCODE_GENERAL :
                                 FREEARC_ERRCODE_INVALID_COMPRESSOR);
       }
+#endif
       CHECK(prc != FREEARC_ERRCODE_OPERATION_TERMINATED, (s, "ERROR: operation terminated by user"));
 #else
       int prc = ApplyPasswordToCompressor(dirblock->data_block[b].compressor, GetArchivePassword(), resolved);
@@ -1620,7 +1624,7 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
   int threads = (cmd->custom_threads > 0 ? cmd->custom_threads : GetProcessorsCount());
   SetCompressionThreads (threads);
 
-#ifndef FREEARC_SFX
+#ifndef FREEARC_SFX_MINI
   if (cmd->verify_checksum_mode != CHECKSUM_VERIFY_NONE && !cmd->list_cmd()) {
     ChecksumResultCode csum_status = CHECKSUM_OK;
     std::string csum_summary, csum_err;
@@ -1637,7 +1641,7 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
 #endif
       CHECK(false, (s, "%s", csum_err.c_str()));
     }
-#ifndef FREEARC_LIBRARY
+#if !defined(FREEARC_LIBRARY) && !defined(FREEARC_GUI)
     if (cmd->silent == 0 && !cmd->to_stdout && !csum_summary.empty()) {
       printf("Checksum OK: %s\n", csum_summary.c_str());
     }
