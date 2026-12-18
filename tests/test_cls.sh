@@ -4047,6 +4047,129 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-lzo.so" ] && command -v qemu-aarch6
   pass_case "Bundled Linux ARM64 cls-lzo.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13t. cls-mp12 (PMPA Layer I/II lossless arithmetic recompressor, MIT)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-mp12.so" ]; then
+  echo "ERROR: $ROOT_DIR/cls/build/linux/cls-mp12.so missing. Run 'make -C cls all-platforms'." >&2
+  exit 1
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-mp12.so" "$TMP/lin_bin/cls-mp12.so"
+mkdir -p "$TMP/mp12_in" "$TMP/mp12_out" "$TMP/mp12_out_opt" "$TMP/mp12_out_4x4" "$TMP/mp12_out_sub"
+cp "$TMP/mp2_in/track.mp2" "$TMP/mp12_in/track.mp2"
+python3 - <<'PY' "$TMP/mp12_in"
+import os, pathlib, sys
+d = pathlib.Path(sys.argv[1])
+
+def make_mp1_frame(seed: int) -> bytes:
+    # MPEG-1 Layer I, 48000 Hz (sr_idx=1), 384 kbps (br_idx=12), stereo (mode=0), frame_bytes=384
+    buf = bytearray(384)
+    buf[0], buf[1], buf[2], buf[3] = 0xFF, 0xFE, 0xC4, 0x00  # prot=1 (no CRC), br=12, sr=1, stereo
+    bitpos = 32
+    def put_bits(val: int, n: int):
+        nonlocal bitpos
+        for k in range(n - 1, -1, -1):
+            if (val >> k) & 1:
+                buf[bitpos >> 3] |= 1 << (7 - (bitpos & 7))
+            bitpos += 1
+    active = 6
+    for sb in range(32):
+        for ch in range(2):
+            put_bits(2 if sb < active else 0, 4)  # alloc=2 -> 3-bit samples
+    for sb in range(active):
+        for ch in range(2):
+            put_bits((seed + sb + ch) & 63, 6)
+    for s in range(12):
+        for sb in range(active):
+            for ch in range(2):
+                put_bits((seed + s + sb + ch) & 7, 3)
+    return bytes(buf)
+
+mp1_frames = b"".join(make_mp1_frame(i) for i in range(48))
+(d / "track.mp1").write_bytes(b"PRE_JUNK" + b"MP12\x01\x02" + mp1_frames + b"POST_JUNK")
+(d / "mixed_raw.bin").write_bytes(b"\xff\xfe" * 200 + os.urandom(4096) + b"MP12\x01\x80")
+(d / "empty.bin").write_bytes(b"")
+PY
+
+if command -v ffmpeg >/dev/null 2>&1; then
+  ffmpeg -y -f lavfi -i "aevalsrc=0.45*sin(2*PI*(220+180*t)*t)+0.2*sin(2*PI*660*t):d=1.2:s=48000" \
+    -ac 2 -c:a mp2 -b:a 192k "$TMP/mp12_in/real.mp2" >/dev/null 2>&1
+fi
+
+"$TMP/lin_bin/arc" a -cfg- -mmp12 "$TMP/mp12_def.arc" -dp"$TMP/mp12_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mp12_out" "$TMP/mp12_def.arc" >/dev/null
+diff -qr "$TMP/mp12_in" "$TMP/mp12_out"
+
+# Ratio check: on real ffmpeg MP2 (if available), -mmp12 beats both -m9 and -munpackmp2+lzma; MP1 shrinks well below raw
+MP12_MP1_RAW=$(stat -c %s "$TMP/mp12_in/track.mp1")
+"$TMP/lin_bin/arc" a -cfg- -mmp12 "$TMP/mp12_mp1_only.arc" -dp"$TMP/mp12_in" track.mp1 >/dev/null
+MP12_MP1_SZ=$(stat -c %s "$TMP/mp12_mp1_only.arc")
+if [ "$MP12_MP1_SZ" -ge $((MP12_MP1_RAW * 55 / 100)) ]; then
+  echo "ERROR: -mmp12 MP1 ratio failed ($MP12_MP1_SZ vs raw=$MP12_MP1_RAW)" >&2
+  exit 1
+fi
+MP12_RATIO_INFO="MP1 $MP12_MP1_RAW->$MP12_MP1_SZ B"
+if [ -f "$TMP/mp12_in/real.mp2" ]; then
+  "$TMP/lin_bin/arc" a -cfg- -mmp12 "$TMP/mp12_mp2_only.arc" -dp"$TMP/mp12_in" real.mp2 >/dev/null
+  "$TMP/lin_bin/arc" a -cfg- -m9 "$TMP/mp12_mp2_m9.arc" -dp"$TMP/mp12_in" real.mp2 >/dev/null
+  "$TMP/lin_bin/arc" a -cfg- -munpackmp2+lzma "$TMP/mp12_mp2_um2.arc" -dp"$TMP/mp12_in" real.mp2 >/dev/null
+  MP12_MP2_SZ=$(stat -c %s "$TMP/mp12_mp2_only.arc")
+  MP2_M9_SZ=$(stat -c %s "$TMP/mp12_mp2_m9.arc")
+  MP2_UM2_SZ=$(stat -c %s "$TMP/mp12_mp2_um2.arc")
+  if [ "$MP12_MP2_SZ" -ge "$MP2_M9_SZ" ] || [ "$MP12_MP2_SZ" -ge "$MP2_UM2_SZ" ]; then
+    echo "ERROR: -mmp12 MP2 ratio failed ($MP12_MP2_SZ vs m9=$MP2_M9_SZ, unpackmp2+lzma=$MP2_UM2_SZ)" >&2
+    exit 1
+  fi
+  MP12_RATIO_INFO="$MP12_RATIO_INFO, MP2 m9=$MP2_M9_SZ/um2+lzma=$MP2_UM2_SZ->mp12 $MP12_MP2_SZ B"
+fi
+
+"$TMP/lin_bin/arc" a -cfg- -mmp12:b=64k:minrun=1:verify=0 "$TMP/mp12_opt.arc" -dp"$TMP/mp12_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mp12_out_opt" "$TMP/mp12_opt.arc" >/dev/null
+diff -qr "$TMP/mp12_in" "$TMP/mp12_out_opt"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b128k:mp12 "$TMP/mp12_4x4.arc" -dp"$TMP/mp12_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mp12_out_4x4" "$TMP/mp12_4x4.arc" >/dev/null
+diff -qr "$TMP/mp12_in" "$TMP/mp12_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mmp12 "$TMP/mp12_solid.arc" -dp"$TMP/mp12_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mp12_out_sub" "$TMP/mp12_solid.arc" track.mp2 >/dev/null
+cmp -s "$TMP/mp12_in/track.mp2" "$TMP/mp12_out_sub/track.mp2"
+
+for bad_mp12 in "mp12:bogus" "mp12:b=0" "mp12:b=999g" "mp12:b=32k" "mp12:b=65m" "mp12:minrun=0" "mp12:minrun=17" "mp12:verify=2" "mp12:raw=2"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_mp12}" "$TMP/bad_mp12.arc" -dp"$TMP/mp12_in" track.mp2 >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_mp12} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-mp12.so ($MP12_RATIO_INFO, b=64k:minrun=1, 4x4 MT, solid subset, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-mp12.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-mp12.dll" "$TMP/win_bin/cls-mp12.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-mp12.dll" "$TMP/win_dll_only/cls-mp12.dll"
+  mkdir -p "$TMP/win_mp12_out" "$TMP/win_from_lin_mp12" "$TMP/lin_from_win_mp12" "$TMP/win_dll_mp12_out"
+  WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mmp12 "$(winepath -w "$TMP/win_mp12.arc")" -dp"$(winepath -w "$TMP/mp12_in")" -r . >/dev/null
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_mp12_out")" "$(winepath -w "$TMP/win_mp12.arc")" >/dev/null
+  diff -qr "$TMP/mp12_in" "$TMP/win_mp12_out"
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_mp12_out")" "$(winepath -w "$TMP/win_mp12.arc")" >/dev/null
+  diff -qr "$TMP/mp12_in" "$TMP/win_dll_mp12_out"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_mp12" "$TMP/win_mp12.arc" >/dev/null
+  diff -qr "$TMP/mp12_in" "$TMP/lin_from_win_mp12"
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_mp12")" "$TMP/mp12_solid.arc" >/dev/null
+  diff -qr "$TMP/mp12_in" "$TMP/win_from_lin_mp12"
+  pass_case "Bundled Win64 cls-mp12.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-mp12.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-mp12.so" "$TMP/arm_bin/cls-mp12.so"
+  mkdir -p "$TMP/arm_mp12_out" "$TMP/arm_from_lin_mp12"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mmp12 "$TMP/arm_mp12.arc" -dp"$TMP/mp12_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_mp12_out" "$TMP/arm_mp12.arc" >/dev/null
+  diff -qr "$TMP/mp12_in" "$TMP/arm_mp12_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_mp12" "$TMP/mp12_solid.arc" >/dev/null
+  diff -qr "$TMP/mp12_in" "$TMP/arm_from_lin_mp12"
+  pass_case "Bundled Linux ARM64 cls-mp12.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -4240,7 +4363,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 23);
+  assert(argc == 24);
   ClsMainFn zpaq  = load_cls(argv[1]);
   ClsMainFn bcm   = load_cls(argv[2]);
   ClsMainFn bz3   = load_cls(argv[3]);
@@ -4263,6 +4386,7 @@ int main(int argc, char **argv) {
   ClsMainFn brn   = load_cls(argv[20]);
   ClsMainFn blg   = load_cls(argv[21]);
   ClsMainFn lzo   = load_cls(argv[22]);
+  ClsMainFn mp12  = load_cls(argv[23]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -5236,6 +5360,56 @@ int main(int argc, char **argv) {
   MemCtx bad_lzo_opt = {NULL, 0, 0, NULL, 0, 0, "a=lzo1z:l=1", 0};
   assert(lzo(CLS_PREPARE_METHOD, mem_cb, &bad_lzo_opt) == CLS_ERROR_INVALID_COMPRESSOR);
 
+  /* 23. cls-mp12 MP12 container + trickle 17B + trailing/trunc/bitflip/forged bounds/bad opts */
+  uint8_t mp12_probe_in[2048];
+  for (size_t i = 0; i < sizeof(mp12_probe_in); i++)
+    mp12_probe_in[i] = (uint8_t)((i * 13u + 5u) & 0xFFu);
+  MemCtx cmp12 = {mp12_probe_in, sizeof(mp12_probe_in), 0, NULL, 0, 0, "b=64k:minrun=1", 17};
+  assert(mp12(CLS_COMPRESS, mem_cb, &cmp12) == CLS_OK);
+  assert(cmp12.out_len > 30u && memcmp(cmp12.out, "MP12", 4) == 0);
+
+  MemCtx dmp12 = {cmp12.out, cmp12.out_len, 0, NULL, 0, 0, "", 17};
+  assert(mp12(CLS_DECOMPRESS, mem_cb, &dmp12) == CLS_OK);
+  assert(dmp12.out_len == sizeof(mp12_probe_in) && memcmp(dmp12.out, mp12_probe_in, sizeof(mp12_probe_in)) == 0);
+  free(dmp12.out);
+
+  {
+    uint8_t *tr = (uint8_t *)malloc(cmp12.out_len + 1u);
+    assert(tr != NULL);
+    memcpy(tr, cmp12.out, cmp12.out_len);
+    tr[cmp12.out_len] = 0x5A;
+    MemCtx dtr = {tr, cmp12.out_len + 1u, 0, NULL, 0, 0, "", 17};
+    assert(mp12(CLS_DECOMPRESS, mem_cb, &dtr) == CLS_ERROR_BAD_COMPRESSED_DATA);
+    free(dtr.out);
+    free(tr);
+
+    MemCtx dtu = {cmp12.out, cmp12.out_len - 5u, 0, NULL, 0, 0, "", 13};
+    assert(mp12(CLS_DECOMPRESS, mem_cb, &dtu) == CLS_ERROR_BAD_COMPRESSED_DATA);
+    free(dtu.out);
+
+    cmp12.out[20u] ^= 0xFFu;
+    MemCtx dfl = {cmp12.out, cmp12.out_len, 0, NULL, 0, 0, "", 13};
+    assert(mp12(CLS_DECOMPRESS, mem_cb, &dfl) == CLS_ERROR_BAD_COMPRESSED_DATA);
+    free(dfl.out);
+  }
+  free(cmp12.out);
+
+  MemCtx cmp12_z = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(mp12(CLS_COMPRESS, mem_cb, &cmp12_z) == CLS_OK);
+  MemCtx dmp12_z = {cmp12_z.out, cmp12_z.out_len, 0, NULL, 0, 0, "", 0};
+  assert(mp12(CLS_DECOMPRESS, mem_cb, &dmp12_z) == CLS_OK);
+  assert(dmp12_z.out_len == 0);
+  free(dmp12_z.out);
+  free(cmp12_z.out);
+
+  static const uint8_t mp12_bad_hdr[14] = {'M','P','1','2', 1, 2, 0xff,0xff,0xff,0x7f, 0xff,0xff,0xff,0x7f};
+  MemCtx dmp12_bh = {mp12_bad_hdr, sizeof(mp12_bad_hdr), 0, NULL, 0, 0, "", 0};
+  assert(mp12(CLS_DECOMPRESS, mem_cb, &dmp12_bh) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dmp12_bh.out);
+
+  MemCtx bad_mp12_opt = {NULL, 0, 0, NULL, 0, 0, "b=0", 0};
+  assert(mp12(CLS_PREPARE_METHOD, mem_cb, &bad_mp12_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
   return 0;
 }
 EOF
@@ -5262,8 +5436,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-ecm.so" \
   "$ROOT_DIR/cls/build/linux/cls-brunsli.so" \
   "$ROOT_DIR/cls/build/linux/cls-balrogg.so" \
-  "$ROOT_DIR/cls/build/linux/cls-lzo.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg/lzo malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-lzo.so" \
+  "$ROOT_DIR/cls/build/linux/cls-mp12.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg/lzo/mp12 malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"

@@ -65,6 +65,7 @@ This project fills this 15-year gap with a **100% native C/C++ suite** built dir
 * **Autonomous SFX Engine (Linux, Windows x64, ARM64, RISC-V 64)**:
   * Four modern C/C++ variants per platform ([**`SFX_REFERENCE.md`**](SFX_REFERENCE.md)): full CLI (`arc.sfx`), compact (`arc-mini.sfx`), minimalist native GUI (`arc-gui.sfx`: Win32 + zero-dep X11), and temporary self-cleanup installer (`arc-inst.sfx` driven via `-z` comment metadata).
   * Create native or cross-platform SFX packages directly (`arc a -sfx setup ...`, `arc a -sfx=win64-gui Setup ...`, `arc a -sfx=mini ...`) or convert existing archives (`arc s archive.arc`).
+  * **On-demand single-file CLS embedding (`--embed-cls` / `-ec`)**: automatically compresses and embeds target-platform `cls-*` plugins (plus optional satellite files via `--embed-cls=extra1,extra2`) inside the SFX (`ACLS` container), extracts them lazily into a private temp dir with strict runtime priority, and wipes them on exit ([**`SFX_REFERENCE.md`**](SFX_REFERENCE.md#5-bundling--embedding-64-bit-cls-plugins-in-sfx)).
   * Concatenation support (`cat build/linux/arc.sfx my.arc > my.run && chmod +x my.run`, or `copy /b arc-gui.sfx.exe+my.arc setup.exe` on Windows).
 * **Full POSIX Fidelity**:
   * Preserves exact Unix file modes and permissions (`chmod 0755`, etc.).
@@ -255,9 +256,13 @@ arc a -sfx=mini -msrep+lzma light_bundle app_payload/
 arc a -sfx=win64-gui WindowsSetup app_payload/
 arc a -sfx=inst -zinstall.cfg installer.run app_payload/
 
+# Self-contained GUI SFX embedding its target-OS CLS plugins (single-file output)
+arc a -sfx=win64-gui --embed-cls -msrep+zstd WindowsSetup app_payload/
+
 # Run an SFX executable or convert an existing .arc archive
 ./setup.sfx -d /opt/my_app
 arc s package.arc package.sfx
+arc s -sfx=mini --embed-cls package.arc standalone.sfx
 ```
 
 > See [**`SFX_REFERENCE.md`**](SFX_REFERENCE.md) for all four SFX variants (`arc.sfx`, `arc-mini.sfx`, `arc-gui.sfx`, `arc-inst.sfx`), cross-platform `-sfx=` aliases, runtime options, and `-z` installer metadata directives.
@@ -623,6 +628,7 @@ sudo dpkg -i freearc_1.4.8_amd64.deb
   * `cls-brunsli`: Google [Brunsli](https://github.com/google/brunsli) + Brotli (dedicated thread-safe lossless `$jpg` JPEG recompression filter, MIT)
   * `cls-balrogg`: [iczelia/balrogg](https://github.com/iczelia/balrogg) (in-process pure C99 lossless Ogg Vorbis / Opus / MP3 / MOD / IT / S3M / XM recompressor, GPL-3.0)
   * `cls-lzo`: Oberhumer [LZO 2.10](http://www.oberhumer.com/opensource/lzo/) (streaming 64-bit port of `lzo1`/`1a`/`1b`/`1c`/`1f`/`1x`/`1y`/`1z`/`2a` with hardened `LZOC` v1 framing, GPL-2.0-or-later)
+  * `cls-mp12`: [PMPA](https://github.com/YadeWira/PMPA) by Yade Bravo / YadeWira (pure C99 lossless MPEG-1/2 Audio Layer I & II recompressor with context-mixed arithmetic coding, MIT)
 * **Licensing**: The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed under **GPL-2.0**. Bundled `cls-*.so` / `cls-*.dll` plugins are optional, independently compiled dynamic libraries loaded via the CLS v0.10 ABI (`ClsMain`), each remaining under its upstream codec license above.
 
 ### Disclaimer & Author's Note
