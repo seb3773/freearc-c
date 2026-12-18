@@ -5032,6 +5032,45 @@ grep -q 'zstd:1' "$TMP/code_route_lt.txt"
 diff -qr "$TMP/code_route_in" "$TMP/code_route_out"
 pass_case "Explicit -m\$code=... route preserved under -nobitexact (< 64 MiB)"
 
+# 18. Optional Free Pascal (fpc) CLS v0.10 template verification
+if command -v fpc >/dev/null 2>&1 && [ -f "$ROOT_DIR/cls/templates/pascal/cls-xor.lpr" ]; then
+  mkdir -p "$TMP/fpc_out_dir" "$TMP/fpc_units" "$TMP/fpc_in" "$TMP/fpc_out" "$TMP/fpc_out_4x4" "$TMP/fpc_out_sub"
+  fpc -Mobjfpc -Sh -O3 -CX -XX -Xs -Cg \
+    -Fu"$ROOT_DIR/src/Compression/_CLS" \
+    -FE"$TMP/fpc_out_dir" -FU"$TMP/fpc_units" \
+    -k-z -knoexecstack \
+    -ocls-xor.so "$ROOT_DIR/cls/templates/pascal/cls-xor.lpr" >/dev/null
+  cp "$TMP/fpc_out_dir/cls-xor.so" "$TMP/lin_bin/cls-xor.so"
+
+  python3 - << 'PY' "$TMP/fpc_in"
+import os, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+(root / "a.bin").write_bytes((b"PASCAL_CLS_64BIT_TEST_" * 8000))
+(root / "b.bin").write_bytes(os.urandom(32768))
+(root / "empty.bin").write_bytes(b"")
+PY
+
+  "$TMP/lin_bin/arc" a -cfg- -mxor:0x55+lzma "$TMP/fpc_xor.arc" -dp"$TMP/fpc_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/fpc_out" "$TMP/fpc_xor.arc" >/dev/null
+  diff -qr "$TMP/fpc_in" "$TMP/fpc_out"
+
+  "$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b128k:xor:k=0x3C "$TMP/fpc_4x4.arc" -dp"$TMP/fpc_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/fpc_out_4x4" "$TMP/fpc_4x4.arc" >/dev/null
+  diff -qr "$TMP/fpc_in" "$TMP/fpc_out_4x4"
+
+  "$TMP/lin_bin/arc" a -cfg- -s100m -mxor+lzma "$TMP/fpc_solid.arc" -dp"$TMP/fpc_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/fpc_out_sub" "$TMP/fpc_solid.arc" b.bin >/dev/null
+  cmp -s "$TMP/fpc_in/b.bin" "$TMP/fpc_out_sub/b.bin"
+
+  for bad_fpc in "xor:bogus" "xor:300"; do
+    if "$TMP/lin_bin/arc" a -cfg- "-m${bad_fpc}" "$TMP/bad_fpc.arc" -dp"$TMP/fpc_in" a.bin >/dev/null 2>&1; then
+      echo "ERROR: -m${bad_fpc} should have failed" >&2
+      exit 1
+    fi
+  done
+  pass_case "Free Pascal cls.pas / cls-xor.so (0x55+lzma, 4x4 MT cthreads, solid -9 partial extract, invalid reject)"
+fi
+
 echo "=================================================================="
 echo " CLS Host Integration Tests Summary: $PASS passed, 0 failed"
 echo "=================================================================="

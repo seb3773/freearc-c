@@ -253,6 +253,26 @@ arc a -cfg- -mxor:0x42+lzma test.arc payload/
 unarc x -cfg- -y -dpout/ test.arc
 ```
 
+### Free Pascal (`fpc`) 64-Bit Guide & Template (`cls.pas`)
+
+Many Windows compression filters in the community are written in Delphi or Free Pascal. To port or write a **64-bit** Free Pascal CLS plugin compatible with **FreeArc-c** (Linux `.so` and Windows `.dll`):
+
+1. **Use the canonical Pascal ABI unit [`src/Compression/_CLS/cls.pas`](src/Compression/_CLS/cls.pas)** (`CLS_API_VERSION = 10`, `-Fu...`): never copy legacy 32-bit opcode constants or `Integer`-sized pointer casts. Use `ctypes.cint`, `PtrUInt`/`PtrInt`, and explicit `cdecl` calling conventions on `TClsCallback` and `ClsMain`.
+2. **Initialize `cthreads` for Linux multithreading**: When advertising `CLS_THREAD_SAFE = 1` (needed for `-m4x4` or parallel block extraction), put `{$IFDEF UNIX} cthreads, {$ENDIF}` as the **very first unit** in your `library` `uses` clause so C++-spawned threads have valid FPC runtime/TLS state. If your codec keeps mutable global state, pass `False` (`0`) to `ClsSetThreadSafe` instead so FreeArc-c serializes calls safely.
+3. **Trap all Pascal exceptions inside `ClsMain`**: Wrap the entire `ClsMain` body in `try ... except` (`EOutOfMemory` -> `CLS_ERROR_NOT_ENOUGH_MEMORY`, other `Exception` -> `CLS_ERROR_GENERAL`) so no Delphi/FPC exception crosses the C ABI boundary.
+4. **Propagate negative `CLS_FULL_WRITE` codes**: Preserve `CLS_ERROR_NO_MORE_DATA_REQUIRED` (`-9`) during partial/solid subset extraction instead of returning `CLS_ERROR_WRITE` (`-5`).
+5. **Export `ClsMain` cleanly without Linux `lib` prefix**: Add `exports ClsMain name 'ClsMain';`, compile on Linux with `-Cg -k-z -knoexecstack -ocls-<name>.so`, and on Win64 with `-Twin64 -Px86_64 -ocls-<name>.dll`.
+
+Ready-to-build starter kit in [`cls/templates/pascal/`](cls/templates/pascal/) (`cls-xor.lpr`, `Makefile`, `README.md`):
+
+```bash
+# Build Linux x86_64 cls-xor.so (fpc 3.2+)
+make -C cls/templates/pascal
+
+# Windows x64 cls-xor.dll (native FPC on Windows, or cross-FPC with x86_64-win64 RTL)
+make -C cls/templates/pascal win64
+```
+
 ### Wrapping Any External CLI Tool in ~30 Lines (`cls_stdio_bridge.hpp`)
 
 For CLI tools that read `stdin` and write `stdout` (e.g., `paq8px`, or future Linux ports of Windows repack tools), include [`cls/common/cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp). It provides `cls_bridge::run_stdio_filter(...)` with POSIX `pipe/fork/execvp`, Win64 `CreatePipe/CreateProcessW`, plugin-directory executable lookup, and a 2-thread anti-deadlock pipe loop.
