@@ -3071,6 +3071,83 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-pcap.so" ] && command -v qemu-aarch
   pass_case "Bundled Linux ARM64 cls-pcap.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13o. cls-lzham (richgel999/lzham_codec_devel v1.1 streaming LZHAM)
+cp "$ROOT_DIR/cls/build/linux/cls-lzham.so" "$TMP/lin_bin/cls-lzham.so"
+mkdir -p "$TMP/lzham_in" "$TMP/lzham_out_def" "$TMP/lzham_out_leg" "$TMP/lzham_out_x" "$TMP/lzham_out_srep" "$TMP/lzham_out_4x4" "$TMP/lzham_out_sub"
+TMP="$TMP" python3 - <<'PY'
+import os, random
+d = os.path.join(os.environ["TMP"], "lzham_in")
+rng = random.Random(314)
+txt = ("The quick brown fox jumps over the lazy dog.\n" * 600).encode("ascii")
+open(os.path.join(d, "text.txt"), "wb").write(txt)
+open(os.path.join(d, "noise.bin"), "wb").write(bytes(rng.getrandbits(8) for _ in range(16384)))
+open(os.path.join(d, "empty.bin"), "wb").write(b"")
+with open("/bin/sh", "rb") as f:
+    open(os.path.join(d, "bin.dat"), "wb").write(f.read(65536))
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -mlzham:d=18 "$TMP/lzham_def.arc" -dp"$TMP/lzham_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lzham_out_def" "$TMP/lzham_def.arc" >/dev/null
+diff -qr "$TMP/lzham_in" "$TMP/lzham_out_def"
+
+"$TMP/lin_bin/arc" a -cfg- -mlzham:d18:l2:u8:t2 "$TMP/lzham_leg.arc" -dp"$TMP/lzham_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lzham_out_leg" "$TMP/lzham_leg.arc" >/dev/null
+diff -qr "$TMP/lzham_in" "$TMP/lzham_out_leg"
+
+"$TMP/lin_bin/arc" a -cfg- -mlzham:l=4:d=16:x:det "$TMP/lzham_x.arc" -dp"$TMP/lzham_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lzham_out_x" "$TMP/lzham_x.arc" >/dev/null
+diff -qr "$TMP/lzham_in" "$TMP/lzham_out_x"
+
+"$TMP/lin_bin/arc" a -cfg- -msrep+lzham:d=16:l=2 "$TMP/lzham_srep.arc" -dp"$TMP/lzham_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lzham_out_srep" "$TMP/lzham_srep.arc" >/dev/null
+diff -qr "$TMP/lzham_in" "$TMP/lzham_out_srep"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b128k:lzham:l=1:d=16 "$TMP/lzham_4x4.arc" -dp"$TMP/lzham_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lzham_out_4x4" "$TMP/lzham_4x4.arc" >/dev/null
+diff -qr "$TMP/lzham_in" "$TMP/lzham_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mlzham:l=1:d=16 "$TMP/lzham_solid.arc" -dp"$TMP/lzham_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lzham_out_sub" "$TMP/lzham_solid.arc" bin.dat >/dev/null
+cmp -s "$TMP/lzham_in/bin.dat" "$TMP/lzham_out_sub/bin.dat"
+
+for bad_lzham_opt in "lzham:bogus" "lzham:l=9" "lzham:d=14" "lzham:d=30" "lzham:u=21" "lzham:t=65" "lzham:x=9"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_lzham_opt}" "$TMP/bad_lzham.arc" -dp"$TMP/lzham_in" text.txt >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_lzham_opt} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-lzham.so (d18/legacy d18:l2:u8:t2/x:det/srep+lzham/4x4 MT/solid subset/noise/empty/invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-lzham.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-lzham.dll" "$TMP/win_bin/cls-lzham.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-lzham.dll" "$TMP/win_dll_only/cls-lzham.dll"
+  mkdir -p "$TMP/win_lzham_out" "$TMP/win_dll_lzham_out" "$TMP/lin_from_win_lzham"
+
+  (cd "$TMP/lzham_in" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mlzham:d=17:l=2 "$(winepath -w "$TMP/win_lzham.arc")" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_lzham_out")" "$(winepath -w "$TMP/win_lzham.arc")" >/dev/null
+  diff -qr "$TMP/lzham_in" "$TMP/win_lzham_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_lzham" "$TMP/win_lzham.arc" >/dev/null
+  diff -qr "$TMP/lzham_in" "$TMP/lin_from_win_lzham"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_lzham_out")" "$(winepath -w "$TMP/lzham_def.arc")"
+  diff -qr "$TMP/lzham_in" "$TMP/win_dll_lzham_out"
+  pass_case "Bundled Win64 cls-lzham.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-lzham.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-lzham.so" "$TMP/arm_bin/cls-lzham.so"
+  mkdir -p "$TMP/arm_lzham_out" "$TMP/arm_from_lin_lzham"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mlzham:d=17:l=2:t=2 "$TMP/arm_lzham.arc" -dp"$TMP/lzham_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_lzham_out" "$TMP/arm_lzham.arc" >/dev/null
+  diff -qr "$TMP/lzham_in" "$TMP/arm_lzham_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_lzham" "$TMP/lzham_def.arc" >/dev/null
+  diff -qr "$TMP/lzham_in" "$TMP/arm_from_lin_lzham"
+  pass_case "Bundled Linux ARM64 cls-lzham.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -3264,7 +3341,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 18);
+  assert(argc == 19);
   ClsMainFn zpaq  = load_cls(argv[1]);
   ClsMainFn bcm   = load_cls(argv[2]);
   ClsMainFn bz3   = load_cls(argv[3]);
@@ -3282,6 +3359,7 @@ int main(int argc, char **argv) {
   ClsMainFn ump2  = load_cls(argv[15]);
   ClsMainFn dds   = load_cls(argv[16]);
   ClsMainFn pcap  = load_cls(argv[17]);
+  ClsMainFn lzham = load_cls(argv[18]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -3978,6 +4056,51 @@ int main(int argc, char **argv) {
   assert(pcap(CLS_DECOMPRESS, mem_cb, &dpcap_b) == CLS_ERROR_BAD_COMPRESSED_DATA);
   free(dpcap_b.out);
 
+  /* 18. cls-lzham LZH1 container + 17B trickle reads + trailing/truncation/bitflip + malformed header */
+  MemCtx clzh = {plain, sizeof(plain), 0, NULL, 0, 0, "l=2:d=16", 17};
+  assert(lzham(CLS_COMPRESS, mem_cb, &clzh) == CLS_OK);
+  assert(clzh.out_len > 12u && clzh.out[0] == 'L' && clzh.out[1] == 'Z' && clzh.out[2] == 'H' && clzh.out[3] == '1');
+
+  MemCtx dlzh_ok = {clzh.out, clzh.out_len, 0, NULL, 0, 0, "", 17};
+  assert(lzham(CLS_DECOMPRESS, mem_cb, &dlzh_ok) == CLS_OK);
+  assert(dlzh_ok.out_len == sizeof(plain) && memcmp(dlzh_ok.out, plain, sizeof(plain)) == 0);
+  free(dlzh_ok.out);
+
+  uint8_t *lzh_trail = (uint8_t *)malloc(clzh.out_len + 1u);
+  assert(lzh_trail != NULL);
+  memcpy(lzh_trail, clzh.out, clzh.out_len);
+  lzh_trail[clzh.out_len] = 0x77;
+  MemCtx dlzh_trail = {lzh_trail, clzh.out_len + 1u, 0, NULL, 0, 0, "", 17};
+  assert(lzham(CLS_DECOMPRESS, mem_cb, &dlzh_trail) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dlzh_trail.out);
+  free(lzh_trail);
+
+  MemCtx dlzh_trunc = {clzh.out, clzh.out_len - 4u, 0, NULL, 0, 0, "", 0};
+  assert(lzham(CLS_DECOMPRESS, mem_cb, &dlzh_trunc) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dlzh_trunc.out);
+
+  clzh.out[clzh.out_len - 3u] ^= 0x01;
+  MemCtx dlzh_flip = {clzh.out, clzh.out_len, 0, NULL, 0, 0, "", 0};
+  assert(lzham(CLS_DECOMPRESS, mem_cb, &dlzh_flip) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dlzh_flip.out);
+  free(clzh.out);
+
+  MemCtx clzh_z = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "l=1:d=15", 0};
+  assert(lzham(CLS_COMPRESS, mem_cb, &clzh_z) == CLS_OK);
+  MemCtx dlzh_z = {clzh_z.out, clzh_z.out_len, 0, NULL, 0, 0, "", 0};
+  assert(lzham(CLS_DECOMPRESS, mem_cb, &dlzh_z) == CLS_OK);
+  assert(dlzh_z.out_len == 0);
+  free(dlzh_z.out);
+  free(clzh_z.out);
+
+  MemCtx bad_lzh_opt = {NULL, 0, 0, NULL, 0, 0, "d=30", 0};
+  assert(lzham(CLS_PREPARE_METHOD, mem_cb, &bad_lzh_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
+  static const uint8_t lzh_bad_hdr[12] = {'L','Z','H','1', 1, 30, 8, 1, 0,0,0,0};
+  MemCtx dlzh_b = {lzh_bad_hdr, sizeof(lzh_bad_hdr), 0, NULL, 0, 0, "", 0};
+  assert(lzham(CLS_DECOMPRESS, mem_cb, &dlzh_b) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dlzh_b.out);
+
   return 0;
 }
 EOF
@@ -3999,8 +4122,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-webp.so" \
   "$ROOT_DIR/cls/build/linux/cls-unpackmp2.so" \
   "$ROOT_DIR/cls/build/linux/cls-dds.so" \
-  "$ROOT_DIR/cls/build/linux/cls-pcap.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-pcap.so" \
+  "$ROOT_DIR/cls/build/linux/cls-lzham.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"

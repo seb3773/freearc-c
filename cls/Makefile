@@ -1,4 +1,4 @@
-# Build 24 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-base64, cls-wavpack, cls-uharc, cls-kanzi, cls-nanozip, cls-precomp, cls-xtool, cls-zlib, cls-bsc, cls-lzma2, cls-webp, cls-unpackmp2, cls-dds, cls-pcap) for Linux, Windows x64, and Linux ARM64
+# Build 25 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-base64, cls-wavpack, cls-uharc, cls-kanzi, cls-nanozip, cls-precomp, cls-xtool, cls-zlib, cls-bsc, cls-lzma2, cls-webp, cls-unpackmp2, cls-dds, cls-pcap, cls-lzham) for Linux, Windows x64, and Linux ARM64
 #
 # Targets:
 #   make               - Build Linux x86_64 (.so) plugins into cls/build/linux/
@@ -316,6 +316,29 @@ UNPACKMP2_LIN_OBJS   = $(patsubst third_party/unpackmp2/%.c,build/linux/obj_unpa
 UNPACKMP2_WIN64_OBJS = $(patsubst third_party/unpackmp2/%.c,build/win64/obj_unpackmp2/%.o,$(UNPACKMP2_SRCS))
 UNPACKMP2_ARM64_OBJS = $(patsubst third_party/unpackmp2/%.c,build/linux-arm64/obj_unpackmp2/%.o,$(UNPACKMP2_SRCS))
 
+LZHAM_INC        = -Ithird_party/lzham/include -Ithird_party/lzham/lzhamdecomp -Ithird_party/lzham/lzhamcomp
+LZHAM_BASE_SRCS  = third_party/lzham/lzhamdecomp/lzham_assert.cpp \
+                   third_party/lzham/lzhamdecomp/lzham_checksum.cpp \
+                   third_party/lzham/lzhamdecomp/lzham_huffman_codes.cpp \
+                   third_party/lzham/lzhamdecomp/lzham_lzdecompbase.cpp \
+                   third_party/lzham/lzhamdecomp/lzham_lzdecomp.cpp \
+                   third_party/lzham/lzhamdecomp/lzham_mem.cpp \
+                   third_party/lzham/lzhamdecomp/lzham_platform.cpp \
+                   third_party/lzham/lzhamdecomp/lzham_prefix_coding.cpp \
+                   third_party/lzham/lzhamdecomp/lzham_symbol_codec.cpp \
+                   third_party/lzham/lzhamdecomp/lzham_timer.cpp \
+                   third_party/lzham/lzhamdecomp/lzham_vector.cpp \
+                   third_party/lzham/lzhamcomp/lzham_lzbase.cpp \
+                   third_party/lzham/lzhamcomp/lzham_lzcomp.cpp \
+                   third_party/lzham/lzhamcomp/lzham_lzcomp_internal.cpp \
+                   third_party/lzham/lzhamcomp/lzham_lzcomp_state.cpp \
+                   third_party/lzham/lzhamcomp/lzham_match_accel.cpp
+LZHAM_POSIX_SRCS = $(LZHAM_BASE_SRCS) third_party/lzham/lzhamcomp/lzham_pthreads_threading.cpp
+LZHAM_WIN64_SRCS = $(LZHAM_BASE_SRCS) third_party/lzham/lzhamcomp/lzham_win32_threading.cpp
+LZHAM_LIN_OBJS   = $(patsubst third_party/lzham/%.cpp,build/linux/obj_lzham/%.o,$(LZHAM_POSIX_SRCS))
+LZHAM_WIN64_OBJS = $(patsubst third_party/lzham/%.cpp,build/win64/obj_lzham/%.o,$(LZHAM_WIN64_SRCS))
+LZHAM_ARM64_OBJS = $(patsubst third_party/lzham/%.cpp,build/linux-arm64/obj_lzham/%.o,$(LZHAM_POSIX_SRCS))
+
 LIN_CFLAGS    = -O3 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
 WIN64_CFLAGS  = -O3 -Wall -Wextra -Wno-unused-parameter -s
 ARM64_CFLAGS  = -O3 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
@@ -330,15 +353,15 @@ LIB_FLAGS_O3_CPP = -O3 -std=c++11 -w
 
 all: linux
 
-linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so build/linux/cls-precomp.so build/linux/cls-xtool.so build/linux/cls-zlib.so build/linux/cls-bsc.so build/linux/cls-lzma2.so build/linux/cls-webp.so build/linux/cls-unpackmp2.so build/linux/cls-dds.so build/linux/cls-pcap.so
+linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so build/linux/cls-precomp.so build/linux/cls-xtool.so build/linux/cls-zlib.so build/linux/cls-bsc.so build/linux/cls-lzma2.so build/linux/cls-webp.so build/linux/cls-unpackmp2.so build/linux/cls-dds.so build/linux/cls-pcap.so build/linux/cls-lzham.so
 	@echo "=== Linux x86_64 CLS plugins updated in cls/build/linux/ ==="
 	@ls -lh build/linux/
 
-win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll build/win64/cls-precomp.dll build/win64/cls-xtool.dll build/win64/cls-zlib.dll build/win64/cls-bsc.dll build/win64/cls-lzma2.dll build/win64/cls-webp.dll build/win64/cls-unpackmp2.dll build/win64/cls-dds.dll build/win64/cls-pcap.dll
+win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll build/win64/cls-precomp.dll build/win64/cls-xtool.dll build/win64/cls-zlib.dll build/win64/cls-bsc.dll build/win64/cls-lzma2.dll build/win64/cls-webp.dll build/win64/cls-unpackmp2.dll build/win64/cls-dds.dll build/win64/cls-pcap.dll build/win64/cls-lzham.dll
 	@echo "=== Windows x64 CLS plugins updated in cls/build/win64/ ==="
 	@ls -lh build/win64/
 
-arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so build/linux-arm64/cls-precomp.so build/linux-arm64/cls-xtool.so build/linux-arm64/cls-zlib.so build/linux-arm64/cls-bsc.so build/linux-arm64/cls-lzma2.so build/linux-arm64/cls-webp.so build/linux-arm64/cls-unpackmp2.so build/linux-arm64/cls-dds.so build/linux-arm64/cls-pcap.so
+arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so build/linux-arm64/cls-precomp.so build/linux-arm64/cls-xtool.so build/linux-arm64/cls-zlib.so build/linux-arm64/cls-bsc.so build/linux-arm64/cls-lzma2.so build/linux-arm64/cls-webp.so build/linux-arm64/cls-unpackmp2.so build/linux-arm64/cls-dds.so build/linux-arm64/cls-pcap.so build/linux-arm64/cls-lzham.so
 	@echo "=== Linux ARM64 CLS plugins updated in cls/build/linux-arm64/ ==="
 	@ls -lh build/linux-arm64/
 
@@ -603,6 +626,14 @@ build/linux/cls-pcap.so: cls-pcap/cls-pcap.c ../src/Compression/_CLS/cls.h
 	$(CC_LIN) -shared $(LIN_CFLAGS) -std=c99 -fno-strict-aliasing -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-pcap/cls-pcap.c \
 	  -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -o $@
 
+build/linux/obj_lzham/%.o: third_party/lzham/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_LIN) -c $(LIB_FLAGS_O3_CPP) -fno-strict-aliasing -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(LZHAM_INC) $< -o $@
+
+build/linux/cls-lzham.so: cls-lzham/cls-lzham.cpp $(LZHAM_LIN_OBJS) third_party/lzham/include/lzham.h ../src/Compression/_CLS/cls.h
+	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -fno-strict-aliasing -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(LZHAM_INC) cls-lzham/cls-lzham.cpp \
+	  $(LZHAM_LIN_OBJS) -lpthread -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -o $@
+
 build/win64/cls-lz4.dll: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/win64/obj_lz4
 	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(LZ4_INC) third_party/lz4/lz4.c -o build/win64/obj_lz4/lz4.o
@@ -860,6 +891,14 @@ build/win64/cls-pcap.dll: cls-pcap/cls-pcap.c ../src/Compression/_CLS/cls.h
 	$(CC_WIN64) -shared $(WIN64_CFLAGS) -std=c99 -fno-strict-aliasing -DNDEBUG -ffunction-sections $(CLS_INC) cls-pcap/cls-pcap.c \
 	  -static-libgcc -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
+build/win64/obj_lzham/%.o: third_party/lzham/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_WIN64) -c $(LIB_FLAGS_O3_CPP) -fno-strict-aliasing -DNDEBUG -ffunction-sections $(LZHAM_INC) $< -o $@
+
+build/win64/cls-lzham.dll: cls-lzham/cls-lzham.cpp $(LZHAM_WIN64_OBJS) third_party/lzham/include/lzham.h ../src/Compression/_CLS/cls.h
+	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -fno-strict-aliasing -DNDEBUG -ffunction-sections $(CLS_INC) $(LZHAM_INC) cls-lzham/cls-lzham.cpp \
+	  $(LZHAM_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
+
 build/linux-arm64/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-arm64/obj_lz4
 	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4.c -o build/linux-arm64/obj_lz4/lz4.o
@@ -1076,6 +1115,14 @@ build/linux-arm64/cls-dds.so: cls-dds/cls-dds.c ../src/Compression/_CLS/cls.h
 build/linux-arm64/cls-pcap.so: cls-pcap/cls-pcap.c ../src/Compression/_CLS/cls.h
 	$(CC_ARM64) -shared $(ARM64_CFLAGS) -std=c99 -fno-strict-aliasing -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-pcap/cls-pcap.c \
 	  -Wl,--gc-sections -Wl,-z,noexecstack -o $@
+
+build/linux-arm64/obj_lzham/%.o: third_party/lzham/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_ARM64) -c $(LIB_FLAGS_O3_CPP) -fno-strict-aliasing -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(LZHAM_INC) $< -o $@
+
+build/linux-arm64/cls-lzham.so: cls-lzham/cls-lzham.cpp $(LZHAM_ARM64_OBJS) third_party/lzham/include/lzham.h ../src/Compression/_CLS/cls.h
+	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -fno-strict-aliasing -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(LZHAM_INC) cls-lzham/cls-lzham.cpp \
+	  $(LZHAM_ARM64_OBJS) -pthread $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -Wl,-z,noexecstack -o $@
 
 clean:
 	rm -rf build
