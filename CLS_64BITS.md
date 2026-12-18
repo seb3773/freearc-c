@@ -40,36 +40,36 @@ FreeArc-c automatically scans and loads `cls-<method>.dll` (Windows x64) or `cls
 
 The [`cls/`](cls/) directory provides portable, self-contained native CLS v0.10 plugins built directly from vendored upstream sources in [`cls/third_party/`](cls/third_party/):
 
-| Plugin | Upstream / Engine | Strength |
-|---|---|---|
-| [`cls-zstd`](cls/cls-zstd/) | Zstandard v1.5.7 | Balanced fast-to-high-ratio streaming (`l=1..22`, `ldm`, MT) |
-| [`cls-lz4`](cls/cls-lz4/) | LZ4 v1.11.1 | Ultra-fast compression & multi-GB/s decompression |
-| [`cls-zpaq`](cls/cls-zpaq/) | libzpaq v7.12 | High-ratio context mixing (`0..5`, strict level-2 format, JIT on x64) |
-| [`cls-brotli`](cls/cls-brotli/) | google/brotli v1.2.1 | Excellent text/HTML/JSON/JS ratio (`q=0..11`, `:t`, large window) |
-| [`cls-bzip3`](cls/cls-bzip3/) | iczelia/bzip3 v1.5.5 | Strong BWT+LZP+CM ratio (`BZ3v1`, LGPL-3.0-or-later plugin) |
-| [`cls-lizard`](cls/cls-lizard/) | inikep/lizard v1.0 | Fast LZ + optional Huffman (`10..49`) with GB/s decoding |
-| [`cls-lzav`](cls/cls-lzav/) | avaneev/lzav v7.0 | Minimal-footprint LZ (`default`/`hi`) with raw fallback |
-| [`cls-bcm`](cls/cls-bcm/) | BCM + `libsais` | Compact thread-safe BWT+CM (`BCM!`, zero globals) |
-| [`cls-bitshuffle`](cls/cls-bitshuffle/) | Bitshuffle | SSE2/NEON float & tensor bit-transposition preprocessor |
-| [`cls-reflate`](cls/cls-reflate/) | zlib + libdeflate | Streaming lossless ZIP/GZIP/ZLIB/PNG-`IDAT` pre-expander |
-| [`cls-base64`](cls/cls-base64/) | aklomp/base64 | Structural XML/JSON/MIME Base64 lossless pre-decoder (SIMD + `base64+reflate` synergy) |
-| [`cls-uharc`](cls/cls-uharc/) | `seb3773/uharc` 0.6b | Chunked UHARC ALZ (`m1`–`m3`), PPM-II (`mx`), LZP (`mz`), EXE/MM filters |
-| [`cls-wavpack`](cls/cls-wavpack/) | `dbry/WavPack` (`libwavpack`) | Streaming bit-exact PCM/float32 WAV (RIFF/RF64/BW64), AIFF/AIFF-C, & `raw=` audio (`f`/`d`/`h`/`hh`, `x=0..6`) |
-| [`cls-kanzi`](cls/cls-kanzi/) | `flanglet/kanzi-cpp` v2.6.0 | Multi-stage transforms + BWT/FPAQ/CM/TPAQ entropy (`l=0..9`, `t=`, `e=`, `b=`, `check=`) |
-| [`cls-nanozip`](cls/cls-nanozip/) | `YadeWira/nanozip-re` (MIT) | In-process NanoZip engines (`f`/`F`/`d`/`D`/`o`/`O`/`c`: `lzpf`/`lzhd`/`optimum`/`CM`, `mem=`, `b=`, serialized `CLS_THREAD_SAFE = 0`) |
-| [`cls-precomp`](cls/cls-precomp/) | `schnaader/precomp-cpp` (Apache-2.0 + codecs) | In-process/in-memory VFS `precomp` (`preflate`, `Brunsli`/`PackJPG`, `PackMP3`, `giflib`, `bzip2`; `-cn` chunked, `CLS_THREAD_SAFE = 0`) |
-| [`cls-xtool`](cls/cls-xtool/) | `Razor12911/xtool` + `xtool-plugins` C++17 port | Thread-safe precompression (`preflate`, `LZ4`/`LZ4F`, `Zstd`, `LZO1x`, CPU `GDeflate`, `CRILAYLA`, `LZ4Dunia`, crypto, game parsers, `.ini` + `PrecompEXE` CLI, Oodle loader, `_PrecompFuncs` plugins; hardened `XTPK` v1) |
-| [`cls-zlib`](cls/cls-zlib/) | `madler/zlib` v1.4 | Classic RFC 1950 zlib streaming (`l=0..9`, `m=1..9`, `w=8..15`, `s=`, `CLS_THREAD_SAFE = 1`) |
-| [`cls-bsc`](cls/cls-bsc/) | `inikep/libbsc` v3.3.12 | High-speed BWT & Sort Transform `ST3`–`ST8` + LZP + QLFC (`m=6:e=2` excels on structured logs/JSON/CSV; `CLS_THREAD_SAFE = 1`) |
-| [`cls-lzma2`](cls/cls-lzma2/) | `conor42/fast-lzma2` v1.0.1 | Parallel radix-MF LZMA2 (`l=1..10`, `high`/`ultra`, `d=`, `t=`, `ov=`, `strategy=`; faster MT encoding & clean `CLS_THREAD_SAFE = 1`) |
-| [`cls-webp`](cls/cls-webp/) | `webmproject/libwebp` v1.6.0 | Lossless VP8L container filter for natural/photo-like 24/32-bit BMP/TGA & `raw=` RGBA/BGR textures (100% bit-exact headers & `exact=1`; `CLS_THREAD_SAFE = 1`) |
-| [`cls-unpackmp2`](cls/cls-unpackmp2/) | Clean-room C99 port of [`Shegorat/cls-unpackmp2`](https://github.com/Shegorat/cls-unpackmp2) (BSD-3-Clause) | Streaming MP2 Layer II precompressor (`.um2` wire-compatible with legacy `cls-unpackmp2-x64.dll`; `fpb=1..65535`, `CLS_THREAD_SAFE = 1`) |
-| [`cls-dds`](cls/cls-dds/) | Self-contained pure C99 | Streaming DDS BC1–BC5 endpoint-delta & plane precompressor (preserves 128/148B headers bit-exact, `delta`/`nodelta`/`bytesplit`, `raw=`, `DDSP` v1 CRC-32, `CLS_THREAD_SAFE = 1`) |
-| [`cls-pcap`](cls/cls-pcap/) | Self-contained pure C99 | Streaming Classic PCAP (LE/BE, µs/ns) & PCAPNG (LE/BE, SHB/IDB/EPB/SPB) precompressor (64-bit DoD timestamps, header/payload split, length grouping, `PCPP` v1 CRC-32, `CLS_THREAD_SAFE = 1`) |
-| [`cls-lzham`](cls/cls-lzham/) | `richgel999/lzham_codec_devel` v1.1 (Public Domain / MIT) | Legacy fast-decode LZ+Huffman+Arithmetic (`l=0..4`, `d=15..29`, `u=`, `t=`, `x`, `LZH1`, `CLS_THREAD_SAFE = 1`; `cls-zstd` is generally faster/stronger on modern archives) |
-| [`cls-ecm`](cls/cls-ecm/) | `ecm.c` by Neill Corlett (GPL-3.0-or-later) | Streaming CD-ROM `.bin`/`.img` precompressor (strips Mode 1 / Mode 2 XA Form 1 & 2 sync/EDC/ECC in O(1) memory, full-stream EDC verification, `CLS_THREAD_SAFE = 1`) |
-| [`cls-brunsli`](cls/cls-brunsli/) | `google/brunsli` + `google/brotli` (MIT) | Dedicated lossless `$jpg` compressor/recompressor (~20–22% JPEG savings, 2×–3× faster than PackJPG/Lepton, EXIF/progressive marker parser, `brotli=0\|1`, `verify=0\|1`, `BRN1` CRC-32, `CLS_THREAD_SAFE = 1`) |
-| [`cls-balrogg`](cls/cls-balrogg/) | [`iczelia/balrogg`](https://github.com/iczelia/balrogg) (GPL-3.0) | In-process lossless `Ogg Vorbis` (`$ogg`) / `Opus` / `MP3` / `MOD` / `IT` / `S3M` / `XM` recompressor (pure C99 SSE2/AVX2/PCLMUL/CRC-32C, `l=1..20`, Ogg multi-stream scanner, `BLG1` CRC-32, serialized `CLS_THREAD_SAFE = 0` + OS mutex) |
+| Plugin | Upstream / Engine | Typical Use | Strength |
+|---|---|---|---|
+| [`cls-zstd`](cls/cls-zstd/) | Zstandard v1.5.7 | General data, builds, daily archives | Balanced fast-to-high-ratio streaming (`l=1..22`, `ldm`, MT) |
+| [`cls-lz4`](cls/cls-lz4/) | LZ4 v1.11.1 | Scratch backups, real-time / fast unpack | Ultra-fast compression & multi-GB/s decompression |
+| [`cls-zpaq`](cls/cls-zpaq/) | libzpaq v7.12 | Maximum-ratio compact / hard archives | High-ratio context mixing (`0..5`, strict level-2 format, JIT on x64) |
+| [`cls-brotli`](cls/cls-brotli/) | google/brotli v1.2.1 | Web assets, JSON/HTML/JS/CSS, text | Excellent text/HTML/JSON/JS ratio (`q=0..11`, `:t`, large window) |
+| [`cls-bzip3`](cls/cls-bzip3/) | iczelia/bzip3 v1.5.5 | Text corpora, source trees, logs | Strong BWT+LZP+CM ratio (`BZ3v1`, LGPL-3.0-or-later plugin) |
+| [`cls-lizard`](cls/cls-lizard/) | inikep/lizard v1.0 | Fast-decode pipelines stronger than LZ4 | Fast LZ + optional Huffman (`10..49`) with GB/s decoding |
+| [`cls-lzav`](cls/cls-lzav/) | avaneev/lzav v7.0 | Lightweight general streams | Minimal-footprint LZ (`default`/`hi`) with raw fallback |
+| [`cls-bcm`](cls/cls-bcm/) | BCM + `libsais` | Text & homogeneous binary streams | Compact thread-safe BWT+CM (`BCM!`, zero globals) |
+| [`cls-bitshuffle`](cls/cls-bitshuffle/) | Bitshuffle | Float32/64 tensors, `.npy`, scientific data | SSE2/NEON float & tensor bit-transposition preprocessor |
+| [`cls-reflate`](cls/cls-reflate/) | zlib + libdeflate | `.zip`, `.docx`, `.apk`, `.png`, `.gz` pre-filter | Streaming lossless ZIP/GZIP/ZLIB/PNG-`IDAT` pre-expander |
+| [`cls-base64`](cls/cls-base64/) | aklomp/base64 | XML/JSON/MIME/SQL with embedded Base64 | Structural XML/JSON/MIME Base64 lossless pre-decoder (SIMD + `base64+reflate` synergy) |
+| [`cls-uharc`](cls/cls-uharc/) | `seb3773/uharc` 0.6b | Legacy UHARC archives, small mixed packs | Chunked UHARC ALZ (`m1`–`m3`), PPM-II (`mx`), LZP (`mz`), EXE/MM filters |
+| [`cls-wavpack`](cls/cls-wavpack/) | `dbry/WavPack` (`libwavpack`) | Float32 `.wav`, `.aiff`, RF64/BW64, raw PCM | Streaming bit-exact PCM/float32 WAV (RIFF/RF64/BW64), AIFF/AIFF-C, & `raw=` audio (`f`/`d`/`h`/`hh`, `x=0..6`) |
+| [`cls-kanzi`](cls/cls-kanzi/) | `flanglet/kanzi-cpp` v2.6.0 | Logs, text, structured binary, DNA | Multi-stage transforms + BWT/FPAQ/CM/TPAQ entropy (`l=0..9`, `t=`, `e=`, `b=`, `check=`) |
+| [`cls-nanozip`](cls/cls-nanozip/) | `YadeWira/nanozip-re` (MIT) | Legacy NanoZip profiles on mixed data | In-process NanoZip engines (`f`/`F`/`d`/`D`/`o`/`O`/`c`: `lzpf`/`lzhd`/`optimum`/`CM`, `mem=`, `b=`, serialized `CLS_THREAD_SAFE = 0`) |
+| [`cls-precomp`](cls/cls-precomp/) | `schnaader/precomp-cpp` (Apache-2.0 + codecs) | PDF/SWF/ZIP/PNG/JPG/MP3/GIF precompression | In-process/in-memory VFS `precomp` (`preflate`, `Brunsli`/`PackJPG`, `PackMP3`, `giflib`, `bzip2`; `-cn` chunked, `CLS_THREAD_SAFE = 0`) |
+| [`cls-xtool`](cls/cls-xtool/) | `Razor12911/xtool` + `xtool-plugins` C++17 port | Game repacks (Oodle/Zstd/LZ4/Zlib/`.ini`) | Thread-safe precompression (`preflate`, `LZ4`/`LZ4F`, `Zstd`, `LZO1x`, CPU `GDeflate`, `CRILAYLA`, `LZ4Dunia`, crypto, game parsers, `.ini` + `PrecompEXE` CLI, Oodle loader, `_PrecompFuncs` plugins; hardened `XTPK` v1) |
+| [`cls-zlib`](cls/cls-zlib/) | `madler/zlib` v1.4 | Classic zlib-compatible archives | Classic RFC 1950 zlib streaming (`l=0..9`, `m=1..9`, `w=8..15`, `s=`, `CLS_THREAD_SAFE = 1`) |
+| [`cls-bsc`](cls/cls-bsc/) | `inikep/libbsc` v3.3.12 | Structured logs, JSON, CSV, text DBs | High-speed BWT & Sort Transform `ST3`–`ST8` + LZP + QLFC (`m=6:e=2` excels on structured logs/JSON/CSV; `CLS_THREAD_SAFE = 1`) |
+| [`cls-lzma2`](cls/cls-lzma2/) | `conor42/fast-lzma2` v1.0.1 | Parallel high-ratio general / game data | Parallel radix-MF LZMA2 (`l=1..10`, `high`/`ultra`, `d=`, `t=`, `ov=`, `strategy=`; faster MT encoding & clean `CLS_THREAD_SAFE = 1`) |
+| [`cls-webp`](cls/cls-webp/) | `webmproject/libwebp` v1.6.0 | Photo-like 24/32-bit `.bmp`, `.tga`, RGBA textures | Lossless VP8L container filter for natural/photo-like 24/32-bit BMP/TGA & `raw=` RGBA/BGR textures (100% bit-exact headers & `exact=1`; `CLS_THREAD_SAFE = 1`) |
+| [`cls-unpackmp2`](cls/cls-unpackmp2/) | Clean-room C99 port of [`Shegorat/cls-unpackmp2`](https://github.com/Shegorat/cls-unpackmp2) (BSD-3-Clause) | `.mp2` MPEG Layer II audio streams | Streaming MP2 Layer II precompressor (`.um2` wire-compatible with legacy `cls-unpackmp2-x64.dll`; `fpb=1..65535`, `CLS_THREAD_SAFE = 1`) |
+| [`cls-dds`](cls/cls-dds/) | Self-contained pure C99 | `.dds` BC1–BC5 game textures & mipmaps | Streaming DDS BC1–BC5 endpoint-delta & plane precompressor (preserves 128/148B headers bit-exact, `delta`/`nodelta`/`bytesplit`, `raw=`, `DDSP` v1 CRC-32, `CLS_THREAD_SAFE = 1`) |
+| [`cls-pcap`](cls/cls-pcap/) | Self-contained pure C99 | `.pcap` / `.pcapng` network & CAN captures | Streaming Classic PCAP (LE/BE, µs/ns) & PCAPNG (LE/BE, SHB/IDB/EPB/SPB) precompressor (64-bit DoD timestamps, header/payload split, length grouping, `PCPP` v1 CRC-32, `CLS_THREAD_SAFE = 1`) |
+| [`cls-lzham`](cls/cls-lzham/) | `richgel999/lzham_codec_devel` v1.1 (Public Domain / MIT) | Legacy fast-decode game archives | Legacy fast-decode LZ+Huffman+Arithmetic (`l=0..4`, `d=15..29`, `u=`, `t=`, `x`, `LZH1`, `CLS_THREAD_SAFE = 1`; `cls-zstd` is generally faster/stronger on modern archives) |
+| [`cls-ecm`](cls/cls-ecm/) | `ecm.c` by Neill Corlett (GPL-3.0-or-later) | Raw CD-ROM `.bin` / `.img` disc images | Streaming CD-ROM `.bin`/`.img` precompressor (strips Mode 1 / Mode 2 XA Form 1 & 2 sync/EDC/ECC in O(1) memory, full-stream EDC verification, `CLS_THREAD_SAFE = 1`) |
+| [`cls-brunsli`](cls/cls-brunsli/) | `google/brunsli` + `google/brotli` (MIT) | Photos & `.jpg` collections (`$jpg`) | Dedicated lossless `$jpg` compressor/recompressor (~20–22% JPEG savings, 2×–3× faster than PackJPG/Lepton, EXIF/progressive marker parser, `brotli=0\|1`, `verify=0\|1`, `BRN1` CRC-32, `CLS_THREAD_SAFE = 1`) |
+| [`cls-balrogg`](cls/cls-balrogg/) | [`iczelia/balrogg`](https://github.com/iczelia/balrogg) (GPL-3.0) | `.ogg` (`$ogg`/Opus), `.mp3`, `.mod`/`.it`/`.s3m`/`.xm` audio | In-process lossless `Ogg Vorbis` (`$ogg`) / `Opus` / `MP3` / `MOD` / `IT` / `S3M` / `XM` recompressor (pure C99 SSE2/AVX2/PCLMUL/CRC-32C, `l=1..20`, Ogg multi-stream scanner, `BLG1` CRC-32, serialized `CLS_THREAD_SAFE = 0` + OS mutex) |
 
 > [!TIP]
 > **`cls-wavpack` vs built-in `tta`:** Keep built-in `-mtta` when maximum ratio on standard 16/24-bit integer WAV or 7.1 PCM is the goal; use `cls-wavpack` for **IEEE 32-bit float WAV** (`~9–50` percentage points smaller), **AIFF / AIFF-C** (skipped by `tta`), **RF64 / BW64** (`> 4 GiB`), headerless `raw=` stems, or **~2×–4× faster decoding** (see [`cls/cls-wavpack/README.md`](cls/cls-wavpack/README.md)).
