@@ -605,6 +605,7 @@ sudo dpkg -i freearc_1.4.8_amd64.deb
   * `cls-lzham`: [richgel999/lzham_codec_devel](https://github.com/richgel999/lzham_codec_devel) (v1.1, streaming LZ+Huffman+Arithmetic, Public Domain / MIT)
   * `cls-ecm`: Pure C99 port of Neill Corlett's ECM ([RDCH106/ECM](https://github.com/RDCH106/ECM), CD-ROM Mode 1/2 sector EDC/ECC precompressor, GPL-3.0-or-later)
   * `cls-brunsli`: Google [Brunsli](https://github.com/google/brunsli) + Brotli (dedicated thread-safe lossless `$jpg` JPEG recompression filter, MIT)
+  * `cls-balrogg`: [iczelia/balrogg](https://github.com/iczelia/balrogg) (in-process pure C99 lossless Ogg Vorbis / Opus / MP3 / MOD / IT / S3M / XM recompressor, GPL-3.0)
 * **Licensing**: The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed under **GPL-2.0**. Bundled `cls-*.so` / `cls-*.dll` plugins are optional, independently compiled dynamic libraries loaded via the CLS v0.10 ABI (`ClsMain`), each remaining under its upstream codec license above.
 
 ### Disclaimer & Author's Note

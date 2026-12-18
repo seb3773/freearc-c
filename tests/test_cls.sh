@@ -3738,6 +3738,130 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-brunsli.so" ] && command -v qemu-aa
   pass_case "Bundled Linux ARM64 cls-brunsli.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13r. cls-balrogg (in-process Vorbis/Opus/MP3/MOD/IT audio recompressor)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-balrogg.so" ]; then
+  echo "ERROR: $ROOT_DIR/cls/build/linux/cls-balrogg.so missing. Run 'make -C cls all-platforms'." >&2
+  exit 1
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-balrogg.so" "$TMP/lin_bin/cls-balrogg.so"
+mkdir -p "$TMP/blg_in" "$TMP/blg_out_def" "$TMP/blg_out_opt" "$TMP/blg_out_4x4" "$TMP/blg_out_sub"
+python3 - << 'PY' "$TMP/blg_in"
+import math, os, pathlib, struct, subprocess, sys
+
+root = pathlib.Path(sys.argv[1])
+sr = 44100
+dur = 12
+n = sr * dur
+pcm = bytearray()
+for i in range(n):
+    t = i / sr
+    v1 = int(12000 * math.sin(2.0 * math.pi * 220.0 * t + 2.0 * math.sin(2.0 * math.pi * 3.5 * t)) +
+             6000 * math.sin(2.0 * math.pi * 440.5 * t))
+    v2 = int(12000 * math.cos(2.0 * math.pi * 330.0 * t + 1.5 * math.sin(2.0 * math.pi * 2.2 * t)) +
+             6000 * math.sin(2.0 * math.pi * 660.3 * t))
+    pcm += struct.pack("<hh", max(-32767, min(32767, v1)), max(-32767, min(32767, v2)))
+raw_pcm = root.parent / "blg_synth.raw"
+raw_pcm.write_bytes(pcm)
+try:
+    for name, codec, args in [
+        ("song.ogg", "libvorbis", ["-q:a", "6"]),
+        ("voice.opus", "libopus", ["-b:a", "96k"]),
+        ("track.mp3", "libmp3lame", ["-b:a", "192k"]),
+    ]:
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-f", "s16le", "-ar", "44100",
+             "-ac", "2", "-i", str(raw_pcm), "-c:a", codec] + args + [str(root / name)],
+            check=True,
+        )
+finally:
+    raw_pcm.unlink(missing_ok=True)
+
+ogg_bytes = (root / "song.ogg").read_bytes()
+opus_bytes = (root / "voice.opus").read_bytes()
+(root / "mixed.pak").write_bytes(
+    b"PACKHDR\x00" + ogg_bytes + b"MID_GAP_BYTES" + opus_bytes + b"TRAIL!"
+)
+(root / "noise.bin").write_bytes(os.urandom(16384))
+(root / "empty.bin").write_bytes(b"")
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -mbalrogg "$TMP/blg_def.arc" -dp"$TMP/blg_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/blg_out_def" "$TMP/blg_def.arc" >/dev/null
+diff -qr "$TMP/blg_in" "$TMP/blg_out_def"
+
+BLG_RAW_OGG=$(stat -c %s "$TMP/blg_in/song.ogg")
+"$TMP/lin_bin/arc" a -cfg- -mbalrogg "$TMP/blg_ogg.arc" -dp"$TMP/blg_in" song.ogg >/dev/null
+BLG_COMP_OGG=$(stat -c %s "$TMP/blg_ogg.arc")
+if [ "$BLG_COMP_OGG" -ge "$(( BLG_RAW_OGG - 5000 ))" ]; then
+  echo "ERROR: -mbalrogg ($BLG_COMP_OGG) did not substantially shrink song.ogg ($BLG_RAW_OGG)" >&2
+  exit 1
+fi
+
+BLG_RAW_OPUS=$(stat -c %s "$TMP/blg_in/voice.opus")
+"$TMP/lin_bin/arc" a -cfg- -mbalrogg "$TMP/blg_opus.arc" -dp"$TMP/blg_in" voice.opus >/dev/null
+BLG_COMP_OPUS=$(stat -c %s "$TMP/blg_opus.arc")
+if [ "$BLG_COMP_OPUS" -ge "$(( BLG_RAW_OPUS - 5000 ))" ]; then
+  echo "ERROR: -mbalrogg ($BLG_COMP_OPUS) did not substantially shrink voice.opus ($BLG_RAW_OPUS)" >&2
+  exit 1
+fi
+
+BLG_RAW_MP3=$(stat -c %s "$TMP/blg_in/track.mp3")
+"$TMP/lin_bin/arc" a -cfg- -mbalrogg "$TMP/blg_mp3.arc" -dp"$TMP/blg_in" track.mp3 >/dev/null
+BLG_COMP_MP3=$(stat -c %s "$TMP/blg_mp3.arc")
+if [ "$BLG_COMP_MP3" -ge "$(( BLG_RAW_MP3 - 20000 ))" ]; then
+  echo "ERROR: -mbalrogg ($BLG_COMP_MP3) did not substantially shrink track.mp3 ($BLG_RAW_MP3)" >&2
+  exit 1
+fi
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mbalrogg:l=4:b=1m:vorbis+lzma "$TMP/blg_opt.arc" -dp"$TMP/blg_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/blg_out_opt" "$TMP/blg_opt.arc" >/dev/null
+diff -qr "$TMP/blg_in" "$TMP/blg_out_opt"
+
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/blg_out_sub" "$TMP/blg_opt.arc" mixed.pak >/dev/null
+cmp -s "$TMP/blg_in/mixed.pak" "$TMP/blg_out_sub/mixed.pak"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b256k:balrogg "$TMP/blg_4x4.arc" -dp"$TMP/blg_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/blg_out_4x4" "$TMP/blg_4x4.arc" >/dev/null
+diff -qr "$TMP/blg_in" "$TMP/blg_out_4x4"
+
+for bad_blg in "balrogg:bogus" "balrogg:l=0" "balrogg:l=21" "balrogg:b=512k" "balrogg:vorbis=maybe" "balrogg:b="; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_blg}" "$TMP/bad_blg.arc" -dp"$TMP/blg_in" song.ogg >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_blg} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-balrogg.so (ogg $BLG_RAW_OGG->$BLG_COMP_OGG, opus $BLG_RAW_OPUS->$BLG_COMP_OPUS, mp3 $BLG_RAW_MP3->$BLG_COMP_MP3, mixed/solid, l=4:vorbis+lzma, 4x4 MT, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-balrogg.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-balrogg.dll" "$TMP/win_bin/cls-balrogg.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-balrogg.dll" "$TMP/win_dll_only/cls-balrogg.dll"
+  mkdir -p "$TMP/win_blg_out" "$TMP/win_dll_blg_out" "$TMP/lin_from_win_blg"
+
+  (cd "$TMP/blg_in" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mbalrogg "$(winepath -w "$TMP/win_blg.arc")" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_blg_out")" "$(winepath -w "$TMP/win_blg.arc")" >/dev/null
+  diff -qr "$TMP/blg_in" "$TMP/win_blg_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_blg" "$TMP/win_blg.arc" >/dev/null
+  diff -qr "$TMP/blg_in" "$TMP/lin_from_win_blg"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_blg_out")" "$(winepath -w "$TMP/blg_def.arc")"
+  diff -qr "$TMP/blg_in" "$TMP/win_dll_blg_out"
+  pass_case "Bundled Win64 cls-balrogg.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-balrogg.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-balrogg.so" "$TMP/arm_bin/cls-balrogg.so"
+  mkdir -p "$TMP/arm_blg_out" "$TMP/arm_from_lin_blg"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mbalrogg "$TMP/arm_blg.arc" -dp"$TMP/blg_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_blg_out" "$TMP/arm_blg.arc" >/dev/null
+  diff -qr "$TMP/blg_in" "$TMP/arm_blg_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_blg" "$TMP/blg_def.arc" >/dev/null
+  diff -qr "$TMP/blg_in" "$TMP/arm_from_lin_blg"
+  pass_case "Bundled Linux ARM64 cls-balrogg.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -3931,7 +4055,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 21);
+  assert(argc == 22);
   ClsMainFn zpaq  = load_cls(argv[1]);
   ClsMainFn bcm   = load_cls(argv[2]);
   ClsMainFn bz3   = load_cls(argv[3]);
@@ -3952,6 +4076,7 @@ int main(int argc, char **argv) {
   ClsMainFn lzham = load_cls(argv[18]);
   ClsMainFn ecm   = load_cls(argv[19]);
   ClsMainFn brn   = load_cls(argv[20]);
+  ClsMainFn blg   = load_cls(argv[21]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -4820,6 +4945,54 @@ int main(int argc, char **argv) {
   MemCtx bad_brn_opt = {NULL, 0, 0, NULL, 0, 0, "bogus", 0};
   assert(brn(CLS_PREPARE_METHOD, mem_cb, &bad_brn_opt) == CLS_ERROR_INVALID_COMPRESSOR);
 
+  /* 21. cls-balrogg BLG1 container + 17B trickle reads + trailing/truncation/CRC bitflip/0B/bad header */
+  static const uint8_t blg_raw_sample[] = "BALROGG_RAW_LITERAL_SAMPLE_DATA_FOR_TRICKLE_CHECK";
+  MemCtx cblg = {blg_raw_sample, sizeof(blg_raw_sample) - 1u, 0, NULL, 0, 0, "", 17};
+  assert(blg(CLS_COMPRESS, mem_cb, &cblg) == CLS_OK);
+  assert(cblg.out_len > 28u && memcmp(cblg.out, "BLG1", 4) == 0);
+
+  MemCtx dblg_ok = {cblg.out, cblg.out_len, 0, NULL, 0, 0, "", 17};
+  assert(blg(CLS_DECOMPRESS, mem_cb, &dblg_ok) == CLS_OK);
+  assert(dblg_ok.out_len == sizeof(blg_raw_sample) - 1u &&
+         memcmp(dblg_ok.out, blg_raw_sample, sizeof(blg_raw_sample) - 1u) == 0);
+  free(dblg_ok.out);
+
+  uint8_t *blg_trail = (uint8_t *)malloc(cblg.out_len + 1u);
+  assert(blg_trail != NULL);
+  memcpy(blg_trail, cblg.out, cblg.out_len);
+  blg_trail[cblg.out_len] = 0x55;
+  MemCtx dblg_trail = {blg_trail, cblg.out_len + 1u, 0, NULL, 0, 0, "", 17};
+  assert(blg(CLS_DECOMPRESS, mem_cb, &dblg_trail) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dblg_trail.out);
+  free(blg_trail);
+
+  MemCtx dblg_trunc = {cblg.out, cblg.out_len - 3u, 0, NULL, 0, 0, "", 0};
+  assert(blg(CLS_DECOMPRESS, mem_cb, &dblg_trunc) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dblg_trunc.out);
+
+  cblg.out[28u] ^= 0x01;
+  MemCtx dblg_flip = {cblg.out, cblg.out_len, 0, NULL, 0, 0, "", 0};
+  assert(blg(CLS_DECOMPRESS, mem_cb, &dblg_flip) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dblg_flip.out);
+  free(cblg.out);
+
+  MemCtx cblg_z = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(blg(CLS_COMPRESS, mem_cb, &cblg_z) == CLS_OK);
+  assert(cblg_z.out_len == 28u);
+  MemCtx dblg_z = {cblg_z.out, cblg_z.out_len, 0, NULL, 0, 0, "", 0};
+  assert(blg(CLS_DECOMPRESS, mem_cb, &dblg_z) == CLS_OK);
+  assert(dblg_z.out_len == 0);
+  free(dblg_z.out);
+  free(cblg_z.out);
+
+  static const uint8_t blg_bad_hdr[12] = {'B','L','G','1', 1, 0, 0, 0, 0x12,0x34,0x56,0x78};
+  MemCtx dblg_bh = {blg_bad_hdr, sizeof(blg_bad_hdr), 0, NULL, 0, 0, "", 0};
+  assert(blg(CLS_DECOMPRESS, mem_cb, &dblg_bh) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dblg_bh.out);
+
+  MemCtx bad_blg_opt = {NULL, 0, 0, NULL, 0, 0, "bogus", 0};
+  assert(blg(CLS_PREPARE_METHOD, mem_cb, &bad_blg_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
   return 0;
 }
 EOF
@@ -4844,8 +5017,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-pcap.so" \
   "$ROOT_DIR/cls/build/linux/cls-lzham.so" \
   "$ROOT_DIR/cls/build/linux/cls-ecm.so" \
-  "$ROOT_DIR/cls/build/linux/cls-brunsli.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-brunsli.so" \
+  "$ROOT_DIR/cls/build/linux/cls-balrogg.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"

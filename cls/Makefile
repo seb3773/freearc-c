@@ -1,4 +1,4 @@
-# Build 27 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-base64, cls-wavpack, cls-uharc, cls-kanzi, cls-nanozip, cls-precomp, cls-xtool, cls-zlib, cls-bsc, cls-lzma2, cls-webp, cls-unpackmp2, cls-dds, cls-pcap, cls-lzham, cls-ecm, cls-brunsli) for Linux, Windows x64, and Linux ARM64
+# Build 28 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-base64, cls-wavpack, cls-uharc, cls-kanzi, cls-nanozip, cls-precomp, cls-xtool, cls-zlib, cls-bsc, cls-lzma2, cls-webp, cls-unpackmp2, cls-dds, cls-pcap, cls-lzham, cls-ecm, cls-brunsli, cls-balrogg) for Linux, Windows x64, and Linux ARM64
 #
 # Targets:
 #   make               - Build Linux x86_64 (.so) plugins into cls/build/linux/
@@ -362,6 +362,45 @@ BRUNSLI_WIN64_OBJS = $(patsubst third_party/precomp/contrib/brunsli/c/%.cc,build
 BRUNSLI_ARM64_OBJS = $(patsubst third_party/precomp/contrib/brunsli/c/%.cc,build/linux-arm64/obj_brunsli/%.o,$(BRUNSLI_CXX_SRCS))
 BRUNSLI_LIB_FLAGS  = -O3 -std=c++17 -w -fsigned-char -DBRUNSLI_DISABLE_LOG -DNDEBUG -ffunction-sections -fdata-sections
 
+BALROGG_INC        = -Icls-balrogg -Ithird_party/balrogg/src
+BALROGG_LIB_SRCS   = third_party/balrogg/src/sys/common.c third_party/balrogg/src/sys/map.c \
+                     third_party/balrogg/src/sys/file.c third_party/balrogg/src/sys/cpu.c \
+                     third_party/balrogg/src/sys/crc.c \
+                     third_party/balrogg/src/coder/rc.c third_party/balrogg/src/coder/model.c \
+                     third_party/balrogg/src/coder/cm.c third_party/balrogg/src/coder/cmmix.c \
+                     third_party/balrogg/src/coder/acm.c \
+                     third_party/balrogg/src/fmt/arc.c third_party/balrogg/src/fmt/cmt.c \
+                     third_party/balrogg/src/fmt/ogg.c \
+                     third_party/balrogg/src/vorbis/vb.c third_party/balrogg/src/vorbis/pack.c \
+                     third_party/balrogg/src/vorbis/acm.c third_party/balrogg/src/vorbis/zc.c \
+                     third_party/balrogg/src/vorbis/dict.c \
+                     third_party/balrogg/src/opus/opus.c third_party/balrogg/src/opus/acm.c \
+                     $(wildcard third_party/balrogg/src/opus/parse/*.c) \
+                     third_party/balrogg/src/mp3/mp3.c third_party/balrogg/src/mp3/tab.c \
+                     third_party/balrogg/src/mp3/z.c \
+                     third_party/balrogg/src/mod/mod.c third_party/balrogg/src/mod/lay.c \
+                     third_party/balrogg/src/mod/code.c third_party/balrogg/src/mod/patfast.c \
+                     third_party/balrogg/src/mod/patcm.c third_party/balrogg/src/mod/smpfast.c \
+                     third_party/balrogg/src/mod/smpls.c third_party/balrogg/src/mod/lstm.c \
+                     third_party/balrogg/src/mod/lstmw.c \
+                     third_party/balrogg/src/it/it.c third_party/balrogg/src/it/lay.c \
+                     third_party/balrogg/src/it/code.c third_party/balrogg/src/it/s16.c \
+                     third_party/balrogg/src/it/itz.c
+BALROGG_LIN_BASE   = $(patsubst third_party/balrogg/src/%.c,build/linux/obj_balrogg/%.o,$(BALROGG_LIB_SRCS))
+BALROGG_WIN_BASE   = $(patsubst third_party/balrogg/src/%.c,build/win64/obj_balrogg/%.o,$(BALROGG_LIB_SRCS))
+BALROGG_ARM_BASE   = $(patsubst third_party/balrogg/src/%.c,build/linux-arm64/obj_balrogg/%.o,$(BALROGG_LIB_SRCS))
+BALROGG_X86_SIMDS  = simd/cmmix_sse2.o simd/cmmix_avx2.o simd/acmmix_avx2.o \
+                     simd/smpfast_avx2.o simd/smpls_avx2.o simd/s16_avx2.o \
+                     simd/crcx86.o simd/oggclmul.o
+ifeq ($(filter x86_64% i%86%,$(LIN_ARCH)),)
+BALROGG_LIN_OBJS   = build/linux/obj_balrogg/blr_inproc.o $(BALROGG_LIN_BASE) build/linux/obj_balrogg/simd/crcarm.o
+else
+BALROGG_LIN_OBJS   = build/linux/obj_balrogg/blr_inproc.o $(BALROGG_LIN_BASE) $(addprefix build/linux/obj_balrogg/,$(BALROGG_X86_SIMDS))
+endif
+BALROGG_WIN64_OBJS = build/win64/obj_balrogg/blr_inproc.o $(BALROGG_WIN_BASE) $(addprefix build/win64/obj_balrogg/,$(BALROGG_X86_SIMDS))
+BALROGG_ARM64_OBJS = build/linux-arm64/obj_balrogg/blr_inproc.o $(BALROGG_ARM_BASE) build/linux-arm64/obj_balrogg/simd/crcarm.o
+BALROGG_SHIM       = -include cls-balrogg/blr_inproc_shims.h -std=c99 -O3 -w -fno-delete-null-pointer-checks -DNDEBUG -ffunction-sections
+
 LIN_CFLAGS    = -O3 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
 WIN64_CFLAGS  = -O3 -Wall -Wextra -Wno-unused-parameter -s
 ARM64_CFLAGS  = -O3 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
@@ -376,15 +415,15 @@ LIB_FLAGS_O3_CPP = -O3 -std=c++11 -w
 
 all: linux
 
-linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so build/linux/cls-precomp.so build/linux/cls-xtool.so build/linux/xtool-dbgen build/linux/cls-zlib.so build/linux/cls-bsc.so build/linux/cls-lzma2.so build/linux/cls-webp.so build/linux/cls-unpackmp2.so build/linux/cls-dds.so build/linux/cls-pcap.so build/linux/cls-lzham.so build/linux/cls-ecm.so build/linux/cls-brunsli.so
+linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so build/linux/cls-precomp.so build/linux/cls-xtool.so build/linux/xtool-dbgen build/linux/cls-zlib.so build/linux/cls-bsc.so build/linux/cls-lzma2.so build/linux/cls-webp.so build/linux/cls-unpackmp2.so build/linux/cls-dds.so build/linux/cls-pcap.so build/linux/cls-lzham.so build/linux/cls-ecm.so build/linux/cls-brunsli.so build/linux/cls-balrogg.so
 	@echo "=== Linux x86_64 CLS plugins updated in cls/build/linux/ ==="
 	@ls -lh build/linux/
 
-win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll build/win64/cls-precomp.dll build/win64/cls-xtool.dll build/win64/xtool-dbgen.exe build/win64/cls-zlib.dll build/win64/cls-bsc.dll build/win64/cls-lzma2.dll build/win64/cls-webp.dll build/win64/cls-unpackmp2.dll build/win64/cls-dds.dll build/win64/cls-pcap.dll build/win64/cls-lzham.dll build/win64/cls-ecm.dll build/win64/cls-brunsli.dll
+win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll build/win64/cls-precomp.dll build/win64/cls-xtool.dll build/win64/xtool-dbgen.exe build/win64/cls-zlib.dll build/win64/cls-bsc.dll build/win64/cls-lzma2.dll build/win64/cls-webp.dll build/win64/cls-unpackmp2.dll build/win64/cls-dds.dll build/win64/cls-pcap.dll build/win64/cls-lzham.dll build/win64/cls-ecm.dll build/win64/cls-brunsli.dll build/win64/cls-balrogg.dll
 	@echo "=== Windows x64 CLS plugins updated in cls/build/win64/ ==="
 	@ls -lh build/win64/
 
-arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so build/linux-arm64/cls-precomp.so build/linux-arm64/cls-xtool.so build/linux-arm64/xtool-dbgen build/linux-arm64/cls-zlib.so build/linux-arm64/cls-bsc.so build/linux-arm64/cls-lzma2.so build/linux-arm64/cls-webp.so build/linux-arm64/cls-unpackmp2.so build/linux-arm64/cls-dds.so build/linux-arm64/cls-pcap.so build/linux-arm64/cls-lzham.so build/linux-arm64/cls-ecm.so build/linux-arm64/cls-brunsli.so
+arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so build/linux-arm64/cls-precomp.so build/linux-arm64/cls-xtool.so build/linux-arm64/xtool-dbgen build/linux-arm64/cls-zlib.so build/linux-arm64/cls-bsc.so build/linux-arm64/cls-lzma2.so build/linux-arm64/cls-webp.so build/linux-arm64/cls-unpackmp2.so build/linux-arm64/cls-dds.so build/linux-arm64/cls-pcap.so build/linux-arm64/cls-lzham.so build/linux-arm64/cls-ecm.so build/linux-arm64/cls-brunsli.so build/linux-arm64/cls-balrogg.so
 	@echo "=== Linux ARM64 CLS plugins updated in cls/build/linux-arm64/ ==="
 	@ls -lh build/linux-arm64/
 
@@ -673,6 +712,54 @@ build/linux/cls-brunsli.so: cls-brunsli/cls-brunsli.cpp $(BRUNSLI_LIN_OBJS) $(BR
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -std=c++17 -Wno-sign-compare -fsigned-char -DBRUNSLI_DISABLE_LOG -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(BRUNSLI_INC) cls-brunsli/cls-brunsli.cpp \
 	  $(BRUNSLI_LIN_OBJS) $(BROTLI_LIN_OBJS) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -o $@
 
+build/linux/obj_balrogg/blr_inproc.o: cls-balrogg/blr_inproc.c cls-balrogg/blr_inproc.h
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c -std=c99 -O3 -Wall -Wextra -Wno-unused-parameter -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(BALROGG_INC) $< -o $@
+
+build/linux/obj_balrogg/simd/cmmix_sse2.o: third_party/balrogg/src/coder/cmmix.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(BALROGG_SHIM) -fdata-sections -fPIC -fvisibility=hidden -DBLR_CM_SSE2 -msse2 $(BALROGG_INC) $< -o $@
+
+build/linux/obj_balrogg/simd/cmmix_avx2.o: third_party/balrogg/src/coder/cmmix.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(BALROGG_SHIM) -fdata-sections -fPIC -fvisibility=hidden -DBLR_CM_AVX2 -mavx2 $(BALROGG_INC) $< -o $@
+
+build/linux/obj_balrogg/simd/acmmix_avx2.o: third_party/balrogg/src/coder/acmmix.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(BALROGG_SHIM) -fdata-sections -fPIC -fvisibility=hidden -DBLR_CM_AVX2 -mavx2 $(BALROGG_INC) $< -o $@
+
+build/linux/obj_balrogg/simd/smpfast_avx2.o: third_party/balrogg/src/mod/smpfast.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(BALROGG_SHIM) -fdata-sections -fPIC -fvisibility=hidden -DBLR_CM_AVX2 -mavx2 $(BALROGG_INC) $< -o $@
+
+build/linux/obj_balrogg/simd/smpls_avx2.o: third_party/balrogg/src/mod/smpls.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(BALROGG_SHIM) -fdata-sections -fPIC -fvisibility=hidden -DBLR_CM_AVX2 -mavx2 $(BALROGG_INC) $< -o $@
+
+build/linux/obj_balrogg/simd/s16_avx2.o: third_party/balrogg/src/it/s16.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(BALROGG_SHIM) -fdata-sections -fPIC -fvisibility=hidden -DBLR_CM_AVX2 -mavx2 $(BALROGG_INC) $< -o $@
+
+build/linux/obj_balrogg/simd/crcx86.o: third_party/balrogg/src/sys/crcx86.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(BALROGG_SHIM) -fdata-sections -fPIC -fvisibility=hidden -msse4.2 $(BALROGG_INC) $< -o $@
+
+build/linux/obj_balrogg/simd/oggclmul.o: third_party/balrogg/src/fmt/oggclmul.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(BALROGG_SHIM) -fdata-sections -fPIC -fvisibility=hidden -msse4.1 -mpclmul $(BALROGG_INC) $< -o $@
+
+build/linux/obj_balrogg/simd/crcarm.o: third_party/balrogg/src/sys/crcarm.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(BALROGG_SHIM) -fdata-sections -fPIC -fvisibility=hidden -march=armv8-a+crc $(BALROGG_INC) $< -o $@
+
+build/linux/obj_balrogg/%.o: third_party/balrogg/src/%.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(BALROGG_SHIM) -fdata-sections -fPIC -fvisibility=hidden $(BALROGG_INC) $< -o $@
+
+build/linux/cls-balrogg.so: cls-balrogg/cls-balrogg.cpp $(BALROGG_LIN_OBJS) cls-balrogg/blr_inproc.h ../src/Compression/_CLS/cls.h
+	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -std=c++17 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(BALROGG_INC) cls-balrogg/cls-balrogg.cpp \
+	  $(BALROGG_LIN_OBJS) -pthread -lm -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -o $@
+
 build/win64/cls-lz4.dll: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/win64/obj_lz4
 	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(LZ4_INC) third_party/lz4/lz4.c -o build/win64/obj_lz4/lz4.o
@@ -954,6 +1041,50 @@ build/win64/cls-brunsli.dll: cls-brunsli/cls-brunsli.cpp $(BRUNSLI_WIN64_OBJS) $
 	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -Wno-sign-compare -fsigned-char -DBRUNSLI_DISABLE_LOG -DNDEBUG -ffunction-sections $(CLS_INC) $(BRUNSLI_INC) cls-brunsli/cls-brunsli.cpp \
 	  $(BRUNSLI_WIN64_OBJS) $(BROTLI_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
+build/win64/obj_balrogg/blr_inproc.o: cls-balrogg/blr_inproc.c cls-balrogg/blr_inproc.h
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c -std=c99 -O3 -Wall -Wextra -Wno-unused-parameter -ffunction-sections $(BALROGG_INC) $< -o $@
+
+build/win64/obj_balrogg/simd/cmmix_sse2.o: third_party/balrogg/src/coder/cmmix.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c $(BALROGG_SHIM) -DBLR_CM_SSE2 -msse2 $(BALROGG_INC) $< -o $@
+
+build/win64/obj_balrogg/simd/cmmix_avx2.o: third_party/balrogg/src/coder/cmmix.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c $(BALROGG_SHIM) -DBLR_CM_AVX2 -mavx2 $(BALROGG_INC) $< -o $@
+
+build/win64/obj_balrogg/simd/acmmix_avx2.o: third_party/balrogg/src/coder/acmmix.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c $(BALROGG_SHIM) -DBLR_CM_AVX2 -mavx2 $(BALROGG_INC) $< -o $@
+
+build/win64/obj_balrogg/simd/smpfast_avx2.o: third_party/balrogg/src/mod/smpfast.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c $(BALROGG_SHIM) -DBLR_CM_AVX2 -mavx2 $(BALROGG_INC) $< -o $@
+
+build/win64/obj_balrogg/simd/smpls_avx2.o: third_party/balrogg/src/mod/smpls.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c $(BALROGG_SHIM) -DBLR_CM_AVX2 -mavx2 $(BALROGG_INC) $< -o $@
+
+build/win64/obj_balrogg/simd/s16_avx2.o: third_party/balrogg/src/it/s16.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c $(BALROGG_SHIM) -DBLR_CM_AVX2 -mavx2 $(BALROGG_INC) $< -o $@
+
+build/win64/obj_balrogg/simd/crcx86.o: third_party/balrogg/src/sys/crcx86.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c $(BALROGG_SHIM) -msse4.2 $(BALROGG_INC) $< -o $@
+
+build/win64/obj_balrogg/simd/oggclmul.o: third_party/balrogg/src/fmt/oggclmul.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c $(BALROGG_SHIM) -msse4.1 -mpclmul $(BALROGG_INC) $< -o $@
+
+build/win64/obj_balrogg/%.o: third_party/balrogg/src/%.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c $(BALROGG_SHIM) $(BALROGG_INC) $< -o $@
+
+build/win64/cls-balrogg.dll: cls-balrogg/cls-balrogg.cpp $(BALROGG_WIN64_OBJS) cls-balrogg/blr_inproc.h ../src/Compression/_CLS/cls.h
+	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -DNDEBUG -ffunction-sections $(CLS_INC) $(BALROGG_INC) cls-balrogg/cls-balrogg.cpp \
+	  $(BALROGG_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
+
 build/linux-arm64/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-arm64/obj_lz4
 	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4.c -o build/linux-arm64/obj_lz4/lz4.o
@@ -1194,6 +1325,22 @@ build/linux-arm64/obj_brunsli/%.o: third_party/precomp/contrib/brunsli/c/%.cc
 build/linux-arm64/cls-brunsli.so: cls-brunsli/cls-brunsli.cpp $(BRUNSLI_ARM64_OBJS) $(BROTLI_ARM64_OBJS) ../src/Compression/_CLS/cls.h
 	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -Wno-sign-compare -fsigned-char -DBRUNSLI_DISABLE_LOG -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(BRUNSLI_INC) cls-brunsli/cls-brunsli.cpp \
 	  $(BRUNSLI_ARM64_OBJS) $(BROTLI_ARM64_OBJS) $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -o $@
+
+build/linux-arm64/obj_balrogg/blr_inproc.o: cls-balrogg/blr_inproc.c cls-balrogg/blr_inproc.h
+	@mkdir -p $(dir $@)
+	$(CC_ARM64) -c -std=c99 -O3 -Wall -Wextra -Wno-unused-parameter -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(BALROGG_INC) $< -o $@
+
+build/linux-arm64/obj_balrogg/simd/crcarm.o: third_party/balrogg/src/sys/crcarm.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_ARM64) -c $(BALROGG_SHIM) -fdata-sections -fPIC -fvisibility=hidden -march=armv8-a+crc $(BALROGG_INC) $< -o $@
+
+build/linux-arm64/obj_balrogg/%.o: third_party/balrogg/src/%.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_ARM64) -c $(BALROGG_SHIM) -fdata-sections -fPIC -fvisibility=hidden $(BALROGG_INC) $< -o $@
+
+build/linux-arm64/cls-balrogg.so: cls-balrogg/cls-balrogg.cpp $(BALROGG_ARM64_OBJS) cls-balrogg/blr_inproc.h ../src/Compression/_CLS/cls.h
+	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(BALROGG_INC) cls-balrogg/cls-balrogg.cpp \
+	  $(BALROGG_ARM64_OBJS) -pthread -lm $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -o $@
 
 clean:
 	rm -rf build
