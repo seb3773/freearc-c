@@ -3619,6 +3619,125 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-ecm.so" ] && command -v qemu-aarch6
   pass_case "Bundled Linux ARM64 cls-ecm.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13q. cls-brunsli (Google Brunsli dedicated lossless JPEG filter for $jpg)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-brunsli.so" ]; then
+  echo "ERROR: $ROOT_DIR/cls/build/linux/cls-brunsli.so missing. Run 'make -C cls all-platforms'." >&2
+  exit 1
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-brunsli.so" "$TMP/lin_bin/cls-brunsli.so"
+mkdir -p "$TMP/brn_in" "$TMP/brn_out_def" "$TMP/brn_out_nob" "$TMP/brn_out_4x4" "$TMP/brn_out_sub" "$TMP/brn_out_chunk"
+python3 - << 'PY' "$TMP/brn_in"
+import io, os, pathlib, struct, sys
+from PIL import Image
+
+root = pathlib.Path(sys.argv[1])
+w, h = 640, 480
+img = Image.new("RGB", (w, h))
+px = img.load()
+state = 0x13572468
+for y in range(h):
+    for x in range(w):
+        state = (state * 1664525 + 1013904223) & 0xFFFFFFFF
+        r = (x * 255 // w + ((state >> 24) & 0x1F)) & 0xFF
+        g = (y * 255 // h + ((state >> 16) & 0x1F)) & 0xFF
+        b = (((x ^ y) & 0xFF) // 2 + ((state >> 8) & 0x1F)) & 0xFF
+        px[x, y] = (r, g, b)
+
+# 1. Standard baseline photo-like JPEG (> 80 KB so spans 64k window in b=64k test)
+buf_base = io.BytesIO()
+img.save(buf_base, format="JPEG", quality=92, optimize=False)
+jpg_base = buf_base.getvalue()
+assert len(jpg_base) > 70000, f"Unexpected tiny baseline JPEG {len(jpg_base)}"
+(root / "photo.jpg").write_bytes(jpg_base)
+
+# 2. Progressive JPEG
+buf_prog = io.BytesIO()
+img.save(buf_prog, format="JPEG", quality=90, progressive=True)
+jpg_prog = buf_prog.getvalue()
+(root / "prog.jpg").write_bytes(jpg_prog)
+
+# 3. JPEG with synthetic EXIF APP1 containing an embedded fake FFD8..FFD9 thumbnail
+exif_inner = b"Exif\x00\x00FAKE" + (b"METADATA_PADDING_" * 180) + b"\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01\x01\xFF\xD9"
+app1 = b"\xFF\xE1" + struct.pack(">H", len(exif_inner) + 2) + exif_inner
+assert jpg_base[:2] == b"\xFF\xD8"
+jpg_exif = jpg_base[:2] + app1 + jpg_base[2:]
+(root / "exif_photo.jpg").write_bytes(jpg_exif)
+
+# 4. Mixed binary container (raw header + false FFD8 magic + real JPEG + trailer + prog JPEG)
+(root / "mixed.pak").write_bytes(
+    b"PAK0HEADER" + b"\xFF\xD8\xFF\x00GARBAGE" + jpg_base[:32768] + b"\x00" * 64 + jpg_prog + b"TRAIL!"
+)
+(root / "noise.bin").write_bytes(os.urandom(16384))
+(root / "empty.bin").write_bytes(b"")
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -mbrunsli "$TMP/brn_def.arc" -dp"$TMP/brn_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/brn_out_def" "$TMP/brn_def.arc" >/dev/null
+diff -qr "$TMP/brn_in" "$TMP/brn_out_def"
+
+BRN_RAW_JPG=$(stat -c %s "$TMP/brn_in/photo.jpg")
+"$TMP/lin_bin/arc" a -cfg- -mbrunsli "$TMP/brn_single.arc" -dp"$TMP/brn_in" photo.jpg >/dev/null
+BRN_COMP_JPG=$(stat -c %s "$TMP/brn_single.arc")
+if [ "$BRN_COMP_JPG" -ge "$(( BRN_RAW_JPG - 5000 ))" ]; then
+  echo "ERROR: -mbrunsli ($BRN_COMP_JPG) did not substantially shrink photo.jpg ($BRN_RAW_JPG)" >&2
+  exit 1
+fi
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mbrunsli:nobrotli+lzma "$TMP/brn_nob.arc" -dp"$TMP/brn_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/brn_out_nob" "$TMP/brn_nob.arc" >/dev/null
+diff -qr "$TMP/brn_in" "$TMP/brn_out_nob"
+
+# Force cross-chunk reassembly on >70 KB photo.jpg + exif_photo.jpg with b=64k
+"$TMP/lin_bin/arc" a -cfg- -mbrunsli:b=64k:noverify "$TMP/brn_chunk.arc" -dp"$TMP/brn_in" photo.jpg exif_photo.jpg >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/brn_out_chunk" "$TMP/brn_chunk.arc" >/dev/null
+cmp -s "$TMP/brn_in/photo.jpg" "$TMP/brn_out_chunk/photo.jpg"
+cmp -s "$TMP/brn_in/exif_photo.jpg" "$TMP/brn_out_chunk/exif_photo.jpg"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b128k:brunsli "$TMP/brn_4x4.arc" -dp"$TMP/brn_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/brn_out_4x4" "$TMP/brn_4x4.arc" >/dev/null
+diff -qr "$TMP/brn_in" "$TMP/brn_out_4x4"
+
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/brn_out_sub" "$TMP/brn_nob.arc" exif_photo.jpg >/dev/null
+cmp -s "$TMP/brn_in/exif_photo.jpg" "$TMP/brn_out_sub/exif_photo.jpg"
+
+for bad_brn in "brunsli:bogus" "brunsli:b=1k" "brunsli:min=10" "brunsli:brotli=2" "brunsli:verify=9" "brunsli:b="; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_brn}" "$TMP/bad_brn.arc" -dp"$TMP/brn_in" photo.jpg >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_brn} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-brunsli.so (baseline/progressive/EXIF/mixed, photo $BRN_RAW_JPG->$BRN_COMP_JPG B, nobrotli+lzma, b=64k split, 4x4 MT, solid subset, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-brunsli.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-brunsli.dll" "$TMP/win_bin/cls-brunsli.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-brunsli.dll" "$TMP/win_dll_only/cls-brunsli.dll"
+  mkdir -p "$TMP/win_brn_out" "$TMP/win_dll_brn_out" "$TMP/lin_from_win_brn"
+
+  (cd "$TMP/brn_in" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mbrunsli "$(winepath -w "$TMP/win_brn.arc")" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_brn_out")" "$(winepath -w "$TMP/win_brn.arc")" >/dev/null
+  diff -qr "$TMP/brn_in" "$TMP/win_brn_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_brn" "$TMP/win_brn.arc" >/dev/null
+  diff -qr "$TMP/brn_in" "$TMP/lin_from_win_brn"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_brn_out")" "$(winepath -w "$TMP/brn_def.arc")"
+  diff -qr "$TMP/brn_in" "$TMP/win_dll_brn_out"
+  pass_case "Bundled Win64 cls-brunsli.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-brunsli.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-brunsli.so" "$TMP/arm_bin/cls-brunsli.so"
+  mkdir -p "$TMP/arm_brn_out" "$TMP/arm_from_lin_brn"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mbrunsli "$TMP/arm_brn.arc" -dp"$TMP/brn_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_brn_out" "$TMP/arm_brn.arc" >/dev/null
+  diff -qr "$TMP/brn_in" "$TMP/arm_brn_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_brn" "$TMP/brn_def.arc" >/dev/null
+  diff -qr "$TMP/brn_in" "$TMP/arm_from_lin_brn"
+  pass_case "Bundled Linux ARM64 cls-brunsli.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -3812,7 +3931,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 20);
+  assert(argc == 21);
   ClsMainFn zpaq  = load_cls(argv[1]);
   ClsMainFn bcm   = load_cls(argv[2]);
   ClsMainFn bz3   = load_cls(argv[3]);
@@ -3832,6 +3951,7 @@ int main(int argc, char **argv) {
   ClsMainFn pcap  = load_cls(argv[17]);
   ClsMainFn lzham = load_cls(argv[18]);
   ClsMainFn ecm   = load_cls(argv[19]);
+  ClsMainFn brn   = load_cls(argv[20]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -4652,6 +4772,54 @@ int main(int argc, char **argv) {
   assert(ecm(CLS_DECOMPRESS, mem_cb, &decm_ovf) == CLS_ERROR_BAD_COMPRESSED_DATA);
   free(decm_ovf.out);
 
+  /* 20. cls-brunsli BRN1 container + 17B trickle reads + trailing/truncation/CRC bitflip/0B/bad header */
+  static const uint8_t brn_raw_sample[] = "BRUNSLI_RAW_LITERAL_SAMPLE_DATA_FOR_TRICKLE_CHECK";
+  MemCtx cbrn = {brn_raw_sample, sizeof(brn_raw_sample) - 1u, 0, NULL, 0, 0, "", 17};
+  assert(brn(CLS_COMPRESS, mem_cb, &cbrn) == CLS_OK);
+  assert(cbrn.out_len > 28u && memcmp(cbrn.out, "BRN1", 4) == 0);
+
+  MemCtx dbrn_ok = {cbrn.out, cbrn.out_len, 0, NULL, 0, 0, "", 17};
+  assert(brn(CLS_DECOMPRESS, mem_cb, &dbrn_ok) == CLS_OK);
+  assert(dbrn_ok.out_len == sizeof(brn_raw_sample) - 1u &&
+         memcmp(dbrn_ok.out, brn_raw_sample, sizeof(brn_raw_sample) - 1u) == 0);
+  free(dbrn_ok.out);
+
+  uint8_t *brn_trail = (uint8_t *)malloc(cbrn.out_len + 1u);
+  assert(brn_trail != NULL);
+  memcpy(brn_trail, cbrn.out, cbrn.out_len);
+  brn_trail[cbrn.out_len] = 0x55;
+  MemCtx dbrn_trail = {brn_trail, cbrn.out_len + 1u, 0, NULL, 0, 0, "", 17};
+  assert(brn(CLS_DECOMPRESS, mem_cb, &dbrn_trail) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dbrn_trail.out);
+  free(brn_trail);
+
+  MemCtx dbrn_trunc = {cbrn.out, cbrn.out_len - 3u, 0, NULL, 0, 0, "", 0};
+  assert(brn(CLS_DECOMPRESS, mem_cb, &dbrn_trunc) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dbrn_trunc.out);
+
+  cbrn.out[28u] ^= 0x01;
+  MemCtx dbrn_flip = {cbrn.out, cbrn.out_len, 0, NULL, 0, 0, "", 0};
+  assert(brn(CLS_DECOMPRESS, mem_cb, &dbrn_flip) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dbrn_flip.out);
+  free(cbrn.out);
+
+  MemCtx cbrn_z = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(brn(CLS_COMPRESS, mem_cb, &cbrn_z) == CLS_OK);
+  assert(cbrn_z.out_len == 28u);
+  MemCtx dbrn_z = {cbrn_z.out, cbrn_z.out_len, 0, NULL, 0, 0, "", 0};
+  assert(brn(CLS_DECOMPRESS, mem_cb, &dbrn_z) == CLS_OK);
+  assert(dbrn_z.out_len == 0);
+  free(dbrn_z.out);
+  free(cbrn_z.out);
+
+  static const uint8_t brn_bad_hdr[12] = {'B','R','N','1', 1, 0, 0, 0, 0x12,0x34,0x56,0x78};
+  MemCtx dbrn_bh = {brn_bad_hdr, sizeof(brn_bad_hdr), 0, NULL, 0, 0, "", 0};
+  assert(brn(CLS_DECOMPRESS, mem_cb, &dbrn_bh) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dbrn_bh.out);
+
+  MemCtx bad_brn_opt = {NULL, 0, 0, NULL, 0, 0, "bogus", 0};
+  assert(brn(CLS_PREPARE_METHOD, mem_cb, &bad_brn_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
   return 0;
 }
 EOF
@@ -4675,8 +4843,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-dds.so" \
   "$ROOT_DIR/cls/build/linux/cls-pcap.so" \
   "$ROOT_DIR/cls/build/linux/cls-lzham.so" \
-  "$ROOT_DIR/cls/build/linux/cls-ecm.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-ecm.so" \
+  "$ROOT_DIR/cls/build/linux/cls-brunsli.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"

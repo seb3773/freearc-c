@@ -68,6 +68,7 @@ The [`cls/`](cls/) directory provides portable, self-contained native CLS v0.10 
 | [`cls-pcap`](cls/cls-pcap/) | Self-contained pure C99 | Streaming Classic PCAP (LE/BE, µs/ns) & PCAPNG (LE/BE, SHB/IDB/EPB/SPB) precompressor (64-bit DoD timestamps, header/payload split, length grouping, `PCPP` v1 CRC-32, `CLS_THREAD_SAFE = 1`) |
 | [`cls-lzham`](cls/cls-lzham/) | `richgel999/lzham_codec_devel` v1.1 (Public Domain / MIT) | Legacy fast-decode LZ+Huffman+Arithmetic (`l=0..4`, `d=15..29`, `u=`, `t=`, `x`, `LZH1`, `CLS_THREAD_SAFE = 1`; `cls-zstd` is generally faster/stronger on modern archives) |
 | [`cls-ecm`](cls/cls-ecm/) | `ecm.c` by Neill Corlett (GPL-3.0-or-later) | Streaming CD-ROM `.bin`/`.img` precompressor (strips Mode 1 / Mode 2 XA Form 1 & 2 sync/EDC/ECC in O(1) memory, full-stream EDC verification, `CLS_THREAD_SAFE = 1`) |
+| [`cls-brunsli`](cls/cls-brunsli/) | `google/brunsli` + `google/brotli` (MIT) | Dedicated lossless `$jpg` compressor/recompressor (~20–22% JPEG savings, 2×–3× faster than PackJPG/Lepton, EXIF/progressive marker parser, `brotli=0\|1`, `verify=0\|1`, `BRN1` CRC-32, `CLS_THREAD_SAFE = 1`) |
 
 > [!TIP]
 > **`cls-wavpack` vs built-in `tta`:** Keep built-in `-mtta` when maximum ratio on standard 16/24-bit integer WAV or 7.1 PCM is the goal; use `cls-wavpack` for **IEEE 32-bit float WAV** (`~9–50` percentage points smaller), **AIFF / AIFF-C** (skipped by `tta`), **RF64 / BW64** (`> 4 GiB`), headerless `raw=` stems, or **~2×–4× faster decoding** (see [`cls/cls-wavpack/README.md`](cls/cls-wavpack/README.md)).

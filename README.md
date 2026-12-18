@@ -604,6 +604,7 @@ sudo dpkg -i freearc_1.4.8_amd64.deb
   * `cls-pcap`: Self-contained pure C99 Classic PCAP (`LE`/`BE`, `µs`/`ns`) & PCAPNG (`LE`/`BE`, `SHB`/`IDB`/`EPB`/`SPB`) precompressor (`PCPP` v1 CRC-32, GPL-2.0)
   * `cls-lzham`: [richgel999/lzham_codec_devel](https://github.com/richgel999/lzham_codec_devel) (v1.1, streaming LZ+Huffman+Arithmetic, Public Domain / MIT)
   * `cls-ecm`: Pure C99 port of Neill Corlett's ECM ([RDCH106/ECM](https://github.com/RDCH106/ECM), CD-ROM Mode 1/2 sector EDC/ECC precompressor, GPL-3.0-or-later)
+  * `cls-brunsli`: Google [Brunsli](https://github.com/google/brunsli) + Brotli (dedicated thread-safe lossless `$jpg` JPEG recompression filter, MIT)
 * **Licensing**: The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed under **GPL-2.0**. Bundled `cls-*.so` / `cls-*.dll` plugins are optional, independently compiled dynamic libraries loaded via the CLS v0.10 ABI (`ClsMain`), each remaining under its upstream codec license above.
 
 ### Disclaimer & Author's Note
