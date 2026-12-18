@@ -9,11 +9,14 @@ extern "C" {
 #include "lz4hc.h"
 #include "lz4frame.h"
 #include "zstd.h"
-#include "minilzo.h"
+#include <lzo/lzo1x.h>
+#include <lzo/lzo1c.h>
+#include <lzo/lzo2a.h>
 }
 
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
 
 namespace xtool {
 
@@ -307,6 +310,25 @@ bool lz4_decompress_block(const uint8_t* in, size_t in_len, size_t out_size, std
   return true;
 }
 
+bool lz4_decompress_block_unknown(const uint8_t* in, size_t in_len, std::vector<uint8_t>& out) {
+  out.clear();
+  if (in_len == 0 || in_len > 0x7FFFFFFF) return false;
+  const size_t caps[] = {std::min<size_t>(kMaxStreamOut, std::max<size_t>(in_len * 16, 4u << 20)),
+                         std::min<size_t>(kMaxStreamOut, 16u << 20), kMaxStreamOut};
+  for (size_t cap : caps) {
+    if (cap == 0 || cap > 0x7FFFFFFF) continue;
+    out.resize(cap);
+    int r = LZ4_decompress_safe((const char*)in, (char*)out.data(), (int)in_len, (int)cap);
+    if (r > 0) {
+      out.resize((size_t)r);
+      return true;
+    }
+    if (cap == kMaxStreamOut) break;
+  }
+  out.clear();
+  return false;
+}
+
 // ------------------------- Unravel helpers -------------------------
 bool unravel_encode(const uint8_t* in, size_t in_len, std::vector<uint8_t>& out) {
   out.clear();
@@ -410,9 +432,439 @@ bool unravel_probe_at(const uint8_t* in, size_t in_len, size_t& csize, size_t& d
 }
 
 // ============================================================================
-// LZO1x helpers (minilzo)
+// CRILAYLA (CRI Middleware CPK LZSS) + LZ4Dunia (Dunia 2 engine LZ4) helpers
+// ============================================================================
+bool crilayla_quick_check(const uint8_t* in, size_t in_len, size_t& stream_len, size_t& out_len) {
+  stream_len = 0;
+  out_len = 0;
+  if (!in || in_len < 16u + 0x100u + 1u) return false;
+  if (memcmp(in, "CRILAYLA", 8) != 0) return false;
+  uint32_t plen = ld32(in + 8);
+  uint32_t clen = ld32(in + 12);
+  if (plen == 0 || clen == 0) return false;
+  if ((uint64_t)plen + 0x100ULL > kMaxStreamOut) return false;
+  if (16ULL + (uint64_t)clen + 0x100ULL > in_len) return false;
+  stream_len = 16u + (size_t)clen + 0x100u;
+  out_len = 0x100u + (size_t)plen;
+  return true;
+}
+
+namespace {
+struct CrilaylaTok {
+  uint16_t dist; // 0 = literal (1 byte), >= 3 = backreference distance
+  uint32_t len;  // 1 for literal, >= 3 for match
+};
+
+bool crilayla_decode_ex(const uint8_t* in, size_t in_len, std::vector<uint8_t>& out,
+                        size_t& consumed, std::vector<CrilaylaTok>* tokens) {
+  out.clear();
+  if (tokens) tokens->clear();
+  consumed = 0;
+  size_t stream_len = 0, out_len = 0;
+  if (!crilayla_quick_check(in, in_len, stream_len, out_len)) return false;
+  uint32_t plen = ld32(in + 8);
+  uint32_t clen = ld32(in + 12);
+  out.resize(out_len);
+  memcpy(out.data(), in + 16u + clen, 0x100u);
+
+  uint32_t bit_pool = 0;
+  int bits_left = 0;
+  ptrdiff_t src_pos = (ptrdiff_t)(16u + clen) - 1;
+  auto get_bits = [&](int count, uint32_t& val) -> bool {
+    while (bits_left < count) {
+      if (src_pos < 16) return false;
+      bit_pool = (bit_pool << 8) | in[src_pos--];
+      bits_left += 8;
+    }
+    bits_left -= count;
+    val = (bit_pool >> bits_left) & ((1u << count) - 1u);
+    return true;
+  };
+
+  static const int kVleBits[4] = {2, 3, 5, 8};
+  const size_t out_end = out_len - 1;
+  size_t bytes_out = 0;
+  while (bytes_out < plen) {
+    uint32_t flag = 0;
+    if (!get_bits(1, flag)) { out.clear(); return false; }
+    if (flag == 0) {
+      uint32_t b = 0;
+      if (!get_bits(8, b)) { out.clear(); return false; }
+      out[out_end - bytes_out] = (uint8_t)b;
+      bytes_out++;
+      if (tokens) tokens->push_back(CrilaylaTok{0, 1});
+    } else {
+      uint32_t off13 = 0;
+      if (!get_bits(13, off13)) { out.clear(); return false; }
+      size_t dist = (size_t)off13 + 3u;
+      if (dist > bytes_out) { out.clear(); return false; }
+      size_t mlen = 3;
+      int vle = 0;
+      while (true) {
+        uint32_t v = 0;
+        if (!get_bits(kVleBits[vle], v)) { out.clear(); return false; }
+        mlen += (size_t)v;
+        if (mlen > plen - bytes_out) { out.clear(); return false; }
+        if (v != ((1u << kVleBits[vle]) - 1u)) break;
+        if (vle < 3) vle++;
+      }
+      if (tokens) tokens->push_back(CrilaylaTok{(uint16_t)dist, (uint32_t)mlen});
+      size_t backref = out_end - bytes_out + dist;
+      for (size_t i = 0; i < mlen; i++) {
+        out[out_end - bytes_out] = out[backref--];
+        bytes_out++;
+      }
+    }
+  }
+  if (src_pos > 17) { out.clear(); return false; }
+  consumed = stream_len;
+  return true;
+}
+
+struct CrilaylaPredictor {
+  static constexpr size_t kMinMatch = 3;
+  static constexpr size_t kMaxDist = 8194;
+  static constexpr size_t kMaxLen = 65535;
+  static constexpr uint32_t kHashSize = 1u << 15;
+
+  std::vector<uint8_t> rev;
+  std::vector<int32_t> head;
+  std::vector<int32_t> prev;
+  size_t plen = 0;
+  int max_chain = 64;
+
+  CrilaylaPredictor(const uint8_t* payload, size_t len, int chain)
+      : rev(len), head(kHashSize, -1), prev(len, -1), plen(len), max_chain(chain) {
+    for (size_t i = 0; i < len; i++) rev[i] = payload[len - 1u - i];
+  }
+
+  uint32_t hash3(size_t p) const {
+    return (((uint32_t)rev[p] << 10) ^ ((uint32_t)rev[p + 1] << 5) ^ (uint32_t)rev[p + 2]) &
+           (kHashSize - 1u);
+  }
+
+  void insert_pos(size_t p) {
+    if (p + 3 <= plen) {
+      uint32_t h = hash3(p);
+      prev[p] = head[h];
+      head[h] = (int32_t)p;
+    }
+  }
+
+  void insert_range(size_t p, size_t count) {
+    for (size_t k = 0; k < count; k++) insert_pos(p + k);
+  }
+
+  void find_match(size_t pos, size_t& best_dist, size_t& best_len) const {
+    best_dist = 0;
+    best_len = 0;
+    if (pos + kMinMatch > plen) return;
+    uint32_t h = hash3(pos);
+    int32_t p = head[h];
+    size_t limit = std::min<size_t>(plen - pos, kMaxLen);
+    int chain = 0;
+    while (p >= 0 && chain++ < max_chain) {
+      size_t dist = pos - (size_t)p;
+      if (dist > kMaxDist) break;
+      if (dist >= kMinMatch && best_len < limit && rev[(size_t)p + best_len] == rev[pos + best_len]) {
+        size_t l = 0;
+        while (l < limit && rev[(size_t)p + l] == rev[pos + l]) l++;
+        if (l >= kMinMatch && l > best_len) {
+          best_len = l;
+          best_dist = dist;
+          if (l == limit) break;
+        }
+      }
+      p = prev[p];
+    }
+  }
+};
+
+struct CrilaylaWriter {
+  std::vector<uint8_t> stream_rev;
+  uint8_t bit_buf = 0;
+  int bits_free = 8;
+
+  void put_bits(uint32_t val, int count) {
+    while (count > 0) {
+      int take = std::min(bits_free, count);
+      int shift = count - take;
+      bit_buf |= (uint8_t)(((val >> shift) & ((1u << take) - 1u)) << (bits_free - take));
+      bits_free -= take;
+      count -= take;
+      if (bits_free == 0) {
+        stream_rev.push_back(bit_buf);
+        bit_buf = 0;
+        bits_free = 8;
+      }
+    }
+  }
+  void emit_lit(uint8_t b) { put_bits(0, 1); put_bits(b, 8); }
+  void emit_match(size_t dist, size_t mlen) {
+    static const int kVleBits[4] = {2, 3, 5, 8};
+    put_bits(1, 1);
+    put_bits((uint32_t)(dist - 3u), 13);
+    size_t rem = mlen - 3u;
+    int vle = 0;
+    while (true) {
+      uint32_t maxv = (1u << kVleBits[vle]) - 1u;
+      if (rem >= maxv) {
+        put_bits(maxv, kVleBits[vle]);
+        rem -= maxv;
+        if (vle < 3) vle++;
+      } else {
+        put_bits((uint32_t)rem, kVleBits[vle]);
+        break;
+      }
+    }
+  }
+  bool finish(const uint8_t* hdr256, size_t plen, std::vector<uint8_t>& out) {
+    if (bits_free < 8) stream_rev.push_back(bit_buf);
+    if (stream_rev.size() > 0xFFFFFFFFu) return false;
+    out.clear();
+    out.reserve(16u + stream_rev.size() + 0x100u);
+    static const uint8_t kMagic[8] = {'C', 'R', 'I', 'L', 'A', 'Y', 'L', 'A'};
+    out.insert(out.end(), kMagic, kMagic + 8);
+    append_le32(out, (uint32_t)plen);
+    append_le32(out, (uint32_t)stream_rev.size());
+    for (size_t i = stream_rev.size(); i > 0; i--) out.push_back(stream_rev[i - 1]);
+    out.insert(out.end(), hdr256, hdr256 + 0x100u);
+    return true;
+  }
+};
+
+void push_uleb(std::vector<uint8_t>& out, uint32_t v) {
+  do {
+    uint8_t b = (uint8_t)(v & 0x7Fu);
+    v >>= 7;
+    if (v) b |= 0x80u;
+    out.push_back(b);
+  } while (v);
+}
+
+bool read_uleb(const uint8_t* p, size_t n, size_t& off, uint32_t& v) {
+  v = 0;
+  int sh = 0;
+  while (off < n) {
+    uint8_t b = p[off++];
+    if (sh > 28) return false;
+    v |= (uint32_t)(b & 0x7Fu) << sh;
+    if ((b & 0x80u) == 0) return true;
+    sh += 7;
+  }
+  return false;
+}
+
+bool crilayla_encode(const uint8_t* in, size_t in_len, int level, std::vector<uint8_t>& out) {
+  out.clear();
+  if (!in || in_len <= 0x100u || in_len - 0x100u > kMaxStreamOut || in_len - 0x100u > 0xFFFFFFFFu)
+    return false;
+  const size_t plen = in_len - 0x100u;
+  int chain = (level <= 2) ? 64 : ((level <= 6) ? 32 : 64);
+  bool use_lazy = (level >= 3);
+  CrilaylaPredictor pred(in + 0x100u, plen, chain);
+  CrilaylaWriter wr;
+  wr.stream_rev.reserve(plen / 2 + 64);
+  size_t pos = 0;
+  while (pos < plen) {
+    size_t dist = 0, mlen = 0;
+    pred.find_match(pos, dist, mlen);
+    if (mlen >= 3u && use_lazy && pos + 1u + 3u <= plen) {
+      pred.insert_pos(pos);
+      size_t ndist = 0, nlen = 0;
+      pred.find_match(pos + 1u, ndist, nlen);
+      if (nlen >= mlen + 2u) {
+        wr.emit_lit(pred.rev[pos]);
+        pos++;
+        continue;
+      }
+      wr.emit_match(dist, mlen);
+      pred.insert_range(pos + 1u, mlen - 1u);
+      pos += mlen;
+    } else if (mlen >= 3u) {
+      wr.emit_match(dist, mlen);
+      pred.insert_range(pos, mlen);
+      pos += mlen;
+    } else {
+      wr.emit_lit(pred.rev[pos]);
+      pred.insert_pos(pos);
+      pos++;
+    }
+  }
+  return wr.finish(in, plen, out);
+}
+
+bool crilayla_preflate_build(const uint8_t* unpacked, size_t unpacked_len,
+                             const std::vector<CrilaylaTok>& tokens, int patch_level,
+                             std::vector<uint8_t>& ext_out) {
+  if (unpacked_len <= 0x100u) return false;
+  const size_t plen = unpacked_len - 0x100u;
+  CrilaylaPredictor pred(unpacked + 0x100u, plen, 64);
+  std::vector<uint8_t> ops;
+  ops.reserve(tokens.size() / 2 + 16);
+  size_t pos = 0;
+  uint32_t ok_run = 0;
+  for (const CrilaylaTok& tok : tokens) {
+    if (pos >= plen) return false;
+    size_t pdist = 0, plen_m = 0;
+    pred.find_match(pos, pdist, plen_m);
+    bool match_ok = (tok.dist == 0) ? (plen_m < 3u) : (tok.dist == pdist && tok.len == plen_m);
+    if (match_ok) {
+      ok_run++;
+    } else {
+      push_uleb(ops, ok_run);
+      ok_run = 0;
+      if (tok.dist == 0) {
+        ops.push_back(1u);
+      } else if (plen_m >= 3u && tok.dist == pdist) {
+        ops.push_back(3u);
+        push_uleb(ops, tok.len - 3u);
+      } else {
+        ops.push_back(2u);
+        uint16_t d = (uint16_t)(tok.dist - 3u);
+        ops.push_back((uint8_t)(d & 0xFFu));
+        ops.push_back((uint8_t)(d >> 8));
+        push_uleb(ops, tok.len - 3u);
+      }
+    }
+    size_t step = (tok.dist == 0) ? 1u : tok.len;
+    pred.insert_range(pos, step);
+    pos += step;
+  }
+  if (pos != plen) return false;
+  push_uleb(ops, ok_run);
+  ops.push_back(0u);
+  return zstd_compress_simple(ops.data(), ops.size(), patch_level, ext_out);
+}
+
+bool crilayla_preflate_reconstruct(const uint8_t* unpacked, size_t unpacked_len,
+                                   const uint8_t* ext, size_t ext_len,
+                                   std::vector<uint8_t>& out) {
+  if (unpacked_len <= 0x100u) return false;
+  std::vector<uint8_t> ops;
+  if (!zstd_decompress_simple(ext, ext_len, ops)) return false;
+  const size_t plen = unpacked_len - 0x100u;
+  CrilaylaPredictor pred(unpacked + 0x100u, plen, 64);
+  CrilaylaWriter wr;
+  wr.stream_rev.reserve(plen / 2 + 64);
+  size_t off = 0, pos = 0;
+  while (pos < plen) {
+    uint32_t run = 0;
+    if (!read_uleb(ops.data(), ops.size(), off, run)) return false;
+    while (run > 0 && pos < plen) {
+      size_t pdist = 0, plen_m = 0;
+      pred.find_match(pos, pdist, plen_m);
+      if (plen_m >= 3u) {
+        wr.emit_match(pdist, plen_m);
+        pred.insert_range(pos, plen_m);
+        pos += plen_m;
+      } else {
+        wr.emit_lit(pred.rev[pos]);
+        pred.insert_pos(pos);
+        pos++;
+      }
+      run--;
+    }
+    if (pos >= plen) {
+      if (off < ops.size() && ops[off] == 0u) off++;
+      break;
+    }
+    if (off >= ops.size()) return false;
+    uint8_t tag = ops[off++];
+    if (tag == 0u) break;
+    if (tag == 1u) {
+      wr.emit_lit(pred.rev[pos]);
+      pred.insert_pos(pos);
+      pos++;
+    } else if (tag == 2u) {
+      if (off + 2 > ops.size()) return false;
+      size_t dist = (size_t)((uint16_t)ops[off] | ((uint16_t)ops[off + 1] << 8)) + 3u;
+      off += 2;
+      uint32_t mlen_m3 = 0;
+      if (!read_uleb(ops.data(), ops.size(), off, mlen_m3)) return false;
+      size_t mlen = (size_t)mlen_m3 + 3u;
+      if (dist > pos || mlen > plen - pos) return false;
+      wr.emit_match(dist, mlen);
+      pred.insert_range(pos, mlen);
+      pos += mlen;
+    } else if (tag == 3u) {
+      size_t pdist = 0, plen_m = 0;
+      pred.find_match(pos, pdist, plen_m);
+      if (plen_m < 3u) return false;
+      uint32_t mlen_m3 = 0;
+      if (!read_uleb(ops.data(), ops.size(), off, mlen_m3)) return false;
+      size_t mlen = (size_t)mlen_m3 + 3u;
+      if (pdist > pos || mlen > plen - pos) return false;
+      wr.emit_match(pdist, mlen);
+      pred.insert_range(pos, mlen);
+      pos += mlen;
+    } else {
+      return false;
+    }
+  }
+  if (pos != plen || off != ops.size()) return false;
+  return wr.finish(unpacked, plen, out);
+}
+
+bool lz4dunia_decode(const uint8_t* in, size_t in_len, int64_t new_size_hint,
+                     std::vector<uint8_t>& out, uint8_t& mode_flag) {
+  out.clear();
+  mode_flag = 0;
+  if (!in || in_len == 0 || in_len > 0x7FFFFFFF) return false;
+  if (in_len >= 7 && ld32(in) == 0x184D2204u) {
+    size_t consumed = 0;
+    if (lz4f_decode_stream(in, in_len, out, consumed) && consumed == in_len) {
+      mode_flag = 0xFF;
+      return true;
+    }
+    out.clear();
+  }
+  size_t cap = 0;
+  if (new_size_hint > 0) {
+    if ((uint64_t)new_size_hint > kMaxStreamOut) return false;
+    cap = (size_t)new_size_hint;
+  } else {
+    cap = std::min<size_t>(kMaxStreamOut, std::max<size_t>(in_len * 255u + 16u, 4u << 20));
+  }
+  std::vector<uint8_t> tmp(cap);
+  int r = LZ4_decompress_safe((const char*)in, (char*)tmp.data(), (int)in_len, (int)cap);
+  if (r > 0 && (new_size_hint <= 0 || (size_t)r == (size_t)new_size_hint)) {
+    tmp.resize((size_t)r);
+    out = std::move(tmp);
+    mode_flag = 0;
+    return true;
+  }
+  size_t max_skip = (in_len > 1 && (in[0] & 0x80u)) ? std::min<size_t>(4, in_len - 1) : std::min<size_t>(1, in_len - 1);
+  for (size_t skip = 1; skip <= max_skip; skip++) {
+    r = LZ4_decompress_safe((const char*)(in + skip), (char*)tmp.data(), (int)(in_len - skip), (int)cap);
+    if (r > 0 && (size_t)r <= cap &&
+        (new_size_hint > 0 ? ((size_t)r == (size_t)new_size_hint || (size_t)r > in_len)
+                           : ((size_t)r > in_len))) {
+      tmp.resize((size_t)r);
+      out = std::move(tmp);
+      mode_flag = (uint8_t)skip;
+      return true;
+    }
+  }
+  return false;
+}
+} // namespace
+
+bool crilayla_decode(const uint8_t* in, size_t in_len, std::vector<uint8_t>& out, size_t& consumed) {
+  return crilayla_decode_ex(in, in_len, out, consumed, nullptr);
+}
+
+// ============================================================================
+// LZO1x / LZO2a / LZO1c helpers (liblzo2 2.10)
 // ============================================================================
 namespace {
+bool ensure_lzo_init() {
+  static std::once_flag once;
+  static bool inited = false;
+  std::call_once(once, []() { inited = (lzo_init() == LZO_E_OK); });
+  return inited;
+}
+
 size_t lzo_find_marker(const uint8_t* in, size_t from, size_t in_len) {
   if (from + 3 > in_len) return (size_t)-1;
   for (size_t i = from; i + 2 < in_len; i++) {
@@ -425,6 +877,7 @@ size_t lzo_find_marker(const uint8_t* in, size_t from, size_t in_len) {
 // Port of PrecompLZO.GetLZO1XSI: incremental end-marker search.
 bool lzo_probe_stream(const uint8_t* in, size_t in_len, std::vector<uint8_t>& scratch,
                       size_t& dsize, size_t& csize) {
+  if (!ensure_lzo_init()) return false;
   if (in_len < 260) return false;
   if (ld16(in) == 0) return false;
   csize = 256;
@@ -452,6 +905,7 @@ bool lzo_probe_stream(const uint8_t* in, size_t in_len, std::vector<uint8_t>& sc
 }
 
 bool lzo_probe_at(const uint8_t* in, size_t csize, std::vector<uint8_t>& scratch, size_t& dsize) {
+  if (!ensure_lzo_init()) return false;
   if (csize <= 256 || csize > 0x7FFFFFFF) return false;
   lzo_uint olen = (lzo_uint)scratch.size();
   int r = lzo1x_decompress_safe((const lzo_bytep)in, (lzo_uint)csize, (lzo_bytep)scratch.data(),
@@ -462,14 +916,69 @@ bool lzo_probe_at(const uint8_t* in, size_t csize, std::vector<uint8_t>& scratch
 }
 
 namespace {
-bool lzo_compress_block(const uint8_t* in, size_t len, std::vector<uint8_t>& out) {
+int lzo_decompress_variant(uint8_t codec, const uint8_t* in, size_t in_len, size_t cap,
+                           std::vector<uint8_t>& out) {
+  if (!ensure_lzo_init()) return LZO_E_ERROR;
+  if (in_len == 0 || in_len > 0x7FFFFFFF || cap == 0 || cap > kMaxStreamOut) return LZO_E_ERROR;
+  out.resize(cap);
+  lzo_uint olen = (lzo_uint)cap;
+  int r = LZO_E_ERROR;
+  if (codec == CID_LZO1X) {
+    r = lzo1x_decompress_safe((const lzo_bytep)in, (lzo_uint)in_len, (lzo_bytep)out.data(), &olen,
+                              nullptr);
+  } else if (codec == CID_LZO2A) {
+    r = lzo2a_decompress_safe((const lzo_bytep)in, (lzo_uint)in_len, (lzo_bytep)out.data(), &olen,
+                              nullptr);
+  } else if (codec == CID_LZO1C) {
+    r = lzo1c_decompress_safe((const lzo_bytep)in, (lzo_uint)in_len, (lzo_bytep)out.data(), &olen,
+                              nullptr);
+  }
+  if (r == LZO_E_OK) {
+    out.resize((size_t)olen);
+  } else {
+    out.clear();
+  }
+  return r;
+}
+
+bool lzo_compress_variant(uint8_t codec, uint32_t param1, const uint8_t* in, size_t len,
+                          std::vector<uint8_t>& out) {
   out.clear();
+  if (!ensure_lzo_init()) return false;
   if (len == 0 || len > 0x7FFFFFFF) return false;
-  std::vector<uint8_t> wrk(LZO1X_1_MEM_COMPRESS);
-  out.resize(len + len / 16 + 64 + 3);
+  out.resize(len + len / 16 + 256 + 3);
   lzo_uint olen = (lzo_uint)out.size();
-  int r = lzo1x_1_compress((const lzo_bytep)in, (lzo_uint)len, (lzo_bytep)out.data(), &olen,
+  int r = LZO_E_ERROR;
+  if (codec == CID_LZO1X) {
+    if (param1 <= 1) {
+      std::vector<uint8_t> wrk(LZO1X_1_MEM_COMPRESS);
+      r = lzo1x_1_compress((const lzo_bytep)in, (lzo_uint)len, (lzo_bytep)out.data(), &olen,
                            wrk.data());
+    } else if (param1 >= 101 && param1 <= 109) {
+      std::vector<uint8_t> wrk(LZO1X_999_MEM_COMPRESS);
+      r = lzo1x_999_compress_level((const lzo_bytep)in, (lzo_uint)len, (lzo_bytep)out.data(),
+                                   &olen, wrk.data(), nullptr, 0, nullptr, (int)(param1 - 100));
+    } else {
+      out.clear();
+      return false;
+    }
+  } else if (codec == CID_LZO2A) {
+    if (param1 != 0 && param1 != 1 && param1 != 999) {
+      out.clear();
+      return false;
+    }
+    std::vector<uint8_t> wrk(LZO2A_999_MEM_COMPRESS);
+    r = lzo2a_999_compress((const lzo_bytep)in, (lzo_uint)len, (lzo_bytep)out.data(), &olen,
+                           wrk.data());
+  } else if (codec == CID_LZO1C) {
+    if (param1 != 0 && param1 != 1 && param1 != 999) {
+      out.clear();
+      return false;
+    }
+    std::vector<uint8_t> wrk(LZO1C_999_MEM_COMPRESS);
+    r = lzo1c_999_compress((const lzo_bytep)in, (lzo_uint)len, (lzo_bytep)out.data(), &olen,
+                           wrk.data());
+  }
   if (r != LZO_E_OK || olen == 0) {
     out.clear();
     return false;
@@ -912,12 +1421,27 @@ bool parse_stage_string(const std::string& codec_str, StageSpec& spec, const Opt
     spec.param1 = (uint32_t)level;
     return true;
   }
-  if (name == "lzo1x") {
+  if (name == "lzo1x" || name == "lzo") {
     spec.codec = CID_LZO1X;
     spec.param1 = 1;
+    bool want_999 = false;
+    int level = -1;
     for (const auto& pr : params) {
-      if (pr == "v999" || pr.rfind("l", 0) == 0) continue;
+      if (pr == "v999") {
+        want_999 = true;
+      } else if (pr.size() >= 2 && (pr[0] == 'l' || pr[0] == 'L')) {
+        uint32_t v;
+        if (!parse_u32(pr.substr(1), v) || v > 9) return false;
+        level = (int)v;
+      }
     }
+    if (level >= 1 && level <= 9) spec.param1 = 100u + (uint32_t)level;
+    else if (want_999 && level != 0) spec.param1 = 109u;
+    return true;
+  }
+  if (name == "lzo2a" || name == "lzo1c") {
+    spec.codec = (name == "lzo2a") ? CID_LZO2A : CID_LZO1C;
+    spec.param1 = 999;
     return true;
   }
   if (name == "gdeflate") {
@@ -935,6 +1459,30 @@ bool parse_stage_string(const std::string& codec_str, StageSpec& spec, const Opt
   if (name == "unravel") {
     spec.codec = CID_UNRAVEL;
     spec.param1 = 9;
+    return true;
+  }
+  if (name == "crilayla") {
+    spec.codec = CID_CRILAYLA;
+    spec.param1 = 6;
+    for (const auto& pr : params) {
+      if (pr.size() >= 2 && (pr[0] == 'l' || pr[0] == 'L')) {
+        uint32_t v;
+        if (!parse_u32(pr.substr(1), v) || v < 1 || v > 9) return false;
+        spec.param1 = v;
+      }
+    }
+    return true;
+  }
+  if (name == "lz4dunia") {
+    spec.codec = CID_LZ4DUNIA;
+    spec.param1 = 9;
+    for (const auto& pr : params) {
+      if (pr.size() >= 2 && (pr[0] == 'l' || pr[0] == 'L')) {
+        uint32_t v;
+        if (!parse_u32(pr.substr(1), v) || v > 12) return false;
+        spec.param1 = v;
+      }
+    }
     return true;
   }
   int ocid = oodle_codec_id(name);
@@ -1041,8 +1589,11 @@ bool stage_decode(const StageSpec& spec, const uint8_t* in, size_t in_len, size_
       return lz4f_decode_stream(in, in_len, out, consumed);
     }
     case CID_LZ4B: {
-      if (spec.new_size_hint <= 0) return false;
-      if (!lz4_decompress_block(in, in_len, (size_t)spec.new_size_hint, out)) return false;
+      if (spec.new_size_hint > 0) {
+        if (!lz4_decompress_block(in, in_len, (size_t)spec.new_size_hint, out)) return false;
+      } else {
+        if (!lz4_decompress_block_unknown(in, in_len, out)) return false;
+      }
       consumed = in_len;
       return true;
     }
@@ -1051,28 +1602,36 @@ bool stage_decode(const StageSpec& spec, const uint8_t* in, size_t in_len, size_
       size_t dict_len = spec.dict.size();
       return zstd_decompress_stream(in, in_len, dict, dict_len, out, consumed);
     }
-    case CID_LZO1X: {
+    case CID_LZO1X:
+    case CID_LZO2A:
+    case CID_LZO1C: {
       if (spec.new_size_hint > 0 && spec.new_size_hint <= (int64_t)kMaxStreamOut) {
-        size_t hint = (size_t)spec.new_size_hint;
-        out.resize(hint);
-        lzo_uint olen = (lzo_uint)hint;
-        int r = lzo1x_decompress_safe((const lzo_bytep)in, (lzo_uint)in_len, (lzo_bytep)out.data(),
-                                      &olen, nullptr);
-        if (r != LZO_E_OK) {
-          out.clear();
+        if (lzo_decompress_variant(spec.codec, in, in_len, (size_t)spec.new_size_hint, out) !=
+            LZO_E_OK)
           return false;
-        }
-        out.resize((size_t)olen);
         consumed = in_len;
         return true;
       }
-      std::vector<uint8_t> scratch(16u << 20);
-      size_t dsize = 0, csize = 0;
-      if (!lzo_probe_stream(in, in_len, scratch, dsize, csize)) return false;
-      if (dsize > scratch.size()) return false;
-      out.assign(scratch.begin(), scratch.begin() + dsize);
-      consumed = csize;
-      return true;
+      if (spec.codec == CID_LZO1X) {
+        std::vector<uint8_t> scratch(16u << 20);
+        size_t dsize = 0, csize = 0;
+        if (lzo_probe_stream(in, in_len, scratch, dsize, csize) && dsize <= scratch.size()) {
+          out.assign(scratch.begin(), scratch.begin() + dsize);
+          consumed = csize;
+          return true;
+        }
+      }
+      if (in_len <= kMaxStreamOut) {
+        size_t cap = std::min<size_t>(kMaxStreamOut, std::max<size_t>(in_len * 16, 16u << 20));
+        int r = lzo_decompress_variant(spec.codec, in, in_len, cap, out);
+        if (r == LZO_E_OUTPUT_OVERRUN && cap < kMaxStreamOut)
+          r = lzo_decompress_variant(spec.codec, in, in_len, kMaxStreamOut, out);
+        if (r == LZO_E_OK && !out.empty()) {
+          consumed = in_len;
+          return true;
+        }
+      }
+      return false;
     }
     case CID_GDEFLATE: {
       if (!gdeflate_stream_decode(in, in_len, consumed, out)) return false;
@@ -1136,6 +1695,14 @@ bool stage_decode(const StageSpec& spec, const uint8_t* in, size_t in_len, size_
       consumed = in_len;
       return true;
     }
+    case CID_CRILAYLA:
+      return crilayla_decode(in, in_len, out, consumed);
+    case CID_LZ4DUNIA: {
+      uint8_t mode_flag = 0;
+      if (!lz4dunia_decode(in, in_len, spec.new_size_hint, out, mode_flag)) return false;
+      consumed = in_len;
+      return true;
+    }
     default:
       return false;
   }
@@ -1190,8 +1757,11 @@ bool stage_analyze(const StageSpec& spec, const uint8_t* in, size_t in_len, size
     return true;
   }
   if (spec.codec == CID_LZ4B) {
-    if (spec.new_size_hint <= 0) return false;
-    if (!lz4_decompress_block(in, in_len, (size_t)spec.new_size_hint, unpacked)) return false;
+    if (spec.new_size_hint > 0) {
+      if (!lz4_decompress_block(in, in_len, (size_t)spec.new_size_hint, unpacked)) return false;
+    } else {
+      if (!lz4_decompress_block_unknown(in, in_len, unpacked)) return false;
+    }
     consumed = in_len;
     rec.codec = CID_LZ4B;
     rec.method = METH_DIRECT;
@@ -1273,24 +1843,43 @@ bool stage_analyze(const StageSpec& spec, const uint8_t* in, size_t in_len, size
     ext.insert(ext.end(), patch.begin(), patch.end());
     return true;
   }
-  if (spec.codec == CID_LZO1X) {
+  if (spec.codec == CID_LZO1X || spec.codec == CID_LZO2A || spec.codec == CID_LZO1C) {
     if (!stage_decode(spec, in, in_len, consumed, unpacked, opt, oodle)) return false;
     if (consumed != in_len) return false;
     if (unpacked.size() <= in_len) return false;
-    rec.codec = CID_LZO1X;
+    rec.codec = spec.codec;
     rec.method = METH_DIRECT;
-    rec.param1 = 1;
+    std::vector<uint32_t> candidates;
+    if (spec.codec == CID_LZO1X) {
+      if (spec.param1 >= 101 && spec.param1 <= 109) candidates.push_back(spec.param1);
+      else candidates.push_back(1);
+      static const uint32_t kAll999[] = {109, 101, 108, 107, 106, 105, 104, 103, 102, 1};
+      size_t limit = (unpacked.size() <= (1u << 20)) ? 10 : 4;
+      for (size_t i = 0; i < limit; i++) {
+        uint32_t c = kAll999[i];
+        if (std::find(candidates.begin(), candidates.end(), c) == candidates.end())
+          candidates.push_back(c);
+      }
+    } else {
+      candidates.push_back(999);
+    }
     std::vector<uint8_t> re;
-    if (lzo_compress_block(unpacked.data(), unpacked.size(), re) && re.size() == in_len &&
-        memcmp(re.data(), in, in_len) == 0)
-      return true;
+    for (uint32_t p : candidates) {
+      if (lzo_compress_variant(spec.codec, p, unpacked.data(), unpacked.size(), re) &&
+          re.size() == in_len && memcmp(re.data(), in, in_len) == 0) {
+        rec.param1 = p;
+        return true;
+      }
+    }
     if (opt.diff_tolerance <= 0.0 || in_len == 0) return false;
-    if (!lzo_compress_block(unpacked.data(), unpacked.size(), re)) return false;
+    uint32_t base_param = (spec.codec == CID_LZO1X) ? 1u : 999u;
+    if (!lzo_compress_variant(spec.codec, base_param, unpacked.data(), unpacked.size(), re))
+      return false;
     std::vector<uint8_t> patch;
     if (!make_zstd_patch(in, in_len, re.data(), re.size(), opt.patch_level, patch)) return false;
     if ((double)patch.size() > opt.diff_tolerance * (double)in_len) return false;
     rec.method = METH_PATCH;
-    rec.param1 = 1;
+    rec.param1 = base_param;
     append_u32(ext, (uint32_t)in_len);
     ext.insert(ext.end(), patch.begin(), patch.end());
     return true;
@@ -1476,6 +2065,119 @@ bool stage_analyze(const StageSpec& spec, const uint8_t* in, size_t in_len, size
     ext.insert(ext.end(), patch.begin(), patch.end());
     return true;
   }
+  if (spec.codec == CID_CRILAYLA) {
+    std::vector<CrilaylaTok> tokens;
+    if (!crilayla_decode_ex(in, in_len, unpacked, consumed, &tokens)) return false;
+    if (consumed != in_len) return false;
+    rec.codec = CID_CRILAYLA;
+    rec.method = METH_DIRECT;
+    int hint = (int)spec.param1;
+    std::vector<int> levels = {2, 6, 9};
+    if (hint >= 1 && hint <= 9) {
+      levels.erase(std::remove(levels.begin(), levels.end(), hint), levels.end());
+      levels.insert(levels.begin(), hint);
+    }
+    std::vector<uint8_t> re;
+    for (int lv : levels) {
+      if (crilayla_encode(unpacked.data(), unpacked.size(), lv, re) && re.size() == in_len &&
+          memcmp(re.data(), in, in_len) == 0) {
+        rec.method = METH_DIRECT;
+        rec.param1 = (uint32_t)lv;
+        return true;
+      }
+    }
+    if (opt.en_preflate) {
+      std::vector<uint8_t> pre_ext, pre_chk;
+      if (crilayla_preflate_build(unpacked.data(), unpacked.size(), tokens, opt.patch_level, pre_ext) &&
+          pre_ext.size() + 16u < in_len &&
+          crilayla_preflate_reconstruct(unpacked.data(), unpacked.size(), pre_ext.data(), pre_ext.size(),
+                                        pre_chk) &&
+          pre_chk.size() == in_len && memcmp(pre_chk.data(), in, in_len) == 0) {
+        rec.method = METH_PREFLATE;
+        ext = std::move(pre_ext);
+        return true;
+      }
+    }
+    if (opt.diff_tolerance <= 0.0 || in_len == 0) return false;
+    int base_level = (hint >= 1 && hint <= 9) ? hint : 6;
+    if (!crilayla_encode(unpacked.data(), unpacked.size(), base_level, re)) return false;
+    std::vector<uint8_t> patch;
+    if (!make_zstd_patch(in, in_len, re.data(), re.size(), opt.patch_level, patch)) return false;
+    if ((double)patch.size() > opt.diff_tolerance * (double)in_len) return false;
+    rec.method = METH_PATCH;
+    rec.param1 = (uint32_t)base_level;
+    append_u32(ext, (uint32_t)in_len);
+    ext.insert(ext.end(), patch.begin(), patch.end());
+    return true;
+  }
+  if (spec.codec == CID_LZ4DUNIA) {
+    uint8_t mode_flag = 0;
+    if (!lz4dunia_decode(in, in_len, spec.new_size_hint, unpacked, mode_flag)) return false;
+    consumed = in_len;
+    rec.codec = CID_LZ4DUNIA;
+    rec.flags = mode_flag;
+    if (mode_flag == 0xFF) {
+      Lz4fHeader h;
+      if (!lz4f_parse_header(in, in_len, h)) return false;
+      rec.param2 = lz4f_pack_prefs(h);
+      std::vector<uint8_t> re;
+      for (int lv : {9, 0, 12, 3, 6}) {
+        if (lz4f_compress_frame_ex(unpacked.data(), unpacked.size(), lv, h, re) &&
+            re.size() == in_len && memcmp(re.data(), in, in_len) == 0) {
+          rec.method = METH_DIRECT;
+          rec.param1 = (uint32_t)lv;
+          return true;
+        }
+      }
+      if (opt.diff_tolerance <= 0.0 || in_len == 0) return false;
+      if (!lz4f_compress_frame_ex(unpacked.data(), unpacked.size(), 9, h, re)) return false;
+      std::vector<uint8_t> patch;
+      if (!make_zstd_patch(in, in_len, re.data(), re.size(), opt.patch_level, patch)) return false;
+      if ((double)patch.size() > opt.diff_tolerance * (double)in_len) return false;
+      rec.method = METH_PATCH;
+      rec.param1 = 9;
+      append_u32(ext, (uint32_t)in_len);
+      ext.insert(ext.end(), patch.begin(), patch.end());
+      return true;
+    }
+    size_t skip = mode_flag;
+    if (skip > in_len) return false;
+    rec.param2 = (uint32_t)skip;
+    ext.assign(in, in + skip);
+    int hint = (int)spec.param1;
+    std::vector<int> levels = {9, 0, 12, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11};
+    if (hint >= 0 && hint <= 12) {
+      levels.erase(std::remove(levels.begin(), levels.end(), hint), levels.end());
+      levels.insert(levels.begin(), hint);
+    }
+    std::vector<uint8_t> re;
+    bool exact = false;
+    for (int lv : levels) {
+      if (lz4_compress_block_level(unpacked.data(), unpacked.size(), lv, re) &&
+          skip + re.size() == in_len && memcmp(re.data(), in + skip, re.size()) == 0) {
+        rec.method = METH_DIRECT;
+        rec.param1 = (uint32_t)lv;
+        exact = true;
+        break;
+      }
+    }
+    if (exact) return true;
+    if (opt.diff_tolerance <= 0.0 || in_len == 0) return false;
+    int base_level = (hint >= 0 && hint <= 12) ? hint : 9;
+    if (!lz4_compress_block_level(unpacked.data(), unpacked.size(), base_level, re)) return false;
+    std::vector<uint8_t> cand;
+    cand.reserve(skip + re.size());
+    cand.insert(cand.end(), in, in + skip);
+    cand.insert(cand.end(), re.begin(), re.end());
+    std::vector<uint8_t> patch;
+    if (!make_zstd_patch(in, in_len, cand.data(), cand.size(), opt.patch_level, patch)) return false;
+    if ((double)patch.size() > opt.diff_tolerance * (double)in_len) return false;
+    rec.method = METH_PATCH;
+    rec.param1 = (uint32_t)base_level;
+    append_u32(ext, (uint32_t)in_len);
+    ext.insert(ext.end(), patch.begin(), patch.end());
+    return true;
+  }
   return false;
 }
 
@@ -1554,9 +2256,12 @@ bool stage_reconstruct(const StageRecord& rec, const std::vector<uint8_t>& ext,
       }
       fail(CLS_ERROR_BAD_COMPRESSED_DATA);
     }
-    case CID_LZO1X: {
+    case CID_LZO1X:
+    case CID_LZO2A:
+    case CID_LZO1C: {
       std::vector<uint8_t> re;
-      if (!lzo_compress_block(cur.data(), cur.size(), re)) fail(CLS_ERROR_BAD_COMPRESSED_DATA);
+      if (!lzo_compress_variant(rec.codec, rec.param1, cur.data(), cur.size(), re))
+        fail(CLS_ERROR_BAD_COMPRESSED_DATA);
       if (rec.method == METH_DIRECT) {
         out = std::move(re);
         return true;
@@ -1674,6 +2379,71 @@ bool stage_reconstruct(const StageRecord& rec, const std::vector<uint8_t>& ext,
       }
       fail(CLS_ERROR_BAD_COMPRESSED_DATA);
     }
+    case CID_CRILAYLA: {
+      if (rec.method == METH_PREFLATE) {
+        if (!crilayla_preflate_reconstruct(cur.data(), cur.size(), ext.data(), ext.size(), out))
+          fail(CLS_ERROR_BAD_COMPRESSED_DATA);
+        return true;
+      }
+      std::vector<uint8_t> re;
+      if (!crilayla_encode(cur.data(), cur.size(), (int)rec.param1, re))
+        fail(CLS_ERROR_BAD_COMPRESSED_DATA);
+      if (rec.method == METH_DIRECT) {
+        out = std::move(re);
+        return true;
+      }
+      if (rec.method == METH_PATCH) {
+        if (ext.size() < 4) fail(CLS_ERROR_BAD_COMPRESSED_DATA);
+        uint32_t orig_len = ld32(ext.data());
+        if (!apply_zstd_patch(ext.data() + 4, ext.size() - 4, re.data(), re.size(), orig_len, out))
+          fail(CLS_ERROR_BAD_COMPRESSED_DATA);
+        return true;
+      }
+      fail(CLS_ERROR_BAD_COMPRESSED_DATA);
+    }
+    case CID_LZ4DUNIA: {
+      if (rec.flags == 0xFF) {
+        Lz4fHeader h;
+        lz4f_unpack_prefs(rec.param2, h);
+        std::vector<uint8_t> re;
+        if (!lz4f_compress_frame_ex(cur.data(), cur.size(), (int)rec.param1, h, re))
+          fail(CLS_ERROR_BAD_COMPRESSED_DATA);
+        if (rec.method == METH_DIRECT) {
+          out = std::move(re);
+          return true;
+        }
+        if (rec.method == METH_PATCH) {
+          if (ext.size() < 4) fail(CLS_ERROR_BAD_COMPRESSED_DATA);
+          uint32_t orig_len = ld32(ext.data());
+          if (!apply_zstd_patch(ext.data() + 4, ext.size() - 4, re.data(), re.size(), orig_len, out))
+            fail(CLS_ERROR_BAD_COMPRESSED_DATA);
+          return true;
+        }
+        fail(CLS_ERROR_BAD_COMPRESSED_DATA);
+      }
+      size_t skip = rec.param2;
+      if (skip > 4 || ext.size() < skip) fail(CLS_ERROR_BAD_COMPRESSED_DATA);
+      std::vector<uint8_t> re;
+      if (!lz4_compress_block_level(cur.data(), cur.size(), (int)rec.param1, re))
+        fail(CLS_ERROR_BAD_COMPRESSED_DATA);
+      std::vector<uint8_t> cand;
+      cand.reserve(skip + re.size());
+      cand.insert(cand.end(), ext.begin(), ext.begin() + skip);
+      cand.insert(cand.end(), re.begin(), re.end());
+      if (rec.method == METH_DIRECT) {
+        out = std::move(cand);
+        return true;
+      }
+      if (rec.method == METH_PATCH) {
+        if (ext.size() < skip + 4) fail(CLS_ERROR_BAD_COMPRESSED_DATA);
+        uint32_t orig_len = ld32(ext.data() + skip);
+        if (!apply_zstd_patch(ext.data() + skip + 4, ext.size() - skip - 4, cand.data(),
+                              cand.size(), orig_len, out))
+          fail(CLS_ERROR_BAD_COMPRESSED_DATA);
+        return true;
+      }
+      fail(CLS_ERROR_BAD_COMPRESSED_DATA);
+    }
     default:
       fail(CLS_ERROR_BAD_COMPRESSED_DATA);
   }
@@ -1763,14 +2533,20 @@ bool codec_compress_with_spec(const StageSpec& spec, const uint8_t* in, size_t i
     size_t dl = spec.dict.empty() ? (dict_override ? dict_override->size() : 0) : spec.dict.size();
     return zstd_compress_ex(in, in_len, level, false, true, d, dl, out);
   }
-  if (spec.codec == CID_LZO1X) {
-    return lzo_compress_block(in, in_len, out);
+  if (spec.codec == CID_LZO1X || spec.codec == CID_LZO2A || spec.codec == CID_LZO1C) {
+    return lzo_compress_variant(spec.codec, spec.param1, in, in_len, out);
   }
   if (spec.codec == CID_GDEFLATE) {
     return gdeflate_stream_encode(in, in_len, spec.param1 ? (int)spec.param1 : 6, out);
   }
   if (spec.codec == CID_UNRAVEL) {
     return unravel_encode(in, in_len, out);
+  }
+  if (spec.codec == CID_CRILAYLA) {
+    return crilayla_encode(in, in_len, spec.param1 ? (int)spec.param1 : 6, out);
+  }
+  if (spec.codec == CID_LZ4DUNIA) {
+    return lz4_compress_block_level(in, in_len, (int)spec.param1, out);
   }
   if (spec.codec == CID_OODLE) {
     if (!oodle || !oodle->loaded()) return false;

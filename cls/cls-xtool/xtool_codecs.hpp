@@ -63,6 +63,10 @@ bool gdeflate_stream_encode(const uint8_t* in, size_t in_len, int level, std::ve
 // ---------- Unravel stream probe (used by generic scanner) ----------
 bool unravel_probe_at(const uint8_t* in, size_t in_len, size_t& csize, size_t& dsize);
 
+// ---------- CRILAYLA stream helpers (used by generic scanner / crypto pre-scan) ----------
+bool crilayla_quick_check(const uint8_t* in, size_t in_len, size_t& stream_len, size_t& out_len);
+bool crilayla_decode(const uint8_t* in, size_t in_len, std::vector<uint8_t>& out, size_t& consumed);
+
 // ---------- LZO1x stream probe (used by generic scanner) ----------
 bool lzo_probe_stream(const uint8_t* in, size_t in_len, std::vector<uint8_t>& scratch,
                       size_t& dsize, size_t& csize);

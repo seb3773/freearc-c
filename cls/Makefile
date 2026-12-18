@@ -1,4 +1,4 @@
-# Build 25 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-base64, cls-wavpack, cls-uharc, cls-kanzi, cls-nanozip, cls-precomp, cls-xtool, cls-zlib, cls-bsc, cls-lzma2, cls-webp, cls-unpackmp2, cls-dds, cls-pcap, cls-lzham) for Linux, Windows x64, and Linux ARM64
+# Build 26 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-base64, cls-wavpack, cls-uharc, cls-kanzi, cls-nanozip, cls-precomp, cls-xtool, cls-zlib, cls-bsc, cls-lzma2, cls-webp, cls-unpackmp2, cls-dds, cls-pcap, cls-lzham, cls-ecm) for Linux, Windows x64, and Linux ARM64
 #
 # Targets:
 #   make               - Build Linux x86_64 (.so) plugins into cls/build/linux/
@@ -167,16 +167,16 @@ PRECOMP_ARM_OBJS  = build/linux-arm64/obj_precomp/mem_file.o \
                     $(patsubst third_party/precomp/%.cc,build/linux-arm64/obj_precomp/%.o,$(filter %.cc,$(PRECOMP_CXX_SRCS)))
 
 XTOOL_INC         = -Icls-xtool -Ithird_party/xtool/xxhash $(ZLIB_INC) $(LZ4_INC) $(ZSTD_INC) \
-                    -Ithird_party/xtool/preflate -Ithird_party/xtool/lzo \
+                    -Ithird_party/xtool/preflate -Ithird_party/xtool/lzo/include \
                     -Ithird_party/xtool/gdeflate -Ithird_party/xtool/gdeflate/lib
 XTOOL_PCH         = -include third_party/xtool/preflate/pch.h
 XTOOL_LIB_C       = -O3 -w -DNDEBUG -ffunction-sections -fdata-sections
 XTOOL_LIB_CXX     = -O3 -std=c++17 -w -DNDEBUG -ffunction-sections -fdata-sections $(XTOOL_PCH)
 XTOOL_OURS_CXX    = -O3 -std=c++17 -Wall -Wextra -Wno-unused-parameter -DNDEBUG -ffunction-sections -fdata-sections $(XTOOL_PCH)
 XTOOL_SRCS        = cls-xtool/xtool_base.cpp cls-xtool/xtool_codecs.cpp cls-xtool/xtool_deflate.cpp \
-                    cls-xtool/xtool_oodle.cpp cls-xtool/xtool_ini.cpp cls-xtool/xtool_parsers.cpp \
-                    cls-xtool/xtool_plugins.cpp cls-xtool/xtool_precomp.cpp cls-xtool/xtool_engine.cpp \
-                    cls-xtool/cls-xtool.cpp
+                    cls-xtool/xtool_oodle.cpp cls-xtool/xtool_ini.cpp cls-xtool/xtool_db.cpp \
+                    cls-xtool/xtool_parsers.cpp cls-xtool/xtool_plugins.cpp \
+                    cls-xtool/xtool_precomp.cpp cls-xtool/xtool_engine.cpp cls-xtool/cls-xtool.cpp
 XTOOL_HEADERS     = $(wildcard cls-xtool/*.hpp cls-xtool/*.h)
 XTOOL_ZLIB_SRCS   = $(ZLIB_SRCS) third_party/zlib/inflate.c third_party/zlib/inftrees.c third_party/zlib/inffast.c
 CLSZLIB_LIN_OBJS  = $(patsubst third_party/zlib/%.c,build/linux/obj_zlib/%.o,$(XTOOL_ZLIB_SRCS))
@@ -204,7 +204,20 @@ BSC_ARM64_OBJS    = $(patsubst third_party/libbsc/%.c,build/linux-arm64/obj_bsc/
                     $(patsubst third_party/libbsc/%.cpp,build/linux-arm64/obj_bsc/%.o,$(BSC_CXX_SRCS))
 XTOOL_LZ4_SRCS    = third_party/lz4/lz4.c third_party/lz4/lz4hc.c third_party/lz4/lz4frame.c third_party/lz4/xxhash.c
 XTOOL_ZSTD_SRCS   = third_party/zstd/zstd.c
-XTOOL_LZO_SRCS    = third_party/xtool/lzo/minilzo.c
+XTOOL_LZO_SRCS    = third_party/xtool/lzo/src/lzo1x_1.c \
+                    third_party/xtool/lzo/src/lzo1x_9x.c \
+                    third_party/xtool/lzo/src/lzo1x_d2.c \
+                    third_party/xtool/lzo/src/lzo1c_9x.c \
+                    third_party/xtool/lzo/src/lzo1c_cc.c \
+                    third_party/xtool/lzo/src/lzo1c_rr.c \
+                    third_party/xtool/lzo/src/lzo1c_d2.c \
+                    third_party/xtool/lzo/src/lzo2a_9x.c \
+                    third_party/xtool/lzo/src/lzo2a_d2.c \
+                    third_party/xtool/lzo/src/lzo_init.c \
+                    third_party/xtool/lzo/src/lzo_util.c \
+                    third_party/xtool/lzo/src/lzo_ptr.c \
+                    third_party/xtool/lzo/src/lzo_str.c \
+                    third_party/xtool/lzo/src/lzo_crc.c
 XTOOL_GE_C_SRCS   = $(wildcard third_party/xtool/gdeflate/lib/*.c)
 XTOOL_PF_SRCS     = $(filter-out third_party/xtool/preflate/preflate_checker.cpp,$(wildcard third_party/xtool/preflate/*.cpp third_party/xtool/preflate/support/*.cpp))
 ifeq ($(filter x86_64% i%86%,$(LIN_ARCH)),)
@@ -217,21 +230,21 @@ XTOOL_LIN_OBJS    = $(patsubst cls-xtool/%.cpp,build/linux/obj_xtool/src/%.o,$(X
                     $(patsubst third_party/zlib/%.c,build/linux/obj_xtool/zlib/%.o,$(XTOOL_ZLIB_SRCS)) \
                     $(patsubst third_party/lz4/%.c,build/linux/obj_xtool/lz4/%.o,$(XTOOL_LZ4_SRCS)) \
                     $(patsubst third_party/zstd/%.c,build/linux/obj_xtool/zstd/%.o,$(XTOOL_ZSTD_SRCS)) \
-                    $(patsubst third_party/xtool/lzo/%.c,build/linux/obj_xtool/lzo/%.o,$(XTOOL_LZO_SRCS)) \
+                    $(patsubst third_party/xtool/lzo/src/%.c,build/linux/obj_xtool/lzo/%.o,$(XTOOL_LZO_SRCS)) \
                     $(patsubst third_party/xtool/gdeflate/lib/%.c,build/linux/obj_xtool/gdeflate/%.o,$(XTOOL_GE_C_SRCS) $(XTOOL_LIN_GE_CPU)) \
                     $(patsubst third_party/xtool/preflate/%.cpp,build/linux/obj_xtool/preflate/%.o,$(XTOOL_PF_SRCS))
 XTOOL_WIN64_OBJS  = $(patsubst cls-xtool/%.cpp,build/win64/obj_xtool/src/%.o,$(XTOOL_SRCS)) \
                     $(patsubst third_party/zlib/%.c,build/win64/obj_xtool/zlib/%.o,$(XTOOL_ZLIB_SRCS)) \
                     $(patsubst third_party/lz4/%.c,build/win64/obj_xtool/lz4/%.o,$(XTOOL_LZ4_SRCS)) \
                     $(patsubst third_party/zstd/%.c,build/win64/obj_xtool/zstd/%.o,$(XTOOL_ZSTD_SRCS)) \
-                    $(patsubst third_party/xtool/lzo/%.c,build/win64/obj_xtool/lzo/%.o,$(XTOOL_LZO_SRCS)) \
+                    $(patsubst third_party/xtool/lzo/src/%.c,build/win64/obj_xtool/lzo/%.o,$(XTOOL_LZO_SRCS)) \
                     $(patsubst third_party/xtool/gdeflate/lib/%.c,build/win64/obj_xtool/gdeflate/%.o,$(XTOOL_GE_C_SRCS) third_party/xtool/gdeflate/lib/x86/cpu_features.c) \
                     $(patsubst third_party/xtool/preflate/%.cpp,build/win64/obj_xtool/preflate/%.o,$(XTOOL_PF_SRCS))
 XTOOL_ARM64_OBJS  = $(patsubst cls-xtool/%.cpp,build/linux-arm64/obj_xtool/src/%.o,$(XTOOL_SRCS)) \
                     $(patsubst third_party/zlib/%.c,build/linux-arm64/obj_xtool/zlib/%.o,$(XTOOL_ZLIB_SRCS)) \
                     $(patsubst third_party/lz4/%.c,build/linux-arm64/obj_xtool/lz4/%.o,$(XTOOL_LZ4_SRCS)) \
                     $(patsubst third_party/zstd/%.c,build/linux-arm64/obj_xtool/zstd/%.o,$(XTOOL_ZSTD_SRCS)) \
-                    $(patsubst third_party/xtool/lzo/%.c,build/linux-arm64/obj_xtool/lzo/%.o,$(XTOOL_LZO_SRCS)) \
+                    $(patsubst third_party/xtool/lzo/src/%.c,build/linux-arm64/obj_xtool/lzo/%.o,$(XTOOL_LZO_SRCS)) \
                     $(patsubst third_party/xtool/gdeflate/lib/%.c,build/linux-arm64/obj_xtool/gdeflate/%.o,$(XTOOL_GE_C_SRCS) third_party/xtool/gdeflate/lib/arm/cpu_features.c) \
                     $(patsubst third_party/xtool/preflate/%.cpp,build/linux-arm64/obj_xtool/preflate/%.o,$(XTOOL_PF_SRCS))
 
@@ -353,15 +366,15 @@ LIB_FLAGS_O3_CPP = -O3 -std=c++11 -w
 
 all: linux
 
-linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so build/linux/cls-precomp.so build/linux/cls-xtool.so build/linux/cls-zlib.so build/linux/cls-bsc.so build/linux/cls-lzma2.so build/linux/cls-webp.so build/linux/cls-unpackmp2.so build/linux/cls-dds.so build/linux/cls-pcap.so build/linux/cls-lzham.so
+linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so build/linux/cls-precomp.so build/linux/cls-xtool.so build/linux/xtool-dbgen build/linux/cls-zlib.so build/linux/cls-bsc.so build/linux/cls-lzma2.so build/linux/cls-webp.so build/linux/cls-unpackmp2.so build/linux/cls-dds.so build/linux/cls-pcap.so build/linux/cls-lzham.so build/linux/cls-ecm.so
 	@echo "=== Linux x86_64 CLS plugins updated in cls/build/linux/ ==="
 	@ls -lh build/linux/
 
-win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll build/win64/cls-precomp.dll build/win64/cls-xtool.dll build/win64/cls-zlib.dll build/win64/cls-bsc.dll build/win64/cls-lzma2.dll build/win64/cls-webp.dll build/win64/cls-unpackmp2.dll build/win64/cls-dds.dll build/win64/cls-pcap.dll build/win64/cls-lzham.dll
+win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll build/win64/cls-precomp.dll build/win64/cls-xtool.dll build/win64/xtool-dbgen.exe build/win64/cls-zlib.dll build/win64/cls-bsc.dll build/win64/cls-lzma2.dll build/win64/cls-webp.dll build/win64/cls-unpackmp2.dll build/win64/cls-dds.dll build/win64/cls-pcap.dll build/win64/cls-lzham.dll build/win64/cls-ecm.dll
 	@echo "=== Windows x64 CLS plugins updated in cls/build/win64/ ==="
 	@ls -lh build/win64/
 
-arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so build/linux-arm64/cls-precomp.so build/linux-arm64/cls-xtool.so build/linux-arm64/cls-zlib.so build/linux-arm64/cls-bsc.so build/linux-arm64/cls-lzma2.so build/linux-arm64/cls-webp.so build/linux-arm64/cls-unpackmp2.so build/linux-arm64/cls-dds.so build/linux-arm64/cls-pcap.so build/linux-arm64/cls-lzham.so
+arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so build/linux-arm64/cls-precomp.so build/linux-arm64/cls-xtool.so build/linux-arm64/xtool-dbgen build/linux-arm64/cls-zlib.so build/linux-arm64/cls-bsc.so build/linux-arm64/cls-lzma2.so build/linux-arm64/cls-webp.so build/linux-arm64/cls-unpackmp2.so build/linux-arm64/cls-dds.so build/linux-arm64/cls-pcap.so build/linux-arm64/cls-lzham.so build/linux-arm64/cls-ecm.so
 	@echo "=== Linux ARM64 CLS plugins updated in cls/build/linux-arm64/ ==="
 	@ls -lh build/linux-arm64/
 
@@ -546,9 +559,9 @@ build/linux/obj_xtool/zstd/%.o: third_party/zstd/%.c
 	@mkdir -p $(dir $@)
 	$(CC_LIN) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden $(ZSTD_INC) $< -o $@
 
-build/linux/obj_xtool/lzo/%.o: third_party/xtool/lzo/%.c
+build/linux/obj_xtool/lzo/%.o: third_party/xtool/lzo/src/%.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden -Ithird_party/xtool/lzo $< -o $@
+	$(CC_LIN) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden -Ithird_party/xtool/lzo/include -Ithird_party/xtool/lzo/src $< -o $@
 
 build/linux/obj_xtool/gdeflate/%.o: third_party/xtool/gdeflate/lib/%.c
 	@mkdir -p $(dir $@)
@@ -561,6 +574,10 @@ build/linux/obj_xtool/preflate/%.o: third_party/xtool/preflate/%.cpp
 build/linux/cls-xtool.so: $(XTOOL_LIN_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX_LIN) -shared -s -fPIC -fvisibility=hidden $(XTOOL_LIN_OBJS) -ldl -lm -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
+
+build/linux/xtool-dbgen: cls-xtool/xtool_dbgen.cpp build/linux/obj_xtool/zlib/crc32.o
+	@mkdir -p $(dir $@)
+	$(CXX_LIN) -O3 -std=c++17 -Wall -Wextra -Wno-unused-parameter -DNDEBUG -s -ffunction-sections -fdata-sections $(ZLIB_INC) cls-xtool/xtool_dbgen.cpp build/linux/obj_xtool/zlib/crc32.o -lpthread -Wl,--gc-sections -o $@
 
 build/linux/obj_zlib/%.o: third_party/zlib/%.c
 	@mkdir -p $(dir $@)
@@ -633,6 +650,10 @@ build/linux/obj_lzham/%.o: third_party/lzham/%.cpp
 build/linux/cls-lzham.so: cls-lzham/cls-lzham.cpp $(LZHAM_LIN_OBJS) third_party/lzham/include/lzham.h ../src/Compression/_CLS/cls.h
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -fno-strict-aliasing -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(LZHAM_INC) cls-lzham/cls-lzham.cpp \
 	  $(LZHAM_LIN_OBJS) -lpthread -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -o $@
+
+build/linux/cls-ecm.so: cls-ecm/cls-ecm.c ../src/Compression/_CLS/cls.h
+	$(CC_LIN) -shared $(LIN_CFLAGS) -std=c99 -fno-strict-aliasing -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-ecm/cls-ecm.c \
+	  -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -o $@
 
 build/win64/cls-lz4.dll: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/win64/obj_lz4
@@ -811,9 +832,9 @@ build/win64/obj_xtool/zstd/%.o: third_party/zstd/%.c
 	@mkdir -p $(dir $@)
 	$(CC_WIN64) -c $(filter-out -fdata-sections,$(XTOOL_LIB_C)) $(ZSTD_INC) $< -o $@
 
-build/win64/obj_xtool/lzo/%.o: third_party/xtool/lzo/%.c
+build/win64/obj_xtool/lzo/%.o: third_party/xtool/lzo/src/%.c
 	@mkdir -p $(dir $@)
-	$(CC_WIN64) -c $(filter-out -fdata-sections,$(XTOOL_LIB_C)) -Ithird_party/xtool/lzo $< -o $@
+	$(CC_WIN64) -c $(filter-out -fdata-sections,$(XTOOL_LIB_C)) -Ithird_party/xtool/lzo/include -Ithird_party/xtool/lzo/src $< -o $@
 
 build/win64/obj_xtool/gdeflate/%.o: third_party/xtool/gdeflate/lib/%.c
 	@mkdir -p $(dir $@)
@@ -826,6 +847,10 @@ build/win64/obj_xtool/preflate/%.o: third_party/xtool/preflate/%.cpp
 build/win64/cls-xtool.dll: $(XTOOL_WIN64_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX_WIN64) -shared -s $(XTOOL_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
+
+build/win64/xtool-dbgen.exe: cls-xtool/xtool_dbgen.cpp build/win64/obj_xtool/zlib/crc32.o
+	@mkdir -p $(dir $@)
+	$(CXX_WIN64) -O3 -std=c++17 -Wall -Wextra -Wno-unused-parameter -DNDEBUG -s -DWINVER=0x0600 -D_WIN32_WINNT=0x0600 -ffunction-sections $(ZLIB_INC) cls-xtool/xtool_dbgen.cpp build/win64/obj_xtool/zlib/crc32.o -static-libgcc -static-libstdc++ -lshell32 -Wl,--gc-sections -o $@
 
 build/win64/obj_zlib/%.o: third_party/zlib/%.c
 	@mkdir -p $(dir $@)
@@ -898,6 +923,10 @@ build/win64/obj_lzham/%.o: third_party/lzham/%.cpp
 build/win64/cls-lzham.dll: cls-lzham/cls-lzham.cpp $(LZHAM_WIN64_OBJS) third_party/lzham/include/lzham.h ../src/Compression/_CLS/cls.h
 	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -fno-strict-aliasing -DNDEBUG -ffunction-sections $(CLS_INC) $(LZHAM_INC) cls-lzham/cls-lzham.cpp \
 	  $(LZHAM_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
+
+build/win64/cls-ecm.dll: cls-ecm/cls-ecm.c ../src/Compression/_CLS/cls.h
+	$(CC_WIN64) -shared $(WIN64_CFLAGS) -std=c99 -fno-strict-aliasing -DNDEBUG -ffunction-sections $(CLS_INC) cls-ecm/cls-ecm.c \
+	  -static-libgcc -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
 build/linux-arm64/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-arm64/obj_lz4
@@ -1048,9 +1077,9 @@ build/linux-arm64/obj_xtool/zstd/%.o: third_party/zstd/%.c
 	@mkdir -p $(dir $@)
 	$(CC_ARM64) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden $(ZSTD_INC) $< -o $@
 
-build/linux-arm64/obj_xtool/lzo/%.o: third_party/xtool/lzo/%.c
+build/linux-arm64/obj_xtool/lzo/%.o: third_party/xtool/lzo/src/%.c
 	@mkdir -p $(dir $@)
-	$(CC_ARM64) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden -Ithird_party/xtool/lzo $< -o $@
+	$(CC_ARM64) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden -Ithird_party/xtool/lzo/include -Ithird_party/xtool/lzo/src $< -o $@
 
 build/linux-arm64/obj_xtool/gdeflate/%.o: third_party/xtool/gdeflate/lib/%.c
 	@mkdir -p $(dir $@)
@@ -1063,6 +1092,10 @@ build/linux-arm64/obj_xtool/preflate/%.o: third_party/xtool/preflate/%.cpp
 build/linux-arm64/cls-xtool.so: $(XTOOL_ARM64_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX_ARM64) -shared -s -fPIC -fvisibility=hidden $(XTOOL_ARM64_OBJS) -ldl -lm -lpthread $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -o $@
+
+build/linux-arm64/xtool-dbgen: cls-xtool/xtool_dbgen.cpp build/linux-arm64/obj_xtool/zlib/crc32.o
+	@mkdir -p $(dir $@)
+	$(CXX_ARM64) -O3 -std=c++17 -Wall -Wextra -Wno-unused-parameter -DNDEBUG -s -ffunction-sections -fdata-sections $(ZLIB_INC) cls-xtool/xtool_dbgen.cpp build/linux-arm64/obj_xtool/zlib/crc32.o -lpthread $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -o $@
 
 build/linux-arm64/obj_zlib/%.o: third_party/zlib/%.c
 	@mkdir -p $(dir $@)
@@ -1123,6 +1156,10 @@ build/linux-arm64/obj_lzham/%.o: third_party/lzham/%.cpp
 build/linux-arm64/cls-lzham.so: cls-lzham/cls-lzham.cpp $(LZHAM_ARM64_OBJS) third_party/lzham/include/lzham.h ../src/Compression/_CLS/cls.h
 	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -fno-strict-aliasing -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(LZHAM_INC) cls-lzham/cls-lzham.cpp \
 	  $(LZHAM_ARM64_OBJS) -pthread $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -Wl,-z,noexecstack -o $@
+
+build/linux-arm64/cls-ecm.so: cls-ecm/cls-ecm.c ../src/Compression/_CLS/cls.h
+	$(CC_ARM64) -shared $(ARM64_CFLAGS) -std=c99 -fno-strict-aliasing -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-ecm/cls-ecm.c \
+	  -Wl,--gc-sections -Wl,-z,noexecstack -o $@
 
 clean:
 	rm -rf build

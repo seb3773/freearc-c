@@ -280,6 +280,22 @@ struct ExprState {
           if (off >= 64) return 0;
           return (double)((x >> off) & mask);
         }
+        if (id == "min") {
+          if (args.size() != 2) { ok = false; return 0; }
+          return std::min(args[0], args[1]);
+        }
+        if (id == "max") {
+          if (args.size() != 2) { ok = false; return 0; }
+          return std::max(args[0], args[1]);
+        }
+        if (id == "abs") {
+          if (args.size() != 1) { ok = false; return 0; }
+          return std::abs(args[0]);
+        }
+        if (id == "ifthen" || id == "iif" || id == "if") {
+          if (args.size() != 3) { ok = false; return 0; }
+          return (std::llround(args[0]) != 0) ? args[1] : args[2];
+        }
         ok = false;
         return 0;
       }
@@ -392,9 +408,14 @@ bool eval_load_time(const std::string& expr, int& out) {
   return true;
 }
 
-bool parse_structure(const std::string& s, IniText& ini, const std::string& sec, bool big_endian,
-                     IniStream& st) {
-  (void)big_endian;
+bool parse_structure_fields(const std::string& s, IniText& ini, const std::string& sec,
+                            bool read_signature, std::vector<IniField>& fields, int& sig_index,
+                            int64_t& total_size, bool& has_stream) {
+  fields.clear();
+  sig_index = -1;
+  total_size = 0;
+  has_stream = false;
+  if (trim_str(s).empty()) return true;
   std::vector<std::string> items;
   int depth = 0;
   size_t start = 0;
@@ -421,7 +442,6 @@ bool parse_structure(const std::string& s, IniText& ini, const std::string& sec,
       name = item.substr(0, lp);
       szexpr = item.substr(lp + 1, rp - lp - 1);
     }
-    // remove spaces from name
     std::string nm;
     for (char c : name)
       if (!isspace((unsigned char)c)) nm.push_back(c);
@@ -436,15 +456,14 @@ bool parse_structure(const std::string& s, IniText& ini, const std::string& sec,
     f.is_signature = (f.name == "signature");
     f.is_footer = (f.name == "footer");
     f.is_stream = (f.name == "stream");
+    if (f.is_stream) has_stream = true;
     f.before_stream = before;
     f.position = pos;
-    if (f.is_signature || f.is_footer) {
+    if ((read_signature && f.is_signature) || f.is_footer) {
       std::string raw = ini.get(sec, f.name, "0");
-      // remove spaces
       std::string cleaned;
       for (char c : raw)
         if (!isspace((unsigned char)c)) cleaned.push_back(c);
-      // ConvertHexChr: 0x/# -> $
       size_t p0 = cleaned.find("0x");
       if (p0 != std::string::npos) cleaned.replace(p0, 2, "$");
       for (char& c : cleaned)
@@ -453,7 +472,6 @@ bool parse_structure(const std::string& s, IniText& ini, const std::string& sec,
       if (!cleaned.empty() && cleaned[0] == '$') {
         std::string hex = cleaned.substr(1);
         while (hex.size() < (size_t)f.size * 2) hex.insert(hex.begin(), '0');
-        // keep last size*2 chars if too long? HexToBin reads Length(Bytes) out bytes
         std::vector<uint8_t> bytes;
         if (!hex_decode(hex, bytes, false)) return false;
         if ((int)bytes.size() > f.size) bytes.resize((size_t)f.size);
@@ -463,39 +481,44 @@ bool parse_structure(const std::string& s, IniText& ini, const std::string& sec,
           f.data[i] = (uint8_t)cleaned[i];
       }
     }
-    st.structure.push_back(f);
+    fields.push_back(f);
+    total_size += f.size;
     pos += f.size;
     if (f.is_stream) {
       pos = 0;
       before = false;
     }
   }
-  for (size_t i = 0; i < st.structure.size(); i++) {
-    if (st.structure[i].is_signature) {
-      st.sig_index = (int)i;
+  for (size_t i = 0; i < fields.size(); i++) {
+    if (fields[i].is_signature) {
+      sig_index = (int)i;
       break;
     }
   }
-  if (st.sig_index < 0) return false;
-  bool has_stream = false;
-  for (const auto& f : st.structure)
-    if (f.is_stream) has_stream = true;
-  if (!has_stream) return false;
   return true;
+}
+
+bool parse_structure(const std::string& s, IniText& ini, const std::string& sec, bool big_endian,
+                     IniStream& st) {
+  (void)big_endian;
+  int64_t total = 0;
+  bool has_stream = false;
+  if (!parse_structure_fields(s, ini, sec, true, st.structure, st.sig_index, total, has_stream))
+    return false;
+  return st.sig_index >= 0 && has_stream;
 }
 
 bool ini_has_key(const IniText& ini, const std::string& sec, const std::string& key);
 bool parse_precomp_config(const IniText& ini, const std::string& sec, const std::string& dir,
                           PrecompExeConfig& cfg, bool& has_any);
 
-bool parse_ini_stream(const IniText& ini, const std::string& sec, const std::string& path,
-                      const std::string& stem, IniStream& st) {
-  st.ini_path = path;
-  st.ini_stem = stem;
-  st.section = sec;
-  st.name = ini.get(sec, "Name", "");
-  if (st.name.empty()) return false;
-  st.codec_str = ini.get(sec, "Codec", "");
+bool parse_ini_common_header(const IniText& ini, const std::string& sec, const std::string& path,
+                             const std::string& stem, std::string& name, std::string& codec_str,
+                             bool& big_endian, bool& has_precomp_exe,
+                             std::shared_ptr<PrecompExeConfig>& precomp_cfg) {
+  name = ini.get(sec, "Name", "");
+  if (name.empty()) return false;
+  codec_str = ini.get(sec, "Codec", "");
   bool has_pe_key = ini_has_key(ini, sec, "precompexe");
   bool has_cmd_key = false;
   for (const char* k : {"precompencode", "precompencodeargs", "precompargs", "encode",
@@ -507,13 +530,25 @@ bool parse_ini_stream(const IniText& ini, const std::string& sec, const std::str
     std::string dir = path_dirname(path);
     if (dir.empty()) dir = ".";
     if (!parse_precomp_config(ini, sec, dir, pc, any) || !any) return false;
-    st.has_precomp_exe = true;
-    st.precomp_cfg = std::make_shared<PrecompExeConfig>(pc);
-    if (st.codec_str.empty()) st.codec_str = "precomp";
+    has_precomp_exe = true;
+    precomp_cfg = std::make_shared<PrecompExeConfig>(pc);
+    if (codec_str.empty()) codec_str = "precomp";
   }
-  if (st.codec_str.empty()) return false;
+  if (codec_str.empty()) return false;
   std::string be = to_lower(ini.get(sec, "BigEndian", "0"));
-  st.big_endian = (be == "1" || be == "true" || be == "yes");
+  big_endian = (be == "1" || be == "true" || be == "yes");
+  (void)stem;
+  return true;
+}
+
+bool parse_ini_stream(const IniText& ini, const std::string& sec, const std::string& path,
+                      const std::string& stem, IniStream& st) {
+  st.ini_path = path;
+  st.ini_stem = stem;
+  st.section = sec;
+  if (!parse_ini_common_header(ini, sec, path, stem, st.name, st.codec_str, st.big_endian,
+                               st.has_precomp_exe, st.precomp_cfg))
+    return false;
   std::string strc = ini.get(sec, "Structure", "");
   if (strc.empty()) {
     if (st.has_precomp_exe) {
@@ -528,13 +563,11 @@ bool parse_ini_stream(const IniText& ini, const std::string& sec, const std::str
   st.old_size_expr = ini.get(sec, "CompressedSize", "0");
   st.new_size_expr = ini.get(sec, "DecompressedSize", "0");
   st.depth_size_expr = ini.get(sec, "DepthSize", "0");
-  // Conditions Condition1..N
   for (int i = 1; i < 10000; i++) {
     std::string v = ini.get(sec, "Condition" + std::to_string(i), "");
     if (v.empty()) break;
     st.conditions.push_back(v);
   }
-  // Custom expressions: remaining keys
   auto vals = ini.section_values(sec);
   for (const auto& kv : vals) {
     const std::string& k = kv.first;
@@ -547,6 +580,76 @@ bool parse_ini_stream(const IniText& ini, const std::string& sec, const std::str
     st.custom_exprs.push_back({k, kv.second});
   }
   st.valid = true;
+  return true;
+}
+
+bool parse_ini_stream_list(const IniText& ini, const std::string& sec, const std::string& path,
+                           const std::string& stem, IniStreamList& sl) {
+  sl.ini_path = path;
+  sl.ini_stem = stem;
+  sl.section = sec;
+  if (!parse_ini_common_header(ini, sec, path, stem, sl.name, sl.codec_str, sl.big_endian,
+                               sl.has_precomp_exe, sl.precomp_cfg))
+    return false;
+  std::string s1 = ini.get(sec, "Structure1", "");
+  if (s1.empty()) return false;
+  bool dummy_has_stream = false;
+  if (!parse_structure_fields(s1, const_cast<IniText&>(ini), sec, true, sl.structure1, sl.sig_index,
+                              sl.struct1_total_size, dummy_has_stream) ||
+      sl.sig_index < 0)
+    return false;
+  int dummy_sig = -1;
+  int64_t dummy_tot = 0;
+  std::string sn = ini.get(sec, "StructureN", "");
+  if (!parse_structure_fields(sn, const_cast<IniText&>(ini), sec, false, sl.structureN, dummy_sig,
+                              dummy_tot, dummy_has_stream))
+    return false;
+  std::string ss = ini.get(sec, "StructureS", "");
+  if (!parse_structure_fields(ss, const_cast<IniText&>(ini), sec, false, sl.structureS, dummy_sig,
+                              dummy_tot, dummy_has_stream))
+    return false;
+  for (int y = 1; y < 1000; y++) {
+    std::string cs = ini.get(sec, "CounterStart" + std::to_string(y), "");
+    if (cs.empty()) break;
+    IniCounter c;
+    c.start_s = cs;
+    c.end_s = ini.get(sec, "CounterEnd" + std::to_string(y), cs);
+    c.step_s = ini.get(sec, "CounterStep" + std::to_string(y), "1");
+    if (trim_str(c.end_s).empty()) c.end_s = c.start_s;
+    if (trim_str(c.step_s).empty()) c.step_s = "1";
+    sl.counters.push_back(std::move(c));
+  }
+  sl.stream_position_expr = ini.get(sec, "StreamPosition", "0");
+  sl.stream_offset_expr = ini.get(sec, "StreamOffset", "0");
+  sl.old_size_expr = ini.get(sec, "CompressedSize", "0");
+  sl.new_size_expr = ini.get(sec, "DecompressedSize", "0");
+  sl.depth_size_expr = ini.get(sec, "DepthSize", "0");
+  for (int z = 0; z < 3; z++) {
+    const char* pfx = (z == 0) ? "Condition1_" : (z == 1 ? "ConditionN_" : "ConditionS_");
+    std::vector<std::string>& dst =
+        (z == 0) ? sl.conditions1 : (z == 1 ? sl.conditionsN : sl.conditionsS);
+    for (int y = 1; y < 10000; y++) {
+      std::string v = ini.get(sec, std::string(pfx) + std::to_string(y), "");
+      if (v.empty()) break;
+      dst.push_back(v);
+    }
+  }
+  auto vals = ini.section_values(sec);
+  for (const auto& kv : vals) {
+    const std::string& k = kv.first;
+    if (k == "name" || k == "codec" || k == "bigendian" || k == "signature" || k == "footer" ||
+        k == "structure1" || k == "structuren" || k == "structures" || k == "streamposition" ||
+        k == "streamoffset" || k == "compressedsize" || k == "decompressedsize" ||
+        k == "depthsize")
+      continue;
+    if (k.rfind("condition", 0) == 0) continue;
+    if (k.rfind("counterstart", 0) == 0 || k.rfind("counterend", 0) == 0 ||
+        k.rfind("counterstep", 0) == 0)
+      continue;
+    if (k.rfind("precomp", 0) == 0 || k == "encode" || k == "decode") continue;
+    sl.custom_exprs.push_back({k, kv.second});
+  }
+  sl.valid = true;
   return true;
 }
 
@@ -894,6 +997,7 @@ bool IniDB::load(Options& opt) {
     if (!known_dir) ini_dirs.push_back(dir);
 
     bool has_stream1 = !trim_str(ini.get("Stream1", "Name", "")).empty();
+    bool has_slist1 = !trim_str(ini.get("StreamList1", "Name", "")).empty();
 
     // PrecompEXE codec declarations (and legacy Encode=/Decode= sections) are
     // loaded from every .ini, including arc.ini and files without [Stream*].
@@ -934,10 +1038,10 @@ bool IniDB::load(Options& opt) {
       d.names = names;
       d.standalone = true;
       d.from_explicit_ini = explicitly_included[fi];
-      if (explicitly_included[fi] && !has_stream1) d.selected = true;
+      if (explicitly_included[fi] && !has_stream1 && !has_slist1) d.selected = true;
       precomp_exes.push_back(std::move(d));
     }
-    if (!has_stream1) continue;
+    if (!has_stream1 && !has_slist1) continue;
 
     // Resource sections (non Stream*/Config/... sections)
     for (const auto& kv : ini.section_kv) {
@@ -988,7 +1092,7 @@ bool IniDB::load(Options& opt) {
       }
       if (any) resources[to_lower(sec)] = bytes;
     }
-    // Streams Stream1..N
+    // Streams Stream1..N & StreamList1..N (PrecompINIEx)
     std::string stem = path_stem(files[fi]);
     for (int x = 1; x < 10000; x++) {
       std::string sec = "Stream" + std::to_string(x);
@@ -998,27 +1102,49 @@ bool IniDB::load(Options& opt) {
       st.explicitly_included = explicitly_included[fi];
       streams.push_back(std::move(st));
     }
+    for (int x = 1; x < 10000; x++) {
+      std::string sec = "StreamList" + std::to_string(x);
+      if (ini.get(sec, "Name", "").empty()) break;
+      IniStreamList sl;
+      if (!parse_ini_stream_list(ini, sec, files[fi], stem, sl)) continue;
+      sl.explicitly_included = explicitly_included[fi];
+      stream_lists.push_back(std::move(sl));
+    }
   }
 
-  // Activate streams based on selected_names tokens and explicit ini= inclusions.
-  size_t ns = streams.size();
-  std::vector<bool> all_for_stream(ns, false);
+  // Activate streams and stream_lists based on selected_names and explicit ini=.
+  struct ItemView {
+    std::string ini_path;
+    std::string ini_stem;
+    std::string name;
+    bool explicitly_included;
+    bool* enabled;
+  };
+  std::vector<ItemView> items;
+  for (auto& st : streams)
+    items.push_back({st.ini_path, st.ini_stem, st.name, st.explicitly_included, &st.enabled});
+  for (auto& sl : stream_lists)
+    items.push_back({sl.ini_path, sl.ini_stem, sl.name, sl.explicitly_included, &sl.enabled});
+
+  size_t ns = items.size();
+  std::vector<bool> all_for_item(ns, false);
   std::vector<bool> name_match(ns, false);
   for (size_t i = 0; i < ns; i++) {
-    streams[i].enabled = false;
-    if (streams[i].explicitly_included) all_for_stream[i] = true;
+    *items[i].enabled = false;
+    if (items[i].explicitly_included) all_for_item[i] = true;
   }
   for (const auto& tok_raw : opt.selected_names) {
     std::string tok = to_lower(trim_str(tok_raw));
     if (tok.empty()) continue;
     for (size_t i = 0; i < ns; i++) {
-      std::string stem_l = to_lower(streams[i].ini_stem);
-      std::string base_l = to_lower(path_basename(streams[i].ini_path));
+      std::string stem_l = to_lower(items[i].ini_stem);
+      std::string base_l = to_lower(path_basename(items[i].ini_path));
       if (tok == stem_l || tok == base_l) {
+        std::string target_ini = to_lower(items[i].ini_path);
         for (size_t j = 0; j < ns; j++)
-          if (to_lower(streams[j].ini_path) == to_lower(streams[i].ini_path)) all_for_stream[j] = true;
+          if (to_lower(items[j].ini_path) == target_ini) all_for_item[j] = true;
       }
-      std::string nm = streams[i].name;
+      std::string nm = items[i].name;
       size_t p = 0;
       while (p <= nm.size()) {
         size_t q = nm.find(',', p);
@@ -1032,16 +1158,16 @@ bool IniDB::load(Options& opt) {
   }
   for (size_t i = 0; i < ns; i++) {
     bool any_name_ini = false, all_ini = false;
-    std::string ini_l = to_lower(streams[i].ini_path);
+    std::string ini_l = to_lower(items[i].ini_path);
     for (size_t j = 0; j < ns; j++) {
-      if (to_lower(streams[j].ini_path) != ini_l) continue;
+      if (to_lower(items[j].ini_path) != ini_l) continue;
       if (name_match[j]) any_name_ini = true;
-      if (all_for_stream[j]) all_ini = true;
+      if (all_for_item[j]) all_ini = true;
     }
     if (all_ini)
-      streams[i].enabled = all_for_stream[i];
+      *items[i].enabled = all_for_item[i];
     else if (any_name_ini)
-      streams[i].enabled = name_match[i];
+      *items[i].enabled = name_match[i];
   }
   return true;
 }
@@ -1065,48 +1191,45 @@ bool IniDB::finalize(const Options& opt) {
     spec.precomp = cfg;
     return true;
   };
-  for (auto& d : precomp_exes) {
-    if (!d.selected) continue;
-    if (!precomp_resolve(d.cfg, opt, ini_dirs)) failed = true;
-  }
-  for (auto& st : streams) {
-    if (!st.enabled || !st.valid) continue;
-    if (st.precomp_whole) {
-      if (!st.precomp_cfg) { st.valid = false; continue; }
+  auto finalize_entry = [&](const std::string& codec_str, bool has_precomp_exe, bool precomp_whole,
+                            const std::shared_ptr<PrecompExeConfig>& precomp_cfg,
+                            std::vector<StageSpec>& stages, bool& valid) {
+    if (precomp_whole) {
+      if (!precomp_cfg) { valid = false; return; }
       StageSpec sp;
-      if (!make_precomp_spec(*st.precomp_cfg, "precomp", sp)) {
+      if (!make_precomp_spec(*precomp_cfg, "precomp", sp)) {
         failed = true;
-        st.valid = false;
-        continue;
+        valid = false;
+        return;
       }
-      st.stages.clear();
-      st.stages.push_back(std::move(sp));
-      continue;
+      stages.clear();
+      stages.push_back(std::move(sp));
+      return;
     }
     std::vector<std::string> parts;
     size_t p = 0;
-    while (p <= st.codec_str.size()) {
-      size_t q = st.codec_str.find('/', p);
-      if (q == std::string::npos) q = st.codec_str.size();
-      std::string part = trim_str(st.codec_str.substr(p, q - p));
+    while (p <= codec_str.size()) {
+      size_t q = codec_str.find('/', p);
+      if (q == std::string::npos) q = codec_str.size();
+      std::string part = trim_str(codec_str.substr(p, q - p));
       if (!part.empty()) parts.push_back(part);
-      if (q == st.codec_str.size()) break;
+      if (q == codec_str.size()) break;
       p = q + 1;
     }
-    if (parts.empty()) continue;
+    if (parts.empty()) return;
     bool ok = true;
-    st.stages.clear();
+    stages.clear();
     for (const auto& part : parts) {
       std::string low = to_lower(trim_str(part));
       bool generic = (low == "precomp" || low == "precompexe" || low == "precompcli" || low == "cli");
       StageSpec spec;
-      if (st.has_precomp_exe && generic && st.precomp_cfg) {
-        if (!make_precomp_spec(*st.precomp_cfg, low, spec)) {
+      if (has_precomp_exe && generic && precomp_cfg) {
+        if (!make_precomp_spec(*precomp_cfg, low, spec)) {
           failed = true;
           ok = false;
           break;
         }
-        st.stages.push_back(std::move(spec));
+        stages.push_back(std::move(spec));
         continue;
       }
       PrecompExeDecl* decl = find_decl(low);
@@ -1121,19 +1244,33 @@ bool IniDB::finalize(const Options& opt) {
           ok = false;
           break;
         }
-        st.stages.push_back(std::move(spec));
+        stages.push_back(std::move(spec));
         continue;
       }
       if (!parse_stage_string(part, spec, opt, nullptr, &resources)) {
         ok = false;
         break;
       }
-      st.stages.push_back(std::move(spec));
+      stages.push_back(std::move(spec));
     }
     if (!ok) {
-      st.valid = false;
-      st.stages.clear();
+      valid = false;
+      stages.clear();
     }
+  };
+  for (auto& d : precomp_exes) {
+    if (!d.selected) continue;
+    if (!precomp_resolve(d.cfg, opt, ini_dirs)) failed = true;
+  }
+  for (auto& st : streams) {
+    if (!st.enabled || !st.valid) continue;
+    finalize_entry(st.codec_str, st.has_precomp_exe, st.precomp_whole, st.precomp_cfg, st.stages,
+                   st.valid);
+  }
+  for (auto& sl : stream_lists) {
+    if (!sl.enabled || !sl.valid) continue;
+    finalize_entry(sl.codec_str, sl.has_precomp_exe, sl.precomp_whole, sl.precomp_cfg, sl.stages,
+                   sl.valid);
   }
   return !failed;
 }
@@ -1142,9 +1279,8 @@ bool IniDB::select_token(const std::string& tok_raw, bool& matched) {
   matched = false;
   std::string tok = to_lower(trim_str(tok_raw));
   if (tok.empty()) return false;
-  for (const auto& st : streams) {
-    if (tok == to_lower(st.ini_stem) || tok == to_lower(path_basename(st.ini_path))) matched = true;
-    std::string nm = st.name;
+  auto match_item = [&](const std::string& stem, const std::string& path, const std::string& nm) {
+    if (tok == to_lower(stem) || tok == to_lower(path_basename(path))) matched = true;
     size_t p = 0;
     while (p <= nm.size()) {
       size_t q = nm.find(',', p);
@@ -1153,7 +1289,9 @@ bool IniDB::select_token(const std::string& tok_raw, bool& matched) {
       if (q == nm.size()) break;
       p = q + 1;
     }
-  }
+  };
+  for (const auto& st : streams) match_item(st.ini_stem, st.ini_path, st.name);
+  for (const auto& sl : stream_lists) match_item(sl.ini_stem, sl.ini_path, sl.name);
   int standalone_count = 0;
   for (const auto& d : precomp_exes)
     if (d.standalone) standalone_count++;
@@ -1299,6 +1437,229 @@ void ini_scan_stream(const IniStream& s, const uint8_t* data, size_t len, const 
     else pos = found + 1;
     // Avoid infinite loops; on success old size is unknown here, use found+1 and rely
     // on overlap filtering (keeps multiple valid signature candidates considered).
+  }
+}
+
+void ini_scan_stream_list(const IniStreamList& s, const uint8_t* data, size_t len, const Options& opt,
+                          const std::map<std::string, std::vector<uint8_t>>& resources,
+                          std::vector<Candidate>& out) {
+  (void)opt;
+  (void)resources;
+  if (!s.valid || !s.enabled || s.stages.empty() || s.sig_index < 0 ||
+      (size_t)s.sig_index >= s.structure1.size())
+    return;
+  const IniField& sig = s.structure1[(size_t)s.sig_index];
+  if (sig.data.empty()) return;
+
+  struct CounterRuntime {
+    double start_v = 0, end_v = 0, step_v = 1;
+    double current = 0, min_v = 0, max_v = 0;
+  };
+
+  auto eval_custom = [&](IniExprContext& ctx) {
+    for (int pass = 0; pass < (int)s.custom_exprs.size() + 2; pass++) {
+      bool changed = false;
+      for (const auto& ce : s.custom_exprs) {
+        double v = 0;
+        if (ini_eval_expr(ce.second, ctx, v)) {
+          double& slot = ctx.vars[ce.first];
+          if (slot != v) { slot = v; changed = true; }
+        }
+      }
+      if (!changed) break;
+    }
+  };
+  auto check_conds = [&](const std::vector<std::string>& conds, const IniExprContext& ctx) {
+    for (const auto& c : conds) {
+      double cv = 0;
+      if (!ini_eval_expr(c, ctx, cv) || std::llround(cv) == 0) return false;
+    }
+    return true;
+  };
+  auto init_var_names = [&](IniExprContext& ctx) {
+    for (const auto& f : s.structure1)
+      if (!f.name.empty()) ctx.vars[f.name] = 0.0;
+    for (const auto& f : s.structureN)
+      if (!f.name.empty()) ctx.vars[f.name] = 0.0;
+    for (const auto& f : s.structureS)
+      if (!f.name.empty()) ctx.vars[f.name] = 0.0;
+    for (size_t i = 0; i < s.counters.size(); i++) {
+      std::string idx = std::to_string(i + 1);
+      ctx.vars["counter" + idx] = 0.0;
+      ctx.vars["countermin" + idx] = 0.0;
+      ctx.vars["countermax" + idx] = 0.0;
+    }
+    for (const auto& ce : s.custom_exprs) ctx.vars[ce.first] = 0.0;
+  };
+
+  size_t pos = 0;
+  size_t guard = 0;
+  while (pos <= len && guard++ < 2000000) {
+    size_t found = 0;
+    if (!find_bytes(data, len, pos, sig.data, found)) break;
+
+    IniExprContext ctx;
+    init_var_names(ctx);
+
+    bool ok1 = true;
+    for (size_t yi = 0; yi < s.structure1.size(); yi++) {
+      const IniField& f = s.structure1[yi];
+      if ((int)yi == s.sig_index) continue;
+      int64_t ni = f.position - sig.position;
+      int64_t off = (int64_t)found + ni;
+      if (f.size < 0 || off < 0 || (uint64_t)off > len || (uint64_t)f.size > len - (uint64_t)off) {
+        ok1 = false;
+        break;
+      }
+      ctx.vars[f.name] = (double)read_field_value(data + off, f.size, s.big_endian);
+    }
+    if (ok1) {
+      eval_custom(ctx);
+      ok1 = check_conds(s.conditions1, ctx);
+    }
+    if (!ok1) {
+      pos = found + 1;
+      continue;
+    }
+
+    int64_t loop_pos = ((int64_t)found - sig.position) + s.struct1_total_size;
+    std::vector<CounterRuntime> crt(s.counters.size());
+    auto sync_counter_vars = [&]() {
+      for (size_t i = 0; i < crt.size(); i++) {
+        crt[i].min_v = std::min(crt[i].step_v, crt[i].end_v - crt[i].current);
+        crt[i].max_v = std::max(crt[i].step_v, crt[i].end_v - crt[i].current);
+        std::string idx = std::to_string(i + 1);
+        ctx.vars["counter" + idx] = crt[i].current;
+        ctx.vars["countermin" + idx] = crt[i].min_v;
+        ctx.vars["countermax" + idx] = crt[i].max_v;
+      }
+    };
+    auto update_counter_bounds = [&]() -> bool {
+      for (size_t i = 0; i < crt.size(); i++) {
+        if (!ini_eval_expr(s.counters[i].start_s, ctx, crt[i].start_v) ||
+            !ini_eval_expr(s.counters[i].end_s, ctx, crt[i].end_v) ||
+            !ini_eval_expr(s.counters[i].step_s, ctx, crt[i].step_v))
+          return false;
+      }
+      return true;
+    };
+    auto check_counters = [&]() -> bool {
+      for (const auto& c : crt) {
+        int64_t cur = std::llround(c.current);
+        int64_t a = std::llround(c.start_v);
+        int64_t b = std::llround(c.end_v);
+        if (c.step_v >= 0) {
+          if (cur < a || cur > b) return false;
+        } else {
+          if (cur > a || cur < b) return false;
+        }
+      }
+      return true;
+    };
+
+    bool cnt_ok = update_counter_bounds();
+    if (cnt_ok) {
+      for (auto& c : crt) c.current = c.start_v;
+      sync_counter_vars();
+    }
+
+    size_t iter = 0;
+    while (cnt_ok && (crt.empty() || check_counters()) && iter++ < 1000000) {
+      bool iter_ok = true;
+      for (const auto& f : s.structureN) {
+        if (f.size < 0 || loop_pos < 0 || (uint64_t)loop_pos > len ||
+            (uint64_t)f.size > len - (uint64_t)loop_pos) {
+          iter_ok = false;
+          loop_pos = (int64_t)len + 1; // force exit just like PrecompINIEx Status=Fail on OOB
+          break;
+        }
+        ctx.vars[f.name] = (double)read_field_value(data + loop_pos, f.size, s.big_endian);
+        loop_pos += f.size;
+      }
+      if (loop_pos > (int64_t)len && !s.structureN.empty() && !iter_ok) break;
+
+      if (iter_ok) {
+        eval_custom(ctx);
+        iter_ok = check_conds(s.conditionsN, ctx);
+      }
+      if (iter_ok) {
+        double vsp = 0;
+        if (!ini_eval_expr(s.stream_position_expr, ctx, vsp)) {
+          iter_ok = false;
+        } else {
+          int64_t stream_pos1 = (int64_t)found + (int64_t)std::llround(vsp);
+          int64_t stream_pos2 = stream_pos1;
+          for (const auto& f : s.structureS) {
+            if (!f.before_stream) continue;
+            if (f.is_stream) {
+              stream_pos1 = stream_pos2;
+              continue;
+            }
+            if (f.size < 0 || stream_pos2 < 0 || (uint64_t)stream_pos2 > len ||
+                (uint64_t)f.size > len - (uint64_t)stream_pos2) {
+              iter_ok = false;
+              break;
+            }
+            ctx.vars[f.name] = (double)read_field_value(data + stream_pos2, f.size, s.big_endian);
+            stream_pos2 += f.size;
+          }
+          if (iter_ok) {
+            eval_custom(ctx);
+            double vso = 0, vold = 0, vnew = 0, vdep = 0;
+            bool ev = ini_eval_expr(s.stream_offset_expr, ctx, vso) &&
+                      ini_eval_expr(s.old_size_expr, ctx, vold) &&
+                      ini_eval_expr(s.new_size_expr, ctx, vnew) &&
+                      ini_eval_expr(s.depth_size_expr, ctx, vdep);
+            if (!ev) {
+              iter_ok = false;
+            } else {
+              int64_t so = (int64_t)std::llround(vso);
+              int64_t oldsz = (int64_t)std::llround(vold);
+              int64_t newsz = (int64_t)std::llround(vnew);
+              for (const auto& f : s.structureS) {
+                if (f.before_stream) continue;
+                int64_t rpos = stream_pos2 + oldsz;
+                if (f.size < 0 || rpos < 0 || (uint64_t)rpos > len ||
+                    (uint64_t)f.size > len - (uint64_t)rpos) {
+                  iter_ok = false;
+                  break;
+                }
+                ctx.vars[f.name] = (double)read_field_value(data + rpos, f.size, s.big_endian);
+                stream_pos2 += f.size;
+              }
+              if (iter_ok && check_conds(s.conditionsS, ctx)) {
+                int64_t cand_off = stream_pos1 + so;
+                if (oldsz >= 0 && newsz >= 0 && cand_off >= 0 && (uint64_t)cand_off <= len &&
+                    (oldsz == 0 || (uint64_t)oldsz <= len - (uint64_t)cand_off) &&
+                    !(oldsz > 0 && newsz > (int64_t)kMaxStreamOut)) {
+                  Candidate c;
+                  c.offset = (size_t)cand_off;
+                  c.old_size = (size_t)oldsz;
+                  c.new_size = newsz;
+                  c.stages = s.stages;
+                  c.infer_old_size = (oldsz == 0);
+                  c.allow_new_eq_old = true;
+                  c.explicit_size = true;
+                  c.priority = 50;
+                  if (!c.stages.empty()) c.stages.back().new_size_hint = newsz;
+                  out.push_back(std::move(c));
+                }
+              }
+            }
+          }
+        }
+      }
+      if (crt.empty()) break;
+      if (!update_counter_bounds()) break;
+      bool any_zero_step = false;
+      for (auto& c : crt) {
+        if (std::llround(c.step_v) == 0) { any_zero_step = true; break; }
+        c.current += c.step_v;
+      }
+      if (any_zero_step) break;
+      sync_counter_vars();
+    }
+    pos = found + 1;
   }
 }
 

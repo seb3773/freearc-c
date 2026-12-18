@@ -107,10 +107,12 @@ bool check_elf_arch(const std::string& path) {
 bool is_known_builtin_name(const std::string& n) {
   static const char* names[] = {"zlib", "deflate", "preflate", "reflate", "rawdeflate",
                                 "gzip", "png", "lz4", "lz4hc", "lz4f", "zstd", "lzo",
-                                "lzo1x", "gdeflate", "oodle", "lzna", "kraken", "mermaid",
-                                "selkie", "hydra", "leviathan", "unravel", "xor", "rc4",
-                                "aes", "unity", "ue3", "ue4", "bsa", "skyrim", "hitman3",
-                                "sr22", "spidey", "hpk", "anvil", "daysgone", "kakt", "madness"};
+                                "lzo1x", "lzo2a", "lzo1c", "gdeflate", "oodle", "lzna",
+                                "kraken", "mermaid", "selkie", "hydra", "leviathan",
+                                "unravel", "crilayla", "lz4dunia", "xor", "rc4", "aes",
+                                "unity", "ue3", "ue4", "bsa", "skyrim", "hitman3",
+                                "sr22", "spidey", "hpk", "anvil", "daysgone", "kakt",
+                                "madness"};
   std::string l = to_lower(n);
   for (const char* x : names)
     if (l == x) return true;

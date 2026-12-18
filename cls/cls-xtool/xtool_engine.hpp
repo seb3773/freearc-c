@@ -4,6 +4,7 @@
 #include "xtool_oodle.hpp"
 #include "xtool_codecs.hpp"
 #include "xtool_ini.hpp"
+#include "xtool_db.hpp"
 #include "xtool_plugins.hpp"
 #include "xtool_parsers.hpp"
 
@@ -13,12 +14,15 @@ struct Prepared {
   Options opt;
   OodleLib oodle;
   IniDB ini;
+  XtlDB xtl;
   PluginManager plugins;
   std::vector<StageSpec> crypto_seeds;
 };
 
 // Parse and validate options, load Oodle/ini/plugins. Returns CLS_OK or a negative CLS_ERROR_*.
-int engine_prepare(const std::string& param_str, Prepared& p);
+// When for_decompress is true, compression-only .xtl databases are skipped and absent
+// compression-time database/ini tokens do not fail extraction.
+int engine_prepare(const std::string& param_str, Prepared& p, bool for_decompress = false);
 
 // Streaming compress/decompress via CLS callbacks. Throws Error{code} on failure.
 void engine_compress(Prepared& p, CLS_CALLBACK* cb, void* inst);

@@ -528,7 +528,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── nbx_feat.h/.cpp  # Fast -nobitexact content feature & multimedia/incompressibility analyzer
 │   ├── WinCompat.h      # Windows 64-bit POSIX compatibility shims
 │   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, SREP enc/dec, CLS, Filters, asm/)
-├── cls/                 # 25 native 64-bit CLS v0.10 plugins (zstd, lz4, zpaq, brotli, bzip3, lizard, lzav, bcm, bitshuffle, reflate, base64, uharc, wavpack, kanzi, nanozip, precomp, xtool, zlib, bsc, lzma2, webp, unpackmp2, dds, pcap, lzham), common/cls_stdio_bridge.hpp & presets/lolz/
+├── cls/                 # 26 native 64-bit CLS v0.10 plugins (zstd, lz4, zpaq, brotli, bzip3, lizard, lzav, bcm, bitshuffle, reflate, base64, uharc, wavpack, kanzi, nanozip, precomp, xtool, zlib, bsc, lzma2, webp, unpackmp2, dds, pcap, lzham, ecm), common/cls_stdio_bridge.hpp & presets/lolz/
 ├── gui/                 # Optional lightweight Rust (eframe) CLI wrapper GUI for quick testing
 ├── bench/               # Decoder & encoder A/B benchmark harnesses and fuzzers
 ├── tests/
@@ -542,7 +542,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── test_parity_067.sh  # Direct 0.67 Wine parity across -m1..-m9x, multi-chunk dict, MT 4x4:lzma & sort orders
 │   ├── test_arc_ini.sh     # arc.ini configuration parity & external compressor safety suite
 │   ├── test_checksum.sh    # MD5 / SHA-256 sidecar generation & pre-extraction verification suite
-│   ├── test_cls.sh         # CLS v0.10 cross-platform host & all 25 bundled plugins test suite
+│   ├── test_cls.sh         # CLS v0.10 cross-platform host & all 26 bundled plugins test suite
 │   ├── test_srep_decoder.sh # Built-in SREP v1..v4 decoder conformance & fuzz suite
 │   ├── test_srep_encoder.sh # Built-in SREP encoder, -lc spill & 0.67 interop suite
 │   ├── test_security.sh    # Adversarial archive, path traversal & bounds-hardening suite
@@ -594,7 +594,7 @@ sudo dpkg -i freearc_1.4.8_amd64.deb
   * `cls-kanzi`: [flanglet/kanzi-cpp](https://github.com/flanglet/kanzi-cpp) (v2.6.0, Apache-2.0)
   * `cls-nanozip`: [YadeWira/nanozip-re](https://github.com/YadeWira/nanozip-re) (NanoZip `lzpf`/`lzhd`/`optimum`/`CM` engines, MIT)
   * `cls-precomp`: [schnaader/precomp-cpp](https://github.com/schnaader/precomp-cpp) (in-memory VFS port with `preflate`, `Brunsli`, `PackJPG`, `PackMP3`, `giflib`, `bzip2`, Apache-2.0)
-  * `cls-xtool`: [Razor12911/xtool](https://github.com/Razor12911/xtool) & [Razor12911/xtool-plugins](https://github.com/Razor12911/xtool-plugins) (C++17 port with `preflate`, `LZ4`, `Zstd`, `minilzo` GPL-2.0, CPU `gdeflate` Apache-2.0, `xxHash`, `.ini` / `PrecompEXE` / Oodle loader / `_PrecompFuncs` ABI)
+  * `cls-xtool`: [Razor12911/xtool](https://github.com/Razor12911/xtool) & [Razor12911/xtool-plugins](https://github.com/Razor12911/xtool-plugins) (C++17 port with `preflate`, `LZ4`, `Zstd`, `minilzo` GPL-2.0, CPU `gdeflate` Apache-2.0, `CRILAYLA`, `LZ4Dunia`, `xxHash`, `.ini` / `PrecompEXE` / Oodle loader / `_PrecompFuncs` ABI)
   * `cls-zlib`: [madler/zlib](https://github.com/madler/zlib) (v1.4, zlib License)
   * `cls-bsc`: [inikep/libbsc](https://github.com/inikep/libbsc) / Ilya Grebnov (v3.3.12, `libsais`, BWT & Sort Transform `ST3`–`ST8` + QLFC, Apache-2.0)
   * `cls-lzma2`: [conor42/fast-lzma2](https://github.com/conor42/fast-lzma2) (v1.0.1, parallel radix match-finder LZMA2 + XXH32, BSD-3-Clause)
@@ -603,6 +603,7 @@ sudo dpkg -i freearc_1.4.8_amd64.deb
   * `cls-dds`: Self-contained pure C99 DDS (`DXT1`–`DXT5`, `ATI1`/`ATI2`, DX10 BC1–BC5) endpoint-delta & plane precompressor (`DDSP` v1 CRC-32, GPL-2.0)
   * `cls-pcap`: Self-contained pure C99 Classic PCAP (`LE`/`BE`, `µs`/`ns`) & PCAPNG (`LE`/`BE`, `SHB`/`IDB`/`EPB`/`SPB`) precompressor (`PCPP` v1 CRC-32, GPL-2.0)
   * `cls-lzham`: [richgel999/lzham_codec_devel](https://github.com/richgel999/lzham_codec_devel) (v1.1, streaming LZ+Huffman+Arithmetic, Public Domain / MIT)
+  * `cls-ecm`: Pure C99 port of Neill Corlett's ECM ([RDCH106/ECM](https://github.com/RDCH106/ECM), CD-ROM Mode 1/2 sector EDC/ECC precompressor, GPL-3.0-or-later)
 * **Licensing**: The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed under **GPL-2.0**. Bundled `cls-*.so` / `cls-*.dll` plugins are optional, independently compiled dynamic libraries loaded via the CLS v0.10 ABI (`ClsMain`), each remaining under its upstream codec license above.
 
 ### Disclaimer & Author's Note

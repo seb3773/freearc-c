@@ -45,6 +45,7 @@ bool family_on(const Options& opt, const char* fam) {
   if (f == "zstd") return opt.en_zstd;
   if (f == "lzo") return opt.en_lzo;
   if (f == "gdeflate") return opt.en_gdeflate;
+  if (f == "crilayla") return opt.en_crilayla;
   if (f == "oodle") return true; // availability checked by caller
   return false;
 }
@@ -221,6 +222,11 @@ bool detect_inner_spec(const uint8_t* p, size_t n, StageSpec& sp) {
     sp.param1 = 0;
     return true;
   }
+  if (n >= 16 && memcmp(p, "CRILAYLA", 8) == 0 && ld32(p + 8) > 0 && ld32(p + 12) > 0) {
+    sp.codec = CID_CRILAYLA;
+    sp.param1 = 6;
+    return true;
+  }
   return false;
 }
 
@@ -341,7 +347,7 @@ void scan_generic(const uint8_t* data, size_t len, const Options& opt, Prepared&
     }
   }
   // LZ4 frame
-  if (family_on(opt, "lz4")) {
+  if (family_on(opt, "lz4") || (!opt.default_set && family_on(opt, "lz4dunia"))) {
     size_t pos = 0;
     while (pos + 4 <= len) {
       if (ld32(data + pos) == 0x184D2204u) {
@@ -478,6 +484,80 @@ void scan_generic(const uint8_t* data, size_t len, const Options& opt, Prepared&
         continue;
       }
       pos++;
+    }
+  }
+  // CRILAYLA (CRI Middleware CPK compressed streams)
+  if (family_on(opt, "crilayla") && len >= 16u + 0x100u + 1u) {
+    size_t pos = 0;
+    while (pos + 16u + 0x100u + 1u <= len) {
+      if (data[pos] != 'C') {
+        const void* p = memchr(data + pos + 1, 'C', len - pos - 1);
+        if (!p) break;
+        pos = (size_t)((const uint8_t*)p - data);
+        if (pos + 16u + 0x100u + 1u > len) break;
+      }
+      size_t stream_len = 0, out_len = 0;
+      if (crilayla_quick_check(data + pos, len - pos, stream_len, out_len) &&
+          out_len > stream_len) {
+        size_t consumed = 0;
+        std::vector<uint8_t> unp;
+        if (crilayla_decode(data + pos, len - pos, unp, consumed) && consumed == stream_len &&
+            unp.size() > consumed && unp.size() <= kMaxStreamOut) {
+          Candidate c;
+          c.offset = pos;
+          c.old_size = consumed;
+          c.new_size = (int64_t)unp.size();
+          StageSpec sp;
+          sp.codec = CID_CRILAYLA;
+          sp.param1 = 6;
+          sp.new_size_hint = c.new_size;
+          sp.name = "crilayla";
+          c.stages.push_back(sp);
+          out.push_back(std::move(c));
+          pos += consumed;
+          continue;
+        }
+      }
+      pos++;
+    }
+  }
+  // Whole-chunk fallback for standalone codecs when explicitly requested with
+  // no enabled .ini / .iniEx / .xtl rules overriding them.
+  bool any_ini_enabled = false;
+  for (const auto& st : prep.ini.streams)
+    if (st.enabled && st.valid) { any_ini_enabled = true; break; }
+  if (!any_ini_enabled) {
+    for (const auto& sl : prep.ini.stream_lists)
+      if (sl.enabled && sl.valid) { any_ini_enabled = true; break; }
+  }
+  if (!any_ini_enabled) {
+    for (const auto& xf : prep.xtl.files)
+      if (xf.enabled) { any_ini_enabled = true; break; }
+  }
+  if (!opt.default_set && !any_ini_enabled && len >= 8 && len <= kMaxStreamOut) {
+    struct WholeProbe {
+      const char* name;
+      uint8_t cid;
+      uint32_t param1;
+    };
+    static const WholeProbe kProbes[] = {
+        {"lz4dunia", CID_LZ4DUNIA, 9},
+        {"lzo2a", CID_LZO2A, 999},
+        {"lzo1c", CID_LZO1C, 999},
+    };
+    for (const auto& wp : kProbes) {
+      if (!family_on(opt, wp.name)) continue;
+      Candidate c;
+      c.offset = 0;
+      c.old_size = len;
+      c.new_size = -1;
+      StageSpec sp;
+      sp.codec = wp.cid;
+      sp.param1 = wp.param1;
+      sp.name = wp.name;
+      c.stages.push_back(std::move(sp));
+      c.priority = 40;
+      out.push_back(std::move(c));
     }
   }
   // LZO1x: collect end-marker positions (11 00 00) once, then test each
@@ -722,7 +802,8 @@ bool analyze_candidate(const Candidate& cand0, const uint8_t* data, size_t len, 
     StageSpec sp = cand0.stages[i];
     if (i + 1 == n && cand0.new_size > 0 && sp.new_size_hint < 0)
       sp.new_size_hint = cand0.new_size;
-    if (sp.codec != CID_PLUGIN && stage_needs_hint(sp.codec) && sp.new_size_hint <= 0) {
+    if (!cand0.explicit_size && sp.codec != CID_PLUGIN && stage_needs_hint(sp.codec) &&
+        sp.new_size_hint <= 0) {
       if (i + 1 == n && cand0.new_size > 0)
         sp.new_size_hint = cand0.new_size;
       else
@@ -780,6 +861,11 @@ void scan_data(const uint8_t* data, size_t len, int level, const Options& opt, P
       if (st.precomp_whole) continue; // whole-chunk candidate emitted below
       ini_scan_stream(st, data, len, opt, prep.ini.resources, out);
     }
+    for (const auto& sl : prep.ini.stream_lists) {
+      if (!sl.enabled || !sl.valid || sl.stages.empty()) continue;
+      ini_scan_stream_list(sl, data, len, opt, prep.ini.resources, out);
+    }
+    prep.xtl.scan_chunk(data, len, level, out);
     // Whole-chunk PrecompEXE candidates (standalone declarations and
     // PrecompEXE-only stream sections without a Structure).
     for (const auto& st : prep.ini.streams) {
@@ -1002,7 +1088,7 @@ bool unpack_buffer(const uint8_t* packed, size_t packed_len, bool has_expected, 
       r.param1 = ld32(m + 4);
       r.param2 = ld32(m + 8);
       r.ext_size = ld32(m + 12);
-      if (r.codec < CID_DEFLATE || r.codec > CID_PRECOMPEXE) fail(CLS_ERROR_BAD_COMPRESSED_DATA);
+      if (r.codec < CID_DEFLATE || r.codec > CID_MAX) fail(CLS_ERROR_BAD_COMPRESSED_DATA);
       if (r.method > METH_PATCH) fail(CLS_ERROR_BAD_COMPRESSED_DATA);
       ext_sum += r.ext_size;
       recs.push_back(r);
@@ -1110,7 +1196,7 @@ void write_xtpk_header(ClsIO& io, uint32_t block_size) {
 
 } // namespace
 
-int engine_prepare(const std::string& param_str, Prepared& p) {
+int engine_prepare(const std::string& param_str, Prepared& p, bool for_decompress) {
   p.opt = Options();
   p.crypto_seeds.clear();
   if (!parse_options(param_str, p.opt)) return CLS_ERROR_INVALID_COMPRESSOR;
@@ -1119,15 +1205,37 @@ int engine_prepare(const std::string& param_str, Prepared& p) {
   p.opt.oodle_lib_available = oloaded;
   if (!p.opt.oodle_path.empty() && !oloaded) return CLS_ERROR_GENERAL;
   if (p.opt.oodle_explicit && !oloaded) return CLS_ERROR_GENERAL;
-  if (!p.ini.load(p.opt)) return CLS_ERROR_INVALID_COMPRESSOR;
-  p.plugins.load(p.opt, &p.oodle);
-  for (const auto& tok : p.opt.selected_names) {
-    bool m1 = false, m2 = false;
-    p.ini.select_token(tok, m1);
-    p.plugins.select_token(tok, m2);
-    if (!m1 && !m2) return CLS_ERROR_INVALID_COMPRESSOR;
+  if (!for_decompress) {
+    if (!p.ini.load(p.opt)) return CLS_ERROR_INVALID_COMPRESSOR;
+    if (!p.xtl.load(p.opt, p.ini)) return CLS_ERROR_INVALID_COMPRESSOR;
+    p.plugins.load(p.opt, &p.oodle);
+    for (const auto& tok : p.opt.selected_names) {
+      bool m1 = false, m2 = false, m3 = false;
+      p.ini.select_token(tok, m1);
+      p.xtl.select_token(tok, m2);
+      p.plugins.select_token(tok, m3);
+      if (!m1 && !m2 && !m3) return CLS_ERROR_INVALID_COMPRESSOR;
+    }
+    if (!p.ini.finalize(p.opt)) return CLS_ERROR_GENERAL;
+    if (!p.xtl.finalize(p.opt, p.ini)) return CLS_ERROR_GENERAL;
+  } else {
+    Options decomp_opt = p.opt;
+    decomp_opt.db_paths.clear();
+    decomp_opt.ini_paths.erase(
+        std::remove_if(decomp_opt.ini_paths.begin(), decomp_opt.ini_paths.end(),
+                       [](const std::string& path) {
+                         return !file_exists(path) && !dir_exists(path);
+                       }),
+        decomp_opt.ini_paths.end());
+    p.ini.load(decomp_opt);
+    p.plugins.load(decomp_opt, &p.oodle);
+    for (const auto& tok : decomp_opt.selected_names) {
+      bool m1 = false, m3 = false;
+      p.ini.select_token(tok, m1);
+      p.plugins.select_token(tok, m3);
+    }
+    p.ini.finalize(decomp_opt);
   }
-  if (!p.ini.finalize(p.opt)) return CLS_ERROR_GENERAL;
   for (const auto& cs : p.opt.crypto_specs) {
     StageSpec sp;
     if (!parse_stage_string(cs, sp, p.opt, nullptr, &p.ini.resources))

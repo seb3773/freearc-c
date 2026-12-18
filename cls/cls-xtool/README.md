@@ -25,20 +25,19 @@ Built alongside the rest of the 64-bit CLS suite from the repository root:
 make -C cls -j$(nproc) all-platforms
 ```
 
-Copy the compiled binary next to `arc` / `unarc` / `unarc.dll` (and optionally
-run `bash tests/test_cls.sh` to validate all targets):
+Copy the compiled plugin (and optionally the standalone `xtool-dbgen` `.xtl` database generator) next to `arc` / `unarc` / `unarc.dll` (and run `bash tests/test_cls.sh` to validate all targets):
 
-| Platform | Plugin binary | Host binaries |
-|---|---|---|
-| Linux x86_64 | `cls/build/linux/cls-xtool.so` | `arc`, `unarc`, `libunarc.so` |
-| Windows x64 | `cls/build/win64/cls-xtool.dll` | `arc.exe`, `unarc.exe`, `unarc.dll` |
-| Linux ARM64 | `cls/build/linux-arm64/cls-xtool.so` | `arc`, `unarc` |
+| Platform | Plugin binary | `.xtl` DB generator | Host binaries |
+|---|---|---|---|
+| Linux x86_64 | `cls/build/linux/cls-xtool.so` | `cls/build/linux/xtool-dbgen` | `arc`, `unarc`, `libunarc.so` |
+| Windows x64 | `cls/build/win64/cls-xtool.dll` | `cls/build/win64/xtool-dbgen.exe` | `arc.exe`, `unarc.exe`, `unarc.dll` |
+| Linux ARM64 | `cls/build/linux-arm64/cls-xtool.so` | `cls/build/linux-arm64/xtool-dbgen` | `arc`, `unarc` |
 
 The plugin has zero external dependencies for open-source codecs: `zlib`,
-`libdeflate`, `preflate`, `lz4`/`lz4hc`/`lz4f`, `zstd`, `minilzo`, CPU
-`GDeflate`, crypto transforms, and C++ container parsers are all statically
+`libdeflate`, `preflate`, `lz4`/`lz4hc`/`lz4f`, `zstd`, `liblzo2` 2.10 (`lzo1x`, `lzo1x_999`, `lzo2a`, `lzo1c`), CPU
+`GDeflate`, `CRILAYLA`, `LZ4Dunia`, crypto transforms, and C++ container parsers are all statically
 linked. The only optional runtime dependencies are Oodle (user/game-supplied),
-external `_PrecompFuncs` plugins, and `.ini`/resource files or `PrecompEXE`
+external `_PrecompFuncs` plugins, `.xtl` database files, and `.ini`/resource files or `PrecompEXE`
 CLI tools described below.
 
 Ready-to-merge preset aliases are provided in `cls/cls-xtool/arc.ini`.
@@ -62,8 +61,8 @@ can be chained afterwards with `+` (for example `-mxtool:gzip+lzma` or
 | `t=N` / `threads=N` | 1..64 | 1 | Accepted for compatibility (actual parallelism comes from FreeArc `4x4` / `-mtN`) |
 | `oodle[=PATH]` | file or directory | auto-discovery | Load Oodle from an explicit file or directory; bare `oodle` token requires an Oodle library to be found |
 | `plugins=DIR` | directory | — | Extra search directory for `_PrecompFuncs` plugins and `.ini` files |
-| `ini=PATH` | `.ini` file | auto-discovery | Load an `.ini` file and enable all of its stream definitions |
-| `db=PATH` | string | ignored | Accepted for compatibility (no bundled external dictionary database) |
+| `ini=PATH` | `.ini` file or dir | auto-discovery | Load an `.ini` file (or dir) and enable all of its stream definitions |
+| `db=PATH` | `.xtl` file or dir | auto-discovery | Load an `.xtl` (`XTD1`) database file or directory of `*.xtl` files |
 | `k=HEX` / `key=HEX` | 32/48/64 hex chars | — | UE4 AES key (16/24/32 bytes) for `ue4` |
 | `xor=KEY` or `xor=@FILE` | hex, or `@file` | — | Enable XOR pre-scan using a hex key or binary key file |
 | `rc4=KEY` or `rc4=@FILE` | hex, or `@file` | — | Enable RC4 pre-scan |
@@ -86,8 +85,10 @@ selection mode where only the named items run.
   `gzip` and `png` tokens.
 - **LZ4**: `lz4`, `lz4hc`, `lz4f` (LZ4/LZ4HC blocks and LZ4F frames).
 - **Zstandard**: `zstd` (standard Zstd frames plus `.ini` dictionary streams).
-- **LZO1x**: `lzo`, `lzo1x`.
+- **LZO (`lzo`, `lzo1x`, `lzo2a`, `lzo1c`)**: generic scan detects `lzo1x` streams (trying `lzo1x_1` and `lzo1x_999` levels `1..9` before Zstd patch fallback); `lzo2a` (`-999`) and `lzo1c` (`-999`) activate via `.ini`, `.xtl`, plugins, or explicit `-mxtool:lzo2a` / `-mxtool:lzo1c`.
 - **GDeflate**: `gdeflate` (32-way DirectStorage CPU codec, no DLL required).
+- **CRILAYLA**: `crilayla` (CRI Middleware `.cpk` backwards LZSS stream with `"CRILAYLA"` magic and `0x100`-byte literal header; scanned automatically in default mode or selected explicitly via `crilayla`).
+- **LZ4Dunia**: `lz4dunia` (Dunia 2 engine raw LZ4/LZ4HC block or 1..4-byte prefixed LZ4/LZ4F stream; usable via `.ini` `Codec=lz4dunia` with `OldSize`/`NewSize` or explicit `-mxtool:lz4dunia` on standalone streams).
 - **Oodle**: `oodle`, `lzna` (7), `kraken` (8), `mermaid` (9), `selkie` (11),
   `hydra` (12), `leviathan` (13) — requires an external Oodle library (see §4.2).
 - **Unravel**: `unravel` (built-in LZ4 engine, no `liblz4.dll` needed): scans
@@ -169,8 +170,8 @@ uses a strict, hardened `XTPK` version 1 framing designed for untrusted input:
   records of one of four kinds:
   - `kind=0`: literal raw bytes;
   - `kind=1`: precompressed stream (DEFLATE/ZLIB/GZIP/PNG + preflate,
-    LZ4/LZ4HC/LZ4F, Zstd, LZO1x, GDeflate, Oodle, crypto, BSA, Unravel,
-    parsers, external plugins, `PrecompEXE`);
+    LZ4/LZ4HC/LZ4F, Zstd, LZO1x/LZO2a/LZO1c, GDeflate, CRILAYLA, LZ4Dunia,
+    Oodle, crypto, BSA, Unravel, parsers, external plugins, `PrecompEXE`);
   - `kind=2`: deduplicated duplicate stream (`XXH3_128` hash, `stream_id` back-ref);
   - `kind=3`: nested stream (recursive `XPK1` payload, bounded by max depth).
   Each stream record encodes stage metadata (codec, method, flags, parameters,
@@ -186,28 +187,36 @@ uses a strict, hardened `XTPK` version 1 framing designed for untrusted input:
   input; otherwise `preflate` reconstruction metadata (for DEFLATE); otherwise a
   Zstd delta patch (`df=`, `pl=`), testing candidate recompression methods.
 
-## 4. Declarative `.ini` engine, Oodle, GDeflate, and `PrecompEXE`
+## 4. Declarative `.ini` engine, `.xtl` databases, Oodle, GDeflate, and `PrecompEXE`
 
-### 4.1 `.ini` engine
+### 4.1 `.ini` / `.iniEx` engine
 
-C++17 port of `PrecompINI` / `PrecompINIEx` / `ParseExpression`:
+C++17 port of `PrecompINI`, `PrecompINIEx`, and `ParseExpression`:
 
-- `[Stream1]`, `[Stream2]`, ... sections supporting `Name`, `Codec`,
-  `BigEndian`, `Signature`, `Structure=Signature(4),DSize(4),CSize(4),Stream`,
+- `[Stream1]`, `[Stream2]`, ... sections (`PrecompINI`) supporting `Name`, `Codec`,
+  `BigEndian`, `Signature`, `Footer`, `Structure=Signature(4),DSize(4),CSize(4),Stream`,
   `StreamOffset`, `CompressedSize`, `DecompressedSize`, `Condition1..N`,
   `DepthSize`, and resource sections (`[zdict]`, `[fifa_dict]`, `[fifa_key]`,
   etc., via `data=hex` or external resource files).
-- Arithmetic and bitwise expression evaluator: `+ - * /`, `shl`, `shr`, `and`,
-  `or`, `xor`, `not`, `Bits(x,a,b)`, relational comparisons, etc.
-- Supported `.ini` codecs: `zlib`, `xor`, `unravel`, `lz4hc[:lN]`,
-  `zstd[:lN][:zdict]`, chainable with `/`.
+- `[StreamList1]`, `[StreamList2]`, ... sections (`PrecompINIEx`) supporting
+  multi-entry table loops via `Structure1`, `StructureN`, `StructureS`,
+  `CounterStart1..N`, `CounterEnd1..N`, `CounterStep1..N` (exposing `CounterN`,
+  `CounterMinN`, `CounterMaxN`), `StreamPosition`, `Condition1_1..N`,
+  `ConditionN_1..N`, `ConditionS_1..N`, and iterative custom expressions.
+- Arithmetic and bitwise expression evaluator: `+ - * /`, `div`, `mod`,
+  `shl`, `shr`, `and`, `or`, `xor`, `not`, `Bits(x,a,b)`, `min(a,b)`,
+  `max(a,b)`, `abs(x)`, `ifthen(c,a,b)`, relational comparisons, etc.
+- Supported `.ini` codecs: `zlib`/`deflate`/`preflate`/`gzip`/`png`, `lz4`/`lz4hc`/`lz4f`,
+  `lz4dunia`, `zstd[:lN][:zdict]`, `lzo1x`/`lzo2a`/`lzo1c`, `gdeflate`, `crilayla`,
+  `unravel`, Oodle (`oodle`/`lzna`/`kraken`/`mermaid`/`selkie`/`hydra`/`leviathan`),
+  crypto (`xor`/`rc4`/`aes`), and `PrecompEXE`, chainable with `/`.
 - `.ini` & resource discovery: plugin directory (`cls-xtool.so` /
   `cls-xtool.dll` via `dladdr`/`GetModuleHandleExW`), host binary directories
   (`arc`/`unarc`/`unarc.dll`), current working directory, and `ini=` / `plugins=`
   paths. Auto-discovered `.ini` files (including `arc.ini` or files without
-  `[Stream1]`) register their named streams so they activate on explicit token
-  selection (`Name` or `.ini` stem); explicit `ini=file.ini` enables all streams
-  defined inside that `.ini`.
+  `[Stream1]` / `[StreamList1]`) register their named streams so they activate
+  on explicit token selection (`Name` or `.ini` stem); explicit `ini=file.ini`
+  enables all streams defined inside that `.ini`.
 - External CLI plugins declared with `PrecompEXE = <path/executable>` inside an
   `.ini` or `arc.ini` are discovered and executed natively (see §4.4).
 
@@ -290,6 +299,30 @@ raw spec, `WorkDir`, encode/decode args, filenames); extraction runs the saved
 tool (re-resolving from the spec in search directories if the saved path moved)
 or fails cleanly if unavailable.
 
+### 4.5 `.xtl` databases (`PrecompSearch` and `xtool-dbgen`)
+
+Port of `PrecompSearch.pas` + `DbgMain.pas` using standard upstream `XTD1`
+(`0x31445458`) `.xtl` databases:
+
+- **Generating `.xtl` databases (`xtool-dbgen`)**: use the companion CLI binary
+  (`xtool-dbgen` / `xtool-dbgen.exe`) when compressed streams inside a game
+  archive lack plaintext size headers or sit inside custom containers:
+  ```bash
+  xtool-dbgen -mzlib extracted_streams/ game_archive.pak game.xtl
+  ```
+  Supports `-m<codec>` (repeatable or chained with `/`), `-c<size>` (scanning
+  window, default `16m`, min `4m`), and `-t<threads>` (`N` or `Np` percentage),
+  emitting `XTD1` records with 64 KiB prefix signatures/CRC-32, 4 MiB
+  `HashList` blocks, and 20-byte packed `EntryList` offsets/sizes.
+- **Scanning in `cls-xtool`**:
+  - Explicit: `arc a -cfg- -mxtool:db=game.xtl+lzma out.arc game_archive.pak`
+    (accepts an `.xtl` file or directory; missing or malformed explicit `db=`
+    files return an error).
+  - Auto-discovery: place `game.xtl` next to `cls-xtool` / `arc` or in the
+    working directory and select `-mxtool:game+lzma`.
+- **Extraction**: `.xtl` files are only needed during compression (unless the
+  recorded `Codec=` uses Oodle, an external `_PrecompFuncs` plugin, or `PrecompEXE`).
+
 ## 5. External `_PrecompFuncs` binary plugins
 
 - Binary ABI compatible with `PrecompUtils.pas`: `_PrecompFuncs` table (43
@@ -320,7 +353,7 @@ or fails cleanly if unavailable.
 
 | Feature | Windows x64 | Linux x86_64 | Linux ARM64 |
 |---|---|---|---|
-| zlib/deflate/gzip/png + preflate, lz4/lz4hc/lz4f, zstd, lzo, gdeflate, crypto, `.ini`, non-Oodle C++ parsers | built-in, zero dependencies | built-in, zero dependencies | built-in, zero dependencies |
+| zlib/deflate/gzip/png + preflate, lz4/lz4hc/lz4f, zstd, lzo1x/lzo2a/lzo1c, gdeflate, crilayla, lz4dunia, crypto, `.ini`/`.iniEx`, `.xtl` DB (`db=`/`xtool-dbgen`), non-Oodle C++ parsers | built-in, zero dependencies | built-in, zero dependencies | built-in, zero dependencies |
 | Oodle codecs & parsers (`anvil`, `daysgone`, `kakt`, `madness`, Oodle `ue3`/`ue4`) | requires user/game-supplied `oo2core_*_win64.dll` next to `cls-xtool.dll`/`arc.exe`/`unarc.dll` | requires official `liboo2corelinux64.so` next to `cls-xtool.so`/`arc`/`unarc` | no public Oodle SDK; only works if user provides an ARM64 `.so` named `liboo2corelinux64.so` |
 | `_PrecompFuncs` binary plugins | Win64 DLLs only (32-bit x86 DLLs rejected cleanly) | native x86_64 `.so` C-ABI plugins only (closed Win32/Win64 DLLs cannot load) | native ARM64 `.so` plugins only |
 | External `PrecompEXE` CLI plugins | user-supplied `.exe` (`CreateProcessW`) | user-supplied POSIX binary (`fork`/`execvp`) | user-supplied ARM64 binary (`fork`/`execvp`) |
@@ -338,7 +371,6 @@ extraction because FreeArc records the expanded method chain in the archive.
 
 - Incompatible with legacy `xtool` `XTOOL_PRECOMP` (`$304C5458`) streams;
   produces and reads hardened `XTPK` v1 streams only.
-- `db=` is accepted as a no-op (no external dictionary database bundled).
 - `t=`/`threads=` is accepted without spawning internal worker threads; use
   FreeArc's `-mtN` / `4x4` (`CLS_THREAD_SAFE=1`).
 - `ExecStdout`, `ExecStdio`, and `ExecStdioSync` in `_PrecompFuncs` return
@@ -346,7 +378,7 @@ extraction because FreeArc records the expanded method chain in the archive.
 - `PrecompEXE` requires user-supplied CLI binaries (none are bundled) at both
   compression and extraction time; stdin->stdout (`ExecStdin`) is the default
   mode, with file mode via `Exec`.
-- Paths containing `/` inside `ini=`, `oodle=`, or `xor=@...` are rejected by
+- Paths containing `/` inside `ini=`, `db=`, `oodle=`, or `xor=@...` are rejected by
   FreeArc's `-m` group splitter (use paths relative to cwd, see §2.4).
 - No proprietary Oodle library is included in this repository.
 - Built-in game parsers target standard structural variants cleanly without

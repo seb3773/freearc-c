@@ -74,7 +74,7 @@ int handle_decompress(CLS_CALLBACK* callback, void* instance) {
   param_str[CLS_MAX_PARAMSTR_SIZE - 1] = 0;
   try {
     xtool::Prepared prep;
-    rc = xtool::engine_prepare(param_str, prep);
+    rc = xtool::engine_prepare(param_str, prep, true);
     if (rc != CLS_OK) return rc;
     xtool::engine_decompress(prep, callback, instance);
     return CLS_OK;
@@ -106,7 +106,7 @@ extern "C" CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* i
       param_str[CLS_MAX_PARAMSTR_SIZE - 1] = 0;
       try {
         xtool::Prepared prep;
-        int pr = xtool::engine_prepare(param_str, prep);
+        int pr = xtool::engine_prepare(param_str, prep, true);
         if (pr != CLS_OK) return pr;
         uint64_t bs = prep.opt.chunk_size;
         uint64_t mem = bs * 4ULL + (64ULL << 20);

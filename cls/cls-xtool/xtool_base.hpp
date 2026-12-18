@@ -37,7 +37,12 @@ enum CodecId : uint8_t {
   CID_BSA = 11,     // prefix + raw LZ4 block + 4-byte trailer (embeds an LZ4B stage)
   CID_UNRAVEL = 12, // Unravel 64K independent LZ4 HC blocks
   CID_PLUGIN = 13,  // external _PrecompFuncs plugin protocol stream
-  CID_PRECOMPEXE = 14 // external CLI PrecompEXE stream (Exec/ExecStdin)
+  CID_PRECOMPEXE = 14, // external CLI PrecompEXE stream (Exec/ExecStdin)
+  CID_CRILAYLA = 15,   // CRI Middleware CRILAYLA stream
+  CID_LZ4DUNIA = 16,   // Dunia 2 engine LZ4 / 1-byte header LZ4 stream
+  CID_LZO2A = 17,      // LZO2a-999 stream
+  CID_LZO1C = 18,      // LZO1c-999 stream
+  CID_MAX = CID_LZO1C
 };
 
 enum WrapKind : uint8_t { WRAP_RAW = 0, WRAP_ZLIB = 1, WRAP_GZIP = 2, WRAP_PNG = 3 };
@@ -109,7 +114,7 @@ struct Options {
   std::string oodle_path;
   std::vector<std::string> plugin_dirs;
   std::vector<std::string> ini_paths;
-  std::string db_path;
+  std::vector<std::string> db_paths;
 
   // Generic open-source codecs enabled for scanning.
   bool en_zlib = true;
@@ -123,6 +128,7 @@ struct Options {
   bool en_zstd = true;
   bool en_lzo = true;
   bool en_gdeflate = true;
+  bool en_crilayla = true;
 
   // Parser names enabled (unity, ue3, ue4, bsa/skyrim, hitman3, sr22, spidey, hpk,
   // unravel, anvil, daysgone, kakt, madness). Lowercase.

@@ -1627,6 +1627,7 @@ if [ ! -f "$ROOT_DIR/cls/build/linux/cls-xtool.so" ]; then
 fi
 cp "$ROOT_DIR/cls/build/linux/cls-xtool.so" "$TMP/lin_bin/cls-xtool.so"
 mkdir -p "$TMP/xt_in" "$TMP/xt_in/cli_work" "$TMP/xt_in/cli_work_file" \
+         "$TMP/xt_db_ext_lzo" "$TMP/xt_db_ext_lz4" \
          "$TMP/xt_out" "$TMP/xt_out_4x4" "$TMP/xt_out_extra" "$TMP/xt_out_pexe"
 
 cat > "$TMP/xt_gen.cpp" << 'EOF'
@@ -1638,8 +1639,12 @@ cat > "$TMP/xt_gen.cpp" << 'EOF'
 #include <vector>
 extern "C" {
 #include "libdeflate.h"
+#include "lz4.h"
+#include "lz4hc.h"
 #include "lz4frame.h"
-#include "minilzo.h"
+#include <lzo/lzo1x.h>
+#include <lzo/lzo1c.h>
+#include <lzo/lzo2a.h>
 #include "zlib.h"
 #include "zstd.h"
 }
@@ -1658,6 +1663,25 @@ static V make_text(size_t n) {
   v.reserve(n);
   while (v.size() < n) {
     size_t take = (n - v.size() < ll) ? (n - v.size()) : ll;
+    v.insert(v.end(), line, line + take);
+  }
+  return v;
+}
+static V make_varied_text(size_t n, uint32_t seed) {
+  static const char* words[] = {"alpha", "beta", "gamma", "delta", "epsilon", "zeta", "theta", "omega"};
+  V v;
+  v.reserve(n + 256);
+  uint32_t x = seed ? seed : 0x12345678u;
+  uint32_t row = 0;
+  char line[256];
+  while (v.size() < n) {
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    int m = snprintf(line, sizeof(line),
+                     "section=%s entry_idx=%04u asset_group=world_zone_%02u payload_chunk_descriptor_cls_xtool_%04x\n",
+                     words[(row >> 2) & 7u], row & 255u, (row >> 4) & 31u, (unsigned)(x & 0xFFFu));
+    row++;
+    if (m <= 0) break;
+    size_t take = std::min<size_t>((size_t)m, n - v.size());
     v.insert(v.end(), line, line + take);
   }
   return v;
@@ -1813,11 +1837,163 @@ int main(int argc, char** argv) {
     wr_file(dir + "/xt_pexe_stream.bin", frame);
     wr_file(dir + "/xt_pexe_whole.bin", raw);
   }
+  // CRILAYLA stream embedded with 16-byte CPK prefix (16 KiB block repeated 4x: exceeds CRILAYLA's 8 KiB window)
+  {
+    V blk(16384);
+    uint32_t rng = 0x12345678u;
+    for (size_t i = 0; i < blk.size(); i++) {
+      rng = rng * 1664525u + 1013904223u;
+      if ((i & 3) != 0) blk[i] = (uint8_t)("GAME_ASSET_CHUNK_HDR_"[i % 21]);
+      else blk[i] = (uint8_t)((rng >> 24) & 0xFFu);
+    }
+    V src;
+    for (int k = 0; k < 4; k++) src.insert(src.end(), blk.begin(), blk.end());
+    const size_t plen = src.size() - 0x100u;
+    V rev(plen);
+    for (size_t i = 0; i < plen; i++) rev[i] = src[0x100u + (plen - 1u - i)];
+    V srev;
+    uint8_t bb = 0;
+    int bf = 8;
+    auto putb = [&](uint32_t v, int c) {
+      while (c > 0) {
+        int tk = bf < c ? bf : c;
+        bb |= (uint8_t)(((v >> (c - tk)) & ((1u << tk) - 1u)) << (bf - tk));
+        bf -= tk; c -= tk;
+        if (bf == 0) { srev.push_back(bb); bb = 0; bf = 8; }
+      }
+    };
+    const int kVle[4] = {2, 3, 5, 8};
+    for (size_t pos = 0; pos < plen;) {
+      size_t bdist = 0, blen = 0;
+      size_t min_p = pos > 8194 ? pos - 8194 : 0;
+      for (size_t p = min_p; p + 3 <= pos; p++) {
+        size_t d = pos - p;
+        if (d < 3) continue;
+        size_t l = 0;
+        while (pos + l < plen && l < 512 && rev[p + l] == rev[pos + l]) l++;
+        if (l >= 3 && l > blen) { blen = l; bdist = d; }
+      }
+      if (blen >= 3) {
+        putb(1, 1); putb((uint32_t)(bdist - 3), 13);
+        size_t rem = blen - 3; int vle = 0;
+        while (true) {
+          uint32_t mv = (1u << kVle[vle]) - 1u;
+          if (rem >= mv) { putb(mv, kVle[vle]); rem -= mv; if (vle < 3) vle++; }
+          else { putb((uint32_t)rem, kVle[vle]); break; }
+        }
+        pos += blen;
+      } else {
+        putb(0, 1); putb(rev[pos], 8); pos++;
+      }
+    }
+    if (bf < 8) srev.push_back(bb);
+    V cri = {'C','P','K','!', 0,0,0,0, 'L','A','Y','L', 0,0,0,0,
+             'C','R','I','L','A','Y','L','A'};
+    put_le32(cri, (uint32_t)plen);
+    put_le32(cri, (uint32_t)srev.size());
+    for (size_t i = srev.size(); i > 0; i--) cri.push_back(srev[i - 1]);
+    cri.insert(cri.end(), src.begin(), src.begin() + 0x100u);
+    wr_file(dir + "/xt_crilayla.bin", cri);
+  }
+  // Dunia 2 engine LZ4HC streams: standalone 1-byte header + DNIA .ini container
+  {
+    V blk(LZ4_compressBound((int)txt.size()));
+    int csz = LZ4_compress_HC((const char*)txt.data(), (char*)blk.data(), (int)txt.size(), (int)blk.size(), 9);
+    if (csz <= 0) return 1;
+    blk.resize((size_t)csz);
+    V raw_dunia;
+    raw_dunia.push_back(0x05);
+    raw_dunia.insert(raw_dunia.end(), blk.begin(), blk.end());
+    wr_file(dir + "/xt_lz4dunia_raw.bin", raw_dunia);
+
+    V ini_dunia = {'D','N','I','A'};
+    put_le32(ini_dunia, (uint32_t)txt.size());
+    put_le32(ini_dunia, (uint32_t)(1 + blk.size()));
+    ini_dunia.push_back(0x07);
+    ini_dunia.insert(ini_dunia.end(), blk.begin(), blk.end());
+    wr_file(dir + "/xt_lz4dunia_ini.bin", ini_dunia);
+  }
+  // LZO1x-999, LZO2a-999, and LZO1c-999 streams (>= 260 B compressed so blind LZO1x scan hits)
+  {
+    V vt1 = make_varied_text(64000, 0x11112222u);
+    V out(vt1.size() + vt1.size() / 16 + 256 + 3);
+    V wrk(512 * 1024);
+    lzo_uint olen = 0;
+    if (lzo1x_999_compress_level(vt1.data(), (lzo_uint)vt1.size(), out.data(), &olen,
+                                 wrk.data(), nullptr, 0, nullptr, 9) != LZO_E_OK ||
+        olen <= 260)
+      return 1;
+    out.resize(olen);
+    V wrap(16, '9');
+    wrap.insert(wrap.end(), out.begin(), out.end());
+    wr_file(dir + "/xt_lzo999.bin", wrap);
+
+    V c2a(vt1.size() + vt1.size() / 16 + 256 + 3);
+    lzo_uint len2a = 0;
+    if (lzo2a_999_compress(vt1.data(), (lzo_uint)vt1.size(), c2a.data(), &len2a, wrk.data()) != LZO_E_OK ||
+        len2a < 260)
+      return 1;
+    c2a.resize(len2a);
+    wr_file(dir + "/xt_lzo2a.bin", c2a);
+
+    V c1c(vt1.size() + vt1.size() / 16 + 256 + 3);
+    lzo_uint len1c = 0;
+    if (lzo1c_999_compress(vt1.data(), (lzo_uint)vt1.size(), c1c.data(), &len1c, wrk.data()) != LZO_E_OK ||
+        len1c < 260)
+      return 1;
+    c1c.resize(len1c);
+    wr_file(dir + "/xt_lzo1c.bin", c1c);
+
+    // PrecompINIEx [StreamList1] (zlib) and [StreamList2] (lzo1c) containers + empty Count=0 table
+    V z0 = zlib_wrap(make_varied_text(40000, 0x33334444u));
+    V z1 = zlib_wrap(make_varied_text(44000, 0x55556666u));
+    V tbl = {'X','L','S','T'};
+    put_le32(tbl, 2);
+    uint32_t data_off = 8u + 2u * 12u;
+    put_le32(tbl, data_off); put_le32(tbl, (uint32_t)z0.size()); put_le32(tbl, 40000u);
+    put_le32(tbl, data_off + (uint32_t)z0.size()); put_le32(tbl, (uint32_t)z1.size()); put_le32(tbl, 44000u);
+    tbl.insert(tbl.end(), z0.begin(), z0.end());
+    tbl.insert(tbl.end(), z1.begin(), z1.end());
+    wr_file(dir + "/xt_iniex_list.bin", tbl);
+
+    V tbl1c = {'L','S','T','2'};
+    put_le32(tbl1c, 1);
+    put_le32(tbl1c, 8u + 12u); put_le32(tbl1c, (uint32_t)c1c.size()); put_le32(tbl1c, (uint32_t)vt1.size());
+    tbl1c.insert(tbl1c.end(), c1c.begin(), c1c.end());
+    wr_file(dir + "/xt_iniex_lzo1c.bin", tbl1c);
+
+    V tbl0 = {'X','L','S','T'};
+    put_le32(tbl0, 0);
+    tbl0.resize(32, 0x7E);
+    wr_file(dir + "/xt_iniex_empty.bin", tbl0);
+
+    // Headerless container (>= 65536 bytes) for .xtl / xtool-dbgen tests (LZO2a + raw LZ4)
+    V vt2 = make_varied_text(64000, 0x77778888u);
+    V lz4_raw(LZ4_compressBound((int)vt2.size()));
+    int lz4_csz = LZ4_compress_default((const char*)vt2.data(), (char*)lz4_raw.data(), (int)vt2.size(), (int)lz4_raw.size());
+    if (lz4_csz < 260) return 1;
+    lz4_raw.resize((size_t)lz4_csz);
+
+    V orig(200000, 0);
+    uint32_t rng = 0xCAFEBABEu;
+    for (size_t i = 0; i < orig.size(); i++) {
+      rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+      orig[i] = (uint8_t)(rng & 0xFFu);
+    }
+    const size_t off_lzo2a = 68000;
+    const size_t off_lz4 = 120000;
+    if (off_lzo2a + c2a.size() >= off_lz4 || off_lz4 + lz4_raw.size() >= orig.size()) return 1;
+    memcpy(orig.data() + off_lzo2a, c2a.data(), c2a.size());
+    memcpy(orig.data() + off_lz4, lz4_raw.data(), lz4_raw.size());
+    wr_file(dir + "/xt_db_orig.bin", orig);
+    wr_file(dir + "/../xt_db_ext_lzo/part_lzo2a.raw", c2a);
+    wr_file(dir + "/../xt_db_ext_lz4/part_lz4.raw", lz4_raw);
+  }
   return 0;
 }
 EOF
 g++ -std=c++17 -O2 -I"$ROOT_DIR/cls/third_party/zlib" -I"$ROOT_DIR/cls/third_party/lz4" \
-  -I"$ROOT_DIR/cls/third_party/zstd" -I"$ROOT_DIR/cls/third_party/xtool/lzo" \
+  -I"$ROOT_DIR/cls/third_party/zstd" -I"$ROOT_DIR/cls/third_party/xtool/lzo/include" \
   -I"$ROOT_DIR/cls/third_party/xtool/gdeflate" "$TMP/xt_gen.cpp" \
   "$ROOT_DIR"/cls/build/linux/obj_xtool/zlib/*.o \
   "$ROOT_DIR"/cls/build/linux/obj_xtool/lz4/*.o \
@@ -1835,6 +2011,17 @@ Name=xtini
 Codec=zlib
 BigEndian=1
 Signature=5854494E
+Structure=Signature(4),DSize(4),CSize(4),Stream
+CompressedSize=CSize
+DecompressedSize=DSize
+Condition1=DSize > 0
+EOF
+
+cat > "$TMP/xt_dunia.ini" << 'EOF'
+[Stream1]
+Name=xtdunia
+Codec=lz4dunia
+Signature=444E4941
 Structure=Signature(4),DSize(4),CSize(4),Stream
 CompressedSize=CSize
 DecompressedSize=DSize
@@ -2086,13 +2273,122 @@ Name=xtmissing
 PrecompEXE=missing_pcli_binary_xyz
 EOF
 
+cat > "$TMP/xt_iniex.ini" << 'EOF'
+[StreamList1]
+Name=xlstzlib
+Codec=zlib
+BigEndian=0
+Signature=0x54534C58
+Structure1=Signature(4),Count(4)
+StructureN=RelOff(4),CSize(4),DSize(4)
+CounterStart1=0
+CounterEnd1=Count - 1
+CounterStep1=1
+StreamPosition=RelOff
+CompressedSize=CSize
+DecompressedSize=DSize
+Condition1_1=Count >= 0
+ConditionN_1=CSize > 0
+
+[StreamList2]
+Name=xlstlzo1c
+Codec=lzo1c
+BigEndian=0
+Signature=0x3254534C
+Structure1=Signature(4),Count(4)
+StructureN=RelOff(4),CSize(4),DSize(4)
+CounterStart1=0
+CounterEnd1=Count - 1
+CounterStep1=1
+StreamPosition=RelOff
+CompressedSize=CSize
+DecompressedSize=DSize
+Condition1_1=Count >= 0
+ConditionN_1=CSize > 0
+EOF
+
 # Core codecs + dedup + recursive nesting (d=2) + 4x4 MT + big.gz shrinkage
 "$TMP/lin_bin/arc" a -cfg- -mxtool:dd:d=2+lzma "$TMP/xt_main.arc" -dp"$TMP/xt_in" \
-  sample.gz sample_multi.png nested.gz big.gz xt_lz4f.bin xt_zstd.bin xt_lzo.bin xt_gdeflate.bin xt_dedup.bin >/dev/null
+  sample.gz sample_multi.png nested.gz big.gz xt_lz4f.bin xt_zstd.bin xt_lzo.bin xt_lzo999.bin xt_gdeflate.bin xt_dedup.bin xt_crilayla.bin >/dev/null
 "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_out" "$TMP/xt_main.arc" >/dev/null
-for f in sample.gz sample_multi.png nested.gz big.gz xt_lz4f.bin xt_zstd.bin xt_lzo.bin xt_gdeflate.bin xt_dedup.bin; do
+for f in sample.gz sample_multi.png nested.gz big.gz xt_lz4f.bin xt_zstd.bin xt_lzo.bin xt_lzo999.bin xt_gdeflate.bin xt_dedup.bin xt_crilayla.bin; do
   cmp -s "$TMP/xt_in/$f" "$TMP/xt_out/$f"
 done
+
+# LZO2a & LZO1c standalone + PrecompINIEx [StreamListN] + xtool-dbgen/.xtl (db= and auto-discovery)
+"$TMP/lin_bin/arc" a -cfg- -mxtool:lzo2a+lzma "$TMP/xt_lzo2a.arc" -dp"$TMP/xt_in" xt_lzo2a.bin >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_out_extra" "$TMP/xt_lzo2a.arc" >/dev/null
+cmp -s "$TMP/xt_in/xt_lzo2a.bin" "$TMP/xt_out_extra/xt_lzo2a.bin"
+"$TMP/lin_bin/arc" a -cfg- -mlzma "$TMP/xt_lzo2a_raw.arc" -dp"$TMP/xt_in" xt_lzo2a.bin >/dev/null
+if [ "$(stat -c %s "$TMP/xt_lzo2a.arc")" -ge "$(( $(stat -c %s "$TMP/xt_lzo2a_raw.arc") - 1000 ))" ]; then
+  echo "ERROR: -mxtool:lzo2a+lzma did not shrink xt_lzo2a.bin" >&2
+  exit 1
+fi
+
+"$TMP/lin_bin/arc" a -cfg- -mxtool:lzo1c+lzma "$TMP/xt_lzo1c.arc" -dp"$TMP/xt_in" xt_lzo1c.bin >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_out_extra" "$TMP/xt_lzo1c.arc" >/dev/null
+cmp -s "$TMP/xt_in/xt_lzo1c.bin" "$TMP/xt_out_extra/xt_lzo1c.bin"
+
+(cd "$TMP" && "$TMP/lin_bin/arc" a -cfg- -mxtool:ini=xt_iniex.ini+lzma "$TMP/xt_iniex.arc" -dp"$TMP/xt_in" xt_iniex_list.bin xt_iniex_lzo1c.bin xt_iniex_empty.bin >/dev/null)
+(cd "$TMP" && "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_out_extra" "$TMP/xt_iniex.arc" >/dev/null)
+for f in xt_iniex_list.bin xt_iniex_lzo1c.bin xt_iniex_empty.bin; do
+  cmp -s "$TMP/xt_in/$f" "$TMP/xt_out_extra/$f"
+done
+(cd "$TMP" && "$TMP/lin_bin/arc" a -cfg- -mxtool:ini=xt_iniex.ini "$TMP/xt_iniex_exp.arc" -dp"$TMP/xt_in" xt_iniex_list.bin xt_iniex_lzo1c.bin >/dev/null)
+if [ "$(stat -c %s "$TMP/xt_iniex_exp.arc")" -lt 45000 ]; then
+  echo "ERROR: PrecompINIEx StreamList did not expand xt_iniex containers" >&2
+  exit 1
+fi
+"$TMP/lin_bin/arc" a -cfg- -mlzma "$TMP/xt_iniex_raw.arc" -dp"$TMP/xt_in" xt_iniex_list.bin xt_iniex_lzo1c.bin xt_iniex_empty.bin >/dev/null
+if [ "$(stat -c %s "$TMP/xt_iniex.arc")" -ge "$(( $(stat -c %s "$TMP/xt_iniex_raw.arc") - 2000 ))" ]; then
+  echo "ERROR: PrecompINIEx StreamList did not shrink xt_iniex containers" >&2
+  exit 1
+fi
+
+"$ROOT_DIR/cls/build/linux/xtool-dbgen" -mlzo2a "$TMP/xt_db_ext_lzo" "$TMP/xt_in/xt_db_orig.bin" "$TMP/xt_db_lzo.xtl" >/dev/null
+"$ROOT_DIR/cls/build/linux/xtool-dbgen" generate -mlz4 "$TMP/xt_db_ext_lz4" "$TMP/xt_in/xt_db_orig.bin" "$TMP/lin_bin/xt_db_auto.xtl" >/dev/null
+python3 - <<'PY' "$TMP/xt_db_lzo.xtl" "$TMP/lin_bin/xt_db_auto.xtl"
+import sys
+for p in sys.argv[1:]:
+    d = open(p, "rb").read()
+    assert d[:4] == b"XTD1" and len(d) > 32, f"Bad XTD1 header in {p}"
+PY
+(cd "$TMP" && "$TMP/lin_bin/arc" a -cfg- -mxtool:db=xt_db_lzo.xtl+lzma "$TMP/xt_db_lzo.arc" -dp"$TMP/xt_in" xt_db_orig.bin >/dev/null)
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_out_extra" "$TMP/xt_db_lzo.arc" >/dev/null
+cmp -s "$TMP/xt_in/xt_db_orig.bin" "$TMP/xt_out_extra/xt_db_orig.bin"
+"$TMP/lin_bin/arc" a -cfg- -mlzma "$TMP/xt_db_raw.arc" -dp"$TMP/xt_in" xt_db_orig.bin >/dev/null
+if [ "$(stat -c %s "$TMP/xt_db_lzo.arc")" -ge "$(( $(stat -c %s "$TMP/xt_db_raw.arc") - 1000 ))" ]; then
+  echo "ERROR: -mxtool:db=xt_db_lzo.xtl+lzma did not shrink xt_db_orig.bin" >&2
+  exit 1
+fi
+rm -f "$TMP/xt_out_extra/xt_db_orig.bin"
+"$TMP/lin_bin/arc" a -cfg- -mxtool:xt_db_auto+lzma "$TMP/xt_db_auto.arc" -dp"$TMP/xt_in" xt_db_orig.bin >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_out_extra" "$TMP/xt_db_auto.arc" >/dev/null
+cmp -s "$TMP/xt_in/xt_db_orig.bin" "$TMP/xt_out_extra/xt_db_orig.bin"
+if [ "$(stat -c %s "$TMP/xt_db_auto.arc")" -ge "$(( $(stat -c %s "$TMP/xt_db_raw.arc") - 1000 ))" ]; then
+  echo "ERROR: auto-discovered xt_db_auto.xtl did not shrink xt_db_orig.bin" >&2
+  exit 1
+fi
+printf 'BAD1\0\0\0\0' > "$TMP/xt_bad_db.xtl"
+if (cd "$TMP" && "$TMP/lin_bin/arc" a -cfg- -mxtool:db=xt_bad_db.xtl+lzma "$TMP/bad_xt_db.arc" -dp"$TMP/xt_in" xt_db_orig.bin >/dev/null 2>&1); then
+  echo "ERROR: corrupt db= file should have failed" >&2
+  exit 1
+fi
+
+"$TMP/lin_bin/arc" a -cfg- -mxtool:crilayla+lzma "$TMP/xt_cri.arc" -dp"$TMP/xt_in" xt_crilayla.bin >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_out_extra" "$TMP/xt_cri.arc" >/dev/null
+cmp -s "$TMP/xt_in/xt_crilayla.bin" "$TMP/xt_out_extra/xt_crilayla.bin"
+"$TMP/lin_bin/arc" a -cfg- -mlzma "$TMP/xt_cri_raw.arc" -dp"$TMP/xt_in" xt_crilayla.bin >/dev/null
+if [ "$(stat -c %s "$TMP/xt_cri.arc")" -ge "$(( $(stat -c %s "$TMP/xt_cri_raw.arc") - 2000 ))" ]; then
+  echo "ERROR: -mxtool:crilayla+lzma did not substantially shrink xt_crilayla.bin" >&2
+  exit 1
+fi
+"$TMP/lin_bin/arc" a -cfg- -mxtool:lz4dunia+lzma "$TMP/xt_dunia_raw.arc" -dp"$TMP/xt_in" xt_lz4dunia_raw.bin >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_out_extra" "$TMP/xt_dunia_raw.arc" >/dev/null
+cmp -s "$TMP/xt_in/xt_lz4dunia_raw.bin" "$TMP/xt_out_extra/xt_lz4dunia_raw.bin"
+(cd "$TMP" && "$TMP/lin_bin/arc" a -cfg- -mxtool:ini=xt_dunia.ini:xtdunia+lzma "$TMP/xt_dunia_ini.arc" -dp"$TMP/xt_in" xt_lz4dunia_ini.bin >/dev/null)
+(cd "$TMP" && "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_out_extra" "$TMP/xt_dunia_ini.arc" >/dev/null)
+cmp -s "$TMP/xt_in/xt_lz4dunia_ini.bin" "$TMP/xt_out_extra/xt_lz4dunia_ini.bin"
 
 XT_RAW_SZ=$(( $(stat -c %s "$TMP/xt_in/big.gz") + $(stat -c %s "$TMP/xt_in/xt_dedup.bin") ))
 "$TMP/lin_bin/arc" a -cfg- -mxtool:dd:d=2+lzma "$TMP/xt_shrink.arc" -dp"$TMP/xt_in" big.gz xt_dedup.bin >/dev/null
@@ -2134,7 +2430,7 @@ cmp -s "$TMP/xt_in/xt_pexe_stream.bin" "$TMP/xt_out_pexe/xt_pexe_stream.bin"
 (cd "$TMP" && "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_out_pexe" "$TMP/xt_pfile.arc" >/dev/null)
 cmp -s "$TMP/xt_in/xt_pexe_whole.bin" "$TMP/xt_out_pexe/xt_pexe_whole.bin"
 
-for bad_xt_opt in "xtool:bogus" "xtool:b=1m" "xtool:d=9" "xtool:k=bad" "xtool:oodle=missing_oodle.so"; do
+for bad_xt_opt in "xtool:bogus" "xtool:b=1m" "xtool:d=9" "xtool:k=bad" "xtool:oodle=missing_oodle.so" "xtool:db=missing_db_xyz.xtl"; do
   if (cd "$TMP/xt_in" && "$TMP/lin_bin/arc" a -cfg- "-m${bad_xt_opt}" "$TMP/bad_xt.arc" sample.gz >/dev/null 2>&1); then
     echo "ERROR: -m${bad_xt_opt} should have failed" >&2
     exit 1
@@ -2170,9 +2466,19 @@ if [ -f "$ROOT_DIR/cls/build/win64/cls-xtool.dll" ] && command -v wine >/dev/nul
   WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
     "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
     "-dp$(winepath -w "$TMP/win_dll_xt_out")" "$(winepath -w "$TMP/xt_main.arc")"
-  for f in sample.gz sample_multi.png nested.gz big.gz xt_lz4f.bin xt_zstd.bin xt_lzo.bin xt_gdeflate.bin xt_dedup.bin; do
+  for f in sample.gz sample_multi.png nested.gz big.gz xt_lz4f.bin xt_zstd.bin xt_lzo.bin xt_lzo999.bin xt_gdeflate.bin xt_dedup.bin xt_crilayla.bin; do
     cmp -s "$TMP/xt_in/$f" "$TMP/win_dll_xt_out/$f"
   done
+
+  if [ -f "$ROOT_DIR/cls/build/win64/xtool-dbgen.exe" ]; then
+    WINEDEBUG=-all wine "$ROOT_DIR/cls/build/win64/xtool-dbgen.exe" -mlzo2a \
+      "$(winepath -w "$TMP/xt_db_ext_lzo")" "$(winepath -w "$TMP/xt_in/xt_db_orig.bin")" \
+      "$(winepath -w "$TMP/win_xt_db.xtl")" >/dev/null
+    (cd "$TMP" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mxtool:db=win_xt_db.xtl+lzma \
+      "$(winepath -w "$TMP/win_xt_db.arc")" -dp"$(winepath -w "$TMP/xt_in")" xt_db_orig.bin >/dev/null)
+    "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_xt" "$TMP/win_xt_db.arc" >/dev/null
+    cmp -s "$TMP/xt_in/xt_db_orig.bin" "$TMP/lin_from_win_xt/xt_db_orig.bin"
+  fi
 
   (cd "$TMP" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mxtool:ini=xt_pexe.ini:xtpexe+lzma "$(winepath -w "$TMP/win_xt_pexe.arc")" -dp"$(winepath -w "$TMP/xt_in")" xt_pexe_stream.bin >/dev/null)
   (cd "$TMP" && WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_xt_pexe_out")" "$(winepath -w "$TMP/win_xt_pexe.arc")" >/dev/null)
@@ -2190,9 +2496,14 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-xtool.so" ] && command -v qemu-aarc
     cmp -s "$TMP/xt_in/$f" "$TMP/arm_xt_out/$f"
   done
   qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_xt" "$TMP/xt_main.arc" >/dev/null
-  for f in sample.gz sample_multi.png nested.gz big.gz xt_lz4f.bin xt_zstd.bin xt_lzo.bin xt_gdeflate.bin xt_dedup.bin; do
+  for f in sample.gz sample_multi.png nested.gz big.gz xt_lz4f.bin xt_zstd.bin xt_lzo.bin xt_lzo999.bin xt_gdeflate.bin xt_dedup.bin xt_crilayla.bin; do
     cmp -s "$TMP/xt_in/$f" "$TMP/arm_from_lin_xt/$f"
   done
+  if [ -x "$ROOT_DIR/cls/build/linux-arm64/xtool-dbgen" ]; then
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$ROOT_DIR/cls/build/linux-arm64/xtool-dbgen" -mlzo2a \
+      "$TMP/xt_db_ext_lzo" "$TMP/xt_in/xt_db_orig.bin" "$TMP/arm_xt_db.xtl" >/dev/null
+    cmp -s "$TMP/xt_db_lzo.xtl" "$TMP/arm_xt_db.xtl"
+  fi
   pass_case "Bundled Linux ARM64 cls-xtool.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
@@ -3148,6 +3459,166 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-lzham.so" ] && command -v qemu-aarc
   pass_case "Bundled Linux ARM64 cls-lzham.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13p. cls-ecm (Neill Corlett ECM CD-ROM Mode 1 / Mode 2 Form 1 & 2 precompressor)
+cp "$ROOT_DIR/cls/build/linux/cls-ecm.so" "$TMP/lin_bin/cls-ecm.so"
+mkdir -p "$TMP/ecm_in" "$TMP/ecm_out_def" "$TMP/ecm_out_4x4" "$TMP/ecm_out_sub"
+TMP="$TMP" python3 - <<'PY'
+import os, random
+
+ecc_f = [0] * 256
+ecc_b = [0] * 256
+edc_lut = [0] * 256
+for i in range(256):
+    edc = i
+    j = (i << 1) ^ (0x11D if (i & 0x80) else 0)
+    ecc_f[i] = j & 0xFF
+    ecc_b[(i ^ j) & 0xFF] = i
+    for _ in range(8):
+        edc = (edc >> 1) ^ (0xD8018001 if (edc & 1) else 0)
+    edc_lut[i] = edc & 0xFFFFFFFF
+
+def compute_edc(buf):
+    edc = 0
+    for b in buf:
+        edc = (edc >> 8) ^ edc_lut[(edc ^ b) & 0xFF]
+    return edc
+
+def write_pq(addr, data, major_count, minor_count, major_mult, minor_inc):
+    size = major_count * minor_count
+    ecc = bytearray(major_count * 2)
+    for major in range(major_count):
+        idx = (major >> 1) * major_mult + (major & 1)
+        a = 0
+        b = 0
+        for _ in range(minor_count):
+            t = addr[idx] if idx < 4 else data[idx - 4]
+            idx += minor_inc
+            if idx >= size:
+                idx -= size
+            a ^= t
+            b ^= t
+            a = ecc_f[a]
+        a = ecc_b[ecc_f[a] ^ b]
+        ecc[major] = a
+        ecc[major + major_count] = a ^ b
+    return bytes(ecc)
+
+def make_mode1(msf_idx, payload):
+    sec = bytearray(2352)
+    sec[0:12] = b"\x00" + b"\xFF" * 10 + b"\x00"
+    sec[12] = msf_idx & 0xFF
+    sec[13] = (msf_idx >> 8) & 0xFF
+    sec[14] = (msf_idx >> 16) & 0xFF
+    sec[15] = 0x01
+    sec[16:16 + 2048] = payload
+    edc = compute_edc(sec[0:0x810])
+    sec[0x810:0x814] = edc.to_bytes(4, "little")
+    addr = bytes(sec[12:16])
+    sec[0x81C:0x81C + 172] = write_pq(addr, bytes(sec[16:0x81C]), 86, 24, 2, 86)
+    sec[0x81C + 172:0x81C + 172 + 104] = write_pq(addr, bytes(sec[16:0x81C + 172]), 52, 43, 86, 88)
+    return bytes(sec)
+
+def make_mode2_form1(msf_idx, subhdr, payload):
+    sec = bytearray(2352)
+    sec[0:12] = b"\x00" + b"\xFF" * 10 + b"\x00"
+    sec[12] = msf_idx & 0xFF
+    sec[13] = (msf_idx >> 8) & 0xFF
+    sec[14] = (msf_idx >> 16) & 0xFF
+    sec[15] = 0x02
+    sec[16:20] = subhdr
+    sec[20:24] = subhdr
+    sec[24:24 + 2048] = payload
+    edc = compute_edc(sec[16:16 + 0x808])
+    sec[0x818:0x81C] = edc.to_bytes(4, "little")
+    sec[0x81C:0x81C + 172] = write_pq(b"\x00\x00\x00\x00", bytes(sec[16:0x81C]), 86, 24, 2, 86)
+    sec[0x81C + 172:0x81C + 172 + 104] = write_pq(b"\x00\x00\x00\x00", bytes(sec[16:0x81C + 172]), 52, 43, 86, 88)
+    return bytes(sec)
+
+def make_mode2_form2(msf_idx, subhdr, payload):
+    sec = bytearray(2352)
+    sec[0:12] = b"\x00" + b"\xFF" * 10 + b"\x00"
+    sec[12] = msf_idx & 0xFF
+    sec[13] = (msf_idx >> 8) & 0xFF
+    sec[14] = (msf_idx >> 16) & 0xFF
+    sec[15] = 0x02
+    sec[16:20] = subhdr
+    sec[20:24] = subhdr
+    sec[24:24 + 2324] = payload
+    edc = compute_edc(sec[16:16 + 0x91C])
+    sec[0x92C:0x930] = edc.to_bytes(4, "little")
+    return bytes(sec)
+
+rng = random.Random(2026)
+img = bytearray()
+for i in range(48):
+    pay = rng.randbytes(2048) if i < 24 else (bytes([(i * 17) & 0xFF]) * 2048)
+    img += make_mode1(i + 1, pay)
+img += rng.randbytes(317)
+for i in range(24):
+    img += make_mode2_form1(100 + i, bytes([0, 0, 8, 0]), rng.randbytes(2048))
+for i in range(8):
+    img += make_mode2_form2(200 + i, bytes([0, 0, 32, 0]), rng.randbytes(2324))
+d = os.path.join(os.environ["TMP"], "ecm_in")
+open(os.path.join(d, "disc.bin"), "wb").write(img)
+open(os.path.join(d, "empty.bin"), "wb").write(b"")
+open(os.path.join(d, "plain.dat"), "wb").write(b"Non-CD literal stream test.\n" * 200)
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -mecm+lzma "$TMP/ecm_def.arc" -dp"$TMP/ecm_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/ecm_out_def" "$TMP/ecm_def.arc" >/dev/null
+diff -qr "$TMP/ecm_in" "$TMP/ecm_out_def"
+
+ECM_RAW_LZMA=$( ( "$TMP/lin_bin/arc" a -cfg- -mlzma "$TMP/ecm_raw.arc" -dp"$TMP/ecm_in" disc.bin >/dev/null && stat -c %s "$TMP/ecm_raw.arc" ) )
+ECM_FILT_LZMA=$( ( "$TMP/lin_bin/arc" a -cfg- -mecm+lzma "$TMP/ecm_filt.arc" -dp"$TMP/ecm_in" disc.bin >/dev/null && stat -c %s "$TMP/ecm_filt.arc" ) )
+if [ "$ECM_FILT_LZMA" -ge "$(( ECM_RAW_LZMA - 10000 ))" ]; then
+  echo "ERROR: -mecm+lzma ($ECM_FILT_LZMA) did not substantially beat -mlzma ($ECM_RAW_LZMA) on CD image" >&2
+  exit 1
+fi
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b64k:ecm+lzma "$TMP/ecm_4x4.arc" -dp"$TMP/ecm_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/ecm_out_4x4" "$TMP/ecm_4x4.arc" >/dev/null
+diff -qr "$TMP/ecm_in" "$TMP/ecm_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mecm+lzma "$TMP/ecm_sol.arc" -dp"$TMP/ecm_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/ecm_out_sub" "$TMP/ecm_sol.arc" disc.bin >/dev/null
+cmp -s "$TMP/ecm_in/disc.bin" "$TMP/ecm_out_sub/disc.bin"
+
+if "$TMP/lin_bin/arc" a -cfg- -mecm:bogus "$TMP/bad_ecm.arc" -dp"$TMP/ecm_in" plain.dat >/dev/null 2>&1; then
+  echo "ERROR: -mecm:bogus should have failed" >&2
+  exit 1
+fi
+pass_case "Bundled cls-ecm.so (Mode1/Mode2F1/Mode2F2+literal, ecm+lzma $ECM_FILT_LZMA vs lzma $ECM_RAW_LZMA B, 4x4 MT, solid subset, empty, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-ecm.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-ecm.dll" "$TMP/win_bin/cls-ecm.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-ecm.dll" "$TMP/win_dll_only/cls-ecm.dll"
+  mkdir -p "$TMP/win_ecm_out" "$TMP/win_dll_ecm_out" "$TMP/lin_from_win_ecm"
+
+  (cd "$TMP/ecm_in" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mecm+lzma "$(winepath -w "$TMP/win_ecm.arc")" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_ecm_out")" "$(winepath -w "$TMP/win_ecm.arc")" >/dev/null
+  diff -qr "$TMP/ecm_in" "$TMP/win_ecm_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_ecm" "$TMP/win_ecm.arc" >/dev/null
+  diff -qr "$TMP/ecm_in" "$TMP/lin_from_win_ecm"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_ecm_out")" "$(winepath -w "$TMP/ecm_def.arc")"
+  diff -qr "$TMP/ecm_in" "$TMP/win_dll_ecm_out"
+  pass_case "Bundled Win64 cls-ecm.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-ecm.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-ecm.so" "$TMP/arm_bin/cls-ecm.so"
+  mkdir -p "$TMP/arm_ecm_out" "$TMP/arm_from_lin_ecm"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mecm+lzma "$TMP/arm_ecm.arc" -dp"$TMP/ecm_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_ecm_out" "$TMP/arm_ecm.arc" >/dev/null
+  diff -qr "$TMP/ecm_in" "$TMP/arm_ecm_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_ecm" "$TMP/ecm_def.arc" >/dev/null
+  diff -qr "$TMP/ecm_in" "$TMP/arm_from_lin_ecm"
+  pass_case "Bundled Linux ARM64 cls-ecm.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -3341,7 +3812,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 19);
+  assert(argc == 20);
   ClsMainFn zpaq  = load_cls(argv[1]);
   ClsMainFn bcm   = load_cls(argv[2]);
   ClsMainFn bz3   = load_cls(argv[3]);
@@ -3360,6 +3831,7 @@ int main(int argc, char **argv) {
   ClsMainFn dds   = load_cls(argv[16]);
   ClsMainFn pcap  = load_cls(argv[17]);
   ClsMainFn lzham = load_cls(argv[18]);
+  ClsMainFn ecm   = load_cls(argv[19]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -4101,6 +4573,85 @@ int main(int argc, char **argv) {
   assert(lzham(CLS_DECOMPRESS, mem_cb, &dlzh_b) == CLS_ERROR_BAD_COMPRESSED_DATA);
   free(dlzh_b.out);
 
+  /* 19. cls-ecm ECM\0 container + 17B trickle reads + trailing/truncation/EDC bitflip/varint overflow/0B */
+  uint8_t ecm_probe_in[2352];
+  memset(ecm_probe_in, 0, sizeof(ecm_probe_in));
+  ecm_probe_in[0] = 0x00; memset(ecm_probe_in + 1, 0xFF, 10); ecm_probe_in[11] = 0x00;
+  ecm_probe_in[15] = 0x01;
+  for (size_t i = 0; i < 2048; i++) ecm_probe_in[16 + i] = (uint8_t)((i * 3 + 5) & 0xFF);
+  {
+    uint32_t edc_t[256]; uint8_t ef[256], eb[256];
+    for (size_t i = 0; i < 256; i++) {
+      uint32_t ed = (uint32_t)i;
+      uint8_t j = (uint8_t)((i << 1) ^ ((i & 0x80) ? 0x11D : 0));
+      ef[i] = j; eb[(uint8_t)(i ^ j)] = (uint8_t)i;
+      for (int k = 0; k < 8; k++) ed = (ed >> 1) ^ ((ed & 1) ? 0xD8018001u : 0u);
+      edc_t[i] = ed;
+    }
+    uint32_t ed = 0;
+    for (size_t i = 0; i < 0x810; i++) ed = (ed >> 8) ^ edc_t[(ed ^ ecm_probe_in[i]) & 0xFF];
+    ecm_probe_in[0x810] = (uint8_t)ed; ecm_probe_in[0x811] = (uint8_t)(ed >> 8);
+    ecm_probe_in[0x812] = (uint8_t)(ed >> 16); ecm_probe_in[0x813] = (uint8_t)(ed >> 24);
+    for (int pass = 0; pass < 2; pass++) {
+      size_t maj = pass ? 52 : 86, min = pass ? 43 : 24, mm = pass ? 86 : 2, mi = pass ? 88 : 86;
+      uint8_t *ecc = ecm_probe_in + 0x81C + (pass ? 172 : 0);
+      for (size_t m = 0; m < maj; m++) {
+        size_t idx = (m >> 1) * mm + (m & 1); uint8_t a = 0, b = 0;
+        for (size_t k = 0; k < min; k++) {
+          uint8_t tp = (idx < 4) ? ecm_probe_in[12 + idx] : ecm_probe_in[16 + idx - 4];
+          idx += mi; if (idx >= maj * min) idx -= maj * min;
+          a ^= tp; b ^= tp; a = ef[a];
+        }
+        a = eb[ef[a] ^ b]; ecc[m] = a; ecc[m + maj] = (uint8_t)(a ^ b);
+      }
+    }
+  }
+  MemCtx cecm = {ecm_probe_in, sizeof(ecm_probe_in), 0, NULL, 0, 0, "", 17};
+  assert(ecm(CLS_COMPRESS, mem_cb, &cecm) == CLS_OK);
+  assert(cecm.out_len == 4u + 1u + 2051u + 5u + 4u);
+  assert(cecm.out[0] == 'E' && cecm.out[1] == 'C' && cecm.out[2] == 'M' && cecm.out[3] == 0);
+
+  MemCtx decm_ok = {cecm.out, cecm.out_len, 0, NULL, 0, 0, "", 17};
+  assert(ecm(CLS_DECOMPRESS, mem_cb, &decm_ok) == CLS_OK);
+  assert(decm_ok.out_len == sizeof(ecm_probe_in) && memcmp(decm_ok.out, ecm_probe_in, sizeof(ecm_probe_in)) == 0);
+  free(decm_ok.out);
+
+  uint8_t *ecm_trail = (uint8_t *)malloc(cecm.out_len + 1u);
+  assert(ecm_trail != NULL);
+  memcpy(ecm_trail, cecm.out, cecm.out_len);
+  ecm_trail[cecm.out_len] = 0xAA;
+  MemCtx decm_trail = {ecm_trail, cecm.out_len + 1u, 0, NULL, 0, 0, "", 17};
+  assert(ecm(CLS_DECOMPRESS, mem_cb, &decm_trail) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(decm_trail.out);
+  free(ecm_trail);
+
+  MemCtx decm_trunc = {cecm.out, cecm.out_len - 2u, 0, NULL, 0, 0, "", 0};
+  assert(ecm(CLS_DECOMPRESS, mem_cb, &decm_trunc) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(decm_trunc.out);
+
+  cecm.out[cecm.out_len - 1u] ^= 0x01;
+  MemCtx decm_flip = {cecm.out, cecm.out_len, 0, NULL, 0, 0, "", 0};
+  assert(ecm(CLS_DECOMPRESS, mem_cb, &decm_flip) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(decm_flip.out);
+  free(cecm.out);
+
+  MemCtx cecm_z = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(ecm(CLS_COMPRESS, mem_cb, &cecm_z) == CLS_OK);
+  assert(cecm_z.out_len == 13u);
+  MemCtx decm_z = {cecm_z.out, cecm_z.out_len, 0, NULL, 0, 0, "", 0};
+  assert(ecm(CLS_DECOMPRESS, mem_cb, &decm_z) == CLS_OK);
+  assert(decm_z.out_len == 0);
+  free(decm_z.out);
+  free(cecm_z.out);
+
+  MemCtx bad_ecm_opt = {NULL, 0, 0, NULL, 0, 0, "bogus", 0};
+  assert(ecm(CLS_PREPARE_METHOD, mem_cb, &bad_ecm_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
+  static const uint8_t ecm_bad_ovf[11] = {'E','C','M',0, 0x80,0x80,0x80,0x80,0x80,0x01, 0};
+  MemCtx decm_ovf = {ecm_bad_ovf, sizeof(ecm_bad_ovf), 0, NULL, 0, 0, "", 0};
+  assert(ecm(CLS_DECOMPRESS, mem_cb, &decm_ovf) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(decm_ovf.out);
+
   return 0;
 }
 EOF
@@ -4123,8 +4674,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-unpackmp2.so" \
   "$ROOT_DIR/cls/build/linux/cls-dds.so" \
   "$ROOT_DIR/cls/build/linux/cls-pcap.so" \
-  "$ROOT_DIR/cls/build/linux/cls-lzham.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-lzham.so" \
+  "$ROOT_DIR/cls/build/linux/cls-ecm.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"

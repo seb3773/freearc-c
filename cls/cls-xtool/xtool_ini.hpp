@@ -42,6 +42,43 @@ struct IniStream {
   bool valid = false;
 };
 
+struct IniCounter {
+  std::string start_s;
+  std::string end_s;
+  std::string step_s;
+};
+
+struct IniStreamList {
+  std::string ini_path;
+  std::string ini_stem;
+  std::string section;
+  std::string name;
+  std::string codec_str;
+  bool big_endian = false;
+  std::vector<IniField> structure1;
+  std::vector<IniField> structureN;
+  std::vector<IniField> structureS;
+  std::vector<IniCounter> counters;
+  std::vector<std::string> conditions1;
+  std::vector<std::string> conditionsN;
+  std::vector<std::string> conditionsS;
+  std::vector<std::pair<std::string, std::string>> custom_exprs;
+  std::string stream_position_expr;
+  std::string stream_offset_expr = "0";
+  std::string old_size_expr = "0";
+  std::string new_size_expr = "0";
+  std::string depth_size_expr = "0";
+  bool enabled = false;
+  bool explicitly_included = false;
+  int sig_index = -1;
+  int64_t struct1_total_size = 0;
+  bool has_precomp_exe = false;
+  bool precomp_whole = false;
+  std::shared_ptr<PrecompExeConfig> precomp_cfg;
+  std::vector<StageSpec> stages;
+  bool valid = false;
+};
+
 struct PrecompExeDecl {
   PrecompExeConfig cfg;
   std::vector<std::string> names; // lowercase codec names
@@ -59,6 +96,7 @@ bool ini_eval_expr(const std::string& expr, const IniExprContext& ctx, double& o
 
 struct IniDB {
   std::vector<IniStream> streams;
+  std::vector<IniStreamList> stream_lists;
   std::vector<PrecompExeDecl> precomp_exes;
   std::map<std::string, std::vector<uint8_t>> resources; // lowercase key -> bytes
   std::vector<std::string> ini_dirs;
@@ -73,9 +111,12 @@ struct IniDB {
   bool select_token(const std::string& tok, bool& matched);
 };
 
-// Scan chunk data with an enabled ini stream; appends candidates.
+// Scan chunk data with an enabled ini stream or stream list; appends candidates.
 void ini_scan_stream(const IniStream& s, const uint8_t* data, size_t len, const Options& opt,
                      const std::map<std::string, std::vector<uint8_t>>& resources,
                      std::vector<Candidate>& out);
+void ini_scan_stream_list(const IniStreamList& s, const uint8_t* data, size_t len, const Options& opt,
+                          const std::map<std::string, std::vector<uint8_t>>& resources,
+                          std::vector<Candidate>& out);
 
 } // namespace xtool

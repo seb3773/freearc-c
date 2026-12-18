@@ -721,6 +721,8 @@ bool add_selected_builtin(const std::string& raw_name, Options& opt) {
   if (n == "lz4" || n == "lz4hc" || n == "lz4f") { opt.selected_builtins.insert("lz4"); return true; }
   if (n == "zstd") { opt.selected_builtins.insert("zstd"); return true; }
   if (n == "lzo" || n == "lzo1x") { opt.selected_builtins.insert("lzo"); return true; }
+  if (n == "lzo2a") { opt.selected_builtins.insert("lzo2a"); return true; }
+  if (n == "lzo1c") { opt.selected_builtins.insert("lzo1c"); return true; }
   if (n == "gdeflate") { opt.selected_builtins.insert("gdeflate"); return true; }
   if (n == "oodle" || n == "lzna" || n == "kraken" || n == "mermaid" || n == "selkie" ||
       n == "hydra" || n == "leviathan") {
@@ -729,6 +731,8 @@ bool add_selected_builtin(const std::string& raw_name, Options& opt) {
     return true;
   }
   if (n == "unravel") { opt.selected_builtins.insert("unravel"); return true; }
+  if (n == "crilayla") { opt.selected_builtins.insert("crilayla"); return true; }
+  if (n == "lz4dunia") { opt.selected_builtins.insert("lz4dunia"); return true; }
   // Built-in parsers
   if (n == "skyrim" || n == "bethesda") n = "bsa";
   else if (n == "spiderman") n = "spidey";
@@ -805,7 +809,7 @@ int parse_options(const std::string& param_str, Options& opt) {
         opt.ini_paths.push_back(val);
       } else if (key == "db") {
         if (val.empty()) return 0;
-        opt.db_path = val; // accepted for compatibility, ignored
+        opt.db_paths.push_back(val);
       } else if (key == "k" || key == "key") {
         std::vector<uint8_t> k;
         if (!hex_decode(val, k, true) || k.empty()) return 0;
