@@ -2390,6 +2390,9 @@ BrotliDecoderResult BrotliDecoderDecompress(
   const uint8_t* next_in = encoded_buffer;
   size_t available_out = *decoded_size;
   uint8_t* next_out = decoded_buffer;
+  if (!BrotliDecoderEnsureStaticInit()) {
+    return BROTLI_DECODER_RESULT_ERROR;
+  }
   if (!BrotliDecoderStateInit(&s, 0, 0, 0)) {
     return BROTLI_DECODER_RESULT_ERROR;
   }

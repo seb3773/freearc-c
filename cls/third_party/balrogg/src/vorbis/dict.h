@@ -18,8 +18,10 @@
 #include "sys/common.h"
 
 extern const u32 VD_NBOOK, VD_NTAIL, VD_NSETUP;
-extern const u32 VD_BOOKBITS[], VD_TAILBITS[];
-extern const u16 VD_RECIPE[];
-extern const u8 VD_DATA[];
+extern const u32 *VD_BOOKBITS, *VD_TAILBITS;
+extern const u16 *VD_RECIPE;
+extern const u8 *VD_DATA;
+
+void vd_dict_init(void);
 
 #endif

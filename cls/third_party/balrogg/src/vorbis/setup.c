@@ -228,6 +228,7 @@ static uint64_t * vd_key;
 static void vd_prepare(void) {
   u32 i, j, at = 0, r = 0;
   if (vd_boff) return;
+  vd_dict_init();
   vd_boff = xmalloc((sz) VD_NBOOK * sizeof *vd_boff);
   vd_key = xmalloc((sz) VD_NBOOK * sizeof *vd_key);
   vd_toff = xmalloc((sz) VD_NTAIL * sizeof *vd_toff);

@@ -1,6 +1,6 @@
 # cls-brunsli — Native 64-bit Lossless JPEG Filter for FreeArc-c (CLS v0.10)
 
-Native, thread-safe (`CLS_THREAD_SAFE = 1`) **FreeArc CLS v0.10** plugin built directly on **Google Brunsli** (with **Brotli** metadata compression already vendored in `cls/third_party/`). Designed as a dedicated, lightweight, bit-exact **`$jpg` compressor/recompressor** — roughly **2×–3× faster** than PackJPG/Lepton while avoiding the size (~2.8 MB Win64) and unrelated codecs of `cls-precomp`.
+Native, thread-safe (`CLS_THREAD_SAFE = 1`) **FreeArc CLS v0.10** plugin built directly on **Google Brunsli** (with **Brotli** metadata compression already vendored in `cls/third_party/`). Designed as a dedicated, lightweight, bit-exact **`$jpg` compressor/recompressor** — roughly **2×–3× faster** than PackJPG/Lepton while avoiding the larger footprint (~1.67 MB Win64) and unrelated codecs of `cls-precomp`.
 
 ---
 

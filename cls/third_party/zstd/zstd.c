@@ -46439,6 +46439,7 @@ size_t ZSTD_decompressBlock(ZSTD_DCtx* dctx,
 }
 /**** ended inlining decompress/zstd_decompress_block.c ****/
 
+#ifndef ZSTD_DISABLE_DICTBUILDER
 /**** start inlining dictBuilder/cover.c ****/
 /*
  * Copyright (c) Meta Platforms, Inc. and affiliates.
@@ -52254,3 +52255,4 @@ size_t ZDICT_addEntropyTablesFromBuffer(void* dictBuffer, size_t dictContentSize
                                                      params);
 }
 /**** ended inlining dictBuilder/zdict.c ****/
+#endif /* ZSTD_DISABLE_DICTBUILDER */

@@ -15,6 +15,17 @@
 #include "static_dict_lut.h"
 #endif
 
+#if (BROTLI_STATIC_INIT == BROTLI_STATIC_INIT_LAZY) && defined(BROTLI_C_LAZY_INIT)
+#  if defined(_WIN32)
+#    ifndef WIN32_LEAN_AND_MEAN
+#      define WIN32_LEAN_AND_MEAN
+#    endif
+#    include <windows.h>
+#  else
+#    include <pthread.h>
+#  endif
+#endif
+
 #if defined(__cplusplus) || defined(c_plusplus)
 extern "C" {
 #endif
@@ -42,6 +53,24 @@ static BROTLI_BOOL kLazyInitOk;
 void BrotliEncoderLazyStaticInitInner(void) {
   kLazyInitOk = DoBrotliEncoderStaticInit();
 }
+#  if defined(BROTLI_C_LAZY_INIT)
+#    if defined(_WIN32)
+static INIT_ONCE g_enc_lazy_once = INIT_ONCE_STATIC_INIT;
+static BOOL CALLBACK WinInitEncLazy(PINIT_ONCE once, PVOID param, PVOID* ctx) {
+  (void)once; (void)param; (void)ctx;
+  BrotliEncoderLazyStaticInitInner();
+  return TRUE;
+}
+void BrotliEncoderLazyStaticInit(void) {
+  InitOnceExecuteOnce(&g_enc_lazy_once, WinInitEncLazy, NULL, NULL);
+}
+#    else
+static pthread_once_t g_enc_lazy_once = PTHREAD_ONCE_INIT;
+void BrotliEncoderLazyStaticInit(void) {
+  pthread_once(&g_enc_lazy_once, BrotliEncoderLazyStaticInitInner);
+}
+#    endif
+#  endif
 #endif  /* BROTLI_STATIC_INIT_EARLY */
 
 BROTLI_BOOL BrotliEncoderEnsureStaticInit(void) {
@@ -50,6 +79,9 @@ BROTLI_BOOL BrotliEncoderEnsureStaticInit(void) {
 #elif (BROTLI_STATIC_INIT == BROTLI_STATIC_INIT_EARLY)
   return kEarlyInitOk;
 #else
+#  if defined(BROTLI_C_LAZY_INIT)
+  BrotliEncoderLazyStaticInit();
+#  endif
   return kLazyInitOk;
 #endif
 }

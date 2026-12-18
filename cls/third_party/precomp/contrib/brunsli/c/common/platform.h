@@ -21,10 +21,12 @@
 
 #define BRUNSLI_DISABLE_LOG
 
-#include <cstring>  /* memcpy */
+#include <cstring> /* memcpy */
 #include <iomanip>
 #include <ios>
+#if !defined(BRUNSLI_DISABLE_LOG)
 #include <iostream>
+#endif
 
 // Implicitly enable BRUNSLI_DEBUG when sanitizers are on.
 #if !defined(BRUNSLI_DEBUG) && (BRUNSLI_SANITIZED || !defined(NDEBUG))
@@ -71,13 +73,12 @@ OR:
   }
 
 */
-#if BRUNSLI_GNUC_HAS_BUILTIN(__builtin_expect, 3, 0, 0) || \
-    BRUNSLI_INTEL_VERSION_CHECK(16, 0, 0) ||               \
-    BRUNSLI_SUNPRO_VERSION_CHECK(5, 12, 0) ||              \
-    BRUNSLI_ARM_VERSION_CHECK(4, 1, 0) ||                  \
-    BRUNSLI_IBM_VERSION_CHECK(10, 1, 0) ||                 \
-    BRUNSLI_TI_VERSION_CHECK(7, 3, 0) ||                   \
-    BRUNSLI_TINYC_VERSION_CHECK(0, 9, 27)
+#if BRUNSLI_GNUC_HAS_BUILTIN(__builtin_expect, 3, 0, 0) ||                     \
+    BRUNSLI_INTEL_VERSION_CHECK(16, 0, 0) ||                                   \
+    BRUNSLI_SUNPRO_VERSION_CHECK(5, 12, 0) ||                                  \
+    BRUNSLI_ARM_VERSION_CHECK(4, 1, 0) ||                                      \
+    BRUNSLI_IBM_VERSION_CHECK(10, 1, 0) ||                                     \
+    BRUNSLI_TI_VERSION_CHECK(7, 3, 0) || BRUNSLI_TINYC_VERSION_CHECK(0, 9, 27)
 #define BRUNSLI_PREDICT_TRUE(x) (__builtin_expect(!!(x), 1))
 #define BRUNSLI_PREDICT_FALSE(x) (__builtin_expect(x, 0))
 #else
@@ -85,17 +86,16 @@ OR:
 #define BRUNSLI_PREDICT_TRUE(x) (x)
 #endif
 
-#if defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 199901L) && \
+#if defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 199901L) &&              \
     !defined(__cplusplus)
 #define BRUNSLI_RESTRICT restrict
-#elif BRUNSLI_GNUC_VERSION_CHECK(3, 1, 0) ||                         \
-    BRUNSLI_MSVC_VERSION_CHECK(14, 0, 0) ||                          \
-    BRUNSLI_INTEL_VERSION_CHECK(16, 0, 0) ||                         \
-    BRUNSLI_ARM_VERSION_CHECK(4, 1, 0) ||                            \
-    BRUNSLI_IBM_VERSION_CHECK(10, 1, 0) ||                           \
-    BRUNSLI_PGI_VERSION_CHECK(17, 10, 0) ||                          \
-    BRUNSLI_TI_VERSION_CHECK(8, 0, 0) ||                             \
-    BRUNSLI_IAR_VERSION_CHECK(8, 0, 0) ||                            \
+#elif BRUNSLI_GNUC_VERSION_CHECK(3, 1, 0) ||                                   \
+    BRUNSLI_MSVC_VERSION_CHECK(14, 0, 0) ||                                    \
+    BRUNSLI_INTEL_VERSION_CHECK(16, 0, 0) ||                                   \
+    BRUNSLI_ARM_VERSION_CHECK(4, 1, 0) ||                                      \
+    BRUNSLI_IBM_VERSION_CHECK(10, 1, 0) ||                                     \
+    BRUNSLI_PGI_VERSION_CHECK(17, 10, 0) ||                                    \
+    BRUNSLI_TI_VERSION_CHECK(8, 0, 0) || BRUNSLI_IAR_VERSION_CHECK(8, 0, 0) || \
     (BRUNSLI_SUNPRO_VERSION_CHECK(5, 14, 0) && defined(__cplusplus))
 #define BRUNSLI_RESTRICT __restrict
 #elif BRUNSLI_SUNPRO_VERSION_CHECK(5, 3, 0) && !defined(__cplusplus)
@@ -104,13 +104,13 @@ OR:
 #define BRUNSLI_RESTRICT
 #endif
 
-#if (defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 199901L)) || \
+#if (defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 199901L)) ||            \
     (defined(__cplusplus) && (__cplusplus >= 199711L))
 #define BRUNSLI_MAYBE_INLINE inline
-#elif defined(__GNUC_STDC_INLINE__) || defined(__GNUC_GNU_INLINE__) || \
+#elif defined(__GNUC_STDC_INLINE__) || defined(__GNUC_GNU_INLINE__) ||         \
     BRUNSLI_ARM_VERSION_CHECK(6, 2, 0)
 #define BRUNSLI_MAYBE_INLINE __inline__
-#elif BRUNSLI_MSVC_VERSION_CHECK(12, 0, 0) || \
+#elif BRUNSLI_MSVC_VERSION_CHECK(12, 0, 0) ||                                  \
     BRUNSLI_ARM_VERSION_CHECK(4, 1, 0) || BRUNSLI_TI_VERSION_CHECK(8, 0, 0)
 #define BRUNSLI_MAYBE_INLINE __inline
 #else
@@ -123,7 +123,8 @@ OR:
     BRUNSLI_ARM_VERSION_CHECK(4, 1, 0) ||                                      \
     BRUNSLI_IBM_VERSION_CHECK(10, 1, 0) ||                                     \
     BRUNSLI_TI_VERSION_CHECK(8, 0, 0) ||                                       \
-    (BRUNSLI_TI_VERSION_CHECK(7, 3, 0) && defined(__TI_GNU_ATTRIBUTE_SUPPORT__))
+    (BRUNSLI_TI_VERSION_CHECK(7, 3, 0) &&                                      \
+     defined(__TI_GNU_ATTRIBUTE_SUPPORT__))
 #define BRUNSLI_INLINE BRUNSLI_MAYBE_INLINE __attribute__((__always_inline__))
 #elif BRUNSLI_MSVC_VERSION_CHECK(12, 0, 0)
 #define BRUNSLI_INLINE BRUNSLI_MAYBE_INLINE __forceinline
@@ -141,7 +142,8 @@ OR:
     BRUNSLI_ARM_VERSION_CHECK(4, 1, 0) ||                                      \
     BRUNSLI_IBM_VERSION_CHECK(10, 1, 0) ||                                     \
     BRUNSLI_TI_VERSION_CHECK(8, 0, 0) ||                                       \
-    (BRUNSLI_TI_VERSION_CHECK(7, 3, 0) && defined(__TI_GNU_ATTRIBUTE_SUPPORT__))
+    (BRUNSLI_TI_VERSION_CHECK(7, 3, 0) &&                                      \
+     defined(__TI_GNU_ATTRIBUTE_SUPPORT__))
 #define BRUNSLI_NOINLINE __attribute__((__noinline__))
 #elif BRUNSLI_MSVC_VERSION_CHECK(13, 10, 0)
 #define BRUNSLI_NOINLINE __declspec(noinline)
@@ -159,15 +161,15 @@ OR:
 #if !defined(BRUNSLI_INTERNAL)
 #if defined(_WIN32) || defined(__CYGWIN__)
 #define BRUNSLI_INTERNAL
-#elif BRUNSLI_GNUC_VERSION_CHECK(3, 3, 0) ||                        \
-    BRUNSLI_TI_VERSION_CHECK(8, 0, 0) ||                            \
-    BRUNSLI_INTEL_VERSION_CHECK(16, 0, 0) ||                        \
-    BRUNSLI_ARM_VERSION_CHECK(4, 1, 0) ||                           \
-    BRUNSLI_IBM_VERSION_CHECK(13, 1, 0) ||                          \
-    BRUNSLI_SUNPRO_VERSION_CHECK(5, 11, 0) ||                       \
-    (BRUNSLI_TI_VERSION_CHECK(7, 3, 0) &&                           \
+#elif BRUNSLI_GNUC_VERSION_CHECK(3, 3, 0) ||                                   \
+    BRUNSLI_TI_VERSION_CHECK(8, 0, 0) ||                                       \
+    BRUNSLI_INTEL_VERSION_CHECK(16, 0, 0) ||                                   \
+    BRUNSLI_ARM_VERSION_CHECK(4, 1, 0) ||                                      \
+    BRUNSLI_IBM_VERSION_CHECK(13, 1, 0) ||                                     \
+    BRUNSLI_SUNPRO_VERSION_CHECK(5, 11, 0) ||                                  \
+    (BRUNSLI_TI_VERSION_CHECK(7, 3, 0) &&                                      \
      defined(__TI_GNU_ATTRIBUTE_SUPPORT__) && defined(__TI_EABI__))
-#define BRUNSLI_INTERNAL __attribute__ ((visibility ("hidden")))
+#define BRUNSLI_INTERNAL __attribute__((visibility("hidden")))
 #else
 #define BRUNSLI_INTERNAL
 #endif
@@ -175,9 +177,9 @@ OR:
 
 /* <<< <<< <<< end of hedley macros. */
 
-#if BRUNSLI_GNUC_HAS_ATTRIBUTE(unused, 2, 7, 0) || \
+#if BRUNSLI_GNUC_HAS_ATTRIBUTE(unused, 2, 7, 0) ||                             \
     BRUNSLI_INTEL_VERSION_CHECK(16, 0, 0)
-#define BRUNSLI_UNUSED_FUNCTION static BRUNSLI_INLINE __attribute__ ((unused))
+#define BRUNSLI_UNUSED_FUNCTION static BRUNSLI_INLINE __attribute__((unused))
 #else
 #define BRUNSLI_UNUSED_FUNCTION static BRUNSLI_INLINE
 #endif
@@ -188,13 +190,13 @@ OR:
 #define BRUNSLI_ALIGNED(N)
 #endif
 
-#if (defined(__ARM_ARCH) && (__ARM_ARCH == 7)) || \
+#if (defined(__ARM_ARCH) && (__ARM_ARCH == 7)) ||                              \
     (defined(M_ARM) && (M_ARM == 7))
 #define BRUNSLI_TARGET_ARMV7
-#endif  /* ARMv7 */
+#endif /* ARMv7 */
 
-#if (defined(__ARM_ARCH) && (__ARM_ARCH == 8)) || \
-    defined(__aarch64__) || defined(__ARM64_ARCH_8__)
+#if (defined(__ARM_ARCH) && (__ARM_ARCH == 8)) || defined(__aarch64__) ||      \
+    defined(__ARM64_ARCH_8__)
 #define BRUNSLI_TARGET_ARMV8_ANY
 
 #if defined(__ARM_32BIT_STATE)
@@ -203,7 +205,7 @@ OR:
 #define BRUNSLI_TARGET_ARMV8_64
 #endif
 
-#endif  /* ARMv8 */
+#endif /* ARMv8 */
 
 #if defined(__ARM_NEON__) || defined(__ARM_NEON)
 #define BRUNSLI_TARGET_NEON
@@ -229,7 +231,7 @@ OR:
 #define BRUNSLI_64_BITS 1
 #elif defined(BRUNSLI_BUILD_32_BIT)
 #define BRUNSLI_64_BITS 0
-#elif defined(BRUNSLI_TARGET_X64) || defined(BRUNSLI_TARGET_ARMV8_64) || \
+#elif defined(BRUNSLI_TARGET_X64) || defined(BRUNSLI_TARGET_ARMV8_64) ||       \
     defined(BRUNSLI_TARGET_POWERPC64) || defined(BRUNSLI_TARGET_RISCV64)
 #define BRUNSLI_64_BITS 1
 #else
@@ -261,7 +263,7 @@ OR:
 #elif BRUNSLI_X_BYTE_ORDER == BRUNSLI_X_BIG_ENDIAN
 #define BRUNSLI_BIG_ENDIAN 1
 #endif
-#endif  /* BRUNSLI_X_BYTE_ORDER */
+#endif /* BRUNSLI_X_BYTE_ORDER */
 
 #if !defined(BRUNSLI_LITTLE_ENDIAN)
 #define BRUNSLI_LITTLE_ENDIAN 0
@@ -279,8 +281,8 @@ OR:
 
 #if defined(BRUNSLI_BUILD_PORTABLE)
 #define BRUNSLI_ALIGNED_READ (!!1)
-#elif defined(BRUNSLI_TARGET_X86) || defined(BRUNSLI_TARGET_X64) || \
-    defined(BRUNSLI_TARGET_ARMV7) || defined(BRUNSLI_TARGET_ARMV8_ANY) || \
+#elif defined(BRUNSLI_TARGET_X86) || defined(BRUNSLI_TARGET_X64) ||            \
+    defined(BRUNSLI_TARGET_ARMV7) || defined(BRUNSLI_TARGET_ARMV8_ANY) ||      \
     defined(BRUNSLI_TARGET_RISCV64)
 /* Allow unaligned read only for white-listed CPUs. */
 #define BRUNSLI_ALIGNED_READ (!!0)
@@ -290,25 +292,25 @@ OR:
 
 #if BRUNSLI_ALIGNED_READ
 /* Portable unaligned memory access: read / write values via memcpy. */
-static BRUNSLI_INLINE uint16_t BrunsliUnalignedRead16(const void* p) {
+static BRUNSLI_INLINE uint16_t BrunsliUnalignedRead16(const void *p) {
   uint16_t t;
   memcpy(&t, p, sizeof t);
   return t;
 }
-static BRUNSLI_INLINE uint32_t BrunsliUnalignedRead32(const void* p) {
+static BRUNSLI_INLINE uint32_t BrunsliUnalignedRead32(const void *p) {
   uint32_t t;
   memcpy(&t, p, sizeof t);
   return t;
 }
-static BRUNSLI_INLINE uint64_t BrunsliUnalignedRead64(const void* p) {
+static BRUNSLI_INLINE uint64_t BrunsliUnalignedRead64(const void *p) {
   uint64_t t;
   memcpy(&t, p, sizeof t);
   return t;
 }
-static BRUNSLI_INLINE void BrunsliUnalignedWrite64(void* p, uint64_t v) {
+static BRUNSLI_INLINE void BrunsliUnalignedWrite64(void *p, uint64_t v) {
   memcpy(p, &v, sizeof v);
 }
-#else  /* BRUNSLI_ALIGNED_READ */
+#else /* BRUNSLI_ALIGNED_READ */
 /* Unaligned memory access is allowed: just cast pointer to requested type. */
 #if BRUNSLI_SANITIZED
 /* Consider we have an unaligned load/store of 4 bytes from address 0x...05.
@@ -323,60 +325,60 @@ static BRUNSLI_INLINE void BrunsliUnalignedWrite64(void* p, uint64_t v) {
    callback solves the problem. */
 #if defined(__cplusplus)
 extern "C" {
-#endif  /* __cplusplus */
-  uint16_t __sanitizer_unaligned_load16(const void* p);
-  uint32_t __sanitizer_unaligned_load32(const void* p);
-  uint64_t __sanitizer_unaligned_load64(const void* p);
-  void __sanitizer_unaligned_store64(void* p, uint64_t v);
+#endif /* __cplusplus */
+uint16_t __sanitizer_unaligned_load16(const void *p);
+uint32_t __sanitizer_unaligned_load32(const void *p);
+uint64_t __sanitizer_unaligned_load64(const void *p);
+void __sanitizer_unaligned_store64(void *p, uint64_t v);
 #if defined(__cplusplus)
-}  /* extern "C" */
-#endif  /* __cplusplus */
+} /* extern "C" */
+#endif /* __cplusplus */
 #define BrunsliUnalignedRead16 __sanitizer_unaligned_load16
 #define BrunsliUnalignedRead32 __sanitizer_unaligned_load32
 #define BrunsliUnalignedRead64 __sanitizer_unaligned_load64
 #define BrunsliUnalignedWrite64 __sanitizer_unaligned_store64
-#else  /* BRUNSLI_SANITIZED */
-static BRUNSLI_INLINE uint16_t BrunsliUnalignedRead16(const void* p) {
-  return *(const uint16_t*)p;
+#else /* BRUNSLI_SANITIZED */
+static BRUNSLI_INLINE uint16_t BrunsliUnalignedRead16(const void *p) {
+  return *(const uint16_t *)p;
 }
-static BRUNSLI_INLINE uint32_t BrunsliUnalignedRead32(const void* p) {
-  return *(const uint32_t*)p;
+static BRUNSLI_INLINE uint32_t BrunsliUnalignedRead32(const void *p) {
+  return *(const uint32_t *)p;
 }
 #if (BRUNSLI_64_BITS)
-static BRUNSLI_INLINE uint64_t BrunsliUnalignedRead64(const void* p) {
-  return *(const uint64_t*)p;
+static BRUNSLI_INLINE uint64_t BrunsliUnalignedRead64(const void *p) {
+  return *(const uint64_t *)p;
 }
-static BRUNSLI_INLINE void BrunsliUnalignedWrite64(void* p, uint64_t v) {
-  *(uint64_t*)p = v;
+static BRUNSLI_INLINE void BrunsliUnalignedWrite64(void *p, uint64_t v) {
+  *(uint64_t *)p = v;
 }
-#else  /* BRUNSLI_64_BITS */
+#else /* BRUNSLI_64_BITS */
 /* Avoid emitting LDRD / STRD, which require properly aligned address. */
 /* If __attribute__(aligned) is available, use that. Otherwise, memcpy. */
 
 #if BRUNSLI_GNUC_HAS_ATTRIBUTE(aligned, 2, 7, 0)
 typedef BRUNSLI_ALIGNED(1) uint64_t brunsli_unaligned_uint64_t;
 
-static BRUNSLI_INLINE uint64_t BrunsliUnalignedRead64(const void* p) {
-  return (uint64_t) ((brunsli_unaligned_uint64_t*) p)[0];
+static BRUNSLI_INLINE uint64_t BrunsliUnalignedRead64(const void *p) {
+  return (uint64_t)((brunsli_unaligned_uint64_t *)p)[0];
 }
-static BRUNSLI_INLINE void BrunsliUnalignedWrite64(void* p, uint64_t v) {
-  brunsli_unaligned_uint64_t* dwords = (brunsli_unaligned_uint64_t*) p;
-  dwords[0] = (brunsli_unaligned_uint64_t) v;
+static BRUNSLI_INLINE void BrunsliUnalignedWrite64(void *p, uint64_t v) {
+  brunsli_unaligned_uint64_t *dwords = (brunsli_unaligned_uint64_t *)p;
+  dwords[0] = (brunsli_unaligned_uint64_t)v;
 }
-#else /* BRUNSLI_GNUC_HAS_ATTRIBUTE(aligned, 2, 7, 0) */
-static BRUNSLI_INLINE uint64_t BrunsliUnalignedRead64(const void* p) {
+#else  /* BRUNSLI_GNUC_HAS_ATTRIBUTE(aligned, 2, 7, 0) */
+static BRUNSLI_INLINE uint64_t BrunsliUnalignedRead64(const void *p) {
   uint64_t v;
   memcpy(&v, p, sizeof(uint64_t));
   return v;
 }
 
-static BRUNSLI_INLINE void BrunsliUnalignedWrite64(void* p, uint64_t v) {
+static BRUNSLI_INLINE void BrunsliUnalignedWrite64(void *p, uint64_t v) {
   memcpy(p, &v, sizeof(uint64_t));
 }
-#endif  /* BRUNSLI_GNUC_HAS_ATTRIBUTE(aligned, 2, 7, 0) */
-#endif  /* BRUNSLI_64_BITS */
-#endif  /* BRUNSLI_SANITIZED */
-#endif  /* BRUNSLI_ALIGNED_READ */
+#endif /* BRUNSLI_GNUC_HAS_ATTRIBUTE(aligned, 2, 7, 0) */
+#endif /* BRUNSLI_64_BITS */
+#endif /* BRUNSLI_SANITIZED */
+#endif /* BRUNSLI_ALIGNED_READ */
 
 #if BRUNSLI_LITTLE_ENDIAN
 /* Straight endianness. Just read / write values. */
@@ -384,51 +386,50 @@ static BRUNSLI_INLINE void BrunsliUnalignedWrite64(void* p, uint64_t v) {
 #define BRUNSLI_UNALIGNED_LOAD32LE BrunsliUnalignedRead32
 #define BRUNSLI_UNALIGNED_LOAD64LE BrunsliUnalignedRead64
 #define BRUNSLI_UNALIGNED_STORE64LE BrunsliUnalignedWrite64
-#elif BRUNSLI_BIG_ENDIAN  /* BRUNSLI_LITTLE_ENDIAN */
+#elif BRUNSLI_BIG_ENDIAN /* BRUNSLI_LITTLE_ENDIAN */
 /* Explain compiler to byte-swap values. */
-#define BRUNSLI_BSWAP16_(V) ((uint16_t)( \
-  (((V) & 0xFFU) << 8) | \
-  (((V) >> 8) & 0xFFU)))
-static BRUNSLI_INLINE uint16_t BRUNSLI_UNALIGNED_LOAD16LE(const void* p) {
+#define BRUNSLI_BSWAP16_(V)                                                    \
+  ((uint16_t)((((V) & 0xFFU) << 8) | (((V) >> 8) & 0xFFU)))
+static BRUNSLI_INLINE uint16_t BRUNSLI_UNALIGNED_LOAD16LE(const void *p) {
   uint16_t value = BrunsliUnalignedRead16(p);
   return BRUNSLI_BSWAP16_(value);
 }
-#define BRUNSLI_BSWAP32_(V) ( \
-  (((V) & 0xFFU) << 24) | (((V) & 0xFF00U) << 8) | \
-  (((V) >> 8) & 0xFF00U) | (((V) >> 24) & 0xFFU))
-static BRUNSLI_INLINE uint32_t BRUNSLI_UNALIGNED_LOAD32LE(const void* p) {
+#define BRUNSLI_BSWAP32_(V)                                                    \
+  ((((V) & 0xFFU) << 24) | (((V) & 0xFF00U) << 8) | (((V) >> 8) & 0xFF00U) |   \
+   (((V) >> 24) & 0xFFU))
+static BRUNSLI_INLINE uint32_t BRUNSLI_UNALIGNED_LOAD32LE(const void *p) {
   uint32_t value = BrunsliUnalignedRead32(p);
   return BRUNSLI_BSWAP32_(value);
 }
-#define BRUNSLI_BSWAP64_(V) ( \
-  (((V) & 0xFFU) << 56) | (((V) & 0xFF00U) << 40) | \
-  (((V) & 0xFF0000U) << 24) | (((V) & 0xFF000000U) << 8) | \
-  (((V) >> 8) & 0xFF000000U) | (((V) >> 24) & 0xFF0000U) | \
-  (((V) >> 40) & 0xFF00U) | (((V) >> 56) & 0xFFU))
-static BRUNSLI_INLINE uint64_t BRUNSLI_UNALIGNED_LOAD64LE(const void* p) {
+#define BRUNSLI_BSWAP64_(V)                                                    \
+  ((((V) & 0xFFU) << 56) | (((V) & 0xFF00U) << 40) |                           \
+   (((V) & 0xFF0000U) << 24) | (((V) & 0xFF000000U) << 8) |                    \
+   (((V) >> 8) & 0xFF000000U) | (((V) >> 24) & 0xFF0000U) |                    \
+   (((V) >> 40) & 0xFF00U) | (((V) >> 56) & 0xFFU))
+static BRUNSLI_INLINE uint64_t BRUNSLI_UNALIGNED_LOAD64LE(const void *p) {
   uint64_t value = BrunsliUnalignedRead64(p);
   return BRUNSLI_BSWAP64_(value);
 }
-static BRUNSLI_INLINE void BRUNSLI_UNALIGNED_STORE64LE(void* p, uint64_t v) {
+static BRUNSLI_INLINE void BRUNSLI_UNALIGNED_STORE64LE(void *p, uint64_t v) {
   uint64_t value = BRUNSLI_BSWAP64_(v);
   BrunsliUnalignedWrite64(p, value);
 }
 #else  /* BRUNSLI_LITTLE_ENDIAN */
 /* Read / store values byte-wise; hopefully compiler will understand. */
-static BRUNSLI_INLINE uint16_t BRUNSLI_UNALIGNED_LOAD16LE(const void* p) {
-  const uint8_t* in = (const uint8_t*)p;
+static BRUNSLI_INLINE uint16_t BRUNSLI_UNALIGNED_LOAD16LE(const void *p) {
+  const uint8_t *in = (const uint8_t *)p;
   return (uint16_t)(in[0] | (in[1] << 8));
 }
-static BRUNSLI_INLINE uint32_t BRUNSLI_UNALIGNED_LOAD32LE(const void* p) {
-  const uint8_t* in = (const uint8_t*)p;
+static BRUNSLI_INLINE uint32_t BRUNSLI_UNALIGNED_LOAD32LE(const void *p) {
+  const uint8_t *in = (const uint8_t *)p;
   uint32_t value = (uint32_t)(in[0]);
   value |= (uint32_t)(in[1]) << 8;
   value |= (uint32_t)(in[2]) << 16;
   value |= (uint32_t)(in[3]) << 24;
   return value;
 }
-static BRUNSLI_INLINE uint64_t BRUNSLI_UNALIGNED_LOAD64LE(const void* p) {
-  const uint8_t* in = (const uint8_t*)p;
+static BRUNSLI_INLINE uint64_t BRUNSLI_UNALIGNED_LOAD64LE(const void *p) {
+  const uint8_t *in = (const uint8_t *)p;
   uint64_t value = (uint64_t)(in[0]);
   value |= (uint64_t)(in[1]) << 8;
   value |= (uint64_t)(in[2]) << 16;
@@ -439,8 +440,8 @@ static BRUNSLI_INLINE uint64_t BRUNSLI_UNALIGNED_LOAD64LE(const void* p) {
   value |= (uint64_t)(in[7]) << 56;
   return value;
 }
-static BRUNSLI_INLINE void BRUNSLI_UNALIGNED_STORE64LE(void* p, uint64_t v) {
-  uint8_t* out = (uint8_t*)p;
+static BRUNSLI_INLINE void BRUNSLI_UNALIGNED_STORE64LE(void *p, uint64_t v) {
+  uint8_t *out = (uint8_t *)p;
   out[0] = (uint8_t)v;
   out[1] = (uint8_t)(v >> 8);
   out[2] = (uint8_t)(v >> 16);
@@ -450,10 +451,10 @@ static BRUNSLI_INLINE void BRUNSLI_UNALIGNED_STORE64LE(void* p, uint64_t v) {
   out[6] = (uint8_t)(v >> 48);
   out[7] = (uint8_t)(v >> 56);
 }
-#endif  /* BRUNSLI_LITTLE_ENDIAN */
+#endif /* BRUNSLI_LITTLE_ENDIAN */
 
 /* BRUNSLI_IS_CONSTANT macros returns true for compile-time constants. */
-#if BRUNSLI_GNUC_HAS_BUILTIN(__builtin_constant_p, 3, 0, 1) || \
+#if BRUNSLI_GNUC_HAS_BUILTIN(__builtin_constant_p, 3, 0, 1) ||                 \
     BRUNSLI_INTEL_VERSION_CHECK(16, 0, 0)
 #define BRUNSLI_IS_CONSTANT(x) (!!__builtin_constant_p(x))
 #else
@@ -466,8 +467,34 @@ static BRUNSLI_INLINE void BRUNSLI_UNALIGNED_STORE64LE(void* p, uint64_t v) {
 #define BRUNSLI_HAS_UBFX (!!0)
 #endif
 
+#if defined(BRUNSLI_DISABLE_LOG)
+namespace brunsli {
+struct NullLog {
+  template <typename T>
+  constexpr const NullLog &operator<<(const T &) const noexcept {
+    return *this;
+  }
+  constexpr const NullLog &
+  operator<<(std::ios_base &(*)(std::ios_base &)) const noexcept {
+    return *this;
+  }
+};
+} // namespace brunsli
+#define BRUNSLI_VOID_LOG()                                                     \
+  if (true) {                                                                  \
+  } else                                                                       \
+    ::brunsli::NullLog()
+#define BRUNSLI_ENDL() '\n'
+#define BRUNSLI_LOG_DEBUG() BRUNSLI_VOID_LOG()
+#define BRUNSLI_LOG_INFO() BRUNSLI_VOID_LOG()
+#define BRUNSLI_LOG_WARNING() BRUNSLI_VOID_LOG()
+#define BRUNSLI_LOG_ERROR() BRUNSLI_VOID_LOG()
+#else // defined(BRUNSLI_DISABLE_LOG)
 // "else" branch is never evaluated, but provides the sink.
-#define BRUNSLI_VOID_LOG() if (true) {} else std::cerr
+#define BRUNSLI_VOID_LOG()                                                     \
+  if (true) {                                                                  \
+  } else                                                                       \
+    std::cerr
 
 // This macro allows easy logging engine replacement.
 #define BRUNSLI_LOG_(LEVEL) std::cerr
@@ -478,28 +505,29 @@ static BRUNSLI_INLINE void BRUNSLI_UNALIGNED_STORE64LE(void* p, uint64_t v) {
 #define BRUNSLI_LOG_INFO() BRUNSLI_VOID_LOG()
 #define BRUNSLI_LOG_WARNING() BRUNSLI_VOID_LOG()
 #define BRUNSLI_LOG_ERROR() BRUNSLI_VOID_LOG()
-#else  // defined(BRUNSLI_DISABLE_LOG)
+#else // defined(BRUNSLI_DISABLE_LOG)
 // TODO: get rid of base/logging.h dependency
 #if defined(BRUNSLI_ENABLE_LOG)
 #define BRUNSLI_LOG_DEBUG() BRUNSLI_LOG_(INFO)
-#else  //  defined(BRUNSLI_ENABLE_LOG)
+#else //  defined(BRUNSLI_ENABLE_LOG)
 #define BRUNSLI_LOG_DEBUG() BRUNSLI_VOID_LOG()
-#endif  //  defined(BRUNSLI_ENABLE_LOG)
+#endif //  defined(BRUNSLI_ENABLE_LOG)
 #define BRUNSLI_LOG_INFO() BRUNSLI_LOG_(INFO)
 #define BRUNSLI_LOG_WARNING() BRUNSLI_LOG_(WARNING)
 #define BRUNSLI_LOG_ERROR() BRUNSLI_LOG_(ERROR)
-#endif  // defined(BRUNSLI_DISABLE_LOG)
+#endif // defined(BRUNSLI_DISABLE_LOG)
 
 namespace brunsli {
-void BrunsliDumpAndAbort(const char* f, int l, const char* fn);
-}  // namespace brunsli
+void BrunsliDumpAndAbort(const char *f, int l, const char *fn);
+} // namespace brunsli
 
 // TODO: use "predict false" to move the code out of hot path.
-#define BRUNSLI_CHECK(V) \
-  if (!(V)) {                                                         \
-    ::brunsli::BrunsliDumpAndAbort(__FILE__, __LINE__, __FUNCTION__); \
-    /* Tell the compiler, that there is no escape route. */           \
-    while (true) ;                                                    \
+#define BRUNSLI_CHECK(V)                                                       \
+  if (!(V)) {                                                                  \
+    ::brunsli::BrunsliDumpAndAbort(__FILE__, __LINE__, __FUNCTION__);          \
+    /* Tell the compiler, that there is no escape route. */                    \
+    while (true)                                                               \
+      ;                                                                        \
   }
 
 #if defined(BRUNSLI_DEBUG)
@@ -515,7 +543,8 @@ inline int Log2FloorNonZero(uint32_t n) {
   return 31 ^ __builtin_clz(n);
 #else
   unsigned int result = 0;
-  while (n >>= 1) result++;
+  while (n >>= 1)
+    result++;
   return result;
 #endif
 }
@@ -534,4 +563,4 @@ BRUNSLI_UNUSED_FUNCTION void BrunsliSuppressUnusedFunctions(void) {
   BRUNSLI_UNUSED(&BRUNSLI_UNALIGNED_STORE64LE);
 }
 
-#endif  // BRUNSLI_COMMON_PLATFORM_H_
+#endif // BRUNSLI_COMMON_PLATFORM_H_

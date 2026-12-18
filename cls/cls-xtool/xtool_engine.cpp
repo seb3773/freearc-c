@@ -232,15 +232,77 @@ bool detect_inner_spec(const uint8_t* p, size_t n, StageSpec& sp) {
 
 void scan_generic(const uint8_t* data, size_t len, const Options& opt, Prepared& prep,
                   std::vector<Candidate>& out) {
-  // PNG
-  if (deflate_target_on(opt, WRAP_PNG)) {
+  const bool do_png = deflate_target_on(opt, WRAP_PNG) && len >= 33;
+  const bool do_gzip = deflate_target_on(opt, WRAP_GZIP) && len >= 18;
+  const bool do_zlib = deflate_target_on(opt, WRAP_ZLIB) && len >= 8;
+  const bool do_raw = deflate_target_on(opt, WRAP_RAW) && len >= 16;
+  const bool do_lz4 = (family_on(opt, "lz4") || (!opt.default_set && family_on(opt, "lz4dunia"))) && len >= 4;
+  const bool do_zstd = family_on(opt, "zstd") && len >= 4;
+  const bool do_gdeflate = family_on(opt, "gdeflate") && len >= 8;
+  const bool do_oodle = family_on(opt, "oodle") && prep.oodle.loaded() && len >= 16;
+  const bool do_unravel = family_on(opt, "unravel") && len >= 16;
+  const bool do_crilayla = family_on(opt, "crilayla") && len >= 16u + 0x100u + 1u;
+
+  enum ScanBit : uint16_t {
+    SB_PNG = 1u << 0,
+    SB_GZIP = 1u << 1,
+    SB_ZLIB = 1u << 2,
+    SB_RAW = 1u << 3,
+    SB_LZ4 = 1u << 4,
+    SB_ZSTD = 1u << 5,
+    SB_GDEFLATE = 1u << 6,
+    SB_OODLE = 1u << 7,
+    SB_CRILAYLA = 1u << 8,
+  };
+
+  uint16_t mask[256] = {};
+  if (do_png) mask[0x89] |= SB_PNG;
+  if (do_gzip) mask[0x1F] |= SB_GZIP;
+  if (do_zlib) {
+    for (int ci = 0; ci <= 7; ci++) mask[(ci << 4) | 8] |= SB_ZLIB;
+  }
+  if (do_raw) {
+    for (int b = 0; b < 256; b++) {
+      if ((b & 6) == 4) mask[b] |= SB_RAW;
+    }
+  }
+  if (do_lz4) mask[0x04] |= SB_LZ4;
+  if (do_zstd) mask[0x28] |= SB_ZSTD;
+  if (do_gdeflate) mask[0x04] |= SB_GDEFLATE;
+  if (do_oodle) {
+    mask[0x8C] |= SB_OODLE;
+    mask[0xCC] |= SB_OODLE;
+  }
+  if (do_crilayla) mask[(uint8_t)'C'] |= SB_CRILAYLA;
+
+  bool any_mask = do_png || do_gzip || do_zlib || do_raw || do_lz4 || do_zstd || do_gdeflate ||
+                  do_oodle || do_crilayla;
+  if (any_mask || do_unravel) {
+    size_t next_png = 0, next_gzip = 0, next_zlib = 0, next_raw = 0;
+    size_t next_lz4 = 0, next_zstd = 0, next_gdeflate = 0, next_oodle = 0;
+    size_t next_unravel = 0, next_crilayla = 0;
+
+    DeflateProbeCtx dctx;
+    std::vector<uint8_t> unp;
     size_t pos = 0;
-    while (pos + 33 <= len) {
-      if (png_quick_check(data + pos, len - pos)) {
-        std::vector<uint8_t> unp;
+    while (pos < len) {
+      if (!do_unravel) {
+        while (pos + 4 <= len &&
+               (mask[data[pos]] | mask[data[pos + 1]] | mask[data[pos + 2]] | mask[data[pos + 3]]) == 0) {
+          pos += 4;
+        }
+        while (pos < len && mask[data[pos]] == 0) pos++;
+        if (pos >= len) break;
+      }
+
+      const uint16_t m = mask[data[pos]];
+      const uint8_t* cur = data + pos;
+      const size_t rem = len - pos;
+
+      if ((m & SB_PNG) && pos >= next_png && rem >= 33 && png_quick_check(cur, rem)) {
         size_t consumed = 0;
-        if (deflate_wrap_decode(WRAP_PNG, data + pos, len - pos, unp, consumed) && consumed > 0 &&
-            consumed <= len - pos && unp.size() > consumed && unp.size() <= kMaxStreamOut) {
+        if (deflate_wrap_decode_fast(WRAP_PNG, cur, rem, unp, consumed, dctx) && consumed > 0 &&
+            consumed <= rem && unp.size() > consumed && unp.size() <= kMaxStreamOut) {
           Candidate c;
           c.offset = pos;
           c.old_size = consumed;
@@ -252,22 +314,13 @@ void scan_generic(const uint8_t* data, size_t len, const Options& opt, Prepared&
           sp.new_size_hint = c.new_size;
           c.stages.push_back(sp);
           out.push_back(std::move(c));
-          pos += consumed;
-          continue;
+          next_png = pos + consumed;
         }
       }
-      pos++;
-    }
-  }
-  // GZIP
-  if (deflate_target_on(opt, WRAP_GZIP)) {
-    size_t pos = 0;
-    while (pos + 3 <= len) {
-      if (data[pos] == 0x1F && data[pos + 1] == 0x8B && data[pos + 2] == 0x08) {
-        std::vector<uint8_t> unp;
+      if ((m & SB_GZIP) && pos >= next_gzip && rem >= 18 && cur[1] == 0x8B && cur[2] == 0x08) {
         size_t consumed = 0;
-        if (deflate_wrap_decode(WRAP_GZIP, data + pos, len - pos, unp, consumed) && consumed > 0 &&
-            consumed <= len - pos && unp.size() > consumed && unp.size() <= kMaxStreamOut) {
+        if (deflate_wrap_decode_fast(WRAP_GZIP, cur, rem, unp, consumed, dctx) && consumed > 0 &&
+            consumed <= rem && unp.size() > consumed && unp.size() <= kMaxStreamOut) {
           Candidate c;
           c.offset = pos;
           c.old_size = consumed;
@@ -279,55 +332,40 @@ void scan_generic(const uint8_t* data, size_t len, const Options& opt, Prepared&
           sp.new_size_hint = c.new_size;
           c.stages.push_back(sp);
           out.push_back(std::move(c));
-          pos += consumed;
-          continue;
+          next_gzip = pos + consumed;
         }
       }
-      pos++;
-    }
-  }
-  // ZLIB
-  if (deflate_target_on(opt, WRAP_ZLIB)) {
-    size_t pos = 0;
-    while (pos + 2 <= len) {
-      if (zlib_header_ok(data[pos], data[pos + 1]) && len - pos >= 8) {
-        int btype = (data[pos + 2] >> 1) & 3;
-        if (btype == 2 && !raw_deflate_prefilter(data + pos + 2, len - pos - 2)) {
-          pos++;
-          continue;
+      if ((m & SB_ZLIB) && pos >= next_zlib && rem >= 8 && zlib_header_ok(cur[0], cur[1])) {
+        int btype = (cur[2] >> 1) & 3;
+        bool pass = (btype != 3);
+        if (pass && btype == 0) {
+          pass = (rem >= 11 && ((cur[3] ^ cur[5]) == 0xFFu) && ((cur[4] ^ cur[6]) == 0xFFu));
+        } else if (pass && btype == 2) {
+          pass = raw_deflate_prefilter(cur + 2, rem - 2);
         }
-        std::vector<uint8_t> unp;
-        size_t consumed = 0;
-        if (deflate_wrap_decode(WRAP_ZLIB, data + pos, len - pos, unp, consumed) && consumed >= 6 &&
-            consumed <= len - pos && unp.size() > consumed && unp.size() <= kMaxStreamOut) {
-          Candidate c;
-          c.offset = pos;
-          c.old_size = consumed;
-          c.new_size = (int64_t)unp.size();
-          StageSpec sp;
-          sp.codec = CID_DEFLATE;
-          sp.flags = WRAP_ZLIB;
-          sp.param1 = 5;
-          sp.new_size_hint = c.new_size;
-          c.stages.push_back(sp);
-          out.push_back(std::move(c));
-          pos += consumed;
-          continue;
+        if (pass) {
+          size_t consumed = 0;
+          if (deflate_wrap_decode_fast(WRAP_ZLIB, cur, rem, unp, consumed, dctx) && consumed >= 6 &&
+              consumed <= rem && unp.size() > consumed && unp.size() <= kMaxStreamOut) {
+            Candidate c;
+            c.offset = pos;
+            c.old_size = consumed;
+            c.new_size = (int64_t)unp.size();
+            StageSpec sp;
+            sp.codec = CID_DEFLATE;
+            sp.flags = WRAP_ZLIB;
+            sp.param1 = 5;
+            sp.new_size_hint = c.new_size;
+            c.stages.push_back(sp);
+            out.push_back(std::move(c));
+            next_zlib = pos + consumed;
+          }
         }
       }
-      pos++;
-    }
-  }
-  // RAW DEFLATE
-  if (deflate_target_on(opt, WRAP_RAW)) {
-    size_t pos = 0;
-    while (pos + 16 <= len) {
-      if (raw_deflate_prefilter(data + pos, len - pos) &&
-          deflate_probe_raw_quick(data + pos, len - pos)) {
-        std::vector<uint8_t> unp;
+      if ((m & SB_RAW) && pos >= next_raw && rem >= 16 && raw_deflate_prefilter(cur, rem)) {
         size_t consumed = 0;
-        if (deflate_decompress_raw(data + pos, len - pos, unp, consumed) && consumed >= 16 &&
-            consumed <= len - pos && unp.size() > consumed + 16 && unp.size() <= kMaxStreamOut) {
+        if (deflate_wrap_decode_fast(WRAP_RAW, cur, rem, unp, consumed, dctx) && consumed >= 16 &&
+            consumed <= rem && unp.size() > consumed + 16 && unp.size() <= kMaxStreamOut) {
           Candidate c;
           c.offset = pos;
           c.old_size = consumed;
@@ -339,26 +377,16 @@ void scan_generic(const uint8_t* data, size_t len, const Options& opt, Prepared&
           sp.new_size_hint = c.new_size;
           c.stages.push_back(sp);
           out.push_back(std::move(c));
-          pos += consumed;
-          continue;
+          next_raw = pos + consumed;
         }
       }
-      pos++;
-    }
-  }
-  // LZ4 frame
-  if (family_on(opt, "lz4") || (!opt.default_set && family_on(opt, "lz4dunia"))) {
-    size_t pos = 0;
-    while (pos + 4 <= len) {
-      if (ld32(data + pos) == 0x184D2204u) {
+      if ((m & SB_LZ4) && pos >= next_lz4 && rem >= 4 && ld32(cur) == 0x184D2204u) {
         StageSpec sp;
         sp.codec = CID_LZ4F;
         sp.param1 = 0;
         size_t consumed = 0;
-        std::vector<uint8_t> unp;
-        if (stage_decode(sp, data + pos, len - pos, consumed, unp, opt, &prep.oodle) &&
-            consumed > 0 && consumed <= len - pos && unp.size() > consumed &&
-            unp.size() <= kMaxStreamOut) {
+        if (stage_decode(sp, cur, rem, consumed, unp, opt, &prep.oodle) && consumed > 0 &&
+            consumed <= rem && unp.size() > consumed && unp.size() <= kMaxStreamOut) {
           Candidate c;
           c.offset = pos;
           c.old_size = consumed;
@@ -366,25 +394,15 @@ void scan_generic(const uint8_t* data, size_t len, const Options& opt, Prepared&
           sp.new_size_hint = c.new_size;
           c.stages.push_back(sp);
           out.push_back(std::move(c));
-          pos += consumed;
-          continue;
+          next_lz4 = pos + consumed;
         }
       }
-      pos++;
-    }
-  }
-  // Zstandard
-  if (family_on(opt, "zstd")) {
-    size_t pos = 0;
-    while (pos + 4 <= len) {
-      if (ld32(data + pos) == 0xFD2FB528u) {
+      if ((m & SB_ZSTD) && pos >= next_zstd && rem >= 4 && ld32(cur) == 0xFD2FB528u) {
         StageSpec sp;
         sp.codec = CID_ZSTD;
         size_t consumed = 0;
-        std::vector<uint8_t> unp;
-        if (stage_decode(sp, data + pos, len - pos, consumed, unp, opt, &prep.oodle) &&
-            consumed > 0 && consumed <= len - pos && unp.size() > consumed &&
-            unp.size() <= kMaxStreamOut) {
+        if (stage_decode(sp, cur, rem, consumed, unp, opt, &prep.oodle) && consumed > 0 &&
+            consumed <= rem && unp.size() > consumed && unp.size() <= kMaxStreamOut) {
           Candidate c;
           c.offset = pos;
           c.old_size = consumed;
@@ -392,22 +410,13 @@ void scan_generic(const uint8_t* data, size_t len, const Options& opt, Prepared&
           sp.new_size_hint = c.new_size;
           c.stages.push_back(sp);
           out.push_back(std::move(c));
-          pos += consumed;
-          continue;
+          next_zstd = pos + consumed;
         }
       }
-      pos++;
-    }
-  }
-  // GDeflate
-  if (family_on(opt, "gdeflate")) {
-    size_t pos = 0;
-    while (pos + 8 <= len) {
-      if (data[pos] == 4 && data[pos + 1] == 0xFB) {
+      if ((m & SB_GDEFLATE) && pos >= next_gdeflate && rem >= 8 && cur[1] == 0xFB) {
         size_t consumed = 0;
-        std::vector<uint8_t> unp;
-        if (gdeflate_stream_decode(data + pos, len - pos, consumed, unp) && consumed > 0 &&
-            consumed <= len - pos && unp.size() > consumed && unp.size() <= kMaxStreamOut) {
+        if (gdeflate_stream_decode(cur, rem, consumed, unp) && consumed > 0 && consumed <= rem &&
+            unp.size() > consumed && unp.size() <= kMaxStreamOut) {
           Candidate c;
           c.offset = pos;
           c.old_size = consumed;
@@ -418,27 +427,18 @@ void scan_generic(const uint8_t* data, size_t len, const Options& opt, Prepared&
           sp.new_size_hint = c.new_size;
           c.stages.push_back(sp);
           out.push_back(std::move(c));
-          pos += consumed;
-          continue;
+          next_gdeflate = pos + consumed;
         }
       }
-      pos++;
-    }
-  }
-  // Oodle
-  if (family_on(opt, "oodle") && prep.oodle.loaded()) {
-    size_t pos = 0;
-    while (pos + 16 <= len) {
-      uint8_t b0 = data[pos];
-      if (b0 == 0x8C || b0 == 0xCC) {
+      if ((m & SB_OODLE) && pos >= next_oodle && rem >= 16) {
         size_t csize = 0, dsize = 0;
         int group = 0;
         bool has_crc = false;
-        if (oodle_get_si(data + pos, len - pos, csize, dsize, group, has_crc) && csize >= 16 &&
-            csize <= len - pos && dsize > 0 && dsize <= kMaxStreamOut) {
-          std::vector<uint8_t> buf(dsize);
-          size_t got = prep.oodle.decompress(data + pos, csize, buf.data(), buf.size());
-          if (got > csize && got <= buf.size()) {
+        if (oodle_get_si(cur, rem, csize, dsize, group, has_crc) && csize >= 16 && csize <= rem &&
+            dsize > 0 && dsize <= kMaxStreamOut) {
+          unp.resize(dsize);
+          size_t got = prep.oodle.decompress(cur, csize, unp.data(), unp.size());
+          if (got > csize && got <= unp.size()) {
             Candidate c;
             c.offset = pos;
             c.old_size = csize;
@@ -450,72 +450,49 @@ void scan_generic(const uint8_t* data, size_t len, const Options& opt, Prepared&
             sp.new_size_hint = c.new_size;
             c.stages.push_back(sp);
             out.push_back(std::move(c));
-            pos += csize;
-            continue;
+            next_oodle = pos + csize;
           }
         }
       }
-      pos++;
-    }
-  }
-  // Unravel: concatenated [u32 LE compressed size][LZ4 block] (64 KiB chunks).
-  if (family_on(opt, "unravel") && len >= 16) {
-    size_t pos = 0;
-    while (pos + 5 <= len) {
-      uint32_t bsz = ld32(data + pos);
-      if (bsz == 0 || bsz > 65800 || (size_t)bsz > len - pos - 4) {
-        pos++;
-        continue;
+      if (do_unravel && pos >= next_unravel && rem >= 5 && cur[3] == 0 && cur[2] <= 1) {
+        uint32_t bsz = ld32(cur);
+        if (bsz > 0 && bsz <= 65800 && (size_t)bsz <= rem - 4) {
+          size_t consumed = 0, dsize = 0;
+          if (unravel_probe_at(cur, rem, consumed, dsize) && consumed > 0 && dsize > consumed &&
+              dsize <= kMaxStreamOut) {
+            Candidate c;
+            c.offset = pos;
+            c.old_size = consumed;
+            c.new_size = (int64_t)dsize;
+            StageSpec sp;
+            sp.codec = CID_UNRAVEL;
+            sp.new_size_hint = c.new_size;
+            sp.name = "unravel";
+            c.stages.push_back(sp);
+            out.push_back(std::move(c));
+            next_unravel = pos + consumed;
+          }
+        }
       }
-      size_t consumed = 0, dsize = 0;
-      if (unravel_probe_at(data + pos, len - pos, consumed, dsize) && consumed > 0 &&
-          dsize > consumed && dsize <= kMaxStreamOut) {
-        Candidate c;
-        c.offset = pos;
-        c.old_size = consumed;
-        c.new_size = (int64_t)dsize;
-        StageSpec sp;
-        sp.codec = CID_UNRAVEL;
-        sp.new_size_hint = c.new_size;
-        sp.name = "unravel";
-        c.stages.push_back(sp);
-        out.push_back(std::move(c));
-        pos += consumed;
-        continue;
-      }
-      pos++;
-    }
-  }
-  // CRILAYLA (CRI Middleware CPK compressed streams)
-  if (family_on(opt, "crilayla") && len >= 16u + 0x100u + 1u) {
-    size_t pos = 0;
-    while (pos + 16u + 0x100u + 1u <= len) {
-      if (data[pos] != 'C') {
-        const void* p = memchr(data + pos + 1, 'C', len - pos - 1);
-        if (!p) break;
-        pos = (size_t)((const uint8_t*)p - data);
-        if (pos + 16u + 0x100u + 1u > len) break;
-      }
-      size_t stream_len = 0, out_len = 0;
-      if (crilayla_quick_check(data + pos, len - pos, stream_len, out_len) &&
-          out_len > stream_len) {
-        size_t consumed = 0;
-        std::vector<uint8_t> unp;
-        if (crilayla_decode(data + pos, len - pos, unp, consumed) && consumed == stream_len &&
-            unp.size() > consumed && unp.size() <= kMaxStreamOut) {
-          Candidate c;
-          c.offset = pos;
-          c.old_size = consumed;
-          c.new_size = (int64_t)unp.size();
-          StageSpec sp;
-          sp.codec = CID_CRILAYLA;
-          sp.param1 = 6;
-          sp.new_size_hint = c.new_size;
-          sp.name = "crilayla";
-          c.stages.push_back(sp);
-          out.push_back(std::move(c));
-          pos += consumed;
-          continue;
+      if ((m & SB_CRILAYLA) && pos >= next_crilayla && rem >= 16u + 0x100u + 1u) {
+        size_t stream_len = 0, out_len = 0;
+        if (crilayla_quick_check(cur, rem, stream_len, out_len) && out_len > stream_len) {
+          size_t consumed = 0;
+          if (crilayla_decode(cur, rem, unp, consumed) && consumed == stream_len &&
+              unp.size() > consumed && unp.size() <= kMaxStreamOut) {
+            Candidate c;
+            c.offset = pos;
+            c.old_size = consumed;
+            c.new_size = (int64_t)unp.size();
+            StageSpec sp;
+            sp.codec = CID_CRILAYLA;
+            sp.param1 = 6;
+            sp.new_size_hint = c.new_size;
+            sp.name = "crilayla";
+            c.stages.push_back(sp);
+            out.push_back(std::move(c));
+            next_crilayla = pos + consumed;
+          }
         }
       }
       pos++;
@@ -560,12 +537,17 @@ void scan_generic(const uint8_t* data, size_t len, const Options& opt, Prepared&
       out.push_back(std::move(c));
     }
   }
-  // LZO1x: collect end-marker positions (11 00 00) once, then test each
-  // start position against the next marker (avoids O(n^2) rescans).
+  // LZO1x: collect end-marker positions (11 00 00) once using memchr, then test
+  // each start position against the next marker (avoids O(n^2) rescans).
   if (family_on(opt, "lzo") && len >= 260) {
     std::vector<size_t> markers;
-    for (size_t i = 0; i + 2 < len; i++) {
-      if (data[i] == 0x11 && data[i + 1] == 0x00 && data[i + 2] == 0x00) markers.push_back(i);
+    size_t scan = 0;
+    while (scan + 2 < len) {
+      const void* hit = memchr(data + scan, 0x11, len - 2 - scan);
+      if (!hit) break;
+      size_t idx = (size_t)((const uint8_t*)hit - data);
+      if (data[idx + 1] == 0x00 && data[idx + 2] == 0x00) markers.push_back(idx);
+      scan = idx + 1;
     }
     if (!markers.empty()) {
       std::vector<uint8_t> scratch(16u << 20);

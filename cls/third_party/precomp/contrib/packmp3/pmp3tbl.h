@@ -628,6 +628,9 @@ static const int mp3_bandwidth_conv[3][576+1] =
 /* -----------------------------------------------
 	bitrate prediction from main size
 	----------------------------------------------- */
+#ifdef PRECOMP_LZ0_TABLES
+static int mp3_bitrate_pred[3][2049];
+#else
 static const int mp3_bitrate_pred[3][2049] =
 { // predictions for MPEG-1 AUDIO LAYER 3, valid samplerate only
 	{ // 44.1kHz
@@ -832,6 +835,7 @@ static const int mp3_bitrate_pred[3][2049] =
 	  15,
 	}
 };
+#endif
 
 
 /* -----------------------------------------------

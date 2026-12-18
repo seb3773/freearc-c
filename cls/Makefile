@@ -18,7 +18,8 @@ CLS_INC  = -I../src/Compression/_CLS
 LZ4_INC  = -Ithird_party/lz4
 ZSTD_INC   = -Ithird_party/zstd
 ZPAQ_INC   = -Ithird_party/zpaq
-BROTLI_INC = -Ithird_party/brotli/c/include
+BROTLI_INC = -Ithird_party/brotli/c/include -Icommon
+BROTLI_LZ0_DEF = -DBROTLI_STATIC_INIT=BROTLI_STATIC_INIT_LAZY -DBROTLI_LZ0_DICTIONARY_DATA -DBROTLI_C_LAZY_INIT
 BZIP3_INC  = -Ithird_party/bzip3/include
 LIZARD_INC = -Ithird_party/lizard/lib -Ithird_party/lizard/lib/entropy -Ithird_party/lizard/lib/xxhash
 LZAV_INC   = -Ithird_party/lzav
@@ -33,7 +34,7 @@ KANZI_INC   = -Ithird_party/kanzi/src
 NANOZIP_INC = -Ithird_party/nanozip/include
 PRECOMP_INC = -Ithird_party/precomp -Ithird_party/precomp/contrib/preflate -Ithird_party/precomp/contrib/zlib \
               -Ithird_party/precomp/contrib/brunsli/c/include -Ithird_party/precomp/contrib/brunsli/c/common \
-              -Ithird_party/precomp/contrib/brunsli/c/dec -Ithird_party/precomp/contrib/brunsli/c/enc $(BROTLI_INC)
+              -Ithird_party/precomp/contrib/brunsli/c/dec -Ithird_party/precomp/contrib/brunsli/c/enc $(BROTLI_INC) -Icommon
 
 LZ4_SRCS = cls-lz4/cls-lz4.c \
            third_party/lz4/lz4.c \
@@ -133,12 +134,12 @@ NANOZIP_WIN64_OBJS = $(patsubst third_party/nanozip/src/%.cpp,build/win64/obj_na
 NANOZIP_ARM64_OBJS = $(patsubst third_party/nanozip/src/%.cpp,build/linux-arm64/obj_nanozip/%.o,$(NANOZIP_SRCS))
 NANOZIP_ARM_STDCXX := $(shell $(CXX_ARM64) -print-file-name=libstdc++.so.6)
 NANOZIP_ARM_LIBCXX := $(if $(wildcard $(NANOZIP_ARM_STDCXX)),$(NANOZIP_ARM_STDCXX),-lstdc++)
-NANOZIP_OBJ_CXXFLAGS = -O3 -std=c++17 -ffunction-sections -fdata-sections -DNDEBUG -w
+NANOZIP_OBJ_CXXFLAGS = -O3 -std=c++17 -fno-rtti -ffunction-sections -fdata-sections -DNDEBUG -w
 
-PRECOMP_DEFS      = -DPRECOMP_INPROC -DBUILD_LIB -DBIT64 -DNDEBUG
+PRECOMP_DEFS      = -DPRECOMP_INPROC -DBUILD_LIB -DBIT64 -DNDEBUG -DPRECOMP_LZ0_TABLES
 PRECOMP_LIB_C     = -O3 -w -fsigned-char -ffunction-sections -fdata-sections $(PRECOMP_DEFS)
-PRECOMP_LIB_CXX   = -O3 -std=c++17 -w -fsigned-char -ffunction-sections -fdata-sections $(PRECOMP_DEFS)
-PRECOMP_OURS_CXX  = -O3 -std=c++17 -Wall -Wextra -Wno-unused-parameter -fsigned-char -ffunction-sections -fdata-sections $(PRECOMP_DEFS)
+PRECOMP_LIB_CXX   = -O3 -std=c++17 -fno-rtti -w -fsigned-char -ffunction-sections -fdata-sections $(PRECOMP_DEFS)
+PRECOMP_OURS_CXX  = -O3 -std=c++17 -fno-rtti -Wall -Wextra -Wno-unused-parameter -fsigned-char -ffunction-sections -fdata-sections $(PRECOMP_DEFS)
 PRECOMP_C_SRCS    = $(wildcard third_party/precomp/contrib/giflib/*.c third_party/precomp/contrib/bzip2/*.c) \
                     third_party/precomp/contrib/zlib/adler32.c third_party/precomp/contrib/zlib/crc32.c \
                     third_party/precomp/contrib/zlib/deflate.c third_party/precomp/contrib/zlib/trees.c \
@@ -171,8 +172,12 @@ XTOOL_INC         = -Icls-xtool -Ithird_party/xtool/xxhash $(ZLIB_INC) $(LZ4_INC
                     -Ithird_party/xtool/gdeflate -Ithird_party/xtool/gdeflate/lib
 XTOOL_PCH         = -include third_party/xtool/preflate/pch.h
 XTOOL_LIB_C       = -O3 -w -DNDEBUG -ffunction-sections -fdata-sections
-XTOOL_LIB_CXX     = -O3 -std=c++17 -w -DNDEBUG -ffunction-sections -fdata-sections $(XTOOL_PCH)
-XTOOL_OURS_CXX    = -O3 -std=c++17 -Wall -Wextra -Wno-unused-parameter -DNDEBUG -ffunction-sections -fdata-sections $(XTOOL_PCH)
+XTOOL_LIB_CXX     = -O3 -std=c++17 -fno-rtti -w -DNDEBUG -ffunction-sections -fdata-sections $(XTOOL_PCH)
+XTOOL_OURS_CXX    = -O3 -std=c++17 -fno-rtti -Wall -Wextra -Wno-unused-parameter -DNDEBUG -ffunction-sections -fdata-sections $(XTOOL_PCH)
+ZSTD_STRIP_ELF    = -ffunction-sections -fdata-sections -DZSTD_NO_UNUSED_FUNCTIONS -DZSTD_DISABLE_DICTBUILDER '-DZSTDLIB_VISIBLE=__attribute__((visibility("hidden")))' '-DZDICTLIB_VISIBLE=__attribute__((visibility("hidden")))' '-DZSTDLIB_STATIC_API=__attribute__((visibility("hidden")))' '-DZDICTLIB_STATIC_API=__attribute__((visibility("hidden")))'
+ZSTD_STRIP_WIN64  = -ffunction-sections -DZSTD_NO_UNUSED_FUNCTIONS -DZSTD_DISABLE_DICTBUILDER -DZSTDLIB_VISIBLE= -DZDICTLIB_VISIBLE= -DZSTDLIB_STATIC_API= -DZDICTLIB_STATIC_API=
+LZ4_STRIP_ELF     = -DLZ4LIB_VISIBILITY='__attribute__((visibility("hidden")))'
+LZ4_STRIP_WIN64   = -DLZ4LIB_VISIBILITY=
 XTOOL_SRCS        = cls-xtool/xtool_base.cpp cls-xtool/xtool_codecs.cpp cls-xtool/xtool_deflate.cpp \
                     cls-xtool/xtool_oodle.cpp cls-xtool/xtool_ini.cpp cls-xtool/xtool_db.cpp \
                     cls-xtool/xtool_parsers.cpp cls-xtool/xtool_plugins.cpp \
@@ -360,9 +365,9 @@ BRUNSLI_CXX_SRCS   = $(filter-out %/encode.cc %/decode.cc,$(wildcard third_party
 BRUNSLI_LIN_OBJS   = $(patsubst third_party/precomp/contrib/brunsli/c/%.cc,build/linux/obj_brunsli/%.o,$(BRUNSLI_CXX_SRCS))
 BRUNSLI_WIN64_OBJS = $(patsubst third_party/precomp/contrib/brunsli/c/%.cc,build/win64/obj_brunsli/%.o,$(BRUNSLI_CXX_SRCS))
 BRUNSLI_ARM64_OBJS = $(patsubst third_party/precomp/contrib/brunsli/c/%.cc,build/linux-arm64/obj_brunsli/%.o,$(BRUNSLI_CXX_SRCS))
-BRUNSLI_LIB_FLAGS  = -O3 -std=c++17 -w -fsigned-char -DBRUNSLI_DISABLE_LOG -DNDEBUG -ffunction-sections -fdata-sections
+BRUNSLI_LIB_FLAGS  = -O3 -std=c++17 -fno-rtti -w -fsigned-char -DBRUNSLI_DISABLE_LOG -DNDEBUG -ffunction-sections -fdata-sections
 
-BALROGG_INC        = -Icls-balrogg -Ithird_party/balrogg/src
+BALROGG_INC        = -Icls-balrogg -Ithird_party/balrogg/src -Icommon
 BALROGG_LIB_SRCS   = third_party/balrogg/src/sys/common.c third_party/balrogg/src/sys/map.c \
                      third_party/balrogg/src/sys/file.c third_party/balrogg/src/sys/cpu.c \
                      third_party/balrogg/src/sys/crc.c \
@@ -404,12 +409,12 @@ BALROGG_SHIM       = -include cls-balrogg/blr_inproc_shims.h -std=c99 -O3 -w -fn
 LIN_CFLAGS    = -O3 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
 WIN64_CFLAGS  = -O3 -Wall -Wextra -Wno-unused-parameter -s
 ARM64_CFLAGS  = -O3 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
-LIN_CXXFLAGS  = -O3 -std=c++11 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
-WIN64_CXXFLAGS = -O3 -std=c++11 -Wall -Wextra -Wno-unused-parameter -s
-ARM64_CXXFLAGS = -O3 -std=c++11 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s
+LIN_CXXFLAGS  = -O3 -std=c++11 -fno-rtti -fPIC -fvisibility=hidden -fvisibility-inlines-hidden -Wall -Wextra -Wno-unused-parameter -s
+WIN64_CXXFLAGS = -O3 -std=c++11 -fno-rtti -Wall -Wextra -Wno-unused-parameter -s
+ARM64_CXXFLAGS = -O3 -std=c++11 -fno-rtti -fPIC -fvisibility=hidden -fvisibility-inlines-hidden -Wall -Wextra -Wno-unused-parameter -s
 
 LIB_FLAGS_O3_C   = -O3 -w
-LIB_FLAGS_O3_CPP = -O3 -std=c++11 -w
+LIB_FLAGS_O3_CPP = -O3 -std=c++11 -fno-rtti -w
 
 .PHONY: all linux win64 arm64 all-platforms clean
 
@@ -442,8 +447,8 @@ build/linux/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 
 build/linux/cls-zstd.so: $(ZSTD_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux/obj_zstd
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DZSTD_MULTITHREAD $(ZSTD_INC) third_party/zstd/zstd.c -o build/linux/obj_zstd/zstd.o
-	$(CC_LIN) -shared $(LIN_CFLAGS) -DZSTD_MULTITHREAD $(CLS_INC) $(ZSTD_INC) cls-zstd/cls-zstd.c \
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(ZSTD_STRIP_ELF) -DZSTD_MULTITHREAD $(ZSTD_INC) third_party/zstd/zstd.c -o build/linux/obj_zstd/zstd.o
+	$(CC_LIN) -shared $(LIN_CFLAGS) -ffunction-sections -fdata-sections -DZSTD_MULTITHREAD $(CLS_INC) $(ZSTD_INC) cls-zstd/cls-zstd.c \
 	  build/linux/obj_zstd/zstd.o -lpthread -Wl,--gc-sections -o $@
 
 build/linux/cls-zpaq.so: $(ZPAQ_SRCS) third_party/zpaq/libzpaq.h ../src/Compression/_CLS/cls.h
@@ -454,11 +459,11 @@ build/linux/cls-zpaq.so: $(ZPAQ_SRCS) third_party/zpaq/libzpaq.h ../src/Compress
 
 build/linux/obj_brotli/%.o: third_party/brotli/c/%.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(BROTLI_INC) $< -o $@
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(BROTLI_LZ0_DEF) $(BROTLI_INC) $< -o $@
 
 build/linux/cls-brotli.so: cls-brotli/cls-brotli.c $(BROTLI_LIN_OBJS) ../src/Compression/_CLS/cls.h
 	$(CC_LIN) -shared $(LIN_CFLAGS) $(CLS_INC) $(BROTLI_INC) cls-brotli/cls-brotli.c \
-	  $(BROTLI_LIN_OBJS) -lm -Wl,--gc-sections -o $@
+	  $(BROTLI_LIN_OBJS) -lpthread -lm -Wl,--gc-sections -o $@
 
 build/linux/cls-bzip3.so: $(BZIP3_SRCS) third_party/bzip3/include/libbz3.h ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux/obj_bzip3
@@ -589,7 +594,7 @@ build/linux/obj_precomp/%.o: third_party/precomp/%.cc
 	$(CXX_LIN) -c $(PRECOMP_LIB_CXX) -fPIC -fvisibility=hidden $(PRECOMP_INC) $< -o $@
 
 build/linux/cls-precomp.so: cls-precomp/cls-precomp.cpp $(PRECOMP_LIN_OBJS) $(BROTLI_LIN_OBJS) third_party/precomp/precomp_api.h ../src/Compression/_CLS/cls.h
-	$(CXX_LIN) -shared $(PRECOMP_OURS_CXX) -fPIC -fvisibility=hidden -s $(CLS_INC) $(PRECOMP_INC) cls-precomp/cls-precomp.cpp \
+	$(CXX_LIN) -shared $(PRECOMP_OURS_CXX) -fPIC -fvisibility=hidden -fvisibility-inlines-hidden -s $(CLS_INC) $(PRECOMP_INC) cls-precomp/cls-precomp.cpp \
 	  $(PRECOMP_LIN_OBJS) $(BROTLI_LIN_OBJS) -pthread -lm -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
 build/linux/obj_xtool/src/%.o: cls-xtool/%.cpp $(XTOOL_HEADERS) ../src/Compression/_CLS/cls.h
@@ -602,11 +607,11 @@ build/linux/obj_xtool/zlib/%.o: third_party/zlib/%.c
 
 build/linux/obj_xtool/lz4/%.o: third_party/lz4/%.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden $(LZ4_INC) $< -o $@
+	$(CC_LIN) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden $(LZ4_STRIP_ELF) $(LZ4_INC) $< -o $@
 
 build/linux/obj_xtool/zstd/%.o: third_party/zstd/%.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden $(ZSTD_INC) $< -o $@
+	$(CC_LIN) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden $(ZSTD_STRIP_ELF) $(ZSTD_INC) $< -o $@
 
 build/linux/obj_xtool/lzo/%.o: third_party/xtool/lzo/src/%.c
 	@mkdir -p $(dir $@)
@@ -771,8 +776,8 @@ build/win64/cls-lz4.dll: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 
 build/win64/cls-zstd.dll: $(ZSTD_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/win64/obj_zstd
-	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) -DZSTD_MULTITHREAD $(ZSTD_INC) third_party/zstd/zstd.c -o build/win64/obj_zstd/zstd.o
-	$(CC_WIN64) -shared $(WIN64_CFLAGS) -DZSTD_MULTITHREAD $(CLS_INC) $(ZSTD_INC) cls-zstd/cls-zstd.c \
+	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(ZSTD_STRIP_WIN64) -DZSTD_MULTITHREAD $(ZSTD_INC) third_party/zstd/zstd.c -o build/win64/obj_zstd/zstd.o
+	$(CC_WIN64) -shared $(WIN64_CFLAGS) -ffunction-sections -DZSTD_MULTITHREAD $(CLS_INC) $(ZSTD_INC) cls-zstd/cls-zstd.c \
 	  build/win64/obj_zstd/zstd.o -static-libgcc -Wl,--gc-sections -o $@
 
 build/win64/cls-zpaq.dll: $(ZPAQ_SRCS) third_party/zpaq/libzpaq.h ../src/Compression/_CLS/cls.h
@@ -783,7 +788,7 @@ build/win64/cls-zpaq.dll: $(ZPAQ_SRCS) third_party/zpaq/libzpaq.h ../src/Compres
 
 build/win64/obj_brotli/%.o: third_party/brotli/c/%.c
 	@mkdir -p $(dir $@)
-	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) $(BROTLI_INC) $< -o $@
+	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) -ffunction-sections $(BROTLI_LZ0_DEF) $(BROTLI_INC) $< -o $@
 
 build/win64/cls-brotli.dll: cls-brotli/cls-brotli.c $(BROTLI_WIN64_OBJS) ../src/Compression/_CLS/cls.h
 	$(CC_WIN64) -shared $(WIN64_CFLAGS) $(CLS_INC) $(BROTLI_INC) cls-brotli/cls-brotli.c \
@@ -931,11 +936,11 @@ build/win64/obj_xtool/zlib/%.o: third_party/zlib/%.c
 
 build/win64/obj_xtool/lz4/%.o: third_party/lz4/%.c
 	@mkdir -p $(dir $@)
-	$(CC_WIN64) -c $(filter-out -fdata-sections,$(XTOOL_LIB_C)) $(LZ4_INC) $< -o $@
+	$(CC_WIN64) -c $(filter-out -fdata-sections,$(XTOOL_LIB_C)) $(LZ4_STRIP_WIN64) $(LZ4_INC) $< -o $@
 
 build/win64/obj_xtool/zstd/%.o: third_party/zstd/%.c
 	@mkdir -p $(dir $@)
-	$(CC_WIN64) -c $(filter-out -fdata-sections,$(XTOOL_LIB_C)) $(ZSTD_INC) $< -o $@
+	$(CC_WIN64) -c $(filter-out -fdata-sections,$(XTOOL_LIB_C)) $(ZSTD_STRIP_WIN64) $(ZSTD_INC) $< -o $@
 
 build/win64/obj_xtool/lzo/%.o: third_party/xtool/lzo/src/%.c
 	@mkdir -p $(dir $@)
@@ -1096,8 +1101,8 @@ build/linux-arm64/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 
 build/linux-arm64/cls-zstd.so: $(ZSTD_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-arm64/obj_zstd
-	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DZSTD_MULTITHREAD $(ZSTD_INC) third_party/zstd/zstd.c -o build/linux-arm64/obj_zstd/zstd.o
-	$(CC_ARM64) -shared $(ARM64_CFLAGS) -DZSTD_MULTITHREAD $(CLS_INC) $(ZSTD_INC) cls-zstd/cls-zstd.c \
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(ZSTD_STRIP_ELF) -DZSTD_MULTITHREAD $(ZSTD_INC) third_party/zstd/zstd.c -o build/linux-arm64/obj_zstd/zstd.o
+	$(CC_ARM64) -shared $(ARM64_CFLAGS) -ffunction-sections -fdata-sections -DZSTD_MULTITHREAD $(CLS_INC) $(ZSTD_INC) cls-zstd/cls-zstd.c \
 	  build/linux-arm64/obj_zstd/zstd.o -lpthread -Wl,--gc-sections -o $@
 
 build/linux-arm64/cls-zpaq.so: $(ZPAQ_SRCS) third_party/zpaq/libzpaq.h ../src/Compression/_CLS/cls.h
@@ -1108,11 +1113,11 @@ build/linux-arm64/cls-zpaq.so: $(ZPAQ_SRCS) third_party/zpaq/libzpaq.h ../src/Co
 
 build/linux-arm64/obj_brotli/%.o: third_party/brotli/c/%.c
 	@mkdir -p $(dir $@)
-	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(BROTLI_INC) $< -o $@
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(BROTLI_LZ0_DEF) $(BROTLI_INC) $< -o $@
 
 build/linux-arm64/cls-brotli.so: cls-brotli/cls-brotli.c $(BROTLI_ARM64_OBJS) ../src/Compression/_CLS/cls.h
 	$(CC_ARM64) -shared $(ARM64_CFLAGS) $(CLS_INC) $(BROTLI_INC) cls-brotli/cls-brotli.c \
-	  $(BROTLI_ARM64_OBJS) -lm -Wl,--gc-sections -o $@
+	  $(BROTLI_ARM64_OBJS) -lpthread -lm -Wl,--gc-sections -o $@
 
 build/linux-arm64/cls-bzip3.so: $(BZIP3_SRCS) third_party/bzip3/include/libbz3.h ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-arm64/obj_bzip3
@@ -1215,7 +1220,7 @@ build/linux-arm64/obj_precomp/%.o: third_party/precomp/%.cc
 	$(CXX_ARM64) -c $(PRECOMP_LIB_CXX) -fPIC -fvisibility=hidden $(PRECOMP_INC) $< -o $@
 
 build/linux-arm64/cls-precomp.so: cls-precomp/cls-precomp.cpp $(PRECOMP_ARM_OBJS) $(BROTLI_ARM64_OBJS) third_party/precomp/precomp_api.h ../src/Compression/_CLS/cls.h
-	$(CXX_ARM64) -shared $(PRECOMP_OURS_CXX) -fPIC -fvisibility=hidden -s $(CLS_INC) $(PRECOMP_INC) cls-precomp/cls-precomp.cpp \
+	$(CXX_ARM64) -shared $(PRECOMP_OURS_CXX) -fPIC -fvisibility=hidden -fvisibility-inlines-hidden -s $(CLS_INC) $(PRECOMP_INC) cls-precomp/cls-precomp.cpp \
 	  $(PRECOMP_ARM_OBJS) $(BROTLI_ARM64_OBJS) -pthread -lm $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -o $@
 
 build/linux-arm64/obj_xtool/src/%.o: cls-xtool/%.cpp $(XTOOL_HEADERS) ../src/Compression/_CLS/cls.h
@@ -1228,11 +1233,11 @@ build/linux-arm64/obj_xtool/zlib/%.o: third_party/zlib/%.c
 
 build/linux-arm64/obj_xtool/lz4/%.o: third_party/lz4/%.c
 	@mkdir -p $(dir $@)
-	$(CC_ARM64) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden $(LZ4_INC) $< -o $@
+	$(CC_ARM64) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden $(LZ4_STRIP_ELF) $(LZ4_INC) $< -o $@
 
 build/linux-arm64/obj_xtool/zstd/%.o: third_party/zstd/%.c
 	@mkdir -p $(dir $@)
-	$(CC_ARM64) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden $(ZSTD_INC) $< -o $@
+	$(CC_ARM64) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden $(ZSTD_STRIP_ELF) $(ZSTD_INC) $< -o $@
 
 build/linux-arm64/obj_xtool/lzo/%.o: third_party/xtool/lzo/src/%.c
 	@mkdir -p $(dir $@)

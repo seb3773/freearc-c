@@ -8,6 +8,9 @@
 #include "../packjpg/aricoder.h"
 #include "huffmp3.h"
 #include "huffmp3tbl.h"
+#ifdef PRECOMP_LZ0_TABLES
+#include "packmp3_tables_lz0.h"
+#endif
 
 #if defined BUILD_DLL // define BUILD_LIB from the compiler options if you want to compile a DLL!
 	#define BUILD_LIB
@@ -560,6 +563,9 @@ EXPORT bool pmplib_convert_stream2mem( unsigned char** out_file, unsigned int* o
 #if defined(BUILD_LIB)
 EXPORT void pmplib_init_streams( void* in_src, int in_type, int in_size, void* out_dest, int out_type )
 {
+#ifdef PRECOMP_LZ0_TABLES
+	ensure_packmp3_tables();
+#endif
 	/* a short reminder about input/output stream types:
 	
 	if input is file

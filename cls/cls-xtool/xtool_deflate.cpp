@@ -154,37 +154,19 @@ bool gzip_parse_header(const uint8_t* in, size_t in_len, size_t& hlen) {
   return true;
 }
 
-bool zlib_decompress_zlib_stream(const uint8_t* in, size_t in_len, std::vector<uint8_t>& out,
-                                 size_t& consumed) {
-  if (in_len < 6) return false;
-  if ((in[0] & 0x0f) != 8) return false;
-  if ((in[0] >> 4) > 7) return false;
-  if (((((uint32_t)in[0] << 8) | in[1]) % 31) != 0) return false;
-  if (in[1] & 0x20) return false; // FDICT unsupported
-  std::vector<uint8_t> raw;
-  size_t raw_consumed = 0;
-  if (!deflate_decompress_raw(in + 2, in_len - 2, raw, raw_consumed)) return false;
-  if (raw_consumed + 6 > in_len) return false;
-  uint32_t adler_stored = bd32(in + 2 + raw_consumed);
-  if (adler_stored != adler32_calc(raw.data(), raw.size())) return false;
-  consumed = 2 + raw_consumed + 4;
-  out = std::move(raw);
-  return true;
-}
-
-} // namespace
-
-bool deflate_decompress_raw(const uint8_t* in, size_t in_len, std::vector<uint8_t>& out,
-                            size_t& consumed) {
+bool deflate_decompress_raw_with(libdeflate_decompressor* d, const uint8_t* in, size_t in_len,
+                                 std::vector<uint8_t>& out, size_t& consumed) {
   out.clear();
-  size_t cap = std::min<size_t>(kMaxStreamOut, std::max<size_t>(65536, in_len * 4 + 4096));
-  libdeflate_decompressor* d = libdeflate_alloc_decompressor();
-  if (!d) return false;
+  size_t cap = 65536;
+  if (cap > kMaxStreamOut) cap = kMaxStreamOut;
+  libdeflate_decompressor* local_d = d ? nullptr : libdeflate_alloc_decompressor();
+  libdeflate_decompressor* use_d = d ? d : local_d;
+  if (!use_d) return false;
   bool ok = false;
-  for (int attempt = 0; attempt < 6; attempt++) {
+  for (int attempt = 0; attempt < 7; attempt++) {
     out.resize(cap);
     size_t actual_in = 0, actual_out = 0;
-    enum libdeflate_result r = libdeflate_deflate_decompress_ex(d, in, in_len, out.data(), cap,
+    enum libdeflate_result r = libdeflate_deflate_decompress_ex(use_d, in, in_len, out.data(), cap,
                                                                 &actual_in, &actual_out);
     if (r == LIBDEFLATE_SUCCESS) {
       out.resize(actual_out);
@@ -198,9 +180,104 @@ bool deflate_decompress_raw(const uint8_t* in, size_t in_len, std::vector<uint8_
     }
     break;
   }
-  libdeflate_free_decompressor(d);
+  if (local_d) libdeflate_free_decompressor(local_d);
   if (!ok) out.clear();
   return ok;
+}
+
+bool zlib_decompress_zlib_stream_with(libdeflate_decompressor* d, const uint8_t* in, size_t in_len,
+                                      std::vector<uint8_t>& out, size_t& consumed) {
+  out.clear();
+  consumed = 0;
+  if (in_len < 6) return false;
+  if ((in[0] & 0x0f) != 8) return false;
+  if ((in[0] >> 4) > 7) return false;
+  if (((((uint32_t)in[0] << 8) | in[1]) % 31) != 0) return false;
+  if (in[1] & 0x20) return false; // FDICT unsupported
+  uint8_t btype = (in[2] >> 1) & 3u;
+  if (btype == 3u) return false;
+  if (btype == 0u) {
+    if (in_len < 11u) return false;
+    uint16_t blen = (uint16_t)in[3] | ((uint16_t)in[4] << 8);
+    uint16_t bnlen = (uint16_t)in[5] | ((uint16_t)in[6] << 8);
+    if ((uint16_t)(blen ^ bnlen) != 0xFFFFu) return false;
+  }
+  size_t raw_consumed = 0;
+  if (!deflate_decompress_raw_with(d, in + 2, in_len - 2, out, raw_consumed)) return false;
+  if (raw_consumed + 6 > in_len) {
+    out.clear();
+    return false;
+  }
+  uint32_t adler_stored = bd32(in + 2 + raw_consumed);
+  if (adler_stored != adler32_calc(out.data(), out.size())) {
+    out.clear();
+    return false;
+  }
+  consumed = 2 + raw_consumed + 4;
+  return true;
+}
+
+bool zlib_decompress_zlib_stream(const uint8_t* in, size_t in_len, std::vector<uint8_t>& out,
+                                 size_t& consumed) {
+  return zlib_decompress_zlib_stream_with(nullptr, in, in_len, out, consumed);
+}
+
+bool deflate_wrap_decode_with(libdeflate_decompressor* d, uint8_t wrap, const uint8_t* in,
+                              size_t in_len, std::vector<uint8_t>& out, size_t& consumed) {
+  out.clear();
+  consumed = 0;
+  if (wrap == WRAP_RAW) {
+    return deflate_decompress_raw_with(d, in, in_len, out, consumed);
+  }
+  if (wrap == WRAP_ZLIB) {
+    return zlib_decompress_zlib_stream_with(d, in, in_len, out, consumed);
+  }
+  if (wrap == WRAP_GZIP) {
+    size_t hlen = 0;
+    if (!gzip_parse_header(in, in_len, hlen)) return false;
+    size_t raw_consumed = 0;
+    if (!deflate_decompress_raw_with(d, in + hlen, in_len - hlen, out, raw_consumed)) return false;
+    if (hlen + raw_consumed + 8 > in_len) {
+      out.clear();
+      return false;
+    }
+    uint32_t crc_stored = ld32(in + hlen + raw_consumed);
+    uint32_t isize_stored = ld32(in + hlen + raw_consumed + 4);
+    if (crc_stored != crc32_calc(out.data(), out.size(), 0) ||
+        isize_stored != (uint32_t)out.size()) {
+      out.clear();
+      return false;
+    }
+    consumed = hlen + raw_consumed + 8;
+    return true;
+  }
+  if (wrap == WRAP_PNG) {
+    std::vector<uint8_t> idat, info;
+    size_t png_consumed = 0;
+    if (!png_build_info(in, in_len, info, png_consumed, &idat, png_consumed)) return false;
+    size_t zconsumed = 0;
+    if (!zlib_decompress_zlib_stream_with(d, idat.data(), idat.size(), out, zconsumed) ||
+        zconsumed != idat.size()) {
+      out.clear();
+      return false;
+    }
+    consumed = png_consumed;
+    return true;
+  }
+  return false;
+}
+
+} // namespace
+
+DeflateProbeCtx::DeflateProbeCtx() : decompressor(libdeflate_alloc_decompressor()) {}
+
+DeflateProbeCtx::~DeflateProbeCtx() {
+  if (decompressor) libdeflate_free_decompressor(static_cast<libdeflate_decompressor*>(decompressor));
+}
+
+bool deflate_decompress_raw(const uint8_t* in, size_t in_len, std::vector<uint8_t>& out,
+                            size_t& consumed) {
+  return deflate_decompress_raw_with(nullptr, in, in_len, out, consumed);
 }
 
 bool deflate_probe_raw_quick(const uint8_t* in, size_t in_len) {
@@ -227,44 +304,15 @@ bool png_quick_check(const uint8_t* in, size_t in_len) {
   return in_len >= 33 && memcmp(in, sig, 8) == 0 && memcmp(in + 12, "IHDR", 4) == 0;
 }
 
+bool deflate_wrap_decode_fast(uint8_t wrap, const uint8_t* in, size_t in_len,
+                              std::vector<uint8_t>& out, size_t& consumed, DeflateProbeCtx& ctx) {
+  return deflate_wrap_decode_with(static_cast<libdeflate_decompressor*>(ctx.decompressor), wrap, in,
+                                  in_len, out, consumed);
+}
+
 bool deflate_wrap_decode(uint8_t wrap, const uint8_t* in, size_t in_len, std::vector<uint8_t>& out,
                          size_t& consumed) {
-  out.clear();
-  consumed = 0;
-  if (wrap == WRAP_RAW) {
-    return deflate_decompress_raw(in, in_len, out, consumed);
-  }
-  if (wrap == WRAP_ZLIB) {
-    return zlib_decompress_zlib_stream(in, in_len, out, consumed);
-  }
-  if (wrap == WRAP_GZIP) {
-    size_t hlen = 0;
-    if (!gzip_parse_header(in, in_len, hlen)) return false;
-    std::vector<uint8_t> raw;
-    size_t raw_consumed = 0;
-    if (!deflate_decompress_raw(in + hlen, in_len - hlen, raw, raw_consumed)) return false;
-    if (hlen + raw_consumed + 8 > in_len) return false;
-    uint32_t crc_stored = ld32(in + hlen + raw_consumed);
-    uint32_t isize_stored = ld32(in + hlen + raw_consumed + 4);
-    if (crc_stored != crc32_calc(raw.data(), raw.size(), 0)) return false;
-    if (isize_stored != (uint32_t)raw.size()) return false;
-    consumed = hlen + raw_consumed + 8;
-    out = std::move(raw);
-    return true;
-  }
-  if (wrap == WRAP_PNG) {
-    std::vector<uint8_t> idat, info;
-    size_t png_consumed = 0;
-    if (!png_build_info(in, in_len, info, png_consumed, &idat, png_consumed)) return false;
-    std::vector<uint8_t> raw;
-    size_t zconsumed = 0;
-    if (!zlib_decompress_zlib_stream(idat.data(), idat.size(), raw, zconsumed)) return false;
-    if (zconsumed != idat.size()) return false;
-    consumed = png_consumed;
-    out = std::move(raw);
-    return true;
-  }
-  return false;
+  return deflate_wrap_decode_with(nullptr, wrap, in, in_len, out, consumed);
 }
 
 bool deflate_compress_method(uint32_t method, const uint8_t* in, size_t len,

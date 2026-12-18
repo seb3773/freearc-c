@@ -32,9 +32,18 @@ struct Candidate {
 };
 
 // ---------- deflate / zlib / gzip / png / preflate (xtool_deflate.cpp) ----------
+struct DeflateProbeCtx {
+  void* decompressor = nullptr;
+  DeflateProbeCtx();
+  ~DeflateProbeCtx();
+  DeflateProbeCtx(const DeflateProbeCtx&) = delete;
+  DeflateProbeCtx& operator=(const DeflateProbeCtx&) = delete;
+};
 bool deflate_decompress_raw(const uint8_t* in, size_t in_len, std::vector<uint8_t>& out, size_t& consumed);
 bool deflate_wrap_decode(uint8_t wrap, const uint8_t* in, size_t in_len, std::vector<uint8_t>& out,
                          size_t& consumed);
+bool deflate_wrap_decode_fast(uint8_t wrap, const uint8_t* in, size_t in_len,
+                              std::vector<uint8_t>& out, size_t& consumed, DeflateProbeCtx& ctx);
 bool deflate_compress_method(uint32_t method, const uint8_t* in, size_t len, std::vector<uint8_t>& out);
 void deflate_methods_schedule(std::vector<uint32_t>& schedule, bool full);
 bool deflate_preflate_decode(const uint8_t* raw, size_t len, std::vector<uint8_t>& unpacked,

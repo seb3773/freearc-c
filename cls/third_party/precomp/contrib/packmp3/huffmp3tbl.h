@@ -1681,6 +1681,9 @@ static huffman_code* htab24_enc[ 16 ] = {
 /* -----------------------------------------------
 	small values conversion table A
 	----------------------------------------------- */
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htabA_dec_raw[ 64 ];
+#else
 static huffman_conv htabA_dec_raw[ 64 ] = {
 	{ 6, 0xB, 3, -1 }, // 000000 -> 1011, 6 bit used
 	{ 6, 0xF, 4, -1 }, // 000001 -> 1111, 6 bit used
@@ -1747,11 +1750,15 @@ static huffman_conv htabA_dec_raw[ 64 ] = {
 	{ 1, 0x0, 0, -1 }, // 111110 -> 0000, 1 bit used
 	{ 1, 0x0, 0, -1 }  // 111111 -> 0000, 1 bit used
 };
+#endif
 static huffman_conv_set htabA_dec = { htabA_dec_raw, 6 };
 
 /* -----------------------------------------------
 	small values conversion table B
 	----------------------------------------------- */
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htabB_dec_raw[ 16 ];
+#else
 static huffman_conv htabB_dec_raw[ 16 ] = {
 	{ 4, 0xF, 4, -1 }, // 0000 -> 1111, 4 bit used
 	{ 4, 0xE, 3, -1 }, // 0001 -> 1110, 4 bit used
@@ -1770,6 +1777,7 @@ static huffman_conv htabB_dec_raw[ 16 ] = {
 	{ 4, 0x1, 1, -1 }, // 1110 -> 0001, 4 bit used
 	{ 4, 0x0, 0, -1 }  // 1111 -> 0000, 4 bit used
 };
+#endif
 static huffman_conv_set htabB_dec = { htabB_dec_raw, 4 };
 
 /* -----------------------------------------------
@@ -2037,9 +2045,13 @@ static const signed short sv_qconv[ 256 ][ 5 ] = {
 /* -----------------------------------------------
 	big values conversion table 0
 	----------------------------------------------- */
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab0_dec_start[ 1 ];
+#else
 static huffman_conv htab0_dec_start[ 1 ] = {
 	{ 0,  0,  0, -1 }  // always -> 0/0, 0 bit used
 };
+#endif
 // big values conversion table #0, total size: 1, ext tables: 0
 static huffman_conv_set htab0_dec[ 1 ] = {
 	{ htab0_dec_start, 0 }  // start table
@@ -2048,6 +2060,9 @@ static huffman_conv_set htab0_dec[ 1 ] = {
 /* -----------------------------------------------
 	big values conversion table 1
 	----------------------------------------------- */
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab1_dec_start[ 8 ];
+#else
 static huffman_conv htab1_dec_start[ 8 ] = {
 	{ 3,  1,  1, -1 }, // 000 -> 1/1, 3 bit used
 	{ 3,  0,  1, -1 }, // 001 -> 0/1, 3 bit used
@@ -2058,6 +2073,7 @@ static huffman_conv htab1_dec_start[ 8 ] = {
 	{ 1,  0,  0, -1 }, // 110 -> 0/0, 1 bit used
 	{ 1,  0,  0, -1 }  // 111 -> 0/0, 1 bit used
 };
+#endif
 // big values conversion table #1, total size: 8, ext tables: 0
 static huffman_conv_set htab1_dec[ 1 ] = {
 	{ htab1_dec_start, 3 }  // start table
@@ -2066,6 +2082,9 @@ static huffman_conv_set htab1_dec[ 1 ] = {
 /* -----------------------------------------------
 	big values conversion table 2
 	----------------------------------------------- */
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab2_dec_start[ 64 ];
+#else
 static huffman_conv htab2_dec_start[ 64 ] = {
 	{ 6,  2,  2, -1 }, // 000000 -> 2/2, 6 bit used
 	{ 6,  0,  2, -1 }, // 000001 -> 0/2, 6 bit used
@@ -2132,6 +2151,7 @@ static huffman_conv htab2_dec_start[ 64 ] = {
 	{ 1,  0,  0, -1 }, // 111110 -> 0/0, 1 bit used
 	{ 1,  0,  0, -1 }  // 111111 -> 0/0, 1 bit used
 };
+#endif
 // big values conversion table #2, total size: 64, ext tables: 0
 static huffman_conv_set htab2_dec[ 1 ] = {
 	{ htab2_dec_start, 6 }  // start table
@@ -2140,6 +2160,9 @@ static huffman_conv_set htab2_dec[ 1 ] = {
 /* -----------------------------------------------
 	big values conversion table 3
 	----------------------------------------------- */
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab3_dec_start[ 64 ];
+#else
 static huffman_conv htab3_dec_start[ 64 ] = {
 	{ 6,  2,  2, -1 }, // 000000 -> 2/2, 6 bit used
 	{ 6,  0,  2, -1 }, // 000001 -> 0/2, 6 bit used
@@ -2206,6 +2229,7 @@ static huffman_conv htab3_dec_start[ 64 ] = {
 	{ 2,  0,  0, -1 }, // 111110 -> 0/0, 2 bit used
 	{ 2,  0,  0, -1 }  // 111111 -> 0/0, 2 bit used
 };
+#endif
 // big values conversion table #3, total size: 64, ext tables: 0
 static huffman_conv_set htab3_dec[ 1 ] = {
 	{ htab3_dec_start, 6 }  // start table
@@ -2214,6 +2238,9 @@ static huffman_conv_set htab3_dec[ 1 ] = {
 /* -----------------------------------------------
 	big values conversion table 5
 	----------------------------------------------- */
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab5_dec_start[ 256 ];
+#else
 static huffman_conv htab5_dec_start[ 256 ] = {
 	{ 8,  3,  3, -1 }, // 00000000 -> 3/3, 8 bit used
 	{ 8,  2,  3, -1 }, // 00000001 -> 2/3, 8 bit used
@@ -2472,6 +2499,7 @@ static huffman_conv htab5_dec_start[ 256 ] = {
 	{ 1,  0,  0, -1 }, // 11111110 -> 0/0, 1 bit used
 	{ 1,  0,  0, -1 }  // 11111111 -> 0/0, 1 bit used
 };
+#endif
 // big values conversion table #5, total size: 256, ext tables: 0
 static huffman_conv_set htab5_dec[ 1 ] = {
 	{ htab5_dec_start, 8 }  // start table
@@ -2480,6 +2508,9 @@ static huffman_conv_set htab5_dec[ 1 ] = {
 /* -----------------------------------------------
 	big values conversion table 6
 	----------------------------------------------- */
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab6_dec_start[ 128 ];
+#else
 static huffman_conv htab6_dec_start[ 128 ] = {
 	{ 7,  3,  3, -1 }, // 0000000 -> 3/3, 7 bit used
 	{ 7,  0,  3, -1 }, // 0000001 -> 0/3, 7 bit used
@@ -2610,6 +2641,7 @@ static huffman_conv htab6_dec_start[ 128 ] = {
 	{ 3,  0,  0, -1 }, // 1111110 -> 0/0, 3 bit used
 	{ 3,  0,  0, -1 }  // 1111111 -> 0/0, 3 bit used
 };
+#endif
 // big values conversion table #6, total size: 128, ext tables: 0
 static huffman_conv_set htab6_dec[ 1 ] = {
 	{ htab6_dec_start, 7 }  // start table
@@ -2618,6 +2650,9 @@ static huffman_conv_set htab6_dec[ 1 ] = {
 /* -----------------------------------------------
 	big values conversion table 7
 	----------------------------------------------- */
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab7_dec_start[ 256 ];
+#else
 static huffman_conv htab7_dec_start[ 256 ] = {
 	{ 8, -1, -1,  1 }, // 00000000 -> extension table #1
 	{ 8, -1, -1,  2 }, // 00000001 -> extension table #2
@@ -2876,33 +2911,54 @@ static huffman_conv htab7_dec_start[ 256 ] = {
 	{ 1,  0,  0, -1 }, // 11111110 -> 0/0, 1 bit used
 	{ 1,  0,  0, -1 }  // 11111111 -> 0/0, 1 bit used
 };
+#endif
 // extension table 1, prefix 00000000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab7_dec_ext1[ 4 ];
+#else
 static huffman_conv htab7_dec_ext1[ 4 ] = {
 	{ 2,  5,  5, -1 }, // 00 -> 5/5, 2 bit used
 	{ 2,  4,  5, -1 }, // 01 -> 4/5, 2 bit used
 	{ 2,  5,  4, -1 }, // 10 -> 5/4, 2 bit used
 	{ 2,  5,  3, -1 }  // 11 -> 5/3, 2 bit used
 };
+#endif
 // extension table 2, prefix 00000001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab7_dec_ext2[ 2 ];
+#else
 static huffman_conv htab7_dec_ext2[ 2 ] = {
 	{ 1,  3,  5, -1 }, // 0 -> 3/5, 1 bit used
 	{ 1,  4,  4, -1 }  // 1 -> 4/4, 1 bit used
 };
+#endif
 // extension table 3, prefix 00000010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab7_dec_ext3[ 2 ];
+#else
 static huffman_conv htab7_dec_ext3[ 2 ] = {
 	{ 1,  2,  5, -1 }, // 0 -> 2/5, 1 bit used
 	{ 1,  5,  2, -1 }  // 1 -> 5/2, 1 bit used
 };
+#endif
 // extension table 4, prefix 00000101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab7_dec_ext4[ 2 ];
+#else
 static huffman_conv htab7_dec_ext4[ 2 ] = {
 	{ 1,  0,  5, -1 }, // 0 -> 0/5, 1 bit used
 	{ 1,  3,  4, -1 }  // 1 -> 3/4, 1 bit used
 };
+#endif
 // extension table 5, prefix 00000111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab7_dec_ext5[ 2 ];
+#else
 static huffman_conv htab7_dec_ext5[ 2 ] = {
 	{ 1,  4,  3, -1 }, // 0 -> 4/3, 1 bit used
 	{ 1,  3,  3, -1 }  // 1 -> 3/3, 1 bit used
 };
+#endif
 // big values conversion table #7, total size: 268, ext tables: 5
 static huffman_conv_set htab7_dec[ 6 ] = {
 	{ htab7_dec_start, 8 }, // start table
@@ -2916,6 +2972,9 @@ static huffman_conv_set htab7_dec[ 6 ] = {
 /* -----------------------------------------------
 	big values conversion table 8
 	----------------------------------------------- */
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab8_dec_start[ 256 ];
+#else
 static huffman_conv htab8_dec_start[ 256 ] = {
 	{ 8, -1, -1,  1 }, // 00000000 -> extension table #1
 	{ 8, -1, -1,  2 }, // 00000001 -> extension table #2
@@ -3174,7 +3233,11 @@ static huffman_conv htab8_dec_start[ 256 ] = {
 	{ 2,  0,  0, -1 }, // 11111110 -> 0/0, 2 bit used
 	{ 2,  0,  0, -1 }  // 11111111 -> 0/0, 2 bit used
 };
+#endif
 // extension table 1, prefix 00000000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab8_dec_ext1[ 8 ];
+#else
 static huffman_conv htab8_dec_ext1[ 8 ] = {
 	{ 3,  5,  5, -1 }, // 000 -> 5/5, 3 bit used
 	{ 3,  5,  4, -1 }, // 001 -> 5/4, 3 bit used
@@ -3185,28 +3248,45 @@ static huffman_conv htab8_dec_ext1[ 8 ] = {
 	{ 1,  5,  3, -1 }, // 110 -> 5/3, 1 bit used
 	{ 1,  5,  3, -1 }  // 111 -> 5/3, 1 bit used
 };
+#endif
 // extension table 2, prefix 00000001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab8_dec_ext2[ 4 ];
+#else
 static huffman_conv htab8_dec_ext2[ 4 ] = {
 	{ 2,  3,  5, -1 }, // 00 -> 3/5, 2 bit used
 	{ 2,  4,  4, -1 }, // 01 -> 4/4, 2 bit used
 	{ 1,  2,  5, -1 }, // 10 -> 2/5, 1 bit used
 	{ 1,  2,  5, -1 }  // 11 -> 2/5, 1 bit used
 };
+#endif
 // extension table 3, prefix 00000010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab8_dec_ext3[ 2 ];
+#else
 static huffman_conv htab8_dec_ext3[ 2 ] = {
 	{ 1,  5,  2, -1 }, // 0 -> 5/2, 1 bit used
 	{ 1,  0,  5, -1 }  // 1 -> 0/5, 1 bit used
 };
+#endif
 // extension table 4, prefix 00000101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab8_dec_ext4[ 2 ];
+#else
 static huffman_conv htab8_dec_ext4[ 2 ] = {
 	{ 1,  3,  4, -1 }, // 0 -> 3/4, 1 bit used
 	{ 1,  4,  3, -1 }  // 1 -> 4/3, 1 bit used
 };
+#endif
 // extension table 5, prefix 00000110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab8_dec_ext5[ 2 ];
+#else
 static huffman_conv htab8_dec_ext5[ 2 ] = {
 	{ 1,  5,  0, -1 }, // 0 -> 5/0, 1 bit used
 	{ 1,  3,  3, -1 }  // 1 -> 3/3, 1 bit used
 };
+#endif
 // big values conversion table #8, total size: 274, ext tables: 5
 static huffman_conv_set htab8_dec[ 6 ] = {
 	{ htab8_dec_start, 8 }, // start table
@@ -3220,6 +3300,9 @@ static huffman_conv_set htab8_dec[ 6 ] = {
 /* -----------------------------------------------
 	big values conversion table 9
 	----------------------------------------------- */
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab9_dec_start[ 256 ];
+#else
 static huffman_conv htab9_dec_start[ 256 ] = {
 	{ 8, -1, -1,  1 }, // 00000000 -> extension table #1
 	{ 8,  3,  5, -1 }, // 00000001 -> 3/5, 8 bit used
@@ -3478,16 +3561,25 @@ static huffman_conv htab9_dec_start[ 256 ] = {
 	{ 3,  0,  0, -1 }, // 11111110 -> 0/0, 3 bit used
 	{ 3,  0,  0, -1 }  // 11111111 -> 0/0, 3 bit used
 };
+#endif
 // extension table 1, prefix 00000000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab9_dec_ext1[ 2 ];
+#else
 static huffman_conv htab9_dec_ext1[ 2 ] = {
 	{ 1,  5,  5, -1 }, // 0 -> 5/5, 1 bit used
 	{ 1,  4,  5, -1 }  // 1 -> 4/5, 1 bit used
 };
+#endif
 // extension table 2, prefix 00000011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab9_dec_ext2[ 2 ];
+#else
 static huffman_conv htab9_dec_ext2[ 2 ] = {
 	{ 1,  5,  4, -1 }, // 0 -> 5/4, 1 bit used
 	{ 1,  0,  5, -1 }  // 1 -> 0/5, 1 bit used
 };
+#endif
 // big values conversion table #9, total size: 260, ext tables: 2
 static huffman_conv_set htab9_dec[ 3 ] = {
 	{ htab9_dec_start, 8 }, // start table
@@ -3498,6 +3590,9 @@ static huffman_conv_set htab9_dec[ 3 ] = {
 /* -----------------------------------------------
 	big values conversion table 10
 	----------------------------------------------- */
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab10_dec_start[ 256 ];
+#else
 static huffman_conv htab10_dec_start[ 256 ] = {
 	{ 8, -1, -1,  1 }, // 00000000 -> extension table #1
 	{ 8, -1, -1,  2 }, // 00000001 -> extension table #2
@@ -3756,7 +3851,11 @@ static huffman_conv htab10_dec_start[ 256 ] = {
 	{ 1,  0,  0, -1 }, // 11111110 -> 0/0, 1 bit used
 	{ 1,  0,  0, -1 }  // 11111111 -> 0/0, 1 bit used
 };
+#endif
 // extension table 1, prefix 00000000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab10_dec_ext1[ 8 ];
+#else
 static huffman_conv htab10_dec_ext1[ 8 ] = {
 	{ 3,  7,  7, -1 }, // 000 -> 7/7, 3 bit used
 	{ 3,  6,  7, -1 }, // 001 -> 6/7, 3 bit used
@@ -3767,14 +3866,22 @@ static huffman_conv htab10_dec_ext1[ 8 ] = {
 	{ 2,  4,  7, -1 }, // 110 -> 4/7, 2 bit used
 	{ 2,  4,  7, -1 }  // 111 -> 4/7, 2 bit used
 };
+#endif
 // extension table 2, prefix 00000001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab10_dec_ext2[ 4 ];
+#else
 static huffman_conv htab10_dec_ext2[ 4 ] = {
 	{ 2,  7,  4, -1 }, // 00 -> 7/4, 2 bit used
 	{ 2,  5,  6, -1 }, // 01 -> 5/6, 2 bit used
 	{ 2,  6,  5, -1 }, // 10 -> 6/5, 2 bit used
 	{ 2,  3,  7, -1 }  // 11 -> 3/7, 2 bit used
 };
+#endif
 // extension table 3, prefix 00000010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab10_dec_ext3[ 8 ];
+#else
 static huffman_conv htab10_dec_ext3[ 8 ] = {
 	{ 2,  7,  3, -1 }, // 000 -> 7/3, 2 bit used
 	{ 2,  7,  3, -1 }, // 001 -> 7/3, 2 bit used
@@ -3785,66 +3892,107 @@ static huffman_conv htab10_dec_ext3[ 8 ] = {
 	{ 2,  6,  3, -1 }, // 110 -> 6/3, 2 bit used
 	{ 2,  6,  3, -1 }  // 111 -> 6/3, 2 bit used
 };
+#endif
 // extension table 4, prefix 00000011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab10_dec_ext4[ 2 ];
+#else
 static huffman_conv htab10_dec_ext4[ 2 ] = {
 	{ 1,  2,  7, -1 }, // 0 -> 2/7, 1 bit used
 	{ 1,  7,  2, -1 }  // 1 -> 7/2, 1 bit used
 };
+#endif
 // extension table 5, prefix 00000100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab10_dec_ext5[ 4 ];
+#else
 static huffman_conv htab10_dec_ext5[ 4 ] = {
 	{ 2,  6,  4, -1 }, // 00 -> 6/4, 2 bit used
 	{ 2,  0,  7, -1 }, // 01 -> 0/7, 2 bit used
 	{ 1,  7,  0, -1 }, // 10 -> 7/0, 1 bit used
 	{ 1,  7,  0, -1 }  // 11 -> 7/0, 1 bit used
 };
+#endif
 // extension table 6, prefix 00000101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab10_dec_ext6[ 4 ];
+#else
 static huffman_conv htab10_dec_ext6[ 4 ] = {
 	{ 1,  6,  2, -1 }, // 00 -> 6/2, 1 bit used
 	{ 1,  6,  2, -1 }, // 01 -> 6/2, 1 bit used
 	{ 2,  4,  5, -1 }, // 10 -> 4/5, 2 bit used
 	{ 2,  3,  5, -1 }  // 11 -> 3/5, 2 bit used
 };
+#endif
 // extension table 7, prefix 00000110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab10_dec_ext7[ 4 ];
+#else
 static huffman_conv htab10_dec_ext7[ 4 ] = {
 	{ 1,  0,  6, -1 }, // 00 -> 0/6, 1 bit used
 	{ 1,  0,  6, -1 }, // 01 -> 0/6, 1 bit used
 	{ 2,  5,  3, -1 }, // 10 -> 5/3, 2 bit used
 	{ 2,  4,  4, -1 }  // 11 -> 4/4, 2 bit used
 };
+#endif
 // extension table 8, prefix 00001001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab10_dec_ext8[ 2 ];
+#else
 static huffman_conv htab10_dec_ext8[ 2 ] = {
 	{ 1,  3,  6, -1 }, // 0 -> 3/6, 1 bit used
 	{ 1,  2,  6, -1 }  // 1 -> 2/6, 1 bit used
 };
+#endif
 // extension table 9, prefix 00001010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab10_dec_ext9[ 4 ];
+#else
 static huffman_conv htab10_dec_ext9[ 4 ] = {
 	{ 2,  2,  5, -1 }, // 00 -> 2/5, 2 bit used
 	{ 2,  5,  2, -1 }, // 01 -> 5/2, 2 bit used
 	{ 1,  1,  5, -1 }, // 10 -> 1/5, 1 bit used
 	{ 1,  1,  5, -1 }  // 11 -> 1/5, 1 bit used
 };
+#endif
 // extension table 10, prefix 00001011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab10_dec_ext10[ 4 ];
+#else
 static huffman_conv htab10_dec_ext10[ 4 ] = {
 	{ 1,  5,  1, -1 }, // 00 -> 5/1, 1 bit used
 	{ 1,  5,  1, -1 }, // 01 -> 5/1, 1 bit used
 	{ 2,  3,  4, -1 }, // 10 -> 3/4, 2 bit used
 	{ 2,  4,  3, -1 }  // 11 -> 4/3, 2 bit used
 };
+#endif
 // extension table 11, prefix 00001111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab10_dec_ext11[ 2 ];
+#else
 static huffman_conv htab10_dec_ext11[ 2 ] = {
 	{ 1,  0,  5, -1 }, // 0 -> 0/5, 1 bit used
 	{ 1,  5,  0, -1 }  // 1 -> 5/0, 1 bit used
 };
+#endif
 // extension table 12, prefix 00010000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab10_dec_ext12[ 2 ];
+#else
 static huffman_conv htab10_dec_ext12[ 2 ] = {
 	{ 1,  2,  4, -1 }, // 0 -> 2/4, 1 bit used
 	{ 1,  4,  2, -1 }  // 1 -> 4/2, 1 bit used
 };
+#endif
 // extension table 13, prefix 00010001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab10_dec_ext13[ 2 ];
+#else
 static huffman_conv htab10_dec_ext13[ 2 ] = {
 	{ 1,  3,  3, -1 }, // 0 -> 3/3, 1 bit used
 	{ 1,  0,  4, -1 }  // 1 -> 0/4, 1 bit used
 };
+#endif
 // big values conversion table #10, total size: 306, ext tables: 13
 static huffman_conv_set htab10_dec[ 14 ] = {
 	{ htab10_dec_start, 8 }, // start table
@@ -3866,6 +4014,9 @@ static huffman_conv_set htab10_dec[ 14 ] = {
 /* -----------------------------------------------
 	big values conversion table 11
 	----------------------------------------------- */
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab11_dec_start[ 256 ];
+#else
 static huffman_conv htab11_dec_start[ 256 ] = {
 	{ 8, -1, -1,  1 }, // 00000000 -> extension table #1
 	{ 8, -1, -1,  2 }, // 00000001 -> extension table #2
@@ -4124,14 +4275,22 @@ static huffman_conv htab11_dec_start[ 256 ] = {
 	{ 2,  0,  0, -1 }, // 11111110 -> 0/0, 2 bit used
 	{ 2,  0,  0, -1 }  // 11111111 -> 0/0, 2 bit used
 };
+#endif
 // extension table 1, prefix 00000000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab11_dec_ext1[ 4 ];
+#else
 static huffman_conv htab11_dec_ext1[ 4 ] = {
 	{ 2,  7,  7, -1 }, // 00 -> 7/7, 2 bit used
 	{ 2,  6,  7, -1 }, // 01 -> 6/7, 2 bit used
 	{ 2,  7,  6, -1 }, // 10 -> 7/6, 2 bit used
 	{ 2,  7,  5, -1 }  // 11 -> 7/5, 2 bit used
 };
+#endif
 // extension table 2, prefix 00000001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab11_dec_ext2[ 8 ];
+#else
 static huffman_conv htab11_dec_ext2[ 8 ] = {
 	{ 2,  6,  6, -1 }, // 000 -> 6/6, 2 bit used
 	{ 2,  6,  6, -1 }, // 001 -> 6/6, 2 bit used
@@ -4142,45 +4301,74 @@ static huffman_conv htab11_dec_ext2[ 8 ] = {
 	{ 3,  5,  7, -1 }, // 110 -> 5/7, 3 bit used
 	{ 3,  5,  5, -1 }  // 111 -> 5/5, 3 bit used
 };
+#endif
 // extension table 3, prefix 00000010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab11_dec_ext3[ 4 ];
+#else
 static huffman_conv htab11_dec_ext3[ 4 ] = {
 	{ 2,  5,  6, -1 }, // 00 -> 5/6, 2 bit used
 	{ 2,  6,  5, -1 }, // 01 -> 6/5, 2 bit used
 	{ 1,  3,  7, -1 }, // 10 -> 3/7, 1 bit used
 	{ 1,  3,  7, -1 }  // 11 -> 3/7, 1 bit used
 };
+#endif
 // extension table 4, prefix 00000011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab11_dec_ext4[ 2 ];
+#else
 static huffman_conv htab11_dec_ext4[ 2 ] = {
 	{ 1,  7,  3, -1 }, // 0 -> 7/3, 1 bit used
 	{ 1,  4,  6, -1 }  // 1 -> 4/6, 1 bit used
 };
+#endif
 // extension table 5, prefix 00000100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab11_dec_ext5[ 4 ];
+#else
 static huffman_conv htab11_dec_ext5[ 4 ] = {
 	{ 2,  4,  5, -1 }, // 00 -> 4/5, 2 bit used
 	{ 2,  5,  4, -1 }, // 01 -> 5/4, 2 bit used
 	{ 2,  3,  5, -1 }, // 10 -> 3/5, 2 bit used
 	{ 2,  5,  3, -1 }  // 11 -> 5/3, 2 bit used
 };
+#endif
 // extension table 6, prefix 00000111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab11_dec_ext6[ 2 ];
+#else
 static huffman_conv htab11_dec_ext6[ 2 ] = {
 	{ 1,  6,  4, -1 }, // 0 -> 6/4, 1 bit used
 	{ 1,  0,  7, -1 }  // 1 -> 0/7, 1 bit used
 };
+#endif
 // extension table 7, prefix 00001111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab11_dec_ext7[ 2 ];
+#else
 static huffman_conv htab11_dec_ext7[ 2 ] = {
 	{ 1,  4,  4, -1 }, // 0 -> 4/4, 1 bit used
 	{ 1,  2,  5, -1 }  // 1 -> 2/5, 1 bit used
 };
+#endif
 // extension table 8, prefix 00010000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab11_dec_ext8[ 2 ];
+#else
 static huffman_conv htab11_dec_ext8[ 2 ] = {
 	{ 1,  5,  2, -1 }, // 0 -> 5/2, 1 bit used
 	{ 1,  0,  5, -1 }  // 1 -> 0/5, 1 bit used
 };
+#endif
 // extension table 9, prefix 00011101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab11_dec_ext9[ 2 ];
+#else
 static huffman_conv htab11_dec_ext9[ 2 ] = {
 	{ 1,  4,  3, -1 }, // 0 -> 4/3, 1 bit used
 	{ 1,  3,  3, -1 }  // 1 -> 3/3, 1 bit used
 };
+#endif
 // big values conversion table #11, total size: 286, ext tables: 9
 static huffman_conv_set htab11_dec[ 10 ] = {
 	{ htab11_dec_start, 8 }, // start table
@@ -4198,6 +4386,9 @@ static huffman_conv_set htab11_dec[ 10 ] = {
 /* -----------------------------------------------
 	big values conversion table 12
 	----------------------------------------------- */
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab12_dec_start[ 256 ];
+#else
 static huffman_conv htab12_dec_start[ 256 ] = {
 	{ 8, -1, -1,  1 }, // 00000000 -> extension table #1
 	{ 8, -1, -1,  2 }, // 00000001 -> extension table #2
@@ -4456,43 +4647,72 @@ static huffman_conv htab12_dec_start[ 256 ] = {
 	{ 3,  1,  0, -1 }, // 11111110 -> 1/0, 3 bit used
 	{ 3,  1,  0, -1 }  // 11111111 -> 1/0, 3 bit used
 };
+#endif
 // extension table 1, prefix 00000000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab12_dec_ext1[ 4 ];
+#else
 static huffman_conv htab12_dec_ext1[ 4 ] = {
 	{ 2,  7,  7, -1 }, // 00 -> 7/7, 2 bit used
 	{ 2,  6,  7, -1 }, // 01 -> 6/7, 2 bit used
 	{ 1,  7,  6, -1 }, // 10 -> 7/6, 1 bit used
 	{ 1,  7,  6, -1 }  // 11 -> 7/6, 1 bit used
 };
+#endif
 // extension table 2, prefix 00000001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab12_dec_ext2[ 2 ];
+#else
 static huffman_conv htab12_dec_ext2[ 2 ] = {
 	{ 1,  5,  7, -1 }, // 0 -> 5/7, 1 bit used
 	{ 1,  7,  5, -1 }  // 1 -> 7/5, 1 bit used
 };
+#endif
 // extension table 3, prefix 00000010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab12_dec_ext3[ 2 ];
+#else
 static huffman_conv htab12_dec_ext3[ 2 ] = {
 	{ 1,  6,  6, -1 }, // 0 -> 6/6, 1 bit used
 	{ 1,  4,  7, -1 }  // 1 -> 4/7, 1 bit used
 };
+#endif
 // extension table 4, prefix 00000011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab12_dec_ext4[ 2 ];
+#else
 static huffman_conv htab12_dec_ext4[ 2 ] = {
 	{ 1,  7,  4, -1 }, // 0 -> 7/4, 1 bit used
 	{ 1,  6,  5, -1 }  // 1 -> 6/5, 1 bit used
 };
+#endif
 // extension table 5, prefix 00000110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab12_dec_ext5[ 2 ];
+#else
 static huffman_conv htab12_dec_ext5[ 2 ] = {
 	{ 1,  7,  3, -1 }, // 0 -> 7/3, 1 bit used
 	{ 1,  5,  5, -1 }  // 1 -> 5/5, 1 bit used
 };
+#endif
 // extension table 6, prefix 00001101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab12_dec_ext6[ 2 ];
+#else
 static huffman_conv htab12_dec_ext6[ 2 ] = {
 	{ 1,  0,  7, -1 }, // 0 -> 0/7, 1 bit used
 	{ 1,  7,  0, -1 }  // 1 -> 7/0, 1 bit used
 };
+#endif
 // extension table 7, prefix 00010011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab12_dec_ext7[ 2 ];
+#else
 static huffman_conv htab12_dec_ext7[ 2 ] = {
 	{ 1,  0,  6, -1 }, // 0 -> 0/6, 1 bit used
 	{ 1,  0,  5, -1 }  // 1 -> 0/5, 1 bit used
 };
+#endif
 // big values conversion table #12, total size: 272, ext tables: 7
 static huffman_conv_set htab12_dec[ 8 ] = {
 	{ htab12_dec_start, 8 }, // start table
@@ -4508,6 +4728,9 @@ static huffman_conv_set htab12_dec[ 8 ] = {
 /* -----------------------------------------------
 	big values conversion table 13
 	----------------------------------------------- */
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_start[ 256 ];
+#else
 static huffman_conv htab13_dec_start[ 256 ] = {
 	{ 8, -1, -1,  1 }, // 00000000 -> extension table #1
 	{ 8, -1, -1,  2 }, // 00000001 -> extension table #2
@@ -4766,7 +4989,11 @@ static huffman_conv htab13_dec_start[ 256 ] = {
 	{ 1,  0,  0, -1 }, // 11111110 -> 0/0, 1 bit used
 	{ 1,  0,  0, -1 }  // 11111111 -> 0/0, 1 bit used
 };
+#endif
 // extension table 1, prefix 00000000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext1[ 256 ];
+#else
 static huffman_conv htab13_dec_ext1[ 256 ] = {
 	{ 8, -1, -1, 29 }, // 00000000 -> extension table #29
 	{ 8, 15, 15, -1 }, // 00000001 -> 15/15, 8 bit used
@@ -5025,7 +5252,11 @@ static huffman_conv htab13_dec_ext1[ 256 ] = {
 	{ 4, 15,  1, -1 }, // 11111110 -> 15/1, 4 bit used
 	{ 4, 15,  1, -1 }  // 11111111 -> 15/1, 4 bit used
 };
+#endif
 // extension table 2, prefix 00000001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext2[ 32 ];
+#else
 static huffman_conv htab13_dec_ext2[ 32 ] = {
 	{ 4, 15,  0, -1 }, // 00000 -> 15/0, 4 bit used
 	{ 4, 15,  0, -1 }, // 00001 -> 15/0, 4 bit used
@@ -5060,7 +5291,11 @@ static huffman_conv htab13_dec_ext2[ 32 ] = {
 	{ 4,  3, 13, -1 }, // 11110 -> 3/13, 4 bit used
 	{ 4,  3, 13, -1 }  // 11111 -> 3/13, 4 bit used
 };
+#endif
 // extension table 3, prefix 00000010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext3[ 32 ];
+#else
 static huffman_conv htab13_dec_ext3[ 32 ] = {
 	{ 5, 13,  3, -1 }, // 00000 -> 13/3, 5 bit used
 	{ 5,  7, 11, -1 }, // 00001 -> 7/11, 5 bit used
@@ -5095,7 +5330,11 @@ static huffman_conv htab13_dec_ext3[ 32 ] = {
 	{ 4, 10,  8, -1 }, // 11110 -> 10/8, 4 bit used
 	{ 4, 10,  8, -1 }  // 11111 -> 10/8, 4 bit used
 };
+#endif
 // extension table 4, prefix 00000011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext4[ 16 ];
+#else
 static huffman_conv htab13_dec_ext4[ 16 ] = {
 	{ 4,  4, 12, -1 }, // 0000 -> 4/12, 4 bit used
 	{ 4, 12,  4, -1 }, // 0001 -> 12/4, 4 bit used
@@ -5114,7 +5353,11 @@ static huffman_conv htab13_dec_ext4[ 16 ] = {
 	{ 3,  1, 12, -1 }, // 1110 -> 1/12, 3 bit used
 	{ 3,  1, 12, -1 }  // 1111 -> 1/12, 3 bit used
 };
+#endif
 // extension table 5, prefix 00000100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext5[ 16 ];
+#else
 static huffman_conv htab13_dec_ext5[ 16 ] = {
 	{ 3, 12,  1, -1 }, // 0000 -> 12/1, 3 bit used
 	{ 3, 12,  1, -1 }, // 0001 -> 12/1, 3 bit used
@@ -5133,7 +5376,11 @@ static huffman_conv htab13_dec_ext5[ 16 ] = {
 	{ 4,  8,  8, -1 }, // 1110 -> 8/8, 4 bit used
 	{ 4,  5, 10, -1 }  // 1111 -> 5/10, 4 bit used
 };
+#endif
 // extension table 6, prefix 00000101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext6[ 16 ];
+#else
 static huffman_conv htab13_dec_ext6[ 16 ] = {
 	{ 3,  2, 11, -1 }, // 0000 -> 2/11, 3 bit used
 	{ 3,  2, 11, -1 }, // 0001 -> 2/11, 3 bit used
@@ -5152,7 +5399,11 @@ static huffman_conv htab13_dec_ext6[ 16 ] = {
 	{ 2, 11,  2, -1 }, // 1110 -> 11/2, 2 bit used
 	{ 2, 11,  2, -1 }  // 1111 -> 11/2, 2 bit used
 };
+#endif
 // extension table 7, prefix 00000110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext7[ 8 ];
+#else
 static huffman_conv htab13_dec_ext7[ 8 ] = {
 	{ 2,  1, 11, -1 }, // 000 -> 1/11, 2 bit used
 	{ 2,  1, 11, -1 }, // 001 -> 1/11, 2 bit used
@@ -5163,7 +5414,11 @@ static huffman_conv htab13_dec_ext7[ 8 ] = {
 	{ 3,  9,  6, -1 }, // 110 -> 9/6, 3 bit used
 	{ 3,  4, 10, -1 }  // 111 -> 4/10, 3 bit used
 };
+#endif
 // extension table 8, prefix 00000111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext8[ 8 ];
+#else
 static huffman_conv htab13_dec_ext8[ 8 ] = {
 	{ 3,  3, 10, -1 }, // 000 -> 3/10, 3 bit used
 	{ 3, 10,  3, -1 }, // 001 -> 10/3, 3 bit used
@@ -5174,7 +5429,11 @@ static huffman_conv htab13_dec_ext8[ 8 ] = {
 	{ 2, 10,  2, -1 }, // 110 -> 10/2, 2 bit used
 	{ 2, 10,  2, -1 }  // 111 -> 10/2, 2 bit used
 };
+#endif
 // extension table 9, prefix 00001000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext9[ 8 ];
+#else
 static huffman_conv htab13_dec_ext9[ 8 ] = {
 	{ 2,  1, 10, -1 }, // 000 -> 1/10, 2 bit used
 	{ 2,  1, 10, -1 }, // 001 -> 1/10, 2 bit used
@@ -5185,7 +5444,11 @@ static huffman_conv htab13_dec_ext9[ 8 ] = {
 	{ 2, 10,  0, -1 }, // 110 -> 10/0, 2 bit used
 	{ 2, 10,  0, -1 }  // 111 -> 10/0, 2 bit used
 };
+#endif
 // extension table 10, prefix 00001001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext10[ 8 ];
+#else
 static huffman_conv htab13_dec_ext10[ 8 ] = {
 	{ 3,  8,  6, -1 }, // 000 -> 8/6, 3 bit used
 	{ 3,  4,  9, -1 }, // 001 -> 4/9, 3 bit used
@@ -5196,7 +5459,11 @@ static huffman_conv htab13_dec_ext10[ 8 ] = {
 	{ 3,  8,  5, -1 }, // 110 -> 8/5, 3 bit used
 	{ 3,  6,  7, -1 }  // 111 -> 6/7, 3 bit used
 };
+#endif
 // extension table 11, prefix 00001010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext11[ 8 ];
+#else
 static huffman_conv htab13_dec_ext11[ 8 ] = {
 	{ 2,  2,  9, -1 }, // 000 -> 2/9, 2 bit used
 	{ 2,  2,  9, -1 }, // 001 -> 2/9, 2 bit used
@@ -5207,7 +5474,11 @@ static huffman_conv htab13_dec_ext11[ 8 ] = {
 	{ 2,  3,  8, -1 }, // 110 -> 3/8, 2 bit used
 	{ 2,  3,  8, -1 }  // 111 -> 3/8, 2 bit used
 };
+#endif
 // extension table 12, prefix 00001011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext12[ 8 ];
+#else
 static huffman_conv htab13_dec_ext12[ 8 ] = {
 	{ 2,  8,  3, -1 }, // 000 -> 8/3, 2 bit used
 	{ 2,  8,  3, -1 }, // 001 -> 8/3, 2 bit used
@@ -5218,19 +5489,31 @@ static huffman_conv htab13_dec_ext12[ 8 ] = {
 	{ 3,  6,  5, -1 }, // 110 -> 6/5, 3 bit used
 	{ 3,  7,  3, -1 }  // 111 -> 7/3, 3 bit used
 };
+#endif
 // extension table 13, prefix 00001100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext13[ 2 ];
+#else
 static huffman_conv htab13_dec_ext13[ 2 ] = {
 	{ 1,  1,  9, -1 }, // 0 -> 1/9, 1 bit used
 	{ 1,  9,  1, -1 }  // 1 -> 9/1, 1 bit used
 };
+#endif
 // extension table 14, prefix 00001101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext14[ 4 ];
+#else
 static huffman_conv htab13_dec_ext14[ 4 ] = {
 	{ 2,  0,  9, -1 }, // 00 -> 0/9, 2 bit used
 	{ 2,  9,  0, -1 }, // 01 -> 9/0, 2 bit used
 	{ 2,  4,  8, -1 }, // 10 -> 4/8, 2 bit used
 	{ 2,  8,  4, -1 }  // 11 -> 8/4, 2 bit used
 };
+#endif
 // extension table 15, prefix 00001110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext15[ 8 ];
+#else
 static huffman_conv htab13_dec_ext15[ 8 ] = {
 	{ 2,  7,  2, -1 }, // 000 -> 7/2, 2 bit used
 	{ 2,  7,  2, -1 }, // 001 -> 7/2, 2 bit used
@@ -5241,82 +5524,138 @@ static huffman_conv htab13_dec_ext15[ 8 ] = {
 	{ 1,  2,  8, -1 }, // 110 -> 2/8, 1 bit used
 	{ 1,  2,  8, -1 }  // 111 -> 2/8, 1 bit used
 };
+#endif
 // extension table 16, prefix 00001111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext16[ 2 ];
+#else
 static huffman_conv htab13_dec_ext16[ 2 ] = {
 	{ 1,  8,  2, -1 }, // 0 -> 8/2, 1 bit used
 	{ 1,  1,  8, -1 }  // 1 -> 1/8, 1 bit used
 };
+#endif
 // extension table 17, prefix 00010000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext17[ 4 ];
+#else
 static huffman_conv htab13_dec_ext17[ 4 ] = {
 	{ 2,  3,  7, -1 }, // 00 -> 3/7, 2 bit used
 	{ 2,  2,  7, -1 }, // 01 -> 2/7, 2 bit used
 	{ 1,  1,  7, -1 }, // 10 -> 1/7, 1 bit used
 	{ 1,  1,  7, -1 }  // 11 -> 1/7, 1 bit used
 };
+#endif
 // extension table 18, prefix 00010001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext18[ 4 ];
+#else
 static huffman_conv htab13_dec_ext18[ 4 ] = {
 	{ 1,  7,  1, -1 }, // 00 -> 7/1, 1 bit used
 	{ 1,  7,  1, -1 }, // 01 -> 7/1, 1 bit used
 	{ 2,  5,  5, -1 }, // 10 -> 5/5, 2 bit used
 	{ 2,  0,  7, -1 }  // 11 -> 0/7, 2 bit used
 };
+#endif
 // extension table 19, prefix 00010010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext19[ 4 ];
+#else
 static huffman_conv htab13_dec_ext19[ 4 ] = {
 	{ 2,  7,  0, -1 }, // 00 -> 7/0, 2 bit used
 	{ 2,  3,  6, -1 }, // 01 -> 3/6, 2 bit used
 	{ 2,  6,  3, -1 }, // 10 -> 6/3, 2 bit used
 	{ 2,  4,  5, -1 }  // 11 -> 4/5, 2 bit used
 };
+#endif
 // extension table 20, prefix 00010011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext20[ 4 ];
+#else
 static huffman_conv htab13_dec_ext20[ 4 ] = {
 	{ 2,  5,  4, -1 }, // 00 -> 5/4, 2 bit used
 	{ 2,  2,  6, -1 }, // 01 -> 2/6, 2 bit used
 	{ 2,  6,  2, -1 }, // 10 -> 6/2, 2 bit used
 	{ 2,  3,  5, -1 }  // 11 -> 3/5, 2 bit used
 };
+#endif
 // extension table 21, prefix 00010101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext21[ 2 ];
+#else
 static huffman_conv htab13_dec_ext21[ 2 ] = {
 	{ 1,  0,  8, -1 }, // 0 -> 0/8, 1 bit used
 	{ 1,  8,  0, -1 }  // 1 -> 8/0, 1 bit used
 };
+#endif
 // extension table 22, prefix 00010110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext22[ 2 ];
+#else
 static huffman_conv htab13_dec_ext22[ 2 ] = {
 	{ 1,  1,  6, -1 }, // 0 -> 1/6, 1 bit used
 	{ 1,  6,  1, -1 }  // 1 -> 6/1, 1 bit used
 };
+#endif
 // extension table 23, prefix 00010111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext23[ 2 ];
+#else
 static huffman_conv htab13_dec_ext23[ 2 ] = {
 	{ 1,  0,  6, -1 }, // 0 -> 0/6, 1 bit used
 	{ 1,  6,  0, -1 }  // 1 -> 6/0, 1 bit used
 };
+#endif
 // extension table 24, prefix 00011000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext24[ 4 ];
+#else
 static huffman_conv htab13_dec_ext24[ 4 ] = {
 	{ 2,  5,  3, -1 }, // 00 -> 5/3, 2 bit used
 	{ 2,  4,  4, -1 }, // 01 -> 4/4, 2 bit used
 	{ 1,  2,  5, -1 }, // 10 -> 2/5, 1 bit used
 	{ 1,  2,  5, -1 }  // 11 -> 2/5, 1 bit used
 };
+#endif
 // extension table 25, prefix 00011001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext25[ 2 ];
+#else
 static huffman_conv htab13_dec_ext25[ 2 ] = {
 	{ 1,  5,  2, -1 }, // 0 -> 5/2, 1 bit used
 	{ 1,  0,  5, -1 }  // 1 -> 0/5, 1 bit used
 };
+#endif
 // extension table 26, prefix 00011100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext26[ 2 ];
+#else
 static huffman_conv htab13_dec_ext26[ 2 ] = {
 	{ 1,  3,  4, -1 }, // 0 -> 3/4, 1 bit used
 	{ 1,  4,  3, -1 }  // 1 -> 4/3, 1 bit used
 };
+#endif
 // extension table 27, prefix 00011101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext27[ 2 ];
+#else
 static huffman_conv htab13_dec_ext27[ 2 ] = {
 	{ 1,  5,  0, -1 }, // 0 -> 5/0, 1 bit used
 	{ 1,  2,  4, -1 }  // 1 -> 2/4, 1 bit used
 };
+#endif
 // extension table 28, prefix 00011110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext28[ 2 ];
+#else
 static huffman_conv htab13_dec_ext28[ 2 ] = {
 	{ 1,  4,  2, -1 }, // 0 -> 4/2, 1 bit used
 	{ 1,  3,  3, -1 }  // 1 -> 3/3, 1 bit used
 };
+#endif
 // extension table 29, prefix 0000000000000000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext29[ 8 ];
+#else
 static huffman_conv htab13_dec_ext29[ 8 ] = {
 	{ 3, 15, 14, -1 }, // 000 -> 15/14, 3 bit used
 	{ 3, 15, 12, -1 }, // 001 -> 15/12, 3 bit used
@@ -5327,11 +5666,16 @@ static huffman_conv htab13_dec_ext29[ 8 ] = {
 	{ 1, 14, 13, -1 }, // 110 -> 14/13, 1 bit used
 	{ 1, 14, 13, -1 }  // 111 -> 14/13, 1 bit used
 };
+#endif
 // extension table 30, prefix 0000000000001011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab13_dec_ext30[ 2 ];
+#else
 static huffman_conv htab13_dec_ext30[ 2 ] = {
 	{ 1, 10, 15, -1 }, // 0 -> 10/15, 1 bit used
 	{ 1, 14,  9, -1 }  // 1 -> 14/9, 1 bit used
 };
+#endif
 // big values conversion table #13, total size: 732, ext tables: 30
 static huffman_conv_set htab13_dec[ 31 ] = {
 	{ htab13_dec_start, 8 }, // start table
@@ -5370,6 +5714,9 @@ static huffman_conv_set htab13_dec[ 31 ] = {
 /* -----------------------------------------------
 	big values conversion table 15
 	----------------------------------------------- */
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_start[ 256 ];
+#else
 static huffman_conv htab15_dec_start[ 256 ] = {
 	{ 8, -1, -1,  1 }, // 00000000 -> extension table #1
 	{ 8, -1, -1,  2 }, // 00000001 -> extension table #2
@@ -5628,7 +5975,11 @@ static huffman_conv htab15_dec_start[ 256 ] = {
 	{ 3,  0,  0, -1 }, // 11111110 -> 0/0, 3 bit used
 	{ 3,  0,  0, -1 }  // 11111111 -> 0/0, 3 bit used
 };
+#endif
 // extension table 1, prefix 00000000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext1[ 32 ];
+#else
 static huffman_conv htab15_dec_ext1[ 32 ] = {
 	{ 5, 15, 15, -1 }, // 00000 -> 15/15, 5 bit used
 	{ 5, 14, 15, -1 }, // 00001 -> 14/15, 5 bit used
@@ -5663,7 +6014,11 @@ static huffman_conv htab15_dec_ext1[ 32 ] = {
 	{ 4,  9, 15, -1 }, // 11110 -> 9/15, 4 bit used
 	{ 4,  9, 15, -1 }  // 11111 -> 9/15, 4 bit used
 };
+#endif
 // extension table 2, prefix 00000001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext2[ 32 ];
+#else
 static huffman_conv htab15_dec_ext2[ 32 ] = {
 	{ 4, 15,  9, -1 }, // 00000 -> 15/9, 4 bit used
 	{ 4, 15,  9, -1 }, // 00001 -> 15/9, 4 bit used
@@ -5698,7 +6053,11 @@ static huffman_conv htab15_dec_ext2[ 32 ] = {
 	{ 5, 10, 14, -1 }, // 11110 -> 10/14, 5 bit used
 	{ 5,  0, 15, -1 }  // 11111 -> 0/15, 5 bit used
 };
+#endif
 // extension table 3, prefix 00000010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext3[ 16 ];
+#else
 static huffman_conv htab15_dec_ext3[ 16 ] = {
 	{ 3, 12, 11, -1 }, // 0000 -> 12/11, 3 bit used
 	{ 3, 12, 11, -1 }, // 0001 -> 12/11, 3 bit used
@@ -5717,7 +6076,11 @@ static huffman_conv htab15_dec_ext3[ 16 ] = {
 	{ 3, 10, 12, -1 }, // 1110 -> 10/12, 3 bit used
 	{ 3, 10, 12, -1 }  // 1111 -> 10/12, 3 bit used
 };
+#endif
 // extension table 4, prefix 00000011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext4[ 16 ];
+#else
 static huffman_conv htab15_dec_ext4[ 16 ] = {
 	{ 3, 12, 10, -1 }, // 0000 -> 12/10, 3 bit used
 	{ 3, 12, 10, -1 }, // 0001 -> 12/10, 3 bit used
@@ -5736,7 +6099,11 @@ static huffman_conv htab15_dec_ext4[ 16 ] = {
 	{ 3, 13,  8, -1 }, // 1110 -> 13/8, 3 bit used
 	{ 3, 13,  8, -1 }  // 1111 -> 13/8, 3 bit used
 };
+#endif
 // extension table 5, prefix 00000100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext5[ 16 ];
+#else
 static huffman_conv htab15_dec_ext5[ 16 ] = {
 	{ 3, 14,  6, -1 }, // 0000 -> 14/6, 3 bit used
 	{ 3, 14,  6, -1 }, // 0001 -> 14/6, 3 bit used
@@ -5755,7 +6122,11 @@ static huffman_conv htab15_dec_ext5[ 16 ] = {
 	{ 3, 12,  9, -1 }, // 1110 -> 12/9, 3 bit used
 	{ 3, 12,  9, -1 }  // 1111 -> 12/9, 3 bit used
 };
+#endif
 // extension table 6, prefix 00000101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext6[ 8 ];
+#else
 static huffman_conv htab15_dec_ext6[ 8 ] = {
 	{ 3,  5, 14, -1 }, // 000 -> 5/14, 3 bit used
 	{ 3, 10, 11, -1 }, // 001 -> 10/11, 3 bit used
@@ -5766,7 +6137,11 @@ static huffman_conv htab15_dec_ext6[ 8 ] = {
 	{ 3,  4, 14, -1 }, // 110 -> 4/14, 3 bit used
 	{ 3, 14,  4, -1 }  // 111 -> 14/4, 3 bit used
 };
+#endif
 // extension table 7, prefix 00000110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext7[ 8 ];
+#else
 static huffman_conv htab15_dec_ext7[ 8 ] = {
 	{ 3,  8, 12, -1 }, // 000 -> 8/12, 3 bit used
 	{ 3, 12,  8, -1 }, // 001 -> 12/8, 3 bit used
@@ -5777,7 +6152,11 @@ static huffman_conv htab15_dec_ext7[ 8 ] = {
 	{ 3,  9, 11, -1 }, // 110 -> 9/11, 3 bit used
 	{ 3, 11,  9, -1 }  // 111 -> 11/9, 3 bit used
 };
+#endif
 // extension table 8, prefix 00000111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext8[ 16 ];
+#else
 static huffman_conv htab15_dec_ext8[ 16 ] = {
 	{ 3,  2, 14, -1 }, // 0000 -> 2/14, 3 bit used
 	{ 3,  2, 14, -1 }, // 0001 -> 2/14, 3 bit used
@@ -5796,7 +6175,11 @@ static huffman_conv htab15_dec_ext8[ 16 ] = {
 	{ 3, 13,  5, -1 }, // 1110 -> 13/5, 3 bit used
 	{ 3, 13,  5, -1 }  // 1111 -> 13/5, 3 bit used
 };
+#endif
 // extension table 9, prefix 00001000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext9[ 8 ];
+#else
 static huffman_conv htab15_dec_ext9[ 8 ] = {
 	{ 3,  7, 12, -1 }, // 000 -> 7/12, 3 bit used
 	{ 3, 12,  7, -1 }, // 001 -> 12/7, 3 bit used
@@ -5807,7 +6190,11 @@ static huffman_conv htab15_dec_ext9[ 8 ] = {
 	{ 3, 11,  8, -1 }, // 110 -> 11/8, 3 bit used
 	{ 3,  9, 10, -1 }  // 111 -> 9/10, 3 bit used
 };
+#endif
 // extension table 10, prefix 00001001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext10[ 8 ];
+#else
 static huffman_conv htab15_dec_ext10[ 8 ] = {
 	{ 3, 10,  9, -1 }, // 000 -> 10/9, 3 bit used
 	{ 3,  6, 12, -1 }, // 001 -> 6/12, 3 bit used
@@ -5818,7 +6205,11 @@ static huffman_conv htab15_dec_ext10[ 8 ] = {
 	{ 2, 13,  2, -1 }, // 110 -> 13/2, 2 bit used
 	{ 2, 13,  2, -1 }  // 111 -> 13/2, 2 bit used
 };
+#endif
 // extension table 11, prefix 00001010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext11[ 8 ];
+#else
 static huffman_conv htab15_dec_ext11[ 8 ] = {
 	{ 3,  2, 13, -1 }, // 000 -> 2/13, 3 bit used
 	{ 3,  0, 13, -1 }, // 001 -> 0/13, 3 bit used
@@ -5829,7 +6220,11 @@ static huffman_conv htab15_dec_ext11[ 8 ] = {
 	{ 2, 11,  7, -1 }, // 110 -> 11/7, 2 bit used
 	{ 2, 11,  7, -1 }  // 111 -> 11/7, 2 bit used
 };
+#endif
 // extension table 12, prefix 00001011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext12[ 8 ];
+#else
 static huffman_conv htab15_dec_ext12[ 8 ] = {
 	{ 2, 13,  1, -1 }, // 000 -> 13/1, 2 bit used
 	{ 2, 13,  1, -1 }, // 001 -> 13/1, 2 bit used
@@ -5840,14 +6235,22 @@ static huffman_conv htab15_dec_ext12[ 8 ] = {
 	{ 2,  8, 10, -1 }, // 110 -> 8/10, 2 bit used
 	{ 2,  8, 10, -1 }  // 111 -> 8/10, 2 bit used
 };
+#endif
 // extension table 13, prefix 00001100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext13[ 4 ];
+#else
 static huffman_conv htab15_dec_ext13[ 4 ] = {
 	{ 2, 10,  8, -1 }, // 00 -> 10/8, 2 bit used
 	{ 2,  4, 12, -1 }, // 01 -> 4/12, 2 bit used
 	{ 2, 12,  4, -1 }, // 10 -> 12/4, 2 bit used
 	{ 2,  6, 11, -1 }  // 11 -> 6/11, 2 bit used
 };
+#endif
 // extension table 14, prefix 00001101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext14[ 8 ];
+#else
 static huffman_conv htab15_dec_ext14[ 8 ] = {
 	{ 2, 11,  6, -1 }, // 000 -> 11/6, 2 bit used
 	{ 2, 11,  6, -1 }, // 001 -> 11/6, 2 bit used
@@ -5858,7 +6261,11 @@ static huffman_conv htab15_dec_ext14[ 8 ] = {
 	{ 2, 12,  3, -1 }, // 110 -> 12/3, 2 bit used
 	{ 2, 12,  3, -1 }  // 111 -> 12/3, 2 bit used
 };
+#endif
 // extension table 15, prefix 00001110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext15[ 8 ];
+#else
 static huffman_conv htab15_dec_ext15[ 8 ] = {
 	{ 2,  7, 10, -1 }, // 000 -> 7/10, 2 bit used
 	{ 2,  7, 10, -1 }, // 001 -> 7/10, 2 bit used
@@ -5869,178 +6276,299 @@ static huffman_conv htab15_dec_ext15[ 8 ] = {
 	{ 3, 12,  0, -1 }, // 110 -> 12/0, 3 bit used
 	{ 3,  0, 11, -1 }  // 111 -> 0/11, 3 bit used
 };
+#endif
 // extension table 16, prefix 00001111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext16[ 4 ];
+#else
 static huffman_conv htab15_dec_ext16[ 4 ] = {
 	{ 1, 12,  2, -1 }, // 00 -> 12/2, 1 bit used
 	{ 1, 12,  2, -1 }, // 01 -> 12/2, 1 bit used
 	{ 2,  2, 12, -1 }, // 10 -> 2/12, 2 bit used
 	{ 2,  5, 11, -1 }  // 11 -> 5/11, 2 bit used
 };
+#endif
 // extension table 17, prefix 00010000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext17[ 4 ];
+#else
 static huffman_conv htab15_dec_ext17[ 4 ] = {
 	{ 2, 11,  5, -1 }, // 00 -> 11/5, 2 bit used
 	{ 2,  1, 12, -1 }, // 01 -> 1/12, 2 bit used
 	{ 2,  8,  9, -1 }, // 10 -> 8/9, 2 bit used
 	{ 2,  9,  8, -1 }  // 11 -> 9/8, 2 bit used
 };
+#endif
 // extension table 18, prefix 00010001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext18[ 4 ];
+#else
 static huffman_conv htab15_dec_ext18[ 4 ] = {
 	{ 2, 12,  1, -1 }, // 00 -> 12/1, 2 bit used
 	{ 2,  4, 11, -1 }, // 01 -> 4/11, 2 bit used
 	{ 2, 11,  4, -1 }, // 10 -> 11/4, 2 bit used
 	{ 2,  6, 10, -1 }  // 11 -> 6/10, 2 bit used
 };
+#endif
 // extension table 19, prefix 00010010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext19[ 4 ];
+#else
 static huffman_conv htab15_dec_ext19[ 4 ] = {
 	{ 2,  3, 11, -1 }, // 00 -> 3/11, 2 bit used
 	{ 2,  7,  9, -1 }, // 01 -> 7/9, 2 bit used
 	{ 1, 11,  3, -1 }, // 10 -> 11/3, 1 bit used
 	{ 1, 11,  3, -1 }  // 11 -> 11/3, 1 bit used
 };
+#endif
 // extension table 20, prefix 00010011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext20[ 4 ];
+#else
 static huffman_conv htab15_dec_ext20[ 4 ] = {
 	{ 2,  9,  7, -1 }, // 00 -> 9/7, 2 bit used
 	{ 2,  8,  8, -1 }, // 01 -> 8/8, 2 bit used
 	{ 2,  2, 11, -1 }, // 10 -> 2/11, 2 bit used
 	{ 2,  5, 10, -1 }  // 11 -> 5/10, 2 bit used
 };
+#endif
 // extension table 21, prefix 00010100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext21[ 4 ];
+#else
 static huffman_conv htab15_dec_ext21[ 4 ] = {
 	{ 1, 11,  2, -1 }, // 00 -> 11/2, 1 bit used
 	{ 1, 11,  2, -1 }, // 01 -> 11/2, 1 bit used
 	{ 2, 10,  5, -1 }, // 10 -> 10/5, 2 bit used
 	{ 2,  1, 11, -1 }  // 11 -> 1/11, 2 bit used
 };
+#endif
 // extension table 22, prefix 00010101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext22[ 4 ];
+#else
 static huffman_conv htab15_dec_ext22[ 4 ] = {
 	{ 1, 11,  1, -1 }, // 00 -> 11/1, 1 bit used
 	{ 1, 11,  1, -1 }, // 01 -> 11/1, 1 bit used
 	{ 2, 11,  0, -1 }, // 10 -> 11/0, 2 bit used
 	{ 2,  6,  9, -1 }  // 11 -> 6/9, 2 bit used
 };
+#endif
 // extension table 23, prefix 00010110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext23[ 4 ];
+#else
 static huffman_conv htab15_dec_ext23[ 4 ] = {
 	{ 2,  9,  6, -1 }, // 00 -> 9/6, 2 bit used
 	{ 2,  4, 10, -1 }, // 01 -> 4/10, 2 bit used
 	{ 2, 10,  4, -1 }, // 10 -> 10/4, 2 bit used
 	{ 2,  7,  8, -1 }  // 11 -> 7/8, 2 bit used
 };
+#endif
 // extension table 24, prefix 00010111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext24[ 4 ];
+#else
 static huffman_conv htab15_dec_ext24[ 4 ] = {
 	{ 2,  8,  7, -1 }, // 00 -> 8/7, 2 bit used
 	{ 2,  3, 10, -1 }, // 01 -> 3/10, 2 bit used
 	{ 1, 10,  3, -1 }, // 10 -> 10/3, 1 bit used
 	{ 1, 10,  3, -1 }  // 11 -> 10/3, 1 bit used
 };
+#endif
 // extension table 25, prefix 00011000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext25[ 2 ];
+#else
 static huffman_conv htab15_dec_ext25[ 2 ] = {
 	{ 1,  5,  9, -1 }, // 0 -> 5/9, 1 bit used
 	{ 1,  9,  5, -1 }  // 1 -> 9/5, 1 bit used
 };
+#endif
 // extension table 26, prefix 00011001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext26[ 2 ];
+#else
 static huffman_conv htab15_dec_ext26[ 2 ] = {
 	{ 1,  2, 10, -1 }, // 0 -> 2/10, 1 bit used
 	{ 1, 10,  2, -1 }  // 1 -> 10/2, 1 bit used
 };
+#endif
 // extension table 27, prefix 00011010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext27[ 2 ];
+#else
 static huffman_conv htab15_dec_ext27[ 2 ] = {
 	{ 1,  1, 10, -1 }, // 0 -> 1/10, 1 bit used
 	{ 1, 10,  1, -1 }  // 1 -> 10/1, 1 bit used
 };
+#endif
 // extension table 28, prefix 00011011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext28[ 4 ];
+#else
 static huffman_conv htab15_dec_ext28[ 4 ] = {
 	{ 2,  0, 10, -1 }, // 00 -> 0/10, 2 bit used
 	{ 2, 10,  0, -1 }, // 01 -> 10/0, 2 bit used
 	{ 1,  6,  8, -1 }, // 10 -> 6/8, 1 bit used
 	{ 1,  6,  8, -1 }  // 11 -> 6/8, 1 bit used
 };
+#endif
 // extension table 29, prefix 00011100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext29[ 2 ];
+#else
 static huffman_conv htab15_dec_ext29[ 2 ] = {
 	{ 1,  8,  6, -1 }, // 0 -> 8/6, 1 bit used
 	{ 1,  4,  9, -1 }  // 1 -> 4/9, 1 bit used
 };
+#endif
 // extension table 30, prefix 00011101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext30[ 2 ];
+#else
 static huffman_conv htab15_dec_ext30[ 2 ] = {
 	{ 1,  9,  4, -1 }, // 0 -> 9/4, 1 bit used
 	{ 1,  3,  9, -1 }  // 1 -> 3/9, 1 bit used
 };
+#endif
 // extension table 31, prefix 00011110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext31[ 4 ];
+#else
 static huffman_conv htab15_dec_ext31[ 4 ] = {
 	{ 1,  9,  3, -1 }, // 00 -> 9/3, 1 bit used
 	{ 1,  9,  3, -1 }, // 01 -> 9/3, 1 bit used
 	{ 2,  7,  7, -1 }, // 10 -> 7/7, 2 bit used
 	{ 2,  0,  9, -1 }  // 11 -> 0/9, 2 bit used
 };
+#endif
 // extension table 32, prefix 00011111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext32[ 2 ];
+#else
 static huffman_conv htab15_dec_ext32[ 2 ] = {
 	{ 1,  5,  8, -1 }, // 0 -> 5/8, 1 bit used
 	{ 1,  8,  5, -1 }  // 1 -> 8/5, 1 bit used
 };
+#endif
 // extension table 33, prefix 00100000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext33[ 2 ];
+#else
 static huffman_conv htab15_dec_ext33[ 2 ] = {
 	{ 1,  2,  9, -1 }, // 0 -> 2/9, 1 bit used
 	{ 1,  6,  7, -1 }  // 1 -> 6/7, 1 bit used
 };
+#endif
 // extension table 34, prefix 00100001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext34[ 2 ];
+#else
 static huffman_conv htab15_dec_ext34[ 2 ] = {
 	{ 1,  7,  6, -1 }, // 0 -> 7/6, 1 bit used
 	{ 1,  9,  2, -1 }  // 1 -> 9/2, 1 bit used
 };
+#endif
 // extension table 35, prefix 00100011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext35[ 2 ];
+#else
 static huffman_conv htab15_dec_ext35[ 2 ] = {
 	{ 1,  1,  9, -1 }, // 0 -> 1/9, 1 bit used
 	{ 1,  9,  0, -1 }  // 1 -> 9/0, 1 bit used
 };
+#endif
 // extension table 36, prefix 00100100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext36[ 2 ];
+#else
 static huffman_conv htab15_dec_ext36[ 2 ] = {
 	{ 1,  4,  8, -1 }, // 0 -> 4/8, 1 bit used
 	{ 1,  8,  4, -1 }  // 1 -> 8/4, 1 bit used
 };
+#endif
 // extension table 37, prefix 00100101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext37[ 2 ];
+#else
 static huffman_conv htab15_dec_ext37[ 2 ] = {
 	{ 1,  5,  7, -1 }, // 0 -> 5/7, 1 bit used
 	{ 1,  7,  5, -1 }  // 1 -> 7/5, 1 bit used
 };
+#endif
 // extension table 38, prefix 00100110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext38[ 2 ];
+#else
 static huffman_conv htab15_dec_ext38[ 2 ] = {
 	{ 1,  3,  8, -1 }, // 0 -> 3/8, 1 bit used
 	{ 1,  8,  3, -1 }  // 1 -> 8/3, 1 bit used
 };
+#endif
 // extension table 39, prefix 00100111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext39[ 2 ];
+#else
 static huffman_conv htab15_dec_ext39[ 2 ] = {
 	{ 1,  6,  6, -1 }, // 0 -> 6/6, 1 bit used
 	{ 1,  4,  7, -1 }  // 1 -> 4/7, 1 bit used
 };
+#endif
 // extension table 40, prefix 00101100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext40[ 2 ];
+#else
 static huffman_conv htab15_dec_ext40[ 2 ] = {
 	{ 1,  7,  4, -1 }, // 0 -> 7/4, 1 bit used
 	{ 1,  0,  8, -1 }  // 1 -> 0/8, 1 bit used
 };
+#endif
 // extension table 41, prefix 00101101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext41[ 2 ];
+#else
 static huffman_conv htab15_dec_ext41[ 2 ] = {
 	{ 1,  8,  0, -1 }, // 0 -> 8/0, 1 bit used
 	{ 1,  5,  6, -1 }  // 1 -> 5/6, 1 bit used
 };
+#endif
 // extension table 42, prefix 00101110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext42[ 2 ];
+#else
 static huffman_conv htab15_dec_ext42[ 2 ] = {
 	{ 1,  6,  5, -1 }, // 0 -> 6/5, 1 bit used
 	{ 1,  3,  7, -1 }  // 1 -> 3/7, 1 bit used
 };
+#endif
 // extension table 43, prefix 00101111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext43[ 2 ];
+#else
 static huffman_conv htab15_dec_ext43[ 2 ] = {
 	{ 1,  7,  3, -1 }, // 0 -> 7/3, 1 bit used
 	{ 1,  4,  6, -1 }  // 1 -> 4/6, 1 bit used
 };
+#endif
 // extension table 44, prefix 00110110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext44[ 2 ];
+#else
 static huffman_conv htab15_dec_ext44[ 2 ] = {
 	{ 1,  0,  7, -1 }, // 0 -> 0/7, 1 bit used
 	{ 1,  7,  0, -1 }  // 1 -> 7/0, 1 bit used
 };
+#endif
 // extension table 45, prefix 00111110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab15_dec_ext45[ 2 ];
+#else
 static huffman_conv htab15_dec_ext45[ 2 ] = {
 	{ 1,  0,  6, -1 }, // 0 -> 0/6, 1 bit used
 	{ 1,  6,  0, -1 }  // 1 -> 6/0, 1 bit used
 };
+#endif
 // big values conversion table #15, total size: 534, ext tables: 45
 static huffman_conv_set htab15_dec[ 46 ] = {
 	{ htab15_dec_start, 8 }, // start table
@@ -6094,6 +6622,9 @@ static huffman_conv_set htab15_dec[ 46 ] = {
 /* -----------------------------------------------
 	big values conversion table 16
 	----------------------------------------------- */
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_start[ 256 ];
+#else
 static huffman_conv htab16_dec_start[ 256 ] = {
 	{ 8, -1, -1,  1 }, // 00000000 -> extension table #1
 	{ 8, -1, -1,  2 }, // 00000001 -> extension table #2
@@ -6352,7 +6883,11 @@ static huffman_conv htab16_dec_start[ 256 ] = {
 	{ 1,  0,  0, -1 }, // 11111110 -> 0/0, 1 bit used
 	{ 1,  0,  0, -1 }  // 11111111 -> 0/0, 1 bit used
 };
+#endif
 // extension table 1, prefix 00000000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext1[ 8 ];
+#else
 static huffman_conv htab16_dec_ext1[ 8 ] = {
 	{ 3, 14, 15, -1 }, // 000 -> 14/15, 3 bit used
 	{ 3, 15, 14, -1 }, // 001 -> 15/14, 3 bit used
@@ -6363,7 +6898,11 @@ static huffman_conv htab16_dec_ext1[ 8 ] = {
 	{ 3, 11, 15, -1 }, // 110 -> 11/15, 3 bit used
 	{ 3, 15, 11, -1 }  // 111 -> 15/11, 3 bit used
 };
+#endif
 // extension table 2, prefix 00000001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext2[ 8 ];
+#else
 static huffman_conv htab16_dec_ext2[ 8 ] = {
 	{ 2, 10, 15, -1 }, // 000 -> 10/15, 2 bit used
 	{ 2, 10, 15, -1 }, // 001 -> 10/15, 2 bit used
@@ -6374,26 +6913,42 @@ static huffman_conv htab16_dec_ext2[ 8 ] = {
 	{ 2,  8, 15, -1 }, // 110 -> 8/15, 2 bit used
 	{ 2,  8, 15, -1 }  // 111 -> 8/15, 2 bit used
 };
+#endif
 // extension table 3, prefix 00000010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext3[ 4 ];
+#else
 static huffman_conv htab16_dec_ext3[ 4 ] = {
 	{ 2,  7, 15, -1 }, // 00 -> 7/15, 2 bit used
 	{ 2, 15,  7, -1 }, // 01 -> 15/7, 2 bit used
 	{ 2,  6, 15, -1 }, // 10 -> 6/15, 2 bit used
 	{ 2, 15,  6, -1 }  // 11 -> 15/6, 2 bit used
 };
+#endif
 // extension table 4, prefix 00000100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext4[ 4 ];
+#else
 static huffman_conv htab16_dec_ext4[ 4 ] = {
 	{ 2,  5, 15, -1 }, // 00 -> 5/15, 2 bit used
 	{ 2, 15,  5, -1 }, // 01 -> 15/5, 2 bit used
 	{ 1,  4, 15, -1 }, // 10 -> 4/15, 1 bit used
 	{ 1,  4, 15, -1 }  // 11 -> 4/15, 1 bit used
 };
+#endif
 // extension table 5, prefix 00000101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext5[ 2 ];
+#else
 static huffman_conv htab16_dec_ext5[ 2 ] = {
 	{ 1, 15,  4, -1 }, // 0 -> 15/4, 1 bit used
 	{ 1, 15,  3, -1 }  // 1 -> 15/3, 1 bit used
 };
+#endif
 // extension table 6, prefix 00000110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext6[ 256 ];
+#else
 static huffman_conv htab16_dec_ext6[ 256 ] = {
 	{ 1, 15,  0, -1 }, // 00000000 -> 15/0, 1 bit used
 	{ 1, 15,  0, -1 }, // 00000001 -> 15/0, 1 bit used
@@ -6652,12 +7207,20 @@ static huffman_conv htab16_dec_ext6[ 256 ] = {
 	{ 5, 11, 13, -1 }, // 11111110 -> 11/13, 5 bit used
 	{ 5, 11, 13, -1 }  // 11111111 -> 11/13, 5 bit used
 };
+#endif
 // extension table 7, prefix 00001000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext7[ 2 ];
+#else
 static huffman_conv htab16_dec_ext7[ 2 ] = {
 	{ 1,  2, 15, -1 }, // 0 -> 2/15, 1 bit used
 	{ 1,  0, 15, -1 }  // 1 -> 0/15, 1 bit used
 };
+#endif
 // extension table 8, prefix 00001011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext8[ 64 ];
+#else
 static huffman_conv htab16_dec_ext8[ 64 ] = {
 	{ 5,  9, 14, -1 }, // 000000 -> 9/14, 5 bit used
 	{ 5,  9, 14, -1 }, // 000001 -> 9/14, 5 bit used
@@ -6724,7 +7287,11 @@ static huffman_conv htab16_dec_ext8[ 64 ] = {
 	{ 5,  8, 11, -1 }, // 111110 -> 8/11, 5 bit used
 	{ 5,  8, 11, -1 }  // 111111 -> 8/11, 5 bit used
 };
+#endif
 // extension table 9, prefix 00001100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext9[ 32 ];
+#else
 static huffman_conv htab16_dec_ext9[ 32 ] = {
 	{ 5,  9, 10, -1 }, // 00000 -> 9/10, 5 bit used
 	{ 5,  6, 12, -1 }, // 00001 -> 6/12, 5 bit used
@@ -6759,7 +7326,11 @@ static huffman_conv htab16_dec_ext9[ 32 ] = {
 	{ 4,  1, 14, -1 }, // 11110 -> 1/14, 4 bit used
 	{ 4,  1, 14, -1 }  // 11111 -> 1/14, 4 bit used
 };
+#endif
 // extension table 10, prefix 00001101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext10[ 32 ];
+#else
 static huffman_conv htab16_dec_ext10[ 32 ] = {
 	{ 4, 13,  3, -1 }, // 00000 -> 13/3, 4 bit used
 	{ 4, 13,  3, -1 }, // 00001 -> 13/3, 4 bit used
@@ -6794,7 +7365,11 @@ static huffman_conv htab16_dec_ext10[ 32 ] = {
 	{ 4, 11,  5, -1 }, // 11110 -> 11/5, 4 bit used
 	{ 4, 11,  5, -1 }  // 11111 -> 11/5, 4 bit used
 };
+#endif
 // extension table 11, prefix 00001110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext11[ 16 ];
+#else
 static huffman_conv htab16_dec_ext11[ 16 ] = {
 	{ 4, 12,  1, -1 }, // 0000 -> 12/1, 4 bit used
 	{ 4,  0, 12, -1 }, // 0001 -> 0/12, 4 bit used
@@ -6813,7 +7388,11 @@ static huffman_conv htab16_dec_ext11[ 16 ] = {
 	{ 3,  1, 11, -1 }, // 1110 -> 1/11, 3 bit used
 	{ 3,  1, 11, -1 }  // 1111 -> 1/11, 3 bit used
 };
+#endif
 // extension table 12, prefix 00001111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext12[ 16 ];
+#else
 static huffman_conv htab16_dec_ext12[ 16 ] = {
 	{ 3, 11,  1, -1 }, // 0000 -> 11/1, 3 bit used
 	{ 3, 11,  1, -1 }, // 0001 -> 11/1, 3 bit used
@@ -6832,7 +7411,11 @@ static huffman_conv htab16_dec_ext12[ 16 ] = {
 	{ 3,  2, 10, -1 }, // 1110 -> 2/10, 3 bit used
 	{ 3,  2, 10, -1 }  // 1111 -> 2/10, 3 bit used
 };
+#endif
 // extension table 13, prefix 00010000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext13[ 16 ];
+#else
 static huffman_conv htab16_dec_ext13[ 16 ] = {
 	{ 4,  9,  5, -1 }, // 0000 -> 9/5, 4 bit used
 	{ 4,  6,  8, -1 }, // 0001 -> 6/8, 4 bit used
@@ -6851,7 +7434,11 @@ static huffman_conv htab16_dec_ext13[ 16 ] = {
 	{ 2, 10,  2, -1 }, // 1110 -> 10/2, 2 bit used
 	{ 2, 10,  2, -1 }  // 1111 -> 10/2, 2 bit used
 };
+#endif
 // extension table 14, prefix 00010001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext14[ 8 ];
+#else
 static huffman_conv htab16_dec_ext14[ 8 ] = {
 	{ 2,  1, 10, -1 }, // 000 -> 1/10, 2 bit used
 	{ 2,  1, 10, -1 }, // 001 -> 1/10, 2 bit used
@@ -6862,7 +7449,11 @@ static huffman_conv htab16_dec_ext14[ 8 ] = {
 	{ 3,  5,  8, -1 }, // 110 -> 5/8, 3 bit used
 	{ 3,  8,  5, -1 }  // 111 -> 8/5, 3 bit used
 };
+#endif
 // extension table 15, prefix 00010010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext15[ 8 ];
+#else
 static huffman_conv htab16_dec_ext15[ 8 ] = {
 	{ 2,  2,  9, -1 }, // 000 -> 2/9, 2 bit used
 	{ 2,  2,  9, -1 }, // 001 -> 2/9, 2 bit used
@@ -6873,7 +7464,11 @@ static huffman_conv htab16_dec_ext15[ 8 ] = {
 	{ 2,  1,  9, -1 }, // 110 -> 1/9, 2 bit used
 	{ 2,  1,  9, -1 }  // 111 -> 1/9, 2 bit used
 };
+#endif
 // extension table 16, prefix 00010011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext16[ 8 ];
+#else
 static huffman_conv htab16_dec_ext16[ 8 ] = {
 	{ 2,  9,  1, -1 }, // 000 -> 9/1, 2 bit used
 	{ 2,  9,  1, -1 }, // 001 -> 9/1, 2 bit used
@@ -6884,7 +7479,11 @@ static huffman_conv htab16_dec_ext16[ 8 ] = {
 	{ 3,  3,  8, -1 }, // 110 -> 3/8, 3 bit used
 	{ 3,  8,  3, -1 }  // 111 -> 8/3, 3 bit used
 };
+#endif
 // extension table 17, prefix 00010100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext17[ 8 ];
+#else
 static huffman_conv htab16_dec_ext17[ 8 ] = {
 	{ 3,  6,  6, -1 }, // 000 -> 6/6, 3 bit used
 	{ 3,  2,  8, -1 }, // 001 -> 2/8, 3 bit used
@@ -6895,7 +7494,11 @@ static huffman_conv htab16_dec_ext17[ 8 ] = {
 	{ 2,  1,  8, -1 }, // 110 -> 1/8, 2 bit used
 	{ 2,  1,  8, -1 }  // 111 -> 1/8, 2 bit used
 };
+#endif
 // extension table 18, prefix 00010101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext18[ 8 ];
+#else
 static huffman_conv htab16_dec_ext18[ 8 ] = {
 	{ 2,  8,  1, -1 }, // 000 -> 8/1, 2 bit used
 	{ 2,  8,  1, -1 }, // 001 -> 8/1, 2 bit used
@@ -6906,7 +7509,11 @@ static huffman_conv htab16_dec_ext18[ 8 ] = {
 	{ 2,  3,  7, -1 }, // 110 -> 3/7, 2 bit used
 	{ 2,  3,  7, -1 }  // 111 -> 3/7, 2 bit used
 };
+#endif
 // extension table 19, prefix 00010110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext19[ 8 ];
+#else
 static huffman_conv htab16_dec_ext19[ 8 ] = {
 	{ 2,  7,  3, -1 }, // 000 -> 7/3, 2 bit used
 	{ 2,  7,  3, -1 }, // 001 -> 7/3, 2 bit used
@@ -6917,7 +7524,11 @@ static huffman_conv htab16_dec_ext19[ 8 ] = {
 	{ 2,  7,  2, -1 }, // 110 -> 7/2, 2 bit used
 	{ 2,  7,  2, -1 }  // 111 -> 7/2, 2 bit used
 };
+#endif
 // extension table 20, prefix 00010111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext20[ 8 ];
+#else
 static huffman_conv htab16_dec_ext20[ 8 ] = {
 	{ 3,  6,  4, -1 }, // 000 -> 6/4, 3 bit used
 	{ 3,  5,  5, -1 }, // 001 -> 5/5, 3 bit used
@@ -6928,74 +7539,123 @@ static huffman_conv htab16_dec_ext20[ 8 ] = {
 	{ 1,  1,  7, -1 }, // 110 -> 1/7, 1 bit used
 	{ 1,  1,  7, -1 }  // 111 -> 1/7, 1 bit used
 };
+#endif
 // extension table 21, prefix 00011000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext21[ 4 ];
+#else
 static huffman_conv htab16_dec_ext21[ 4 ] = {
 	{ 1,  7,  1, -1 }, // 00 -> 7/1, 1 bit used
 	{ 1,  7,  1, -1 }, // 01 -> 7/1, 1 bit used
 	{ 2,  7,  0, -1 }, // 10 -> 7/0, 2 bit used
 	{ 2,  3,  6, -1 }  // 11 -> 3/6, 2 bit used
 };
+#endif
 // extension table 22, prefix 00011001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext22[ 4 ];
+#else
 static huffman_conv htab16_dec_ext22[ 4 ] = {
 	{ 2,  6,  3, -1 }, // 00 -> 6/3, 2 bit used
 	{ 2,  4,  5, -1 }, // 01 -> 4/5, 2 bit used
 	{ 2,  5,  4, -1 }, // 10 -> 5/4, 2 bit used
 	{ 2,  2,  6, -1 }  // 11 -> 2/6, 2 bit used
 };
+#endif
 // extension table 23, prefix 00011010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext23[ 2 ];
+#else
 static huffman_conv htab16_dec_ext23[ 2 ] = {
 	{ 1,  6,  2, -1 }, // 0 -> 6/2, 1 bit used
 	{ 1,  1,  6, -1 }  // 1 -> 1/6, 1 bit used
 };
+#endif
 // extension table 24, prefix 00011011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext24[ 4 ];
+#else
 static huffman_conv htab16_dec_ext24[ 4 ] = {
 	{ 1,  6,  1, -1 }, // 00 -> 6/1, 1 bit used
 	{ 1,  6,  1, -1 }, // 01 -> 6/1, 1 bit used
 	{ 2,  0,  6, -1 }, // 10 -> 0/6, 2 bit used
 	{ 2,  6,  0, -1 }  // 11 -> 6/0, 2 bit used
 };
+#endif
 // extension table 25, prefix 00011100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext25[ 4 ];
+#else
 static huffman_conv htab16_dec_ext25[ 4 ] = {
 	{ 1,  5,  3, -1 }, // 00 -> 5/3, 1 bit used
 	{ 1,  5,  3, -1 }, // 01 -> 5/3, 1 bit used
 	{ 2,  3,  5, -1 }, // 10 -> 3/5, 2 bit used
 	{ 2,  4,  4, -1 }  // 11 -> 4/4, 2 bit used
 };
+#endif
 // extension table 26, prefix 00011101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext26[ 2 ];
+#else
 static huffman_conv htab16_dec_ext26[ 2 ] = {
 	{ 1,  2,  5, -1 }, // 0 -> 2/5, 1 bit used
 	{ 1,  5,  2, -1 }  // 1 -> 5/2, 1 bit used
 };
+#endif
 // extension table 27, prefix 00011111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext27[ 2 ];
+#else
 static huffman_conv htab16_dec_ext27[ 2 ] = {
 	{ 1,  1,  5, -1 }, // 0 -> 1/5, 1 bit used
 	{ 1,  0,  5, -1 }  // 1 -> 0/5, 1 bit used
 };
+#endif
 // extension table 28, prefix 00100000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext28[ 2 ];
+#else
 static huffman_conv htab16_dec_ext28[ 2 ] = {
 	{ 1,  3,  4, -1 }, // 0 -> 3/4, 1 bit used
 	{ 1,  4,  3, -1 }  // 1 -> 4/3, 1 bit used
 };
+#endif
 // extension table 29, prefix 00100001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext29[ 2 ];
+#else
 static huffman_conv htab16_dec_ext29[ 2 ] = {
 	{ 1,  5,  0, -1 }, // 0 -> 5/0, 1 bit used
 	{ 1,  2,  4, -1 }  // 1 -> 2/4, 1 bit used
 };
+#endif
 // extension table 30, prefix 00100010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext30[ 2 ];
+#else
 static huffman_conv htab16_dec_ext30[ 2 ] = {
 	{ 1,  4,  2, -1 }, // 0 -> 4/2, 1 bit used
 	{ 1,  3,  3, -1 }  // 1 -> 3/3, 1 bit used
 };
+#endif
 // extension table 31, prefix 00100101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext31[ 2 ];
+#else
 static huffman_conv htab16_dec_ext31[ 2 ] = {
 	{ 1,  0,  4, -1 }, // 0 -> 0/4, 1 bit used
 	{ 1,  4,  0, -1 }  // 1 -> 4/0, 1 bit used
 };
+#endif
 // extension table 32, prefix 0000011011000001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab16_dec_ext32[ 2 ];
+#else
 static huffman_conv htab16_dec_ext32[ 2 ] = {
 	{ 1, 14, 12, -1 }, // 0 -> 14/12, 1 bit used
 	{ 1, 13, 13, -1 }  // 1 -> 13/13, 1 bit used
 };
+#endif
 // big values conversion table #16, total size: 804, ext tables: 32
 static huffman_conv_set htab16_dec[ 33 ] = {
 	{ htab16_dec_start, 8 }, // start table
@@ -7036,6 +7696,9 @@ static huffman_conv_set htab16_dec[ 33 ] = {
 /* -----------------------------------------------
 	big values conversion table 24
 	----------------------------------------------- */
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_start[ 256 ];
+#else
 static huffman_conv htab24_dec_start[ 256 ] = {
 	{ 8, 14, 15, -1 }, // 00000000 -> 14/15, 8 bit used
 	{ 8, 15, 14, -1 }, // 00000001 -> 15/14, 8 bit used
@@ -7294,7 +7957,11 @@ static huffman_conv htab24_dec_start[ 256 ] = {
 	{ 4,  0,  0, -1 }, // 11111110 -> 0/0, 4 bit used
 	{ 4,  0,  0, -1 }  // 11111111 -> 0/0, 4 bit used
 };
+#endif
 // extension table 1, prefix 00101100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext1[ 8 ];
+#else
 static huffman_conv htab24_dec_ext1[ 8 ] = {
 	{ 1,  0, 15, -1 }, // 000 -> 0/15, 1 bit used
 	{ 1,  0, 15, -1 }, // 001 -> 0/15, 1 bit used
@@ -7305,7 +7972,11 @@ static huffman_conv htab24_dec_ext1[ 8 ] = {
 	{ 3, 14, 13, -1 }, // 110 -> 14/13, 3 bit used
 	{ 3, 12, 14, -1 }  // 111 -> 12/14, 3 bit used
 };
+#endif
 // extension table 2, prefix 00101101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext2[ 8 ];
+#else
 static huffman_conv htab24_dec_ext2[ 8 ] = {
 	{ 3, 14, 12, -1 }, // 000 -> 14/12, 3 bit used
 	{ 3, 13, 13, -1 }, // 001 -> 13/13, 3 bit used
@@ -7316,7 +7987,11 @@ static huffman_conv htab24_dec_ext2[ 8 ] = {
 	{ 3, 10, 14, -1 }, // 110 -> 10/14, 3 bit used
 	{ 3, 14, 10, -1 }  // 111 -> 14/10, 3 bit used
 };
+#endif
 // extension table 3, prefix 00101110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext3[ 8 ];
+#else
 static huffman_conv htab24_dec_ext3[ 8 ] = {
 	{ 3, 11, 13, -1 }, // 000 -> 11/13, 3 bit used
 	{ 3, 13, 11, -1 }, // 001 -> 13/11, 3 bit used
@@ -7327,7 +8002,11 @@ static huffman_conv htab24_dec_ext3[ 8 ] = {
 	{ 3, 13, 10, -1 }, // 110 -> 13/10, 3 bit used
 	{ 3, 11, 12, -1 }  // 111 -> 11/12, 3 bit used
 };
+#endif
 // extension table 4, prefix 00101111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext4[ 8 ];
+#else
 static huffman_conv htab24_dec_ext4[ 8 ] = {
 	{ 3, 12, 11, -1 }, // 000 -> 12/11, 3 bit used
 	{ 3,  8, 14, -1 }, // 001 -> 8/14, 3 bit used
@@ -7338,7 +8017,11 @@ static huffman_conv htab24_dec_ext4[ 8 ] = {
 	{ 3, 14,  7, -1 }, // 110 -> 14/7, 3 bit used
 	{ 3, 10, 12, -1 }  // 111 -> 10/12, 3 bit used
 };
+#endif
 // extension table 5, prefix 01000000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext5[ 16 ];
+#else
 static huffman_conv htab24_dec_ext5[ 16 ] = {
 	{ 3, 12, 10, -1 }, // 0000 -> 12/10, 3 bit used
 	{ 3, 12, 10, -1 }, // 0001 -> 12/10, 3 bit used
@@ -7357,7 +8040,11 @@ static huffman_conv htab24_dec_ext5[ 16 ] = {
 	{ 2, 14,  6, -1 }, // 1110 -> 14/6, 2 bit used
 	{ 2, 14,  6, -1 }  // 1111 -> 14/6, 2 bit used
 };
+#endif
 // extension table 6, prefix 01000001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext6[ 8 ];
+#else
 static huffman_conv htab24_dec_ext6[ 8 ] = {
 	{ 3,  6, 14, -1 }, // 000 -> 6/14, 3 bit used
 	{ 3,  9, 12, -1 }, // 001 -> 9/12, 3 bit used
@@ -7368,7 +8055,11 @@ static huffman_conv htab24_dec_ext6[ 8 ] = {
 	{ 2, 11, 10, -1 }, // 110 -> 11/10, 2 bit used
 	{ 2, 11, 10, -1 }  // 111 -> 11/10, 2 bit used
 };
+#endif
 // extension table 7, prefix 01000010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext7[ 8 ];
+#else
 static huffman_conv htab24_dec_ext7[ 8 ] = {
 	{ 2, 14,  5, -1 }, // 000 -> 14/5, 2 bit used
 	{ 2, 14,  5, -1 }, // 001 -> 14/5, 2 bit used
@@ -7379,7 +8070,11 @@ static huffman_conv htab24_dec_ext7[ 8 ] = {
 	{ 2, 14,  4, -1 }, // 110 -> 14/4, 2 bit used
 	{ 2, 14,  4, -1 }  // 111 -> 14/4, 2 bit used
 };
+#endif
 // extension table 8, prefix 01000011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext8[ 8 ];
+#else
 static huffman_conv htab24_dec_ext8[ 8 ] = {
 	{ 2,  8, 12, -1 }, // 000 -> 8/12, 2 bit used
 	{ 2,  8, 12, -1 }, // 001 -> 8/12, 2 bit used
@@ -7390,70 +8085,110 @@ static huffman_conv htab24_dec_ext8[ 8 ] = {
 	{ 2,  3, 14, -1 }, // 110 -> 3/14, 2 bit used
 	{ 2,  3, 14, -1 }  // 111 -> 3/14, 2 bit used
 };
+#endif
 // extension table 9, prefix 01000100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext9[ 4 ];
+#else
 static huffman_conv htab24_dec_ext9[ 4 ] = {
 	{ 2,  6, 13, -1 }, // 00 -> 6/13, 2 bit used
 	{ 2, 13,  6, -1 }, // 01 -> 13/6, 2 bit used
 	{ 2, 14,  3, -1 }, // 10 -> 14/3, 2 bit used
 	{ 2,  9, 11, -1 }  // 11 -> 9/11, 2 bit used
 };
+#endif
 // extension table 10, prefix 01000101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext10[ 4 ];
+#else
 static huffman_conv htab24_dec_ext10[ 4 ] = {
 	{ 2, 11,  9, -1 }, // 00 -> 11/9, 2 bit used
 	{ 2, 10, 10, -1 }, // 01 -> 10/10, 2 bit used
 	{ 2, 14,  2, -1 }, // 10 -> 14/2, 2 bit used
 	{ 2,  1, 14, -1 }  // 11 -> 1/14, 2 bit used
 };
+#endif
 // extension table 11, prefix 01000110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext11[ 4 ];
+#else
 static huffman_conv htab24_dec_ext11[ 4 ] = {
 	{ 2, 14,  1, -1 }, // 00 -> 14/1, 2 bit used
 	{ 2,  5, 13, -1 }, // 01 -> 5/13, 2 bit used
 	{ 2, 13,  5, -1 }, // 10 -> 13/5, 2 bit used
 	{ 2,  7, 12, -1 }  // 11 -> 7/12, 2 bit used
 };
+#endif
 // extension table 12, prefix 01000111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext12[ 4 ];
+#else
 static huffman_conv htab24_dec_ext12[ 4 ] = {
 	{ 2, 12,  7, -1 }, // 00 -> 12/7, 2 bit used
 	{ 2,  4, 13, -1 }, // 01 -> 4/13, 2 bit used
 	{ 2,  8, 11, -1 }, // 10 -> 8/11, 2 bit used
 	{ 2, 11,  8, -1 }  // 11 -> 11/8, 2 bit used
 };
+#endif
 // extension table 13, prefix 01001000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext13[ 4 ];
+#else
 static huffman_conv htab24_dec_ext13[ 4 ] = {
 	{ 2, 13,  4, -1 }, // 00 -> 13/4, 2 bit used
 	{ 2,  9, 10, -1 }, // 01 -> 9/10, 2 bit used
 	{ 2, 10,  9, -1 }, // 10 -> 10/9, 2 bit used
 	{ 2,  6, 12, -1 }  // 11 -> 6/12, 2 bit used
 };
+#endif
 // extension table 14, prefix 01001001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext14[ 4 ];
+#else
 static huffman_conv htab24_dec_ext14[ 4 ] = {
 	{ 2, 12,  6, -1 }, // 00 -> 12/6, 2 bit used
 	{ 2,  3, 13, -1 }, // 01 -> 3/13, 2 bit used
 	{ 2, 13,  3, -1 }, // 10 -> 13/3, 2 bit used
 	{ 2,  2, 13, -1 }  // 11 -> 2/13, 2 bit used
 };
+#endif
 // extension table 15, prefix 01001010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext15[ 4 ];
+#else
 static huffman_conv htab24_dec_ext15[ 4 ] = {
 	{ 2, 13,  2, -1 }, // 00 -> 13/2, 2 bit used
 	{ 2,  1, 13, -1 }, // 01 -> 1/13, 2 bit used
 	{ 2,  7, 11, -1 }, // 10 -> 7/11, 2 bit used
 	{ 2, 11,  7, -1 }  // 11 -> 11/7, 2 bit used
 };
+#endif
 // extension table 16, prefix 01001011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext16[ 4 ];
+#else
 static huffman_conv htab24_dec_ext16[ 4 ] = {
 	{ 2, 13,  1, -1 }, // 00 -> 13/1, 2 bit used
 	{ 2,  5, 12, -1 }, // 01 -> 5/12, 2 bit used
 	{ 2, 12,  5, -1 }, // 10 -> 12/5, 2 bit used
 	{ 2,  8, 10, -1 }  // 11 -> 8/10, 2 bit used
 };
+#endif
 // extension table 17, prefix 01001100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext17[ 4 ];
+#else
 static huffman_conv htab24_dec_ext17[ 4 ] = {
 	{ 2, 10,  8, -1 }, // 00 -> 10/8, 2 bit used
 	{ 2,  9,  9, -1 }, // 01 -> 9/9, 2 bit used
 	{ 2,  4, 12, -1 }, // 10 -> 4/12, 2 bit used
 	{ 2, 12,  4, -1 }  // 11 -> 12/4, 2 bit used
 };
+#endif
 // extension table 18, prefix 01001101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext18[ 8 ];
+#else
 static huffman_conv htab24_dec_ext18[ 8 ] = {
 	{ 2,  6, 11, -1 }, // 000 -> 6/11, 2 bit used
 	{ 2,  6, 11, -1 }, // 001 -> 6/11, 2 bit used
@@ -7464,28 +8199,44 @@ static huffman_conv htab24_dec_ext18[ 8 ] = {
 	{ 2,  3, 12, -1 }, // 110 -> 3/12, 2 bit used
 	{ 2,  3, 12, -1 }  // 111 -> 3/12, 2 bit used
 };
+#endif
 // extension table 19, prefix 01001110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext19[ 4 ];
+#else
 static huffman_conv htab24_dec_ext19[ 4 ] = {
 	{ 2, 12,  3, -1 }, // 00 -> 12/3, 2 bit used
 	{ 2,  7, 10, -1 }, // 01 -> 7/10, 2 bit used
 	{ 2, 10,  7, -1 }, // 10 -> 10/7, 2 bit used
 	{ 2,  2, 12, -1 }  // 11 -> 2/12, 2 bit used
 };
+#endif
 // extension table 20, prefix 01001111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext20[ 4 ];
+#else
 static huffman_conv htab24_dec_ext20[ 4 ] = {
 	{ 2, 12,  2, -1 }, // 00 -> 12/2, 2 bit used
 	{ 2,  5, 11, -1 }, // 01 -> 5/11, 2 bit used
 	{ 2, 11,  5, -1 }, // 10 -> 11/5, 2 bit used
 	{ 2,  1, 12, -1 }  // 11 -> 1/12, 2 bit used
 };
+#endif
 // extension table 21, prefix 01010000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext21[ 4 ];
+#else
 static huffman_conv htab24_dec_ext21[ 4 ] = {
 	{ 2,  8,  9, -1 }, // 00 -> 8/9, 2 bit used
 	{ 2,  9,  8, -1 }, // 01 -> 9/8, 2 bit used
 	{ 2, 12,  1, -1 }, // 10 -> 12/1, 2 bit used
 	{ 2,  4, 11, -1 }  // 11 -> 4/11, 2 bit used
 };
+#endif
 // extension table 22, prefix 01010001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext22[ 8 ];
+#else
 static huffman_conv htab24_dec_ext22[ 8 ] = {
 	{ 3, 12,  0, -1 }, // 000 -> 12/0, 3 bit used
 	{ 3,  0, 11, -1 }, // 001 -> 0/11, 3 bit used
@@ -7496,14 +8247,22 @@ static huffman_conv htab24_dec_ext22[ 8 ] = {
 	{ 2,  1, 10, -1 }, // 110 -> 1/10, 2 bit used
 	{ 2,  1, 10, -1 }  // 111 -> 1/10, 2 bit used
 };
+#endif
 // extension table 23, prefix 01010010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext23[ 4 ];
+#else
 static huffman_conv htab24_dec_ext23[ 4 ] = {
 	{ 1, 11,  4, -1 }, // 00 -> 11/4, 1 bit used
 	{ 1, 11,  4, -1 }, // 01 -> 11/4, 1 bit used
 	{ 2,  6, 10, -1 }, // 10 -> 6/10, 2 bit used
 	{ 2, 10,  6, -1 }  // 11 -> 10/6, 2 bit used
 };
+#endif
 // extension table 24, prefix 01010011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext24[ 8 ];
+#else
 static huffman_conv htab24_dec_ext24[ 8 ] = {
 	{ 2,  7,  9, -1 }, // 000 -> 7/9, 2 bit used
 	{ 2,  7,  9, -1 }, // 001 -> 7/9, 2 bit used
@@ -7514,156 +8273,269 @@ static huffman_conv htab24_dec_ext24[ 8 ] = {
 	{ 2,  9,  0, -1 }, // 110 -> 9/0, 2 bit used
 	{ 2,  9,  0, -1 }  // 111 -> 9/0, 2 bit used
 };
+#endif
 // extension table 25, prefix 01010100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext25[ 2 ];
+#else
 static huffman_conv htab24_dec_ext25[ 2 ] = {
 	{ 1, 11,  3, -1 }, // 0 -> 11/3, 1 bit used
 	{ 1,  8,  8, -1 }  // 1 -> 8/8, 1 bit used
 };
+#endif
 // extension table 26, prefix 01010101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext26[ 4 ];
+#else
 static huffman_conv htab24_dec_ext26[ 4 ] = {
 	{ 2,  2, 11, -1 }, // 00 -> 2/11, 2 bit used
 	{ 2,  5, 10, -1 }, // 01 -> 5/10, 2 bit used
 	{ 1, 11,  2, -1 }, // 10 -> 11/2, 1 bit used
 	{ 1, 11,  2, -1 }  // 11 -> 11/2, 1 bit used
 };
+#endif
 // extension table 27, prefix 01010110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext27[ 4 ];
+#else
 static huffman_conv htab24_dec_ext27[ 4 ] = {
 	{ 2, 10,  5, -1 }, // 00 -> 10/5, 2 bit used
 	{ 2,  1, 11, -1 }, // 01 -> 1/11, 2 bit used
 	{ 2, 11,  1, -1 }, // 10 -> 11/1, 2 bit used
 	{ 2,  6,  9, -1 }  // 11 -> 6/9, 2 bit used
 };
+#endif
 // extension table 28, prefix 01010111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext28[ 2 ];
+#else
 static huffman_conv htab24_dec_ext28[ 2 ] = {
 	{ 1,  9,  6, -1 }, // 0 -> 9/6, 1 bit used
 	{ 1, 10,  4, -1 }  // 1 -> 10/4, 1 bit used
 };
+#endif
 // extension table 29, prefix 01011000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext29[ 4 ];
+#else
 static huffman_conv htab24_dec_ext29[ 4 ] = {
 	{ 2,  4, 10, -1 }, // 00 -> 4/10, 2 bit used
 	{ 2,  7,  8, -1 }, // 01 -> 7/8, 2 bit used
 	{ 1,  8,  7, -1 }, // 10 -> 8/7, 1 bit used
 	{ 1,  8,  7, -1 }  // 11 -> 8/7, 1 bit used
 };
+#endif
 // extension table 30, prefix 01011001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext30[ 2 ];
+#else
 static huffman_conv htab24_dec_ext30[ 2 ] = {
 	{ 1,  3, 10, -1 }, // 0 -> 3/10, 1 bit used
 	{ 1, 10,  3, -1 }  // 1 -> 10/3, 1 bit used
 };
+#endif
 // extension table 31, prefix 01011010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext31[ 2 ];
+#else
 static huffman_conv htab24_dec_ext31[ 2 ] = {
 	{ 1,  5,  9, -1 }, // 0 -> 5/9, 1 bit used
 	{ 1,  9,  5, -1 }  // 1 -> 9/5, 1 bit used
 };
+#endif
 // extension table 32, prefix 01011011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext32[ 2 ];
+#else
 static huffman_conv htab24_dec_ext32[ 2 ] = {
 	{ 1,  2, 10, -1 }, // 0 -> 2/10, 1 bit used
 	{ 1, 10,  2, -1 }  // 1 -> 10/2, 1 bit used
 };
+#endif
 // extension table 33, prefix 01011100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext33[ 2 ];
+#else
 static huffman_conv htab24_dec_ext33[ 2 ] = {
 	{ 1, 10,  1, -1 }, // 0 -> 10/1, 1 bit used
 	{ 1,  6,  8, -1 }  // 1 -> 6/8, 1 bit used
 };
+#endif
 // extension table 34, prefix 01011101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext34[ 2 ];
+#else
 static huffman_conv htab24_dec_ext34[ 2 ] = {
 	{ 1,  8,  6, -1 }, // 0 -> 8/6, 1 bit used
 	{ 1,  7,  7, -1 }  // 1 -> 7/7, 1 bit used
 };
+#endif
 // extension table 35, prefix 01011110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext35[ 2 ];
+#else
 static huffman_conv htab24_dec_ext35[ 2 ] = {
 	{ 1,  4,  9, -1 }, // 0 -> 4/9, 1 bit used
 	{ 1,  9,  4, -1 }  // 1 -> 9/4, 1 bit used
 };
+#endif
 // extension table 36, prefix 01011111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext36[ 2 ];
+#else
 static huffman_conv htab24_dec_ext36[ 2 ] = {
 	{ 1,  3,  9, -1 }, // 0 -> 3/9, 1 bit used
 	{ 1,  9,  3, -1 }  // 1 -> 9/3, 1 bit used
 };
+#endif
 // extension table 37, prefix 01100000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext37[ 2 ];
+#else
 static huffman_conv htab24_dec_ext37[ 2 ] = {
 	{ 1,  5,  8, -1 }, // 0 -> 5/8, 1 bit used
 	{ 1,  8,  5, -1 }  // 1 -> 8/5, 1 bit used
 };
+#endif
 // extension table 38, prefix 01100001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext38[ 2 ];
+#else
 static huffman_conv htab24_dec_ext38[ 2 ] = {
 	{ 1,  2,  9, -1 }, // 0 -> 2/9, 1 bit used
 	{ 1,  6,  7, -1 }  // 1 -> 6/7, 1 bit used
 };
+#endif
 // extension table 39, prefix 01100010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext39[ 2 ];
+#else
 static huffman_conv htab24_dec_ext39[ 2 ] = {
 	{ 1,  7,  6, -1 }, // 0 -> 7/6, 1 bit used
 	{ 1,  9,  2, -1 }  // 1 -> 9/2, 1 bit used
 };
+#endif
 // extension table 40, prefix 01100011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext40[ 2 ];
+#else
 static huffman_conv htab24_dec_ext40[ 2 ] = {
 	{ 1,  1,  9, -1 }, // 0 -> 1/9, 1 bit used
 	{ 1,  9,  1, -1 }  // 1 -> 9/1, 1 bit used
 };
+#endif
 // extension table 41, prefix 01100100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext41[ 2 ];
+#else
 static huffman_conv htab24_dec_ext41[ 2 ] = {
 	{ 1,  4,  8, -1 }, // 0 -> 4/8, 1 bit used
 	{ 1,  8,  4, -1 }  // 1 -> 8/4, 1 bit used
 };
+#endif
 // extension table 42, prefix 01100101
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext42[ 2 ];
+#else
 static huffman_conv htab24_dec_ext42[ 2 ] = {
 	{ 1,  5,  7, -1 }, // 0 -> 5/7, 1 bit used
 	{ 1,  7,  5, -1 }  // 1 -> 7/5, 1 bit used
 };
+#endif
 // extension table 43, prefix 01100110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext43[ 2 ];
+#else
 static huffman_conv htab24_dec_ext43[ 2 ] = {
 	{ 1,  3,  8, -1 }, // 0 -> 3/8, 1 bit used
 	{ 1,  8,  3, -1 }  // 1 -> 8/3, 1 bit used
 };
+#endif
 // extension table 44, prefix 01100111
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext44[ 2 ];
+#else
 static huffman_conv htab24_dec_ext44[ 2 ] = {
 	{ 1,  6,  6, -1 }, // 0 -> 6/6, 1 bit used
 	{ 1,  2,  8, -1 }  // 1 -> 2/8, 1 bit used
 };
+#endif
 // extension table 45, prefix 01101000
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext45[ 2 ];
+#else
 static huffman_conv htab24_dec_ext45[ 2 ] = {
 	{ 1,  8,  2, -1 }, // 0 -> 8/2, 1 bit used
 	{ 1,  1,  8, -1 }  // 1 -> 1/8, 1 bit used
 };
+#endif
 // extension table 46, prefix 01101001
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext46[ 2 ];
+#else
 static huffman_conv htab24_dec_ext46[ 2 ] = {
 	{ 1,  4,  7, -1 }, // 0 -> 4/7, 1 bit used
 	{ 1,  7,  4, -1 }  // 1 -> 7/4, 1 bit used
 };
+#endif
 // extension table 47, prefix 01101010
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext47[ 4 ];
+#else
 static huffman_conv htab24_dec_ext47[ 4 ] = {
 	{ 1,  8,  1, -1 }, // 00 -> 8/1, 1 bit used
 	{ 1,  8,  1, -1 }, // 01 -> 8/1, 1 bit used
 	{ 2,  0,  8, -1 }, // 10 -> 0/8, 2 bit used
 	{ 2,  8,  0, -1 }  // 11 -> 8/0, 2 bit used
 };
+#endif
 // extension table 48, prefix 01101011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext48[ 2 ];
+#else
 static huffman_conv htab24_dec_ext48[ 2 ] = {
 	{ 1,  5,  6, -1 }, // 0 -> 5/6, 1 bit used
 	{ 1,  6,  5, -1 }  // 1 -> 6/5, 1 bit used
 };
+#endif
 // extension table 49, prefix 01101100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext49[ 4 ];
+#else
 static huffman_conv htab24_dec_ext49[ 4 ] = {
 	{ 1,  1,  7, -1 }, // 00 -> 1/7, 1 bit used
 	{ 1,  1,  7, -1 }, // 01 -> 1/7, 1 bit used
 	{ 2,  0,  7, -1 }, // 10 -> 0/7, 2 bit used
 	{ 2,  7,  0, -1 }  // 11 -> 7/0, 2 bit used
 };
+#endif
 // extension table 50, prefix 01101110
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext50[ 2 ];
+#else
 static huffman_conv htab24_dec_ext50[ 2 ] = {
 	{ 1,  3,  7, -1 }, // 0 -> 3/7, 1 bit used
 	{ 1,  2,  7, -1 }  // 1 -> 2/7, 1 bit used
 };
+#endif
 // extension table 51, prefix 01111100
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext51[ 2 ];
+#else
 static huffman_conv htab24_dec_ext51[ 2 ] = {
 	{ 1,  0,  6, -1 }, // 0 -> 0/6, 1 bit used
 	{ 1,  6,  0, -1 }  // 1 -> 6/0, 1 bit used
 };
+#endif
 // extension table 52, prefix 10000011
+#ifdef PRECOMP_LZ0_TABLES
+static huffman_conv htab24_dec_ext52[ 2 ];
+#else
 static huffman_conv htab24_dec_ext52[ 2 ] = {
 	{ 1,  0,  5, -1 }, // 0 -> 0/5, 1 bit used
 	{ 1,  5,  0, -1 }  // 1 -> 5/0, 1 bit used
 };
+#endif
 // big values conversion table #24, total size: 470, ext tables: 52
 static huffman_conv_set htab24_dec[ 53 ] = {
 	{ htab24_dec_start, 8 }, // start table
