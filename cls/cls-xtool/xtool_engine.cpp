@@ -722,7 +722,7 @@ bool reconstruct_stage_dispatch(const StageRecord& rec, const std::vector<uint8_
     return prep.plugins.reconstruct_plugin(rec, ext, cur, out, opt);
   }
   if (rec.codec == CID_PRECOMPEXE) {
-    return precomp_stage_reconstruct(rec, ext, cur, out, opt);
+    return precomp_stage_reconstruct(rec, ext, cur, out, opt, &prep.ini);
   }
   return stage_reconstruct(rec, ext, cur, out, opt, &prep.oodle);
 }
@@ -1210,7 +1210,7 @@ int engine_prepare(const std::string& param_str, Prepared& p, bool for_decompres
                        }),
         decomp_opt.ini_paths.end());
     p.ini.load(decomp_opt);
-    p.plugins.load(decomp_opt, &p.oodle);
+    p.plugins.load(decomp_opt, &p.oodle, true);
     for (const auto& tok : decomp_opt.selected_names) {
       bool m1 = false, m3 = false;
       p.ini.select_token(tok, m1);

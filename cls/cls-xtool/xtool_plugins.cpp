@@ -649,8 +649,7 @@ void XT_CALL cb_IniWrite(const XChar* Section, const XChar* Key, const XChar* Va
   }
 }
 
-#ifndef _WIN32
-static std::vector<std::string> split_posix_args(const std::string& s) {
+static std::vector<std::string> split_cli_args(const std::string& s) {
   std::vector<std::string> args;
   std::string cur;
   bool in_arg = false;
@@ -660,7 +659,8 @@ static std::vector<std::string> split_posix_args(const std::string& s) {
     if (quote) {
       if (c == quote) {
         quote = 0;
-      } else if (c == '\\' && quote == '"' && i + 1 < s.size()) {
+      } else if (c == '\\' && quote == '"' && i + 1 < s.size() &&
+                 (s[i + 1] == '"' || s[i + 1] == '\\')) {
         cur.push_back(s[++i]);
       } else {
         cur.push_back(c);
@@ -668,7 +668,9 @@ static std::vector<std::string> split_posix_args(const std::string& s) {
     } else if (c == '"' || c == '\'') {
       quote = c;
       in_arg = true;
-    } else if (c == '\\' && i + 1 < s.size()) {
+    } else if (c == '\\' && i + 1 < s.size() &&
+               (s[i + 1] == '"' || s[i + 1] == '\'' || s[i + 1] == '\\' ||
+                s[i + 1] == ' ' || s[i + 1] == '\t')) {
       cur.push_back(s[++i]);
       in_arg = true;
     } else if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
@@ -681,6 +683,46 @@ static std::vector<std::string> split_posix_args(const std::string& s) {
   if (in_arg) args.push_back(cur);
   return args;
 }
+
+#ifdef _WIN32
+static void append_win32_arg(std::wstring& cmd, const std::wstring& arg) {
+  if (!arg.empty() && arg.find_first_of(L" \t\n\v\"") == std::wstring::npos) {
+    cmd += arg;
+    return;
+  }
+  cmd.push_back(L'"');
+  for (size_t i = 0; i < arg.size(); i++) {
+    size_t backslashes = 0;
+    while (i < arg.size() && arg[i] == L'\\') {
+      backslashes++;
+      i++;
+    }
+    if (i == arg.size()) {
+      cmd.append(backslashes * 2, L'\\');
+      break;
+    }
+    if (arg[i] == L'"') {
+      cmd.append(backslashes * 2 + 1, L'\\');
+      cmd.push_back(L'"');
+    } else {
+      cmd.append(backslashes, L'\\');
+      cmd.push_back(arg[i]);
+    }
+  }
+  cmd.push_back(L'"');
+}
+
+static std::wstring build_win32_cmdline(const std::wstring& wexe, const std::string& args) {
+  std::wstring wcmd;
+  append_win32_arg(wcmd, wexe);
+  if (!args.empty()) {
+    for (const auto& tok : split_cli_args(args)) {
+      wcmd.push_back(L' ');
+      append_win32_arg(wcmd, utf8_to_wide(tok));
+    }
+  }
+  return wcmd;
+}
 #endif
 
 bool XT_CALL cb_Exec(const XChar* Executable, const XChar* CommandLine, const XChar* WorkDir) {
@@ -689,8 +731,7 @@ bool XT_CALL cb_Exec(const XChar* Executable, const XChar* CommandLine, const XC
   std::string args = CommandLine ? x_to_std(CommandLine) : "";
   std::string wd = WorkDir ? x_to_std(WorkDir) : "";
   std::wstring wexe = utf8_to_wide(exe);
-  std::wstring wcmd = L"\"" + wexe + L"\"";
-  if (!args.empty()) { wcmd += L" "; wcmd += utf8_to_wide(args); }
+  std::wstring wcmd = build_win32_cmdline(wexe, args);
   STARTUPINFOW si;
   PROCESS_INFORMATION pi;
   memset(&si, 0, sizeof(si));
@@ -699,7 +740,8 @@ bool XT_CALL cb_Exec(const XChar* Executable, const XChar* CommandLine, const XC
   std::vector<wchar_t> cmdbuf(wcmd.begin(), wcmd.end());
   cmdbuf.push_back(0);
   std::wstring wwd = utf8_to_wide(wd);
-  if (!CreateProcessW(nullptr, cmdbuf.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+  LPCWSTR app_name = file_exists(exe) ? wexe.c_str() : nullptr;
+  if (!CreateProcessW(app_name, cmdbuf.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
                       wd.empty() ? nullptr : wwd.c_str(), &si, &pi))
     return false;
   WaitForSingleObject(pi.hProcess, INFINITE);
@@ -714,7 +756,7 @@ bool XT_CALL cb_Exec(const XChar* Executable, const XChar* CommandLine, const XC
   std::vector<std::string> args;
   args.push_back(exe);
   if (CommandLine) {
-    std::vector<std::string> extra = split_posix_args(x_to_std(CommandLine));
+    std::vector<std::string> extra = split_cli_args(x_to_std(CommandLine));
     args.insert(args.end(), extra.begin(), extra.end());
   }
   pid_t pid = fork();
@@ -743,8 +785,7 @@ bool XT_CALL cb_ExecStdin(const XChar* Executable, const XChar* CommandLine, con
   std::string args = CommandLine ? x_to_std(CommandLine) : "";
   std::string wd = WorkDir ? x_to_std(WorkDir) : "";
   std::wstring wexe = utf8_to_wide(exe);
-  std::wstring wcmd = L"\"" + wexe + L"\"";
-  if (!args.empty()) { wcmd += L" "; wcmd += utf8_to_wide(args); }
+  std::wstring wcmd = build_win32_cmdline(wexe, args);
   wchar_t wdbuf[4096];
   std::wstring wwd;
   if (!wd.empty()) {
@@ -799,7 +840,8 @@ bool XT_CALL cb_ExecStdin(const XChar* Executable, const XChar* CommandLine, con
     si.hStdError = (hNull != INVALID_HANDLE_VALUE) ? hNull : GetStdHandle(STD_ERROR_HANDLE);
     std::vector<wchar_t> cmdbuf(wcmd.begin(), wcmd.end());
     cmdbuf.push_back(0);
-    if (CreateProcessW(nullptr, cmdbuf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
+    LPCWSTR app_name = file_exists(exe) ? wexe.c_str() : nullptr;
+    if (CreateProcessW(app_name, cmdbuf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
                        wwd.c_str(), &si, &pi)) {
       WaitForSingleObject(pi.hProcess, INFINITE);
       GetExitCodeProcess(pi.hProcess, &code);
@@ -833,7 +875,7 @@ bool XT_CALL cb_ExecStdin(const XChar* Executable, const XChar* CommandLine, con
   std::vector<std::string> args;
   args.push_back(exe);
   if (CommandLine) {
-    std::vector<std::string> extra = split_posix_args(x_to_std(CommandLine));
+    std::vector<std::string> extra = split_cli_args(x_to_std(CommandLine));
     args.insert(args.end(), extra.begin(), extra.end());
   }
   int pfd[2];
@@ -1112,7 +1154,7 @@ void PluginManager::leave() {
   tls_active = false;
 }
 
-bool PluginManager::load(const Options& options, OodleLib* oodle_lib) {
+bool PluginManager::load(const Options& options, OodleLib* oodle_lib, bool for_decompress) {
   opt = &options;
   oodle = oodle_lib;
   // Fill host function table.
@@ -1161,7 +1203,7 @@ bool PluginManager::load(const Options& options, OodleLib* oodle_lib) {
   funcs.Storage = cb_Storage;
   funcs.AddResourceEx = cb_AddResourceEx;
 
-  std::vector<std::string> dirs = default_plugin_dirs(options);
+  std::vector<std::string> dirs = default_plugin_dirs(options, !for_decompress);
   std::set<std::string> seen_basenames;
   for (const auto& dir : dirs) {
     std::vector<std::string> files = list_directory(dir);

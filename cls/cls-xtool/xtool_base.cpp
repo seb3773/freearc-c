@@ -609,7 +609,7 @@ std::string exe_dir() {
 // Defined in cls-xtool.cpp
 std::string cls_module_dir();
 
-std::vector<std::string> default_plugin_dirs(const Options& opt) {
+std::vector<std::string> default_plugin_dirs(const Options& opt, bool include_cwd) {
   std::vector<std::string> dirs;
   auto add = [&](const std::string& d) {
     if (d.empty()) return;
@@ -620,7 +620,7 @@ std::vector<std::string> default_plugin_dirs(const Options& opt) {
   for (const auto& d : opt.plugin_dirs) add(d);
   add(cls_module_dir());
   add(exe_dir());
-  add(current_dir());
+  if (include_cwd) add(current_dir());
   return dirs;
 }
 

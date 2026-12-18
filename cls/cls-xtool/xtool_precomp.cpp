@@ -3,7 +3,10 @@
 #include "xtool_plugins.hpp"
 
 #include <cstdio>
+#include <cstdlib>
+#include <cctype>
 #include <cerrno>
+#include <fcntl.h>
 #include <sys/stat.h>
 
 #ifdef _WIN32
@@ -55,10 +58,11 @@ bool ensure_dir(const std::string& dir) {
 
 bool write_file_local(const std::string& path, const uint8_t* data, size_t len) {
 #ifdef _WIN32
-  FILE* f = _wfopen(utf8_to_wide(path).c_str(), L"wb");
-#else
-  FILE* f = fopen(path.c_str(), "wb");
-#endif
+  std::wstring wp = utf8_to_wide(path);
+  DWORD attr = GetFileAttributesW(wp.c_str());
+  if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+    return false;
+  FILE* f = _wfopen(wp.c_str(), L"wb");
   if (!f) return false;
   size_t off = 0;
   bool ok = true;
@@ -69,6 +73,23 @@ bool write_file_local(const std::string& path, const uint8_t* data, size_t len) 
   }
   if (fclose(f) != 0) ok = false;
   return ok;
+#else
+  int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+  if (fd < 0) return false;
+  size_t off = 0;
+  bool ok = true;
+  while (off < len) {
+    ssize_t n = ::write(fd, data + off, len - off);
+    if (n <= 0) {
+      if (n < 0 && errno == EINTR) continue;
+      ok = false;
+      break;
+    }
+    off += (size_t)n;
+  }
+  if (::close(fd) != 0) ok = false;
+  return ok;
+#endif
 }
 
 bool remove_file_local(const std::string& path) {
@@ -77,6 +98,129 @@ bool remove_file_local(const std::string& path) {
 #else
   return unlink(path.c_str()) == 0;
 #endif
+}
+
+bool remove_dir_local(const std::string& dir) {
+#ifdef _WIN32
+  return RemoveDirectoryW(utf8_to_wide(dir).c_str()) != 0;
+#else
+  return rmdir(dir.c_str()) == 0;
+#endif
+}
+
+bool is_safe_bare_filename(const std::string& s) {
+  if (s.empty() || s == "." || s == "..") return false;
+  for (unsigned char c : s) {
+    if (c < 0x20 || c == '/' || c == '\\' || c == ':' || c == 0x7f) return false;
+  }
+  size_t tlen = s.size();
+  while (tlen > 0 && (s[tlen - 1] == '.' || s[tlen - 1] == ' ')) tlen--;
+  if (tlen == 0) return false;
+#ifdef _WIN32
+  if (tlen != s.size()) return false;
+  std::string low = to_lower(s);
+  size_t dot = low.find('.');
+  std::string stem = (dot == std::string::npos) ? low : low.substr(0, dot);
+  while (!stem.empty() && stem.back() == ' ') stem.pop_back();
+  if (stem == "con" || stem == "prn" || stem == "aux" || stem == "nul" ||
+      stem == "conin$" || stem == "conout$")
+    return false;
+  if (stem.size() == 4 && (stem.rfind("com", 0) == 0 || stem.rfind("lpt", 0) == 0) &&
+      stem[3] >= '1' && stem[3] <= '9')
+    return false;
+#endif
+  return true;
+}
+
+bool is_allowed_stream_exe_spec(const std::string& spec) {
+  if (!is_safe_bare_filename(spec)) return false;
+  if (spec[0] == '.') return false;
+  std::string low = to_lower(spec);
+#ifdef _WIN32
+  if (low.size() > 4 && low.substr(low.size() - 4) == ".exe")
+    low = low.substr(0, low.size() - 4);
+#endif
+  // Strip trailing .exe even on POSIX if archived from Windows, or disallow dangerous shells/interpreters/hosts.
+  std::string stem = low;
+  if (stem.size() > 4 && stem.substr(stem.size() - 4) == ".exe")
+    stem = stem.substr(0, stem.size() - 4);
+  static const char* const kBlocked[] = {
+    "sh", "bash", "dash", "zsh", "ash", "ksh", "csh", "tcsh", "fish",
+    "cmd", "powershell", "pwsh", "wscript", "cscript", "mshta", "rundll32",
+    "regsvr32", "python", "python2", "python3", "perl", "ruby", "node", "nodejs",
+    "php", "lua", "awk", "gawk", "mawk", "tar", "busybox", "env", "xargs",
+    "find", "curl", "wget", "arc", "unarc", "xtool-dbgen"
+  };
+  for (const char* b : kBlocked) {
+    if (stem == b) return false;
+  }
+  if (stem.rfind("python3.", 0) == 0 || stem.rfind("python2.", 0) == 0 ||
+      stem.rfind("arc.", 0) == 0 || stem.rfind("unarc.", 0) == 0)
+    return false;
+  return true;
+}
+
+struct ScopedTempWorkdir {
+  std::string dir;
+  std::vector<std::string> cleanup_files;
+  bool create() {
+#ifdef _WIN32
+    wchar_t tmp_base[MAX_PATH];
+    DWORD n = GetTempPathW(MAX_PATH, tmp_base);
+    if (n == 0 || n >= MAX_PATH) return false;
+    wchar_t tmp_dir[MAX_PATH];
+    if (GetTempFileNameW(tmp_base, L"xtp", 0, tmp_dir) == 0) return false;
+    DeleteFileW(tmp_dir);
+    if (!CreateDirectoryW(tmp_dir, nullptr)) return false;
+    dir = wide_to_utf8(tmp_dir);
+    return !dir.empty();
+#else
+    char tmpl[] = "/tmp/xtool_pexe_XXXXXX";
+    char* d = mkdtemp(tmpl);
+    if (!d) return false;
+    dir = d;
+    return true;
+#endif
+  }
+  ~ScopedTempWorkdir() {
+    for (const auto& f : cleanup_files) remove_file_local(f);
+    if (!dir.empty()) remove_dir_local(dir);
+  }
+};
+
+const PrecompExeConfig* find_local_ini_precomp(const IniDB* ini, const PrecompExeConfig& stream_cfg) {
+  if (!ini) return nullptr;
+  std::string target_name = to_lower(trim_str(stream_cfg.name));
+  if (!target_name.empty()) {
+    for (const auto& d : ini->precomp_exes) {
+      for (const auto& n : d.names) {
+        if (iequals(n, target_name)) return &d.cfg;
+      }
+    }
+    for (const auto& st : ini->streams) {
+      if (st.precomp_cfg && iequals(st.name, target_name))
+        return st.precomp_cfg.get();
+    }
+    for (const auto& sl : ini->stream_lists) {
+      if (sl.precomp_cfg && iequals(sl.name, target_name))
+        return sl.precomp_cfg.get();
+    }
+  }
+  std::string target_base = to_lower(path_basename(stream_cfg.exe_spec));
+  if (!target_base.empty()) {
+    for (const auto& d : ini->precomp_exes) {
+      if (to_lower(path_basename(d.cfg.exe_spec)) == target_base) return &d.cfg;
+    }
+    for (const auto& st : ini->streams) {
+      if (st.precomp_cfg && to_lower(path_basename(st.precomp_cfg->exe_spec)) == target_base)
+        return st.precomp_cfg.get();
+    }
+    for (const auto& sl : ini->stream_lists) {
+      if (sl.precomp_cfg && to_lower(path_basename(sl.precomp_cfg->exe_spec)) == target_base)
+        return sl.precomp_cfg.get();
+    }
+  }
+  return nullptr;
 }
 
 bool executable_ok(const std::string& path) {
@@ -168,10 +312,11 @@ bool parse_ext(const std::vector<uint8_t>& ext, PrecompExeConfig& cfg, uint32_t&
 
 } // namespace
 
-bool precomp_resolve(PrecompExeConfig& cfg, const Options& opt,
-                     const std::vector<std::string>& ini_dirs) {
+bool precomp_resolve_impl(PrecompExeConfig& cfg, const Options& opt,
+                         const std::vector<std::string>& ini_dirs, bool trusted_ini) {
   if (cfg.exe_spec.empty()) return false;
-  if (cfg.resolved && executable_ok(cfg.exe_path)) return true;
+  if (trusted_ini && cfg.resolved && executable_ok(cfg.exe_path)) return true;
+  if (!trusted_ini && !is_allowed_stream_exe_spec(cfg.exe_spec)) return false;
   std::vector<std::string> dirs;
   auto add_dir = [&](const std::string& d) {
     if (d.empty()) return;
@@ -182,9 +327,9 @@ bool precomp_resolve(PrecompExeConfig& cfg, const Options& opt,
   add_dir(cfg.source_dir);
   for (const auto& d : ini_dirs) add_dir(d);
   for (const auto& d : opt.plugin_dirs) add_dir(d);
-  for (const auto& d : default_plugin_dirs(opt)) add_dir(d);
+  for (const auto& d : default_plugin_dirs(opt, trusted_ini)) add_dir(d);
   for (const auto& p : opt.ini_paths) add_dir(dir_exists(p) ? p : path_dirname(p));
-  add_dir(".");
+  if (trusted_ini) add_dir(".");
   std::vector<std::string> names;
   names.push_back(cfg.exe_spec);
 #ifdef _WIN32
@@ -192,15 +337,17 @@ bool precomp_resolve(PrecompExeConfig& cfg, const Options& opt,
     names.push_back(cfg.exe_spec + ".exe");
 #endif
   std::string found;
-  for (const auto& name : names) {
-    if (path_is_abs(name) || name.find('/') != std::string::npos ||
-        name.find('\\') != std::string::npos) {
-      if (executable_ok(name)) { found = absolute_from_cwd(name); break; }
+  if (trusted_ini) {
+    for (const auto& name : names) {
+      if (path_is_abs(name) || name.find('/') != std::string::npos ||
+          name.find('\\') != std::string::npos) {
+        if (executable_ok(name)) { found = absolute_from_cwd(name); break; }
+      }
     }
   }
   if (found.empty()) {
     for (const auto& name : names) {
-      if (found.empty() == false) break;
+      if (!found.empty()) break;
       for (const auto& d : dirs) {
         std::string cand = path_join(d, name);
         if (executable_ok(cand)) { found = absolute_from_cwd(cand); break; }
@@ -213,23 +360,30 @@ bool precomp_resolve(PrecompExeConfig& cfg, const Options& opt,
     return false;
   }
   cfg.exe_path = found;
-  // Resolve workdir: default = directory of the executable. A relative
-  // PrecompWorkDir is resolved against the declaring .ini directory first.
-  if (cfg.workdir.empty()) {
-    cfg.workdir = path_dirname(cfg.exe_path);
-    if (cfg.workdir.empty()) cfg.workdir = ".";
-  } else if (!path_is_abs(cfg.workdir)) {
-    std::string base = !cfg.source_dir.empty() ? absolute_from_cwd(cfg.source_dir)
-                                               : path_dirname(cfg.exe_path);
-    cfg.workdir = absolute_from_cwd(path_join(base, cfg.workdir));
-  }
-  if (!ensure_dir(cfg.workdir)) {
-    cfg.resolved = false;
-    cfg.exe_path.clear();
-    return false;
+  if (trusted_ini) {
+    // Resolve workdir: default = directory of the executable. A relative
+    // PrecompWorkDir is resolved against the declaring .ini directory first.
+    if (cfg.workdir.empty()) {
+      cfg.workdir = path_dirname(cfg.exe_path);
+      if (cfg.workdir.empty()) cfg.workdir = ".";
+    } else if (!path_is_abs(cfg.workdir)) {
+      std::string base = !cfg.source_dir.empty() ? absolute_from_cwd(cfg.source_dir)
+                                                 : path_dirname(cfg.exe_path);
+      cfg.workdir = absolute_from_cwd(path_join(base, cfg.workdir));
+    }
+    if (!ensure_dir(cfg.workdir)) {
+      cfg.resolved = false;
+      cfg.exe_path.clear();
+      return false;
+    }
   }
   cfg.resolved = true;
   return true;
+}
+
+bool precomp_resolve(PrecompExeConfig& cfg, const Options& opt,
+                     const std::vector<std::string>& ini_dirs) {
+  return precomp_resolve_impl(cfg, opt, ini_dirs, true);
 }
 
 void precomp_exec(const PrecompExeConfig& cfg, bool decode, const uint8_t* in, size_t in_len,
@@ -309,18 +463,45 @@ bool precomp_stage_analyze(const StageSpec& spec, const uint8_t* in, size_t in_l
 
 bool precomp_stage_reconstruct(const StageRecord& rec, const std::vector<uint8_t>& ext,
                                const std::vector<uint8_t>& cur, std::vector<uint8_t>& out,
-                               const Options& opt) {
+                               const Options& opt, const IniDB* ini) {
   (void)rec;
-  PrecompExeConfig cfg;
+  PrecompExeConfig stream_cfg;
   uint32_t old_size = 0;
-  if (!parse_ext(ext, cfg, old_size)) fail(CLS_ERROR_BAD_COMPRESSED_DATA);
-  if (cfg.exe_path.empty() || !executable_ok(cfg.exe_path)) {
-    PrecompExeConfig lookup = cfg;
-    lookup.exe_path.clear();
-    lookup.resolved = false;
-    if (!precomp_resolve(lookup, opt, {})) fail(CLS_ERROR_GENERAL);
-    cfg = lookup;
+  if (!parse_ext(ext, stream_cfg, old_size)) fail(CLS_ERROR_BAD_COMPRESSED_DATA);
+
+  // Security (Option A): never execute an encoded absolute exe_path directly from
+  // the stream. Prefer a matching local .ini config; otherwise resolve only a
+  // bare safe exe_spec inside trusted directories and confine temp files.
+  PrecompExeConfig cfg;
+  ScopedTempWorkdir scoped_tmp;
+  const PrecompExeConfig* local = find_local_ini_precomp(ini, stream_cfg);
+  if (local) {
+    cfg = *local;
+    cfg.exe_path.clear();
+    cfg.resolved = false;
+    std::vector<std::string> ini_dirs = ini ? ini->ini_dirs : std::vector<std::string>{};
+    if (!precomp_resolve_impl(cfg, opt, ini_dirs, true)) fail(CLS_ERROR_GENERAL);
+  } else {
+    cfg = stream_cfg;
+    cfg.exe_path.clear();
+    cfg.resolved = false;
+    cfg.source_dir.clear();
+    if (!precomp_resolve_impl(cfg, opt, ini ? ini->ini_dirs : std::vector<std::string>{}, false))
+      fail(CLS_ERROR_GENERAL);
+    if (cfg.mode[1] == 1) {
+      if (cfg.file_in[1].empty()) cfg.file_in[1] = "data.out";
+      if (cfg.file_out[1].empty()) cfg.file_out[1] = "data.in";
+      if (!is_safe_bare_filename(cfg.file_in[1]) || !is_safe_bare_filename(cfg.file_out[1]))
+        fail(CLS_ERROR_BAD_COMPRESSED_DATA);
+    }
+    if (!scoped_tmp.create()) fail(CLS_ERROR_GENERAL);
+    cfg.workdir = scoped_tmp.dir;
+    if (cfg.mode[1] == 1) {
+      scoped_tmp.cleanup_files.push_back(path_join(cfg.workdir, cfg.file_in[1]));
+      scoped_tmp.cleanup_files.push_back(path_join(cfg.workdir, cfg.file_out[1]));
+    }
   }
+
   std::vector<uint8_t> res;
   try {
     precomp_exec(cfg, true, cur.data(), cur.size(), res, (int64_t)old_size);

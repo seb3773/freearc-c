@@ -200,7 +200,7 @@ std::vector<std::string> list_directory(const std::string& dir);
 std::string module_dir();
 std::string exe_dir();
 std::string current_dir();
-std::vector<std::string> default_plugin_dirs(const Options& opt);
+std::vector<std::string> default_plugin_dirs(const Options& opt, bool include_cwd = true);
 int parse_options(const std::string& param_str, Options& opt);
 
 // Dynamic library wrapper (LoadLibraryW under Windows, dlopen under POSIX).

@@ -3,6 +3,7 @@
 #pragma once
 #include "xtool_base.hpp"
 #include "xtool_codecs.hpp"
+#include "xtool_ini.hpp"
 
 namespace xtool {
 
@@ -28,6 +29,6 @@ bool precomp_stage_analyze(const StageSpec& spec, const uint8_t* in, size_t in_l
                            const Options& opt);
 bool precomp_stage_reconstruct(const StageRecord& rec, const std::vector<uint8_t>& ext,
                                const std::vector<uint8_t>& cur, std::vector<uint8_t>& out,
-                               const Options& opt);
+                               const Options& opt, const IniDB* ini = nullptr);
 
 } // namespace xtool

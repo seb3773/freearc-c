@@ -8,10 +8,185 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <string.h>
+#include <ctype.h>
+#include <string>
 
 #include "Environment.h"
 #include "Compression/Compression.h"
 #include "WinCompat.h"
+
+static inline bool is_path_sep_char(char c)
+{
+  return c == '/' || c == '\\';
+}
+
+static inline bool is_win_dos_device_name(const char *seg, size_t len)
+{
+  size_t stem = 0;
+  while (stem < len && seg[stem] != '.') stem++;
+  while (stem > 0 && seg[stem - 1] == ' ') stem--;
+  if (stem == 3) {
+    if (strncasecmp(seg, "CON", 3) == 0 || strncasecmp(seg, "PRN", 3) == 0 ||
+        strncasecmp(seg, "AUX", 3) == 0 || strncasecmp(seg, "NUL", 3) == 0)
+      return true;
+  } else if (stem == 4) {
+    if ((strncasecmp(seg, "COM", 3) == 0 || strncasecmp(seg, "LPT", 3) == 0) &&
+        seg[3] >= '1' && seg[3] <= '9')
+      return true;
+  } else if (stem == 6 && strncasecmp(seg, "CONIN$", 6) == 0) {
+    return true;
+  } else if (stem == 7 && strncasecmp(seg, "CONOUT$", 7) == 0) {
+    return true;
+  }
+  return false;
+}
+
+static inline bool is_safe_archive_relpath(const char *p)
+{
+  if (!p || !*p) return false;
+  if (is_path_sep_char(p[0])) return false;
+  if (isalpha((unsigned char)p[0]) && p[1] == ':') return false;
+#ifdef FREEARC_WIN
+  if (strchr(p, ':') != NULL) return false;
+#endif
+  const char *cur = p;
+  while (*cur) {
+    while (*cur && is_path_sep_char(*cur)) cur++;
+    if (!*cur) break;
+    const char *seg = cur;
+    while (*cur && !is_path_sep_char(*cur)) cur++;
+    size_t slen = (size_t)(cur - seg);
+    if (slen == 1 && seg[0] == '.') continue;
+    size_t tlen = slen;
+    while (tlen > 0 && (seg[tlen - 1] == '.' || seg[tlen - 1] == ' ')) tlen--;
+    if (tlen == 0) return false;
+#ifdef FREEARC_WIN
+    if (tlen != slen) return false;
+    if (is_win_dos_device_name(seg, slen)) return false;
+#endif
+  }
+  return true;
+}
+
+static inline bool is_safe_symlink_target(const char *entry_relpath, const char *target)
+{
+  if (!entry_relpath || !*entry_relpath || !target || !*target) return false;
+  if (is_path_sep_char(target[0])) return false;
+  if (isalpha((unsigned char)target[0]) && target[1] == ':') return false;
+
+  // Count lexical parent depth inside the extraction root.
+  int seg_count = 0;
+  const char *p = entry_relpath;
+  while (*p) {
+    while (*p && is_path_sep_char(*p)) p++;
+    if (!*p) break;
+    const char *seg = p;
+    while (*p && !is_path_sep_char(*p)) p++;
+    size_t slen = (size_t)(p - seg);
+    if (slen == 1 && seg[0] == '.') continue;
+    seg_count++;
+  }
+  if (seg_count == 0) return false;
+  int depth = seg_count - 1;
+
+  p = target;
+  while (*p) {
+    while (*p && is_path_sep_char(*p)) p++;
+    if (!*p) break;
+    const char *seg = p;
+    while (*p && !is_path_sep_char(*p)) p++;
+    size_t slen = (size_t)(p - seg);
+    if (slen == 1 && seg[0] == '.') continue;
+    size_t tlen = slen;
+    while (tlen > 0 && (seg[tlen - 1] == '.' || seg[tlen - 1] == ' ')) tlen--;
+    if (tlen == 0) {
+      depth--;
+      if (depth < 0) return false;
+    } else {
+      depth++;
+    }
+  }
+  return true;
+}
+
+static inline bool is_link_path(const char *path)
+{
+#ifdef FREEARC_WIN
+  WinUtf16Buf wfn(path);
+  DWORD attr = GetFileAttributesW(wfn);
+  return (attr != INVALID_FILE_ATTRIBUTES) && ((attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0);
+#else
+  struct stat st;
+  if (lstat(path, &st) != 0) return false;
+  return S_ISLNK(st.st_mode);
+#endif
+}
+
+static inline bool path_has_symlink_component(const char *fullpath, size_t base_len, bool include_leaf)
+{
+  if (!fullpath || !*fullpath) return false;
+  size_t len = strlen(fullpath);
+  if (base_len > len) base_len = len;
+  char stack_buf[512];
+  char *buf = (len + 1 <= sizeof(stack_buf)) ? stack_buf : (char*)malloc(len + 1);
+  if (!buf) return true;
+  memcpy(buf, fullpath, len + 1);
+
+  bool found = false;
+  size_t pos = base_len;
+  while (pos < len) {
+    while (pos < len && is_path_sep_char(buf[pos])) pos++;
+    if (pos >= len) break;
+    while (pos < len && !is_path_sep_char(buf[pos])) pos++;
+    if (!include_leaf && pos >= len) break;
+    char saved = buf[pos];
+    buf[pos] = '\0';
+    if (is_link_path(buf)) {
+      found = true;
+      buf[pos] = saved;
+      break;
+    }
+    buf[pos] = saved;
+  }
+  if (buf != stack_buf) free(buf);
+  return found;
+}
+
+static inline bool is_resolved_path_under_base(const char *base_dir, const char *fullpath, bool allow_equal = false)
+{
+#ifdef FREEARC_WIN
+  if (!fullpath || !*fullpath) return false;
+  std::wstring base_probe = (base_dir && *base_dir) ? win_utf8_to_wide(base_dir) : L".";
+  std::wstring targ_probe = win_utf8_to_wide(fullpath);
+  if (base_probe.empty() || targ_probe.empty()) return false;
+  DWORD bsz = GetFullPathNameW(base_probe.c_str(), 0, NULL, NULL);
+  DWORD tsz = GetFullPathNameW(targ_probe.c_str(), 0, NULL, NULL);
+  if (bsz == 0 || tsz == 0) return false;
+  std::wstring base_full(bsz + 2, L'\0');
+  std::wstring targ_full(tsz + 1, L'\0');
+  DWORD bn = GetFullPathNameW(base_probe.c_str(), bsz + 1, &base_full[0], NULL);
+  DWORD tn = GetFullPathNameW(targ_probe.c_str(), tsz + 1, &targ_full[0], NULL);
+  if (bn == 0 || bn > bsz || tn == 0 || tn > tsz) return false;
+  base_full.resize(bn);
+  targ_full.resize(tn);
+  while (base_full.size() > 3 && (base_full.back() == L'\\' || base_full.back() == L'/'))
+    base_full.pop_back();
+  while (targ_full.size() > 3 && (targ_full.back() == L'\\' || targ_full.back() == L'/'))
+    targ_full.pop_back();
+  if (targ_full.size() == base_full.size()) {
+    return allow_equal && (_wcsicmp(targ_full.c_str(), base_full.c_str()) == 0);
+  }
+  if (targ_full.size() < base_full.size()) return false;
+  if (_wcsnicmp(targ_full.c_str(), base_full.c_str(), base_full.size()) != 0) return false;
+  wchar_t last = base_full.back();
+  if (last == L'\\' || last == L'/') return true;
+  wchar_t next = targ_full[base_full.size()];
+  return next == L'\\' || next == L'/';
+#else
+  (void)base_dir; (void)fullpath; (void)allow_equal;
+  return true;
+#endif
+}
 
 #define aSIGNATURE make4byte(65,114,67,1)  /* ��������� ������� FreeArc: ArC */
 #define MAX_FOOTER_DESCRIPTOR_SIZE 4096    /* ������������ ������ ����������� ����� ������ */
@@ -109,7 +284,7 @@ public:
       FILESIZE arc_sz = file.size();
       CHECK (pos >= 0 && size >= 0 && pos <= arc_sz && size <= (arc_sz - pos) && size <= (FILESIZE)(256 * mb),
              (s,"ERROR: archive structure corrupted (invalid block range)"));
-      buf = (char*) malloc ((size_t)size + 8);
+      buf = (char*) calloc ((size_t)size + 8, 1);
       CHECK (buf, (s,"ERROR: can't alloc %lu memory bytes", (unsigned long)(size+8)));
       file.seek (pos);
       file.read (buf, size);
@@ -122,7 +297,7 @@ public:
       open (file, pos, compsize);
       CHECK (origsize >= 0 && origsize <= (FILESIZE)(256 * mb),
              (s,"ERROR: archive structure corrupted (invalid uncompressed block size)"));
-      char *origbuf = (char*) malloc ((size_t)origsize + 8);
+      char *origbuf = (char*) calloc ((size_t)origsize + 8, 1);
       CHECK (origbuf, (s,"ERROR: can't alloc %lu memory bytes", (unsigned long)(origsize+8)));
       char resolved[MAX_METHOD_STRLEN];
 #if defined(FREEARC_LIBRARY) || defined(FREEARC_GUI)

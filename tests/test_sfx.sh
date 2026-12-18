@@ -162,7 +162,20 @@ if [ -f "$ROOT_DIR/build/win64/arc-inst.sfx.exe" ] && command -v wine >/dev/null
   INST_WIN_MARKER="$(winepath -w "$WIN_MARKER")" WINEDEBUG=-all wine "$TMP/setup_win.exe" >/dev/null
   grep -q "WIN_OK" "$WIN_MARKER"
 fi
-pass_case "Installer SFX (arc-inst.sfx Linux + Win64, comment directives, -- args, exit code 42, tempdir cleanup)"
+# Symlink auto-detected default installer (install.sh -> payload_script.txt) must be ignored (lstat)
+mkdir -p "$TMP/inst_sym_in"
+cat > "$TMP/inst_sym_in/payload_script.txt" << 'SH'
+#!/bin/sh
+echo "PWNED_SYM" > "$INST_SYM_MARKER"
+SH
+chmod 644 "$TMP/inst_sym_in/payload_script.txt"
+ln -s payload_script.txt "$TMP/inst_sym_in/install.sh"
+"$ARC_LIN" a -cfg- -sfx=inst "$TMP/setup_sym.run" -dp"$TMP/inst_sym_in" -r . >/dev/null
+mkdir -p "$TMP/inst_sym_out"
+INST_SYM_MARKER="$TMP/inst_sym_marker.txt" "$TMP/setup_sym.run" -y -dp"$TMP/inst_sym_out" >/dev/null
+[ ! -e "$TMP/inst_sym_marker.txt" ]
+[ "$(stat -c %a "$TMP/inst_sym_out/payload_script.txt")" = "644" ]
+pass_case "Installer SFX (arc-inst.sfx Linux + Win64, comment directives, -- args, exit code 42, tempdir cleanup, symlink guard)"
 
 # 5. Minimalist GUI SFX (arc-gui.sfx & arc-gui.sfx.exe): zero X11 link dep, headless fallback, real Xvfb GUI + Win64 silent
 if ldd "$ROOT_DIR/build/linux/arc-gui.sfx" | grep -qiE 'libX11|libgtk|libfltk'; then

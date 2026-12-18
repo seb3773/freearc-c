@@ -232,18 +232,21 @@ static inline void sfx_wipe_dir_win(const std::wstring &wdir) {
 }
 #else
 #pragma push_macro("stat")
+#pragma push_macro("lstat")
 #undef stat
+#undef lstat
 static inline bool sfx_posix_file_exists(const std::string &path) {
   struct stat st;
-  return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+  return lstat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
 }
 
 static inline void sfx_posix_ensure_exec(const std::string &path) {
   struct stat st;
-  if (stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && (st.st_mode & 0111) == 0) {
+  if (lstat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && (st.st_mode & 0111) == 0) {
     chmod(path.c_str(), st.st_mode | 0755);
   }
 }
+#pragma pop_macro("lstat")
 #pragma pop_macro("stat")
 
 static inline std::string sfx_join_path(const std::string &dir, const std::string &rel) {

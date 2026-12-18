@@ -8467,10 +8467,14 @@ static void remove_dir_recursive(const std::string &path) {
     std::string child = path + "/" + e->d_name;
     struct stat st;
     if (lstat(child.c_str(), &st) == 0) {
-      if (S_ISDIR(st.st_mode))
-        remove_dir_recursive(child);
-      else
+      if (S_ISDIR(st.st_mode)) {
+        if (!is_link_path(child.c_str()))
+          remove_dir_recursive(child);
+        else
+          rmdir(child.c_str());
+      } else {
         unlink(child.c_str());
+      }
     }
   }
   closedir(d);
@@ -8624,22 +8628,75 @@ struct DecompressContext {
   MYFILE *arcfile;
   FILESIZE bytes_left;
   FILESIZE bytes_to_write;
-  FILE *cur_out;
+  int cur_fd;
   uint cur_crc;
+  bool has_error;
+  std::string cur_full_dest;
   std::vector<std::string> file_paths;
   std::vector<uint64> file_sizes;
   std::vector<uint32> file_mtimes;
   std::vector<uint32> file_crcs;
-  std::vector<uint32> file_modes;
   std::set<std::string> needed;
   std::string base_dir;
+  size_t base_dir_len;
   int cur_idx;
   int last_needed_idx;
 };
 
+static inline int safe_open_preserved_out(const char *base_dir, size_t base_len,
+                                          const char *fullpath) {
+  if (!is_resolved_path_under_base(base_dir, fullpath, false))
+    return -1;
+  if (path_has_symlink_component(fullpath, base_len, true) ||
+      is_link_path(fullpath))
+    return -1;
+#ifdef FREEARC_WIN
+  std::wstring wfn = win_utf8_to_wide(fullpath);
+  if (wfn.empty())
+    return -1;
+  return ::_wopen(wfn.c_str(), _O_WRONLY | _O_BINARY | _O_CREAT | _O_TRUNC,
+                  _S_IREAD | _S_IWRITE);
+#else
+  return ::open(fullpath, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+#endif
+}
+
+static inline bool write_preserved_all(int fd, const char *buf, int size) {
+  int off = 0;
+  while (off < size) {
+#ifdef FREEARC_WIN
+    int n = ::_write(fd, buf + off, (unsigned int)(size - off));
+#else
+    ssize_t n = ::write(fd, buf + off, (size_t)(size - off));
+#endif
+    if (n <= 0) {
+#ifndef _WIN32
+      if (n < 0 && errno == EINTR)
+        continue;
+#endif
+      return false;
+    }
+    off += (int)n;
+  }
+  return true;
+}
+
+static inline void close_preserved_fd(int &fd) {
+  if (fd >= 0) {
+#ifdef FREEARC_WIN
+    ::_close(fd);
+#else
+    ::close(fd);
+#endif
+    fd = -1;
+  }
+}
+
 static int decompress_cb(const char *what, void *buf, int size, void *aux) {
   DecompressContext *ctx = (DecompressContext *)aux;
   if (strequ(what, "read")) {
+    if (ctx->has_error)
+      return 0;
     int to_read = (int)(ctx->bytes_left < (FILESIZE)size ? ctx->bytes_left
                                                          : (FILESIZE)size);
     if (to_read <= 0)
@@ -8650,38 +8707,74 @@ static int decompress_cb(const char *what, void *buf, int size, void *aux) {
     return got;
   }
   if (strequ(what, "write")) {
+    if (ctx->has_error)
+      return FREEARC_ERRCODE_OPERATION_TERMINATED;
     int orig_size = size;
     char *p = (char *)buf;
     while (size > 0 && ctx->cur_idx < (int)ctx->file_paths.size()) {
-      if (!ctx->cur_out && ctx->bytes_to_write > 0) {
+      if (ctx->cur_fd < 0 && ctx->bytes_to_write > 0) {
         const std::string &fn = ctx->file_paths[ctx->cur_idx];
         if (ctx->needed.empty() || ctx->needed.count(fn)) {
-          std::string full_dest = ctx->base_dir + "/" + fn;
-          BuildPathTo((char *)full_dest.c_str());
-          ctx->cur_out = fopen(full_dest.c_str(), "wb");
+          if (!is_safe_archive_relpath(fn.c_str())) {
+            ctx->has_error = true;
+            return FREEARC_ERRCODE_GENERAL;
+          }
+          ctx->cur_full_dest = ctx->base_dir + fn;
+          if (!is_resolved_path_under_base(ctx->base_dir.c_str(),
+                                           ctx->cur_full_dest.c_str(), false) ||
+              path_has_symlink_component(ctx->cur_full_dest.c_str(),
+                                         ctx->base_dir_len, true)) {
+            ctx->has_error = true;
+            return FREEARC_ERRCODE_WRITE;
+          }
+          BuildPathTo((char *)ctx->cur_full_dest.c_str());
+          ctx->cur_fd = safe_open_preserved_out(ctx->base_dir.c_str(),
+                                                ctx->base_dir_len,
+                                                ctx->cur_full_dest.c_str());
+          if (ctx->cur_fd < 0) {
+            ctx->has_error = true;
+            return FREEARC_ERRCODE_WRITE;
+          }
           ctx->cur_crc = INIT_CRC;
         }
       }
       int take =
           (int)(ctx->bytes_to_write < (FILESIZE)size ? ctx->bytes_to_write
                                                      : (FILESIZE)size);
-      if (ctx->cur_out && take > 0) {
-        fwrite(p, 1, take, ctx->cur_out);
+      if (ctx->cur_fd >= 0 && take > 0) {
+        if (!write_preserved_all(ctx->cur_fd, p, take)) {
+          close_preserved_fd(ctx->cur_fd);
+          unlink(ctx->cur_full_dest.c_str());
+          ctx->has_error = true;
+          return FREEARC_ERRCODE_WRITE;
+        }
         ctx->cur_crc = UpdateCRC(p, take, ctx->cur_crc);
       }
       ctx->bytes_to_write -= take;
       p += take;
       size -= take;
       if (ctx->bytes_to_write == 0) {
-        if (ctx->cur_out) {
-          fclose(ctx->cur_out);
-          ctx->cur_out = NULL;
-          std::string full_dest =
-              ctx->base_dir + "/" + ctx->file_paths[ctx->cur_idx];
-          SetFileDateTime((char *)full_dest.c_str(),
+        if (ctx->cur_fd >= 0) {
+          int close_rc;
+#ifdef FREEARC_WIN
+          close_rc = ::_close(ctx->cur_fd);
+#else
+          close_rc = ::close(ctx->cur_fd);
+#endif
+          ctx->cur_fd = -1;
+          if (close_rc != 0) {
+            unlink(ctx->cur_full_dest.c_str());
+            ctx->has_error = true;
+            return FREEARC_ERRCODE_WRITE;
+          }
+          uint32 actual_crc = (uint32)(ctx->cur_crc ^ INIT_CRC);
+          if (actual_crc != ctx->file_crcs[ctx->cur_idx]) {
+            unlink(ctx->cur_full_dest.c_str());
+            ctx->has_error = true;
+            return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+          }
+          SetFileDateTime((char *)ctx->cur_full_dest.c_str(),
                           ctx->file_mtimes[ctx->cur_idx]);
-          if (ctx->file_modes[ctx->cur_idx])
-            chmod(full_dest.c_str(), ctx->file_modes[ctx->cur_idx] & 07777);
         }
         ctx->cur_idx++;
         if (ctx->last_needed_idx >= 0 && ctx->cur_idx > ctx->last_needed_idx) {
@@ -8691,6 +8784,10 @@ static int decompress_cb(const char *what, void *buf, int size, void *aux) {
           ctx->bytes_to_write = ctx->file_sizes[ctx->cur_idx];
         }
       }
+    }
+    if (size > 0) {
+      ctx->has_error = true;
+      return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
     }
     return orig_size;
   }
@@ -8702,6 +8799,7 @@ static bool extract_preserved_files(const std::string &arcname,
                                     const ExistingArchiveInfo &info,
                                     const std::set<std::string> &needed_files,
                                     const char *password) {
+  (void)info;
   if (needed_files.empty())
     return true;
 
@@ -8725,6 +8823,10 @@ static bool extract_preserved_files(const std::string &arcname,
   }
   DIRECTORY_BLOCK dir(arc, arc.control_blocks_descriptors[dir_idx]);
 
+  std::string base_prefix = dest_dir;
+  if (!base_prefix.empty() && !is_path_sep_char(base_prefix[base_prefix.size() - 1]))
+    base_prefix += '/';
+
   char namebuf[MY_FILENAME_MAX * 4];
   for (int b = 0; b < dir.num_of_blocks; b++) {
     bool block_needed = false;
@@ -8733,40 +8835,22 @@ static bool extract_preserved_files(const std::string &arcname,
     for (int i = b_start; i < b_end; i++) {
       std::string fn = dir.fullname(i, namebuf);
       if (needed_files.count(fn)) {
-        block_needed = true;
-        break;
-      }
-    }
-
-    for (int i = b_start; i < b_end; i++) {
-      std::string fn = dir.fullname(i, namebuf);
-      if (needed_files.count(fn)) {
-        if (dir.isdir[i]) {
-          std::string d = dest_dir + "/" + fn;
-          create_dir_recursive(d);
-#ifndef _WIN32
-          if (dir.mode[i])
-            chmod(d.c_str(), dir.mode[i] & 07777);
-#endif
-        } else if (dir.issymlink[i]) {
-          std::string f = dest_dir + "/" + fn;
-          BuildPathTo((char *)f.c_str());
-#ifndef _WIN32
-          unlink(f.c_str());
-          symlink(dir.symlink_target[i], f.c_str());
-#endif
-        } else if (dir.size[i] == 0) {
-          std::string f = dest_dir + "/" + fn;
-          BuildPathTo((char *)f.c_str());
-          FILE *fp = fopen(f.c_str(), "wb");
-          if (fp)
-            fclose(fp);
-          SetFileDateTime((char *)f.c_str(), dir.time[i]);
-#ifndef _WIN32
-          if (dir.mode[i])
-            chmod(f.c_str(), dir.mode[i] & 07777);
-#endif
+        if (!is_safe_archive_relpath(fn.c_str())) {
+          arc.arcfile.close();
+          remove_dir_recursive(dest_dir);
+          return false;
         }
+        std::string full_dest = base_prefix + fn;
+        if (!is_resolved_path_under_base(base_prefix.c_str(), full_dest.c_str(),
+                                         dir.isdir[i] != FALSE)) {
+          arc.arcfile.close();
+          remove_dir_recursive(dest_dir);
+          return false;
+        }
+        // Dirs, symlinks, and 0-byte preserved entries never touch disk during repack;
+        // FileRec preserves their metadata purely in memory.
+        if (!dir.isdir[i] && !dir.issymlink[i] && dir.size[i] > 0)
+          block_needed = true;
       }
     }
 
@@ -8776,9 +8860,11 @@ static bool extract_preserved_files(const std::string &arcname,
     DecompressContext ctx;
     ctx.arcfile = &arc.arcfile;
     ctx.bytes_left = dir.data_block[b].compsize;
-    ctx.cur_out = NULL;
-    ctx.cur_crc = 0;
-    ctx.base_dir = dest_dir;
+    ctx.cur_fd = -1;
+    ctx.cur_crc = INIT_CRC;
+    ctx.has_error = false;
+    ctx.base_dir = base_prefix;
+    ctx.base_dir_len = base_prefix.size();
     ctx.cur_idx = 0;
     ctx.needed = needed_files;
 
@@ -8789,7 +8875,6 @@ static bool extract_preserved_files(const std::string &arcname,
         ctx.file_sizes.push_back(dir.size[i]);
         ctx.file_mtimes.push_back((uint32)dir.time[i]);
         ctx.file_crcs.push_back(dir.crc[i]);
-        ctx.file_modes.push_back(dir.mode[i]);
       }
     }
 
@@ -8806,20 +8891,54 @@ static bool extract_preserved_files(const std::string &arcname,
       char resolved[MAX_METHOD_STRLEN];
       int prc = ApplyPasswordToCompressor(dir.data_block[b].compressor,
                                           (char *)password, resolved);
-      CHECK(prc >= 0,
-            (s, "ERROR: wrong password or decryption failed for block %d", b));
+      if (prc < 0) {
+        arc.arcfile.close();
+        remove_dir_recursive(dest_dir);
+        return false;
+      }
       int rc = MultiDecompress(resolved, decompress_cb, &ctx);
-      CHECK(rc >= 0 || rc == FREEARC_ERRCODE_NO_MORE_DATA_REQUIRED,
-            (s, "ERROR: decompression failed (%d) on block %d", rc, b));
-      if (ctx.cur_out) {
-        fclose(ctx.cur_out);
-        ctx.cur_out = NULL;
+      if (ctx.cur_fd >= 0) {
+        close_preserved_fd(ctx.cur_fd);
+        unlink(ctx.cur_full_dest.c_str());
+        ctx.has_error = true;
+      }
+      if (ctx.has_error ||
+          (rc < 0 && rc != FREEARC_ERRCODE_NO_MORE_DATA_REQUIRED) ||
+          ctx.cur_idx <= ctx.last_needed_idx) {
+        arc.arcfile.close();
+        remove_dir_recursive(dest_dir);
+        return false;
       }
     }
   }
 
   arc.arcfile.close();
   return true;
+}
+
+static void append_preserved_file_recs(const ExistingArchiveInfo &existing_info,
+                                       const std::set<std::string> &to_preserve,
+                                       const std::string &temp_dir,
+                                       std::vector<FileRec> &out) {
+  for (size_t i = 0; i < existing_info.files.size(); i++) {
+    const ExistingFile &ef = existing_info.files[i];
+    if (to_preserve.count(ef.fullname)) {
+      FileRec f;
+      f.path = (ef.isdir || ef.is_symlink || ef.size == 0)
+                   ? std::string()
+                   : (temp_dir + "/" + ef.fullname);
+      split_path(ef.fullname.c_str(), f.dir, f.name);
+      f.size = ef.size;
+      f.mtime = ef.mtime;
+      f.isdir = ef.isdir;
+      f.crc = ef.crc;
+      f.mode = ef.mode;
+      f.is_symlink = ef.is_symlink;
+      f.symlink_target = ef.symlink_target;
+      f.datatype.clear();
+      out.push_back(f);
+    }
+  }
 }
 
 struct LogFileGuard {
@@ -9564,23 +9683,7 @@ int main(int argc, char **argv) {
           (s, "ERROR: failed to extract preserved files for repacking"));
 
     std::vector<FileRec> new_files;
-    for (size_t i = 0; i < existing_info.files.size(); i++) {
-      const ExistingFile &ef = existing_info.files[i];
-      if (to_preserve.count(ef.fullname)) {
-        FileRec f;
-        f.path = temp_dir + "/" + ef.fullname;
-        split_path(ef.fullname.c_str(), f.dir, f.name);
-        f.size = ef.size;
-        f.mtime = ef.mtime;
-        f.isdir = ef.isdir;
-        f.crc = ef.crc;
-        f.mode = ef.mode;
-        f.is_symlink = ef.is_symlink;
-        f.symlink_target = ef.symlink_target;
-        f.datatype.clear();
-        new_files.push_back(f);
-      }
-    }
+    append_preserved_file_recs(existing_info, to_preserve, temp_dir, new_files);
 
     if (vol_size == 0 && existing_info.is_multivol) {
       vol_size = existing_info.first_vol_size;
@@ -9663,23 +9766,8 @@ int main(int argc, char **argv) {
           (s, "ERROR: failed to extract preserved files for repacking"));
 
     std::vector<FileRec> combined_files;
-    for (size_t i = 0; i < existing_info.files.size(); i++) {
-      const ExistingFile &ef = existing_info.files[i];
-      if (to_preserve.count(ef.fullname)) {
-        FileRec f;
-        f.path = temp_dir + "/" + ef.fullname;
-        split_path(ef.fullname.c_str(), f.dir, f.name);
-        f.size = ef.size;
-        f.mtime = ef.mtime;
-        f.isdir = ef.isdir;
-        f.crc = ef.crc;
-        f.mode = ef.mode;
-        f.is_symlink = ef.is_symlink;
-        f.symlink_target = ef.symlink_target;
-        f.datatype.clear();
-        combined_files.push_back(f);
-      }
-    }
+    append_preserved_file_recs(existing_info, to_preserve, temp_dir,
+                               combined_files);
     for (size_t i = 0; i < disk_files.size(); i++) {
       std::string st =
           join_stored(disk_files[i].dir, disk_files[i].name.c_str());
@@ -9772,23 +9860,8 @@ int main(int argc, char **argv) {
           (s, "ERROR: failed to extract preserved files for repacking"));
 
     std::vector<FileRec> combined_files;
-    for (size_t i = 0; i < existing_info.files.size(); i++) {
-      const ExistingFile &ef = existing_info.files[i];
-      if (to_preserve.count(ef.fullname)) {
-        FileRec f;
-        f.path = temp_dir + "/" + ef.fullname;
-        split_path(ef.fullname.c_str(), f.dir, f.name);
-        f.size = ef.size;
-        f.mtime = ef.mtime;
-        f.isdir = ef.isdir;
-        f.crc = ef.crc;
-        f.mode = ef.mode;
-        f.is_symlink = ef.is_symlink;
-        f.symlink_target = ef.symlink_target;
-        f.datatype.clear();
-        combined_files.push_back(f);
-      }
-    }
+    append_preserved_file_recs(existing_info, to_preserve, temp_dir,
+                               combined_files);
     for (size_t i = 0; i < disk_files.size(); i++) {
       std::string st =
           join_stored(disk_files[i].dir, disk_files[i].name.c_str());
@@ -9850,23 +9923,8 @@ int main(int argc, char **argv) {
           (s, "ERROR: failed to extract preserved files for repacking"));
 
     std::vector<FileRec> combined_files;
-    for (size_t i = 0; i < existing_info.files.size(); i++) {
-      const ExistingFile &ef = existing_info.files[i];
-      if (to_preserve.count(ef.fullname)) {
-        FileRec f;
-        f.path = temp_dir + "/" + ef.fullname;
-        split_path(ef.fullname.c_str(), f.dir, f.name);
-        f.size = ef.size;
-        f.mtime = ef.mtime;
-        f.isdir = ef.isdir;
-        f.crc = ef.crc;
-        f.mode = ef.mode;
-        f.is_symlink = ef.is_symlink;
-        f.symlink_target = ef.symlink_target;
-        f.datatype.clear();
-        combined_files.push_back(f);
-      }
-    }
+    append_preserved_file_recs(existing_info, to_preserve, temp_dir,
+                               combined_files);
     for (size_t i = 0; i < disk_files.size(); i++) {
       combined_files.push_back(disk_files[i]);
     }

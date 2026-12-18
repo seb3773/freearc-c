@@ -1032,13 +1032,13 @@ struct MYFILE
       dt_done = ::SetFileDateTimeHandle (handle, mtime);
 #ifndef _WIN32
       if (apply_mode)
-        mode_done = (::fchmod (handle, mode & 07777) == 0);
+        mode_done = (::fchmod (handle, mode & 0777) == 0);
 #endif
     }
     close();
     if (!dt_done) SetFileDateTime (mtime);
 #ifndef _WIN32
-    if (!mode_done) ::chmod (filename, mode & 07777);
+    if (!mode_done) ::chmod (filename, mode & 0777);
 #endif
   }
   void close()

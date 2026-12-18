@@ -12,67 +12,7 @@ void ppmd_release_thread_arenas(void);
 
 static inline bool is_path_sep (char c)
 {
-  return c == '/' || c == '\\';
-}
-
-static inline bool is_safe_archive_relpath (const char *p)
-{
-  if (!p || !*p) return false;
-  if (is_path_sep(p[0])) return false;
-  if (isalpha((unsigned char)p[0]) && p[1] == ':') return false;
-  const char *cur = p;
-  while (*cur) {
-    while (*cur && is_path_sep(*cur)) cur++;
-    if (!*cur) break;
-    const char *seg = cur;
-    while (*cur && !is_path_sep(*cur)) cur++;
-    if ((size_t)(cur - seg) == 2 && seg[0] == '.' && seg[1] == '.')
-      return false;
-  }
-  return true;
-}
-
-static inline bool is_link_path (const char *path)
-{
-#ifdef FREEARC_WIN
-  WinUtf16Buf wfn(path);
-  DWORD attr = GetFileAttributesW(wfn);
-  return (attr != INVALID_FILE_ATTRIBUTES) && ((attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0);
-#else
-  struct stat st;
-  if (lstat(path, &st) != 0) return false;
-  return S_ISLNK(st.st_mode);
-#endif
-}
-
-static inline bool path_has_symlink_component (const char *fullpath, size_t base_len, bool include_leaf)
-{
-  if (!fullpath || !*fullpath) return false;
-  size_t len = strlen(fullpath);
-  if (base_len > len) base_len = len;
-  char stack_buf[512];
-  char *buf = (len + 1 <= sizeof(stack_buf)) ? stack_buf : (char*)malloc(len + 1);
-  if (!buf) return true;
-  memcpy(buf, fullpath, len + 1);
-
-  bool found = false;
-  size_t pos = base_len;
-  while (pos < len) {
-    while (pos < len && is_path_sep(buf[pos])) pos++;
-    if (pos >= len) break;
-    while (pos < len && !is_path_sep(buf[pos])) pos++;
-    if (!include_leaf && pos >= len) break;
-    char saved = buf[pos];
-    buf[pos] = '\0';
-    if (is_link_path(buf)) {
-      found = true;
-      buf[pos] = saved;
-      break;
-    }
-    buf[pos] = saved;
-  }
-  if (buf != stack_buf) free(buf);
-  return found;
+  return is_path_sep_char(c);
 }
 
 // Bounded thread-safe cache of directories whose parent chain is already created on disk.
@@ -224,7 +164,7 @@ static inline bool finish_fd_async (int fd, const char *p, time_t mtime, unsigne
 {
   bool dt_done = ::SetFileDateTimeHandle(fd, mtime);
 #ifndef _WIN32
-  bool mode_done = !apply_mode || (::fchmod(fd, mode & 07777) == 0);
+  bool mode_done = !apply_mode || (::fchmod(fd, mode & 0777) == 0);
 #endif
   if (::close(fd) != 0) {
     err_out = std::string("ERROR: file close failed: ") + p;
@@ -232,7 +172,7 @@ static inline bool finish_fd_async (int fd, const char *p, time_t mtime, unsigne
   }
   if (!dt_done) ::SetFileDateTime((CFILENAME)p, mtime);
 #ifndef _WIN32
-  if (apply_mode && !mode_done) ::chmod(p, mode & 07777);
+  if (apply_mode && !mode_done) ::chmod(p, mode & 0777);
 #endif
   return true;
 }
@@ -636,6 +576,8 @@ struct BLOCK_EXTRACTOR
       return false;
     if (base_dir_len) memcpy(fullpath, base_dir, base_dir_len);
     memcpy(fullpath + base_dir_len, xname, xlen + 1);
+    if (!is_resolved_path_under_base(base_dir, fullpath, allow_empty))
+      return false;
     return true;
   }
 
@@ -782,11 +724,14 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
           dir_cache->mark_created(fullpath);
 #ifndef _WIN32
           if (dir->mode[curfile])
-            chmod(fullpath, dir->mode[curfile] & 07777);
+            chmod(fullpath, dir->mode[curfile] & 0777);
 #endif
         }
       } else if (dir->issymlink[curfile]) {
         if (cmd->cmd != 'e') {
+          if (!is_safe_symlink_target(xname, dir->symlink_target[curfile])) {
+            return fail_open(FREEARC_ERRCODE_GENERAL, std::string("ERROR: unsafe symlink target for ") + xname);
+          }
           if (!dir_cache->ensure_parent(fullpath) ||
               path_has_symlink_component(fullpath, base_dir_len, false)) {
             return fail_open(FREEARC_ERRCODE_GENERAL, std::string("ERROR: unsafe symlink parent path: ") + fullpath);

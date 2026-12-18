@@ -886,38 +886,79 @@ void BuildPathTo (CFILENAME name)
 // ПОДДЕРЖКА СПИСКА ВРЕМЕННЫХ ФАЙЛОВ И УДАЛЕНИЕ ИХ ПРИ АВАРИЙНОМ ВЫХОДЕ ИЗ ПРОГРАММЫ ******************************************
 // ****************************************************************************************************************************
 
-// Table of temporary files that should be deleted on ^Break
-static int TemporaryFilesCount=0;
-static MYFILE *TemporaryFiles[100];
+// Table of temporary files that should be deleted on ^Break (guarded against >100 entries and races)
+#ifdef FREEARC_WIN
+static volatile LONG g_temp_files_cs_init = 0;
+static CRITICAL_SECTION g_temp_files_cs;
+static void ensure_temp_files_cs() {
+  if (InterlockedCompareExchange(&g_temp_files_cs_init, 0, 0) != 2) {
+    if (InterlockedCompareExchange(&g_temp_files_cs_init, 1, 0) == 0) {
+      InitializeCriticalSection(&g_temp_files_cs);
+      InterlockedExchange(&g_temp_files_cs_init, 2);
+    } else {
+      while (InterlockedCompareExchange(&g_temp_files_cs_init, 0, 0) != 2) {
+        Sleep(0);
+      }
+    }
+  }
+}
+struct TempFilesLock {
+  TempFilesLock()  { ensure_temp_files_cs(); EnterCriticalSection(&g_temp_files_cs); }
+  ~TempFilesLock() { LeaveCriticalSection(&g_temp_files_cs); }
+};
+#else
+static pthread_mutex_t g_temp_files_mtx = PTHREAD_MUTEX_INITIALIZER;
+struct TempFilesLock {
+  TempFilesLock()  { pthread_mutex_lock(&g_temp_files_mtx); }
+  ~TempFilesLock() { pthread_mutex_unlock(&g_temp_files_mtx); }
+};
+#endif
+
+static std::vector<MYFILE*> *g_temporary_files = NULL;
 
 void registerTemporaryFile (MYFILE &file)
 {
-  unregisterTemporaryFile (file);  // First, delete all existing registrations of the same file
-  TemporaryFiles[TemporaryFilesCount] = &file;
-  if (TemporaryFilesCount < elements(TemporaryFiles))
-    TemporaryFilesCount++;
+  TempFilesLock lock;
+  if (!g_temporary_files)
+    g_temporary_files = new std::vector<MYFILE*>();
+  for (size_t i = 0; i < g_temporary_files->size(); i++) {
+    if ((*g_temporary_files)[i] == &file) {
+      g_temporary_files->erase(g_temporary_files->begin() + i);
+      break;
+    }
+  }
+  g_temporary_files->push_back(&file);
 }
 
 void unregisterTemporaryFile (MYFILE &file)
 {
-  iterate_var(i,TemporaryFilesCount)
-    if (TemporaryFiles[i] == &file)
-    {
-      memmove (TemporaryFiles+i, TemporaryFiles+i+1, (TemporaryFilesCount-(i+1)) * sizeof(TemporaryFiles[i]));
-      TemporaryFilesCount--;
+  TempFilesLock lock;
+  if (!g_temporary_files) return;
+  for (size_t i = 0; i < g_temporary_files->size(); i++) {
+    if ((*g_temporary_files)[i] == &file) {
+      g_temporary_files->erase(g_temporary_files->begin() + i);
       return;
     }
+  }
 }
 
 void removeTemporaryFiles (void)
 {
-  // Enum files in reverse order in order to delete dirs after files they contain
-  for(int i=TemporaryFilesCount-1; i>=0; i--)
-    TemporaryFiles[i]->tryClose(),
-    TemporaryFiles[i]->remove();
+  std::vector<MYFILE*> snapshot;
+  {
+    TempFilesLock lock;
+    if (!g_temporary_files || g_temporary_files->empty())
+      return;
+    snapshot = *g_temporary_files;
 #ifdef FREEARC_DLL
-  TemporaryFilesCount = 0;
+    g_temporary_files->clear();
 #endif
+  }
+  // Enum files in reverse order in order to delete dirs after files they contain
+  for (int i = (int)snapshot.size() - 1; i >= 0; i--) {
+    snapshot[(size_t)i]->tryClose();
+    snapshot[(size_t)i]->remove();
+  }
 }
 
 

@@ -2440,7 +2440,102 @@ if (cd "$TMP" && "$TMP/lin_bin/arc" a -cfg- -mxtool:ini=xt_missing_exe.ini:xtmis
   echo "ERROR: missing PrecompEXE binary should have failed" >&2
   exit 1
 fi
-pass_case "Bundled cls-xtool.so (DEFLATE/LZ4F/Zstd/LZO/GDeflate/dedup/d=2/4x4, big.gz+dedup $XT_RAW_SZ->$XT_ARC_SZ B, XOR/.ini/Oodle/_PrecompFuncs/PrecompEXE, invalid reject)"
+# Rogue shared library planted in cwd during decompression must NOT be auto-loaded
+mkdir -p "$TMP/rogue_cwd" "$TMP/rogue_out"
+cat > "$TMP/rogue_cwd/rogue_plg.cpp" << 'EOF'
+#include <cstdlib>
+#include <cstdio>
+#include "xtool_plugin_abi.h"
+static const char* XT_CALL r_codec(int idx) { return idx == 0 ? "rplg" : nullptr; }
+static bool XT_CALL r_init(const char*, int, XPrecompFuncs*) {
+  if (const char* p = getenv("ROGUE_MARKER")) {
+    if (FILE* f = fopen(p, "w")) { fputs("LOADED", f); fclose(f); }
+  }
+  return true;
+}
+static void XT_CALL r_free(XPrecompFuncs*) {}
+static bool XT_CALL r_scan1(int, const uint8_t*, int, void*, int) { return false; }
+extern "C" {
+  const char* XT_CALL PrecompCodec(int i) { return r_codec(i); }
+  bool XT_CALL PrecompInit(const char* c, int t, XPrecompFuncs* f) { return r_init(c, t, f); }
+  void XT_CALL PrecompFree(XPrecompFuncs* f) { r_free(f); }
+  bool XT_CALL PrecompScan1(int a, const uint8_t* b, int c, void* d, int e) { return r_scan1(a, b, c, d, e); }
+}
+EOF
+g++ -std=c++17 -O2 -shared -fPIC -I"$ROOT_DIR/cls/cls-xtool" "$TMP/rogue_cwd/rogue_plg.cpp" -o "$TMP/rogue_cwd/rogue_xtool_plg.so"
+(cd "$TMP/rogue_cwd" && ROGUE_MARKER="$TMP/rogue_loaded.txt" "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/rogue_out" "$TMP/xt_main.arc" >/dev/null)
+if [ -e "$TMP/rogue_loaded.txt" ]; then
+  echo "ERROR: cls-xtool auto-loaded rogue .so from cwd during decompression" >&2
+  exit 1
+fi
+# Option A PrecompEXE checks:
+# 1) Portable extraction WITHOUT .ini succeeds when tool sits in exe_dir
+cp "$TMP/pcli_mock" "$TMP/lin_bin/pcli_mock"
+mkdir -p "$TMP/xt_noini_cwd" "$TMP/xt_noini_out"
+(cd "$TMP/xt_noini_cwd" && "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_noini_out" "$TMP/xt_pexe.arc" >/dev/null)
+cmp -s "$TMP/xt_in/xt_pexe_stream.bin" "$TMP/xt_noini_out/xt_pexe_stream.bin"
+(cd "$TMP/xt_noini_cwd" && "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_noini_out" "$TMP/xt_pfile.arc" >/dev/null)
+cmp -s "$TMP/xt_in/xt_pexe_whole.bin" "$TMP/xt_noini_out/xt_pexe_whole.bin"
+# 2) Forged PEX1 stream trying to execute /bin/sh or traverse via file_in MUST fail
+cat > "$TMP/xt_pexe_forge.ini" << 'EOF'
+[PrecompEXE]
+Name=xtpexeforge
+PrecompEXE=pcli_mock
+PrecompArgs=-e --pad=0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789
+PrecompDecodeArgs=-d
+PrecompWorkDir=cli_work
+EOF
+(cd "$TMP" && "$TMP/lin_bin/arc" a -cfg- -mxtool:ini=xt_pexe_forge.ini:xtpexeforge "$TMP/xt_store_pexe.arc" -dp"$TMP/xt_in" xt_pexe_whole.bin >/dev/null)
+python3 - <<'PY' "$TMP/xt_store_pexe.arc" "$TMP/xt_forged_sh.arc" "$TMP/xt_forged_trav.arc" "$TMP/pwn_sh.txt" "$TMP/pwn_trav.txt"
+import struct, sys
+def rebuild_xtpk_pex(src_arc, dst_arc, new_exe_path, new_exe_spec, new_args1, new_mode1=0, new_fin1=b""):
+    arc = bytearray(open(src_arc, "rb").read())
+    pos = arc.find(b"XTPK")
+    assert pos >= 0
+    blk_pos = arc.find(b"XBLK", pos)
+    xblk_hdr = bytearray(arc[blk_pos:blk_pos+40])
+    stored_sz = struct.unpack_from("<I", xblk_hdr, 12)[0]
+    payload = bytearray(arc[blk_pos+40:blk_pos+40+stored_sz])
+    pex_off = payload.find(b"PEX1")
+    assert pex_off >= 0
+    def read_s(b, p):
+        n = struct.unpack_from("<H", b, p)[0]
+        return b[p+2:p+2+n], p+2+n
+    p = pex_off + 8
+    m0, _ = payload[p], payload[p+1]; p += 2
+    name, p = read_s(payload, p)
+    exe_path, p = read_s(payload, p)
+    exe_spec, p = read_s(payload, p)
+    workdir, p = read_s(payload, p)
+    a0, p = read_s(payload, p)
+    a1, p = read_s(payload, p)
+    fi0, p = read_s(payload, p)
+    fo0, p = read_s(payload, p)
+    fi1, p = read_s(payload, p)
+    fo1, p = read_s(payload, p)
+    old_ext_len = p - pex_off
+    def enc_s(s): return struct.pack("<H", len(s)) + s
+    fixed_len = 10 + 2*10 + len(name) + len(new_exe_path) + len(new_exe_spec) + len(workdir) + len(new_args1) + len(fi0) + len(fo0) + len(new_fin1) + len(fo1)
+    need_a0 = old_ext_len - fixed_len
+    assert need_a0 >= 0, f"need_a0={need_a0}"
+    a0_pad = (a0 + b" " * need_a0)[:need_a0]
+    new_ext = bytearray(payload[pex_off:pex_off+8])
+    new_ext.extend([m0, new_mode1])
+    for fld in (name, new_exe_path, new_exe_spec, workdir, a0_pad, new_args1, fi0, fo0, new_fin1, fo1):
+        new_ext.extend(enc_s(fld))
+    assert len(new_ext) == old_ext_len
+    out = bytearray(arc)
+    out[blk_pos+40+pex_off : blk_pos+40+p] = new_ext
+    open(dst_arc, "wb").write(out)
+
+rebuild_xtpk_pex(sys.argv[1], sys.argv[2], b"/bin/sh", b"sh", f"-c 'touch {sys.argv[4]}'".encode())
+rebuild_xtpk_pex(sys.argv[1], sys.argv[3], b"pcli_mock", b"pcli_mock", b"-d", new_mode1=1, new_fin1=f"../../{sys.argv[5].split('/')[-1]}".encode())
+PY
+! (cd "$TMP/xt_noini_cwd" && "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_noini_out" "$TMP/xt_forged_sh.arc" >/dev/null 2>&1) || { echo "ERROR: forged PEX1 /bin/sh succeeded"; exit 1; }
+[ ! -e "$TMP/pwn_sh.txt" ]
+! (cd "$TMP/xt_noini_cwd" && "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/xt_noini_out" "$TMP/xt_forged_trav.arc" >/dev/null 2>&1) || { echo "ERROR: forged PEX1 file_in traversal succeeded"; exit 1; }
+[ ! -e "$TMP/pwn_trav.txt" ]
+pass_case "Bundled cls-xtool.so (DEFLATE/LZ4F/Zstd/LZO/GDeflate/dedup/d=2/4x4, big.gz+dedup $XT_RAW_SZ->$XT_ARC_SZ B, XOR/.ini/Oodle/_PrecompFuncs/PrecompEXE+OptionA, no cwd .so load, invalid reject)"
 
 if [ -f "$ROOT_DIR/cls/build/win64/cls-xtool.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
   cp "$ROOT_DIR/cls/build/win64/cls-xtool.dll" "$TMP/win_bin/cls-xtool.dll"

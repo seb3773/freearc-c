@@ -47,7 +47,7 @@ def enc_int(v: int) -> bytes:
 def enc_str(s: bytes) -> bytes:
     return s + b"\x00"
 
-def write_arc(out_path: str, data_chunks: list, entries: list, footer_tamper=None, raw_dir_override=None):
+def write_arc(out_path: str, data_chunks: list, entries: list, footer_tamper=None, raw_dir_override=None, modes=None, crc_overrides=None):
     # entries: list of (dir_bytes, name_bytes, payload_bytes, isdir, symlink_target_bytes)
     buf = bytearray()
     block_offsets = []
@@ -101,8 +101,15 @@ def write_arc(out_path: str, data_chunks: list, entries: list, footer_tamper=Non
             db.extend(struct.pack("<I", 0))
         for _, _, _, isdir, _ in entries:
             db.extend(bytes([1 if isdir else 0]))
-        for _, _, pay, _, _ in entries:
-            db.extend(struct.pack("<I", zlib.crc32(pay) & 0xFFFFFFFF))
+        for idx, (_, _, pay, _, _) in enumerate(entries):
+            crc_val = crc_overrides[idx] if (crc_overrides and idx in crc_overrides) else (zlib.crc32(pay) & 0xFFFFFFFF)
+            db.extend(struct.pack("<I", crc_val))
+
+        if modes is not None:
+            db.extend(enc_int(1))  # TAG_POSIX_MODE
+            db.extend(enc_int(len(entries)))
+            for m in modes:
+                db.extend(struct.pack("<I", m))
 
         has_sym = any(sym is not None for _, _, _, _, sym in entries)
         if has_sym:
@@ -190,6 +197,38 @@ elif mode == "bad_dir_idx":
 elif mode == "neg_cmt":
     p = b"ok\n"
     write_arc(out_arc, [p], [(b"", b"ok.txt", p, False, None)], footer_tamper="neg_cmt")
+elif mode == "dotdot_space":
+    p = b"pwned\n"
+    write_arc(out_arc, [p], [(b".. ", b"outside_space.txt", p, False, None)])
+elif mode == "dotdotdot":
+    p = b"pwned\n"
+    write_arc(out_arc, [p], [(b"...", b"outside_dots.txt", p, False, None)])
+elif mode == "win_con":
+    p = b"pwned\n"
+    write_arc(out_arc, [p], [(b"", b"CON", p, False, None)])
+elif mode == "repack_dotdot":
+    p1, p2 = b"keep\n", b"drop\n"
+    write_arc(out_arc, [p1 + p2], [
+        (b"../evil_repack", b"pwned.txt", p1, False, None),
+        (b"", b"drop.txt", p2, False, None),
+    ])
+elif mode == "repack_crc_bad":
+    p1, p2 = b"CORRUPT!", b"drop"
+    write_arc(out_arc, [p1 + p2], [
+        (b"", b"keep.txt", p1, False, None),
+        (b"", b"drop.txt", p2, False, None),
+    ], crc_overrides={0: zlib.crc32(b"ORIGINAL") & 0xFFFFFFFF})
+elif mode == "symlink_rel_escape":
+    write_arc(out_arc, [b""], [(b"sub", b"badlink", b"", False, b"../../outside.txt")])
+elif mode == "symlink_rel_contained":
+    p = b"inside\n"
+    write_arc(out_arc, [p], [
+        (b"", b"target.txt", p, False, None),
+        (b"sub", b"oklink", b"", False, b"../target.txt"),
+    ])
+elif mode == "suid_sgid":
+    p = b"#!/bin/sh\necho ok\n"
+    write_arc(out_arc, [p], [(b"", b"suid_bin", p, False, None)], modes=[0o106755])
 PY
 
 echo "=== Hostile Archive & Security Tests ==="
@@ -293,6 +332,52 @@ ln -s target.txt "$T/legit_src/rel_link.txt"
 "$ARC" a -r "$T/legit.arc" -dp"$T/legit_src" . >/dev/null 2>&1
 "$UNARC" x -o+ -dp"$T/legit_out" "$T/legit.arc" >/dev/null 2>&1
 run_case "Legitimate relative symlink extraction preserved" test -L "$T/legit_out/rel_link.txt" -a "$(readlink "$T/legit_out/rel_link.txt")" = "target.txt"
+
+# 9. Repack (arc d) path traversal & CRC mismatch checks
+python3 "$T/craft_arc.py" repack_dotdot "$T/repack_dotdot.arc"
+mkdir -p "$T/repack_case/work"
+if (cd "$T/repack_case/work" && "$ARC" d "$T/repack_dotdot.arc" drop.txt >/dev/null 2>&1); then false; fi
+run_case "Reject repack '../evil_repack/pwned.txt' traversal" test ! -e /tmp/evil_repack/pwned.txt -a ! -e "$T/repack_case/evil_repack/pwned.txt"
+
+python3 "$T/craft_arc.py" repack_crc_bad "$T/repack_crc_bad.arc"
+cp "$T/repack_crc_bad.arc" "$T/repack_crc_bad.orig.arc"
+if "$ARC" d "$T/repack_crc_bad.arc" drop.txt >/dev/null 2>&1; then false; fi
+run_case "Reject repack on preserved file CRC mismatch (archive untouched)" cmp -s "$T/repack_crc_bad.arc" "$T/repack_crc_bad.orig.arc"
+
+# 10. Trailing dot/space traversal variants ('.. ', '...') rejected
+python3 "$T/craft_arc.py" dotdot_space "$T/dotdot_space.arc"
+python3 "$T/craft_arc.py" dotdotdot "$T/dotdotdot.arc"
+mkdir -p "$T/case_dots/in"
+if "$UNARC" x -o+ -dp"$T/case_dots/in" "$T/dotdot_space.arc" >/dev/null 2>&1; then false; fi
+if "$UNARC" x -o+ -dp"$T/case_dots/in" "$T/dotdotdot.arc" >/dev/null 2>&1; then false; fi
+run_case "Reject '.. ' and '...' path segments" test ! -e "$T/case_dots/outside_space.txt" -a ! -e "$T/case_dots/outside_dots.txt"
+
+if [ -x "$ROOT_DIR/build/win64/unarc.exe" ] && command -v wine >/dev/null 2>&1; then
+  python3 "$T/craft_arc.py" win_con "$T/win_con.arc"
+  mkdir -p "$T/case_win/in"
+  if WINEDEBUG=-all wine "$ROOT_DIR/build/win64/unarc.exe" x -o+ -dp"$(winepath -w "$T/case_win/in")" "$(winepath -w "$T/dotdot_space.arc")" >/dev/null 2>&1; then false; fi
+  if WINEDEBUG=-all wine "$ROOT_DIR/build/win64/unarc.exe" x -o+ -dp"$(winepath -w "$T/case_win/in")" "$(winepath -w "$T/dotdotdot.arc")" >/dev/null 2>&1; then false; fi
+  if WINEDEBUG=-all wine "$ROOT_DIR/build/win64/unarc.exe" x -o+ -dp"$(winepath -w "$T/case_win/in")" "$(winepath -w "$T/win_con.arc")" >/dev/null 2>&1; then false; fi
+  run_case "Win64 rejects '.. ', '...' & DOS device names (CON)" test ! -e "$T/case_win/outside_space.txt" -a ! -e "$T/case_win/outside_dots.txt"
+fi
+
+# 11. Symlink target confinement (escaping rejected, internal relative preserved)
+python3 "$T/craft_arc.py" symlink_rel_escape "$T/sym_rel_esc.arc"
+mkdir -p "$T/case_sym_esc"
+if "$UNARC" x -o+ -dp"$T/case_sym_esc" "$T/sym_rel_esc.arc" >/dev/null 2>&1; then false; fi
+run_case "Reject escaping relative symlink target ('../../outside.txt')" test ! -L "$T/case_sym_esc/sub/badlink"
+
+python3 "$T/craft_arc.py" symlink_rel_contained "$T/sym_rel_ok.arc"
+mkdir -p "$T/case_sym_ok"
+"$UNARC" x -o+ -dp"$T/case_sym_ok" "$T/sym_rel_ok.arc" >/dev/null 2>&1
+run_case "Allow confined relative symlink ('sub/oklink -> ../target.txt')" test -L "$T/case_sym_ok/sub/oklink" -a "$(readlink "$T/case_sym_ok/sub/oklink")" = "../target.txt"
+
+# 12. Strip setuid/setgid bits on extraction by default
+python3 "$T/craft_arc.py" suid_sgid "$T/suid_sgid.arc"
+mkdir -p "$T/case_suid"
+"$UNARC" x -o+ -dp"$T/case_suid" "$T/suid_sgid.arc" >/dev/null 2>&1
+SUID_MODE=$(stat -c %a "$T/case_suid/suid_bin")
+run_case "Strip setuid/setgid bits by default (got mode $SUID_MODE)" test "$SUID_MODE" = "755"
 
 echo "=================================================================="
 echo " Security Tests Summary: $PASS passed, $FAIL failed"

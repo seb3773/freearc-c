@@ -70,7 +70,7 @@ struct PluginManager {
   PluginManager* prev_tls = nullptr;
   bool tls_active = false;
 
-  bool load(const Options& options, OodleLib* oodle_lib);
+  bool load(const Options& options, OodleLib* oodle_lib, bool for_decompress = false);
   void unload();
   bool select_token(const std::string& token, bool& matched);
   bool any_selected() const;
