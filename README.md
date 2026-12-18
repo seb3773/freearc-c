@@ -330,7 +330,7 @@ Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit serv
       ```
     * See [**`CLS_64BITS.md`**](CLS_64BITS.md) for the full 32-bit vs 64-bit explanation, Linux/Windows custom plugin compilation guide, and examples.
     * *Audio specialist ([`cls-wavpack`](cls/cls-wavpack/) vs built-in `tta`):* Built-in `-mtta` typically remains slightly smaller on ordinary 16/24-bit integer WAV and 7.1 PCM, while `cls-wavpack` complements it on **32-bit IEEE float WAV** (`~9–50` percentage points better), **AIFF / AIFF-C** (`tta` leaves non-RIFF AIFF uncompressed), **RF64 / BW64** (`> 4 GiB`), headerless `raw=` PCM, and **~2×–4× faster decoding**.
-    * For closed-source external CLI tools (`lolz_x64.exe` / `cls-lolz_x64.exe`, `xtool`), declare `[External compressor:NAME]` with `header = 0` in `arc.ini` (see [`cls/presets/lolz/`](cls/presets/lolz/) and [`arc.ini.example`](arc.ini.example)):
+    * For external CLI tools (`lolz_x64.exe` / `cls-lolz_x64.exe`, `xtool`, or `pja`), declare `[External compressor:NAME]` in `arc.ini` (see [`cls/presets/lolz/`](cls/presets/lolz/), [`cls/presets/pja/`](cls/presets/pja/), and [`arc.ini.example`](arc.ini.example)):
   ```ini
   [External compressor:lolz]
   header    = 0
@@ -544,7 +544,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── nbx_feat.h/.cpp  # Fast -nobitexact content feature & multimedia/incompressibility analyzer
 │   ├── WinCompat.h      # Windows 64-bit POSIX compatibility shims
 │   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, SREP enc/dec, CLS, Filters, asm/)
-├── cls/                 # 26 native 64-bit CLS v0.10 plugins (zstd, lz4, zpaq, brotli, bzip3, lizard, lzav, bcm, bitshuffle, reflate, base64, uharc, wavpack, kanzi, nanozip, precomp, xtool, zlib, bsc, lzma2, webp, unpackmp2, dds, pcap, lzham, ecm), common/cls_stdio_bridge.hpp & presets/lolz/
+├── cls/                 # Native 64-bit CLS v0.10 plugins (zstd, lz4, zpaq, brotli, bzip3, lizard, lzav, bcm, bitshuffle, reflate, base64, uharc, wavpack, kanzi, nanozip, precomp, xtool, zlib, bsc, lzma2, webp, unpackmp2, dds, pcap, lzham, ecm, brunsli, balrogg), common/cls_stdio_bridge.hpp & presets/ (lolz, pja)
 ├── gui/                 # Optional lightweight Rust (eframe) CLI wrapper GUI for quick testing
 ├── bench/               # Decoder & encoder A/B benchmark harnesses and fuzzers
 ├── tests/

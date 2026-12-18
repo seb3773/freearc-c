@@ -73,6 +73,8 @@ The [`cls/`](cls/) directory provides portable, self-contained native CLS v0.10 
 
 > [!TIP]
 > **`cls-wavpack` vs built-in `tta`:** Keep built-in `-mtta` when maximum ratio on standard 16/24-bit integer WAV or 7.1 PCM is the goal; use `cls-wavpack` for **IEEE 32-bit float WAV** (`~9–50` percentage points smaller), **AIFF / AIFF-C** (skipped by `tta`), **RF64 / BW64** (`> 4 GiB`), headerless `raw=` stems, or **~2×–4× faster decoding** (see [`cls/cls-wavpack/README.md`](cls/cls-wavpack/README.md)).
+>
+> **Need exotic JPEG (12-bit / arithmetic / lossless) or JPEG-LS / JPEG 2000?** Keep [`cls-brunsli`](cls/cls-brunsli/) for fast cross-platform `$jpg`, or drive the standalone [`YadeWira/PJA`](https://github.com/YadeWira/PJA) CLI via [`[External compressor:pja]`](cls/presets/pja/).
 
 ```bash
 # Build Linux x86_64 (.so), Windows x64 (.dll), and Linux ARM64 (.so)

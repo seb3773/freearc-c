@@ -1902,7 +1902,7 @@ struct HashTable {
 
       const uint32_t kBufSz = 4096;
       uint8_t oldbuf[kBufSz];
-      for (; old_offset < offset; old_offset += kBufSz) {
+      while (old_offset < offset) {
         uint32_t want = (uint32_t)std::min<uint64_t>(kBufSz, offset - old_offset);
         if (spool->read_at(old_offset, oldbuf, want) != ENC_OK)
           return (uint32_t)(p - start_p + *add_len);
@@ -1910,6 +1910,7 @@ struct HashTable {
           if (p == last_p || *p != oldbuf[k])
             return (uint32_t)(p - start_p + *add_len);
         }
+        old_offset += want;
       }
     } else if (!round_matches) {
       uint32_t n = (uint32_t)std::min<uint64_t>(old_offset - offset,

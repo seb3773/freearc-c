@@ -157,7 +157,7 @@ int main(int argc, char **argv) {
     "srep:m2:b256k", "srep:m2o:b256k", "srep:m2f:b256k",
     "srep:m3:b256k", "srep:m3o:b256k", "srep:m3f:b256k",
     "srep:m4:b256k", "srep:m4o:b256k", "srep:m4f:b256k",
-    "srep:m5:b256k", "srep:m5o:b256k", "srep:m5f:b256k", "srep:mx:b256k",
+    "srep:m5:b256k", "srep:m5o:b256k", "srep:m5f:b256k", "srep:m5f:l64:b256k", "srep:mx:b256k",
     "srep:m3f:hash-", "srep:m3f:hash=md5", "srep:m3f:hash=sha1", "srep:m3f:hash=siphash",
     "srep:m3:l256:c128:a8:b256k", "srep:m5:l16:a64:b256k", "srep:m5:ia-:a-:b256k",
     "srep:m3f:d1m:b256k"
@@ -477,13 +477,30 @@ mkdir -p "$OUT_A2"
 PATH="$CLEAN_PATH" "$UNARC" x --no-config "-dp$OUT_A2" "$TMP/edge_a2.arc" >/dev/null
 diff -qr "$TMP/edge_data" "$OUT_A2" >/dev/null
 
+# Cross-block unaligned (offset - old_offset) % 4096 != 0 with m5f:l64
+python3 - "$TMP/edge_data/cross_m5f_l64.bin" << 'PY'
+import os, sys
+rng = os.urandom(300000)
+# Place chunk starting at 262144 - 544 (unaligned to 4096 before block 1 boundary)
+# and spanning >262144 bytes into block 2, then duplicate it inside block 2 at 524288 + 100
+buf = bytearray(os.urandom(900000))
+buf[261600:261600 + 300000] = rng
+buf[524388:524388 + 300000] = rng
+open(sys.argv[1], "wb").write(buf)
+PY
+(cd "$TMP/edge_data" && PATH="$CLEAN_PATH" "$ARC" a --no-config -msrep:m5f:l64:b256k "$TMP/edge_m5f_l64.arc" cross_m5f_l64.bin >/dev/null)
+OUT_M5F_L64="$TMP/out_edge_m5f_l64"
+mkdir -p "$OUT_M5F_L64"
+PATH="$CLEAN_PATH" "$UNARC" x --no-config "-dp$OUT_M5F_L64" "$TMP/edge_m5f_l64.arc" >/dev/null
+cmp -s "$TMP/edge_data/cross_m5f_l64.bin" "$OUT_M5F_L64/cross_m5f_l64.bin"
+
 if (cd "$TMP/edge_data" && PATH="$CLEAN_PATH" "$ARC" a --no-config -msrep:c1g "$TMP/bad_c1g.arc" . >/dev/null 2>&1); then
   fail_case "srep:c1g should have been rejected cleanly"
 fi
 if (cd "$TMP/edge_data" && PATH="$CLEAN_PATH" "$ARC" a --no-config -msrep:l1g "$TMP/bad_l1g.arc" . >/dev/null 2>&1); then
   fail_case "srep:l1g should have been rejected cleanly"
 fi
-pass_case "SREP encoder regressions (b100k:l8k alignment, >64M -l/-c reject, CDC small -l, a2 dyn hash)"
+pass_case "SREP encoder regressions (b100k:l8k alignment, >64M -l/-c reject, CDC small -l, a2 dyn hash, m5f:l64 cross-block)"
 
 echo "=================================================================="
 echo " SREP Encoder Tests Summary: $PASS passed, $FAIL failed"

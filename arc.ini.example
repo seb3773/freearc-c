@@ -57,6 +57,12 @@ arc = -nobitexact
 ;packcmd    = lolz_x64 {options} $$arcdatafile$$.tmp $$arcpackedfile$$.tmp
 ;unpackcmd  = cls-lolz_x64 $$arcpackedfile$$.tmp $$arcdatafile$$.tmp
 ;
+;[External compressor:pja]
+;solid      = 0
+;packedfile = $$arcpackedfile$$.pja
+;packcmd    = pja a -f -q {options} $$arcdatafile$$.tmp -o $$arcpackedfile$$.pja
+;unpackcmd  = pja x -f -q $$arcpackedfile$$.pja -o $$arcdatafile$$.tmp
+;
 ;[External compressor:xtool]
 ;header     = 0
 ;packcmd    = xtool precomp {options} -c32mb $$arcdatafile$$.tmp $$arcpackedfile$$.tmp
