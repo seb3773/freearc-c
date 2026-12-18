@@ -3957,6 +3957,96 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-balrogg.so" ] && command -v qemu-aa
   pass_case "Bundled Linux ARM64 cls-balrogg.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13s. cls-lzo (LZO 2.10: all 9 variants & levels, legacy params, 4x4 MT, Win64, ARM64)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-lzo.so" ]; then
+  echo "ERROR: $ROOT_DIR/cls/build/linux/cls-lzo.so missing. Run 'make -C cls all-platforms'." >&2
+  exit 1
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-lzo.so" "$TMP/lin_bin/cls-lzo.so"
+mkdir -p "$TMP/lzo_in" "$TMP/lzo_out" "$TMP/lzo_out_4x4" "$TMP/lzo_out_sub"
+python3 - << 'PY' "$TMP/lzo_in"
+import os, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+(root / "text.txt").write_bytes((b"FREEARC_CLS_LZO_2_10_COMPRESSIBLE_RECORD_LINE_0123456789\n") * 2500)
+(root / "mixed.bin").write_bytes((b"\x00\x01\x02\x03ABCDEF" * 4000) + os.urandom(16384) + (b"TAIL_PATTERN_" * 1500))
+(root / "noise.bin").write_bytes(os.urandom(32768))
+(root / "empty.bin").write_bytes(b"")
+PY
+
+for lzo_m in \
+  "lzo" \
+  "lzo:b16mb:a=lzo1c:l=9" \
+  "lzo:a=lzo1:l=1" "lzo:a=lzo1:l=99" \
+  "lzo:a=lzo1a:l=1" "lzo:a=lzo1a:l=99" \
+  "lzo:a=lzo1b:l=1" "lzo:a=lzo1b:l=5" "lzo:a=lzo1b:l=9" "lzo:a=lzo1b:l=99" "lzo:a=lzo1b:l=999" \
+  "lzo:a=lzo1c:l=1" "lzo:a=lzo1c:l=99" "lzo:a=lzo1c:l=999" \
+  "lzo:a=lzo1f:l=1" "lzo:a=lzo1f:l=999" \
+  "lzo:a=lzo1x:l=11" "lzo:a=lzo1x:l=12" "lzo:a=lzo1x:l=15" "lzo:a=lzo1x:l=999" \
+  "lzo:a=lzo1y:l=1" "lzo:a=lzo1y:l=999" \
+  "lzo:a=lzo1z" "lzo:a=lzo1z:l=999" \
+  "lzo:a=lzo2a" "lzo:a=lzo2a:l=999" \
+  "lzo:b=4k:a=lzo1x:l=999"
+do
+  rm -rf "$TMP/lzo_out" && mkdir -p "$TMP/lzo_out"
+  "$TMP/lin_bin/arc" a -cfg- "-m${lzo_m}" "$TMP/lzo_v.arc" -dp"$TMP/lzo_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lzo_out" "$TMP/lzo_v.arc" >/dev/null
+  diff -qr "$TMP/lzo_in" "$TMP/lzo_out"
+done
+
+LZO_RAW_TXT=$(stat -c %s "$TMP/lzo_in/text.txt")
+"$TMP/lin_bin/arc" a -cfg- -mlzo:a=lzo1x:l=999 "$TMP/lzo_txt.arc" -dp"$TMP/lzo_in" text.txt >/dev/null
+LZO_COMP_TXT=$(stat -c %s "$TMP/lzo_txt.arc")
+if [ "$LZO_COMP_TXT" -ge "$(( LZO_RAW_TXT / 10 ))" ]; then
+  echo "ERROR: -mlzo:a=lzo1x:l=999 ($LZO_COMP_TXT) failed expected ratio on text.txt ($LZO_RAW_TXT)" >&2
+  exit 1
+fi
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b64k:lzo:a=lzo1c:l=9 "$TMP/lzo_4x4.arc" -dp"$TMP/lzo_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lzo_out_4x4" "$TMP/lzo_4x4.arc" >/dev/null
+diff -qr "$TMP/lzo_in" "$TMP/lzo_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mlzo:b16mb:a=lzo1c:l=9 "$TMP/lzo_solid.arc" -dp"$TMP/lzo_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lzo_out_sub" "$TMP/lzo_solid.arc" mixed.bin >/dev/null
+cmp -s "$TMP/lzo_in/mixed.bin" "$TMP/lzo_out_sub/mixed.bin"
+
+for bad_lzo in "lzo:bogus" "lzo:a=bogus" "lzo:l=9" "lzo:a=lzo1z:l=1" "lzo:a=lzo2a:l=1" "lzo:a=lzo1x:l=2" "lzo:b=1k" "lzo:b=999g" "lzo:b="; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_lzo}" "$TMP/bad_lzo.arc" -dp"$TMP/lzo_in" text.txt >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_lzo} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-lzo.so (all 9 LZO 2.10 algos/levels, b16mb:a=lzo1c:l=9, auto-999, b=4k, text $LZO_RAW_TXT->$LZO_COMP_TXT B, 4x4 MT, solid subset, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-lzo.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-lzo.dll" "$TMP/win_bin/cls-lzo.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-lzo.dll" "$TMP/win_dll_only/cls-lzo.dll"
+  mkdir -p "$TMP/win_lzo_out" "$TMP/win_dll_lzo_out" "$TMP/lin_from_win_lzo"
+
+  (cd "$TMP/lzo_in" && WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mlzo:b16mb:a=lzo1c:l=9 "$(winepath -w "$TMP/win_lzo.arc")" -r . >/dev/null)
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_lzo_out")" "$(winepath -w "$TMP/win_lzo.arc")" >/dev/null
+  diff -qr "$TMP/lzo_in" "$TMP/win_lzo_out"
+
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_lzo" "$TMP/win_lzo.arc" >/dev/null
+  diff -qr "$TMP/lzo_in" "$TMP/lin_from_win_lzo"
+
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_lzo_out")" "$(winepath -w "$TMP/lzo_solid.arc")"
+  diff -qr "$TMP/lzo_in" "$TMP/win_dll_lzo_out"
+  pass_case "Bundled Win64 cls-lzo.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-lzo.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-lzo.so" "$TMP/arm_bin/cls-lzo.so"
+  mkdir -p "$TMP/arm_lzo_out" "$TMP/arm_from_lin_lzo"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mlzo:a=lzo2a "$TMP/arm_lzo.arc" -dp"$TMP/lzo_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_lzo_out" "$TMP/arm_lzo.arc" >/dev/null
+  diff -qr "$TMP/lzo_in" "$TMP/arm_lzo_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_lzo" "$TMP/lzo_solid.arc" >/dev/null
+  diff -qr "$TMP/lzo_in" "$TMP/arm_from_lin_lzo"
+  pass_case "Bundled Linux ARM64 cls-lzo.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -4150,7 +4240,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 22);
+  assert(argc == 23);
   ClsMainFn zpaq  = load_cls(argv[1]);
   ClsMainFn bcm   = load_cls(argv[2]);
   ClsMainFn bz3   = load_cls(argv[3]);
@@ -4172,6 +4262,7 @@ int main(int argc, char **argv) {
   ClsMainFn ecm   = load_cls(argv[19]);
   ClsMainFn brn   = load_cls(argv[20]);
   ClsMainFn blg   = load_cls(argv[21]);
+  ClsMainFn lzo   = load_cls(argv[22]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -5088,6 +5179,63 @@ int main(int argc, char **argv) {
   MemCtx bad_blg_opt = {NULL, 0, 0, NULL, 0, 0, "bogus", 0};
   assert(blg(CLS_PREPARE_METHOD, mem_cb, &bad_blg_opt) == CLS_ERROR_INVALID_COMPRESSOR);
 
+  /* 22. cls-lzo LZOC container + all algos trickle 17B + corruption/trunc/trailer/forged bounds */
+  static const char *lzo_probe_opts[] = {
+    "a=lzo1:l=1", "a=lzo1a:l=99", "a=lzo1b:l=5", "a=lzo1c:l=9:b=4k",
+    "a=lzo1f:l=999", "a=lzo1x:l=1", "a=lzo1y:l=999", "a=lzo1z", "a=lzo2a"
+  };
+  uint8_t lzo_probe_in[8192];
+  for (size_t i = 0; i < sizeof(lzo_probe_in); i++)
+    lzo_probe_in[i] = (uint8_t)((i % 29u) + 'A');
+  for (size_t k = 0; k < sizeof(lzo_probe_opts) / sizeof(lzo_probe_opts[0]); k++) {
+    MemCtx clz = {lzo_probe_in, sizeof(lzo_probe_in), 0, NULL, 0, 0, "", 17};
+    snprintf(clz.params, sizeof(clz.params), "%s", lzo_probe_opts[k]);
+    assert(lzo(CLS_COMPRESS, mem_cb, &clz) == CLS_OK);
+    assert(clz.out_len > 25u && memcmp(clz.out, "LZOC", 4) == 0);
+    MemCtx dlz = {clz.out, clz.out_len, 0, NULL, 0, 0, "", 17};
+    assert(lzo(CLS_DECOMPRESS, mem_cb, &dlz) == CLS_OK);
+    assert(dlz.out_len == sizeof(lzo_probe_in) && memcmp(dlz.out, lzo_probe_in, sizeof(lzo_probe_in)) == 0);
+    free(dlz.out);
+    if (k == 5) {
+      /* Trailing byte after EOS rejected */
+      uint8_t *tr = (uint8_t *)malloc(clz.out_len + 1u);
+      assert(tr != NULL);
+      memcpy(tr, clz.out, clz.out_len);
+      tr[clz.out_len] = 0xAA;
+      MemCtx dtr = {tr, clz.out_len + 1u, 0, NULL, 0, 0, "", 17};
+      assert(lzo(CLS_DECOMPRESS, mem_cb, &dtr) == CLS_ERROR_BAD_COMPRESSED_DATA);
+      free(dtr.out);
+      free(tr);
+
+      /* Truncated rejected */
+      MemCtx dtu = {clz.out, clz.out_len - 3u, 0, NULL, 0, 0, "", 0};
+      assert(lzo(CLS_DECOMPRESS, mem_cb, &dtu) == CLS_ERROR_BAD_COMPRESSED_DATA);
+      free(dtu.out);
+
+      /* Payload bitflip rejected */
+      clz.out[32u] ^= 0x01;
+      MemCtx dfl = {clz.out, clz.out_len, 0, NULL, 0, 0, "", 0};
+      assert(lzo(CLS_DECOMPRESS, mem_cb, &dfl) == CLS_ERROR_BAD_COMPRESSED_DATA);
+      free(dfl.out);
+    }
+    free(clz.out);
+  }
+  MemCtx clz_z = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(lzo(CLS_COMPRESS, mem_cb, &clz_z) == CLS_OK);
+  MemCtx dlz_z = {clz_z.out, clz_z.out_len, 0, NULL, 0, 0, "", 0};
+  assert(lzo(CLS_DECOMPRESS, mem_cb, &dlz_z) == CLS_OK);
+  assert(dlz_z.out_len == 0);
+  free(dlz_z.out);
+  free(clz_z.out);
+
+  static const uint8_t lzo_bad_hdr[12] = {'L','Z','O','C', 1, 0, 0, 0, 0xff,0xff,0xff,0x7f};
+  MemCtx dlz_bh = {lzo_bad_hdr, sizeof(lzo_bad_hdr), 0, NULL, 0, 0, "", 0};
+  assert(lzo(CLS_DECOMPRESS, mem_cb, &dlz_bh) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dlz_bh.out);
+
+  MemCtx bad_lzo_opt = {NULL, 0, 0, NULL, 0, 0, "a=lzo1z:l=1", 0};
+  assert(lzo(CLS_PREPARE_METHOD, mem_cb, &bad_lzo_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
   return 0;
 }
 EOF
@@ -5113,8 +5261,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-lzham.so" \
   "$ROOT_DIR/cls/build/linux/cls-ecm.so" \
   "$ROOT_DIR/cls/build/linux/cls-brunsli.so" \
-  "$ROOT_DIR/cls/build/linux/cls-balrogg.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-balrogg.so" \
+  "$ROOT_DIR/cls/build/linux/cls-lzo.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg/lzo malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"

@@ -27,7 +27,7 @@ impl ClsCategory {
 
     pub fn label(self) -> &'static str {
         match self {
-            ClsCategory::All => "All (28)",
+            ClsCategory::All => "All (29)",
             ClsCategory::General => "General",
             ClsCategory::TextLogs => "Text & Logs",
             ClsCategory::Images => "Images & Textures",
@@ -120,6 +120,16 @@ pub const BUNDLED_CLS_PLUGINS: &[ClsPluginSpec] = &[
         typical_use: "Legacy fast-decode game archives (zstd preferred)",
         params_hint: "l=0..4, d=15..29, u=, t=, x",
         example_method: "lzham:l=4",
+    },
+    ClsPluginSpec {
+        method: "lzo",
+        binary: "cls-lzo",
+        category: ClsCategory::General,
+        is_filter: false,
+        thread_safe: true,
+        typical_use: "Real-time LZ & legacy LZO1..2A compatibility",
+        params_hint: "b=<size>, a=lzo1..lzo2a, l=<level>",
+        example_method: "lzo:b16mb:a=lzo1c:l=9",
     },
     ClsPluginSpec {
         method: "zpaq",
@@ -477,8 +487,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bundled_catalog_has_all_28_unique_methods() {
-        assert_eq!(BUNDLED_CLS_PLUGINS.len(), 28);
+    fn bundled_catalog_has_all_29_unique_methods() {
+        assert_eq!(BUNDLED_CLS_PLUGINS.len(), 29);
         let mut seen = HashSet::new();
         for p in BUNDLED_CLS_PLUGINS {
             assert!(seen.insert(p.method), "duplicate method {}", p.method);

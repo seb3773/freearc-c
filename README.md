@@ -544,7 +544,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── nbx_feat.h/.cpp  # Fast -nobitexact content feature & multimedia/incompressibility analyzer
 │   ├── WinCompat.h      # Windows 64-bit POSIX compatibility shims
 │   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, SREP enc/dec, CLS, Filters, asm/)
-├── cls/                 # Native 64-bit CLS v0.10 plugins (zstd, lz4, zpaq, brotli, bzip3, lizard, lzav, bcm, bitshuffle, reflate, base64, uharc, wavpack, kanzi, nanozip, precomp, xtool, zlib, bsc, lzma2, webp, unpackmp2, dds, pcap, lzham, ecm, brunsli, balrogg), common/cls_stdio_bridge.hpp & presets/ (lolz, pja)
+├── cls/                 # Native 64-bit CLS v0.10 plugins (zstd, lz4, zpaq, brotli, bzip3, lizard, lzav, bcm, bitshuffle, reflate, base64, uharc, wavpack, kanzi, nanozip, precomp, xtool, zlib, bsc, lzma2, webp, unpackmp2, dds, pcap, lzham, ecm, brunsli, balrogg, lzo), common/cls_stdio_bridge.hpp & presets/ (lolz, pja)
 ├── gui/                 # Optional lightweight Rust (eframe) CLI wrapper GUI for quick testing
 ├── bench/               # Decoder & encoder A/B benchmark harnesses and fuzzers
 ├── tests/
@@ -622,6 +622,7 @@ sudo dpkg -i freearc_1.4.8_amd64.deb
   * `cls-ecm`: Pure C99 port of Neill Corlett's ECM ([RDCH106/ECM](https://github.com/RDCH106/ECM), CD-ROM Mode 1/2 sector EDC/ECC precompressor, GPL-3.0-or-later)
   * `cls-brunsli`: Google [Brunsli](https://github.com/google/brunsli) + Brotli (dedicated thread-safe lossless `$jpg` JPEG recompression filter, MIT)
   * `cls-balrogg`: [iczelia/balrogg](https://github.com/iczelia/balrogg) (in-process pure C99 lossless Ogg Vorbis / Opus / MP3 / MOD / IT / S3M / XM recompressor, GPL-3.0)
+  * `cls-lzo`: Oberhumer [LZO 2.10](http://www.oberhumer.com/opensource/lzo/) (streaming 64-bit port of `lzo1`/`1a`/`1b`/`1c`/`1f`/`1x`/`1y`/`1z`/`2a` with hardened `LZOC` v1 framing, GPL-2.0-or-later)
 * **Licensing**: The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed under **GPL-2.0**. Bundled `cls-*.so` / `cls-*.dll` plugins are optional, independently compiled dynamic libraries loaded via the CLS v0.10 ABI (`ClsMain`), each remaining under its upstream codec license above.
 
 ### Disclaimer & Author's Note
