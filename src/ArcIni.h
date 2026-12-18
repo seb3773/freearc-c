@@ -63,6 +63,20 @@ public:
   std::map<std::string, std::string> compression_methods;
   std::vector<std::string> external_compressor_sections;
 
+  bool has_external_compressor(const std::string &name) const {
+    std::string needle = "external compressor:" + to_lower(trim(name));
+    for (size_t i = 0; i < external_compressor_sections.size(); i++) {
+      const std::string &sec = external_compressor_sections[i];
+      size_t lb = sec.find('[');
+      size_t rb = (lb == std::string::npos) ? std::string::npos : sec.find(']', lb + 1);
+      if (lb != std::string::npos && rb != std::string::npos) {
+        if (to_lower(trim(sec.substr(lb + 1, rb - lb - 1))) == needle)
+          return true;
+      }
+    }
+    return false;
+  }
+
   ArcIni() : loaded(false) {}
 
   static std::string trim(const std::string &s) {

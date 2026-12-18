@@ -230,6 +230,81 @@ if [ -f "$ROOT_DIR/build/win64/arc-gui.sfx.exe" ] && command -v wine >/dev/null 
 fi
 pass_case "Minimalist GUI SFX (zero X11 link dep, headless fallback, Xvfb real X11 extract+close, Win64 -mwindows -s)"
 
+# 6. Embedded CLS inside SFX (--embed-cls / -ec): standalone mini+zstd, priority override, -lt lazy skip, cleanup, arc s, Win64 + ARM64
+if [ -f "$ROOT_DIR/cls/build/linux/cls-zstd.so" ] && [ -f "$ROOT_DIR/cls/build/linux/cls-lz4.so" ]; then
+  mkdir -p "$TMP/ec_enc" "$TMP/ec_run" "$TMP/ec_out_lin" "$TMP/ec_out_s" "$TMP/ec_out_sat"
+  cp "$ARC_LIN" "$TMP/ec_enc/arc"
+  cp "$ROOT_DIR/build/linux/arc-mini.sfx" "$TMP/ec_enc/arc-mini.sfx"
+  cp "$ROOT_DIR/cls/build/linux/cls-zstd.so" "$TMP/ec_enc/cls-zstd.so"
+  cp "$ROOT_DIR/cls/build/linux/cls-lz4.so" "$TMP/ec_enc/cls-lz4.so"
+
+  # --embed-cls outside -sfx must fail
+  if "$TMP/ec_enc/arc" a -cfg- --embed-cls -mzstd "$TMP/ec_bad.arc" -dp"$TMP/payload" hello.txt >/dev/null 2>&1; then
+    echo "ERROR: --embed-cls without -sfx should fail" >&2
+    exit 1
+  fi
+
+  # Create standalone mini+zstd SFX in isolated dir (no cls-*.so next to it)
+  "$TMP/ec_enc/arc" a -cfg- -sfx=mini --embed-cls -mzstd "$TMP/ec_run/standalone.sfx" -dp"$TMP/payload" -r . >/dev/null
+  # Place a bogus cls-zstd.so next to standalone.sfx and in cwd to prove embedded CLS takes strict priority
+  printf 'CORRUPT_EXTERNAL_CLS' > "$TMP/ec_run/cls-zstd.so"
+
+  BEFORE_EC_TMP=$(ls -d /tmp/arc_cls_* 2>/dev/null | wc -l || true)
+  (cd "$TMP/ec_run" && ./standalone.sfx -lt >/dev/null)
+  AFTER_LT_TMP=$(ls -d /tmp/arc_cls_* 2>/dev/null | wc -l || true)
+  [ "$AFTER_LT_TMP" -le "$BEFORE_EC_TMP" ]
+
+  (cd "$TMP/ec_run" && ./standalone.sfx -y -dp"$TMP/ec_out_lin" >/dev/null)
+  diff -qr "$TMP/payload" "$TMP/ec_out_lin"
+  AFTER_OK_TMP=$(ls -d /tmp/arc_cls_* 2>/dev/null | wc -l || true)
+  [ "$AFTER_OK_TMP" -le "$BEFORE_EC_TMP" ]
+
+  # Verify embedded CLS temp dir is still wiped when -t fails on CRC mismatch
+  cp "$TMP/ec_run/standalone.sfx" "$TMP/ec_run/broken.sfx"
+  python3 -c '
+p = "'"$TMP"'/ec_run/broken.sfx"
+b = bytearray(open(p, "rb").read())
+pos = b.rfind(b"ACLS")
+assert pos > 64
+b[pos - 10] ^= 0xFF
+open(p, "wb").write(b)
+'
+  chmod +x "$TMP/ec_run/broken.sfx"
+  if "$TMP/ec_run/broken.sfx" -t >/dev/null 2>&1; then
+    echo "ERROR: corrupted ACLS payload should fail -t" >&2
+    exit 1
+  fi
+  AFTER_ERR_TMP=$(ls -d /tmp/arc_cls_* 2>/dev/null | wc -l || true)
+  [ "$AFTER_ERR_TMP" -le "$BEFORE_EC_TMP" ]
+
+  # Test arc s -sfx=mini -ec on a 4x4:lz4 .arc archive + extra satellite file via --embed-cls=
+  printf 'dummy=1\n' > "$TMP/ec_enc/xtool.ini"
+  "$TMP/ec_enc/arc" a -cfg- -m4x4:b1m:lz4 "$TMP/ec_src.arc" -dp"$TMP/payload" -r . >/dev/null
+  "$TMP/ec_enc/arc" s -sfx=mini "-ec=$TMP/ec_enc/xtool.ini" "$TMP/ec_src.arc" "$TMP/ec_run/converted.sfx" >/dev/null
+  "$TMP/ec_run/converted.sfx" -y -dp"$TMP/ec_out_s" >/dev/null
+  diff -qr "$TMP/payload" "$TMP/ec_out_s"
+
+  # Cross-platform Win64 --embed-cls executed via Wine with zero external .dlls
+  if [ -f "$ROOT_DIR/build/win64/arc-mini.sfx.exe" ] && [ -f "$ROOT_DIR/cls/build/win64/cls-zstd.dll" ] && command -v wine >/dev/null 2>&1; then
+    "$TMP/ec_enc/arc" a -cfg- -sfx=win64-mini --embed-cls -mzstd "$TMP/ec_run/win_standalone" -dp"$TMP/payload" -r . >/dev/null
+    [ -f "$TMP/ec_run/win_standalone.exe" ]
+    printf 'BOGUS_DLL' > "$TMP/ec_run/cls-zstd.dll"
+    mkdir -p "$TMP/ec_out_win"
+    (cd "$TMP/ec_run" && WINEDEBUG=-all wine ./win_standalone.exe -y -dp"$(winepath -w "$TMP/ec_out_win")" >/dev/null)
+    diff -qr "$TMP/payload" "$TMP/ec_out_win"
+  fi
+
+  # Cross-platform ARM64 --embed-cls executed via QEMU with zero external .so
+  if [ -f "$ROOT_DIR/build/linux-arm64/arc-mini.sfx" ] && [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-lz4.so" ] && command -v qemu-aarch64 >/dev/null 2>&1; then
+    "$TMP/ec_enc/arc" a -cfg- -sfx=arm64-mini --embed-cls -mlz4 "$TMP/ec_run/arm_standalone.sfx" -dp"$TMP/payload" -r . >/dev/null
+    mkdir -p "$TMP/ec_out_arm"
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/ec_run/arm_standalone.sfx" -y -dp"$TMP/ec_out_arm" >/dev/null
+    diff -qr "$TMP/payload" "$TMP/ec_out_arm"
+  fi
+
+  pass_case "Embedded CLS SFX (--embed-cls/-ec, priority over local cls-*, -lt skip, error wipe, arc s + satellite, Win64 Wine, ARM64 QEMU)"
+fi
+
 echo "=================================================================="
 echo " Modern SFX Test Suite Summary: $PASS passed, 0 failed"
 echo "=================================================================="

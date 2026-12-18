@@ -566,6 +566,7 @@ static inline void sfx_gui_run_worker_body(COMMAND *cmd) {
   } else {
     cmd->ok = FALSE;
     CurrentProcess = NULL;
+    sfx_embed_cls_cleanup();
     g_sfx_gui.lock();
     g_sfx_gui.worker_jmp_ready = false;
     g_sfx_gui.worker_ok = false;

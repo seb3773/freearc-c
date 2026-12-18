@@ -10,10 +10,10 @@ Four variants are built per platform into `build/<platform>/`:
 
 | Variant | Alias | Linux x64 / ARM64 / RV64 | Windows x64 | Included Capabilities |
 |---|---|---|---|---|
-| **Standard CLI** | `default` (`-sfx`) | `arc.sfx` (461 / 648 / 436 KiB) | `arc.sfx.exe` (772 KiB) | Full built-in codecs (`lzma`, `ppmd`, `grzip`, `tornado`, `tta`, `srep`, `rep`, `delta`, `dict`, `lzp`, `mm`, `bcj`, `4x4`), `AES`/`Serpent`/`Blowfish`/`Twofish`, external `arc.ini`, CLS v0.10, `--verify-checksum` |
-| **Lightweight Mini** | `mini` | `arc-mini.sfx` (216 / 323 / 179 KiB) | `arc-mini.sfx.exe` (447 KiB) | Compact core decoders (`storing`, `lzma`, `bcj`, `rep`, `delta`, `srep`, `4x4`, CLS v0.10). Omits encryption, legacy extras (`ppmd`/`grzip`/`tornado`/`tta`/`mm`/`lzp`/`dict`), `External` CLI, and checksums for ~42–58% smaller footprint |
-| **Minimalist GUI** | `gui` | `arc-gui.sfx` (489 / 648 / 456 KiB) | `arc-gui.sfx.exe` (788 KiB) | Zip-SFX style extraction dialog (destination input, `Browse...`, overwrite toggle, password & overwrite prompts, progress bar). **Win64**: native Win32 (`-mwindows`, zero external DLLs). **Linux**: runtime `dlopen("libX11.so.6")` with zero link deps (`zenity`/`kdialog` browse if present); automatically falls back to CLI console when `$DISPLAY` is unset or `-s`/`-l`/`-v`/`-lt`/`-t`/`-p` is given |
-| **Installer** | `inst` | `arc-inst.sfx` (473 / 648 / 444 KiB) | `arc-inst.sfx.exe` (791 KiB) | Extracts payload into a unique temporary directory, runs the configured setup script/binary (`Run=` comment directive or auto-detected installer), forwards child exit status, and recursively wipes the temp directory |
+| **Standard CLI** | `default` (`-sfx`) | `arc.sfx` (473 / 648 / 436 KiB) | `arc.sfx.exe` (789 KiB) | Full built-in codecs (`lzma`, `ppmd`, `grzip`, `tornado`, `tta`, `srep`, `rep`, `delta`, `dict`, `lzp`, `mm`, `bcj`, `4x4`), `AES`/`Serpent`/`Blowfish`/`Twofish`, external `arc.ini`, CLS v0.10 (external & `--embed-cls`), `--verify-checksum` |
+| **Lightweight Mini** | `mini` | `arc-mini.sfx` (228 / 323 / 179 KiB) | `arc-mini.sfx.exe` (463 KiB) | Compact core decoders (`storing`, `lzma`, `bcj`, `rep`, `delta`, `srep`, `4x4`, CLS v0.10 external & `--embed-cls`). Omits encryption, legacy extras (`ppmd`/`grzip`/`tornado`/`tta`/`mm`/`lzp`/`dict`), `External` CLI, and checksums for ~41–58% smaller footprint |
+| **Minimalist GUI** | `gui` | `arc-gui.sfx` (497 / 648 / 456 KiB) | `arc-gui.sfx.exe` (804 KiB) | Zip-SFX style extraction dialog (destination input, `Browse...`, overwrite toggle, password & overwrite prompts, progress bar). **Win64**: native Win32 (`-mwindows`, zero external DLLs). **Linux**: runtime `dlopen("libX11.so.6")` with zero link deps (`zenity`/`kdialog` browse if present); automatically falls back to CLI console when `$DISPLAY` is unset or `-s`/`-l`/`-v`/`-lt`/`-t`/`-p` is given |
+| **Installer** | `inst` | `arc-inst.sfx` (481 / 648 / 448 KiB) | `arc-inst.sfx.exe` (804 KiB) | Extracts payload into a unique temporary directory, runs the configured setup script/binary (`Run=` comment directive or auto-detected installer), forwards child exit status, and recursively wipes the temp directory |
 
 ---
 
@@ -36,6 +36,9 @@ arc a -sfx=arm64-mini deploy_arm64.sfx payload/
 
 # 5. Convert an existing archive with checksum sidecar verification support
 arc s --sha256 backup.arc backup.sfx
+
+# 6. Single-file self-contained SFX with embedded CLS plugins (e.g. zstd, cross-Win64)
+arc a -sfx=win64-gui --embed-cls -msrep+zstd Setup app_files/
 ```
 
 ### Supported `-sfx=...` Aliases
@@ -122,7 +125,33 @@ If no `Run*` directive or `--run=` flag is given, `arc-inst.sfx` automatically l
 
 ---
 
-## 5. Bundling 64-Bit CLS Plugins Alongside SFX
+## 5. Bundling & Embedding 64-Bit CLS Plugins in SFX
 
-Archives compressed with external CLS codecs (`-mzstd`, `-mlz4`, `-mdds`, `-mbalrogg`, etc.) extract autonomously from any SFX variant (including `arc-mini.sfx`) as long as the matching 64-bit `cls-<name>.so` (Linux) or `cls-<name>.dll` (Windows x64) is placed beside the SFX executable. See [`CLS_64BITS.md`](CLS_64BITS.md) for the complete plugin reference.
+Archives compressed with external CLS codecs (`-mzstd`, `-mlz4`, `-mdds`, `-mbalrogg`, etc.) work with any SFX variant (including `arc-mini.sfx`) in two ways:
+
+1. **Side-by-side distribution:** place the matching 64-bit `cls-<name>.so` (Linux) or `cls-<name>.dll` (Windows x64) next to the SFX executable.
+2. **True single-file embedding (`--embed-cls` / `-ec`):** bundle the required CLS plugins directly inside the SFX executable:
+
+```bash
+# Auto-detect CLS plugins used in data blocks (including cross-platform win64 / arm64)
+arc a -sfx=mini --embed-cls -mzstd bundle.sfx payload/
+arc a -sfx=win64-gui -ec -msrep+zstd:15 Setup app_files/
+
+# Convert an existing .arc file into a self-contained SFX
+arc s -sfx=mini --embed-cls existing.arc standalone.sfx
+
+# Also embed extra satellite files needed by plugins (e.g. xtool .ini or oo2core DLL)
+arc a -sfx=win64 --embed-cls=xtool.ini,oo2core_8_win64.dll -mxtool:mpreflate+lzma pkg game/
+```
+
+How `--embed-cls` works:
+* **Target-aware resolution:** automatically detects the target stub architecture (PE `win64`, ELF `linux` / `arm64` / `riscv64`) and embeds that platform's `cls-<name>.dll`/`.so` — e.g. generating a standalone Windows `Setup.exe` with `cls-zstd.dll` directly from Linux.
+* **Compact `ACLS` container:** packs all plugins + optional satellites as a solid `bcj+lzma:max` (x64/win64) or `lzma:max` (arm64/riscv64) payload right before the `.arc` stream (`SFXSize`), leaving the `.arc` structure 100% intact for external `arc l`/`t`/`unarc`.
+* **Runtime priority & safety:**
+  * Lazily extracted only on `x` / `e` / `t` / `p` (never on `-l` / `-v` / `-lt` listing).
+  * Unpacked with dual CRC-32 checks and flat basename sanitization into an isolated private temporary directory (`0700` on POSIX).
+  * Embedded plugins take **strict priority** over any external `cls-*` sitting in the current or executable directory.
+  * Automatically unloaded (`FreeLibrary` / `dlclose`) and wiped upon exit, completion, or error.
+
+See [`CLS_64BITS.md`](CLS_64BITS.md) for the complete plugin reference.
 

@@ -83,6 +83,7 @@ static std::vector<ClsPluginInfo *> g_cls_plugins;
 static std::vector<std::string> g_cls_scanned_dirs;
 static std::string g_cls_ini_dir;
 static std::string g_cls_exe_dir;
+static std::string g_cls_embedded_dir;
 static bool g_cls_initialized = false;
 
 static void ascii_tolower(std::string &s) {
@@ -687,6 +688,7 @@ static void scan_dir_locked(const std::string &dir) {
 
 static int refresh_cls_locked(void) {
   std::vector<std::string> dirs;
+  add_unique_dir(dirs, g_cls_embedded_dir);
 #ifdef FREEARC_WIN
   add_unique_dir(dirs, get_module_dir_win(true));
   add_unique_dir(dirs, get_module_dir_win(false));
@@ -782,6 +784,23 @@ extern "C" void CleanupClsCompressors(void) {
   }
   for (size_t i = 0; i < to_release.size(); i++)
     release_plugin_ref(to_release[i], true);
+}
+
+extern "C" void SetClsEmbeddedDir(const char *embed_dir) {
+  std::vector<ClsPluginInfo *> to_release;
+  {
+    ClsLock lock;
+    g_cls_embedded_dir = (embed_dir && *embed_dir) ? embed_dir : "";
+    to_release.swap(g_cls_plugins);
+    g_cls_scanned_dirs.clear();
+    g_cls_initialized = false;
+  }
+  for (size_t i = 0; i < to_release.size(); i++)
+    release_plugin_ref(to_release[i], true);
+  if (embed_dir && *embed_dir) {
+    ClsLock lock;
+    refresh_cls_locked();
+  }
 }
 
 CLS_METHOD::CLS_METHOD(const ClsPluginInfo *plug, const char *method_name,

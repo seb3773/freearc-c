@@ -7,6 +7,9 @@
 #include <errno.h>
 #include "Compression/LZMA/Windows/Thread.h"
 #include "Compression/LZMA/Windows/Synchronization.h"
+#ifdef FREEARC_SFX
+#include "SfxEmbedCls.h"
+#endif
 
 void ppmd_release_thread_arenas(void);
 
@@ -1544,6 +1547,13 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI, uint64 &total_files, uint64 &origs
 
   arcinfo.arcfile.open (cmd->arcname, READ_MODE);
   arcinfo.read_structure();
+#ifdef FREEARC_SFX
+  if (!cmd->list_cmd()) {
+    std::string embed_err;
+    CHECK(sfx_embed_cls_prepare(arcinfo.arcfile, arcinfo.SFXSize, embed_err),
+          (s, "%s", embed_err.c_str()));
+  }
+#endif
   total_files = origsize = compsize = 0;
 
   iterate_array (i, arcinfo.control_blocks_descriptors) {
@@ -1596,6 +1606,13 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
 
   arcinfo.arcfile.open (cmd->arcname, READ_MODE);
   arcinfo.read_structure();
+#ifdef FREEARC_SFX
+  if (!cmd->list_cmd()) {
+    std::string embed_err;
+    CHECK(sfx_embed_cls_prepare(arcinfo.arcfile, arcinfo.SFXSize, embed_err),
+          (s, "%s", embed_err.c_str()));
+  }
+#endif
   if (!UI->AllowProcessing (cmd->cmd, cmd->to_stdout ? 2 : cmd->silent, MYFILE(cmd->arcname).displayname(), &arcinfo.arcComment[0], arcinfo.arcComment.size, cmd->outpath.utf8name)) {
     cmd->ok = FALSE;  return;
   }
@@ -1663,6 +1680,9 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
   if (cmd->list_cmd())  UI->ListFooter (*cmd);
   else                  UI->EndProgress (cmd);
   compressionLib_cleanup();
+#ifdef FREEARC_SFX
+  sfx_embed_cls_cleanup();
+#endif
 }
 
 void PROCESS::quit(int errcode)
@@ -1676,5 +1696,8 @@ void PROCESS::quit(int errcode)
   if (outfile.isopen())  outfile.close(), outfile.remove();
   arcinfo.arcfile.tryClose();
   compressionLib_cleanup();
+#ifdef FREEARC_SFX
+  sfx_embed_cls_cleanup();
+#endif
   UI->Abort (cmd, errcode);
 }
