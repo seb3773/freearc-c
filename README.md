@@ -63,7 +63,7 @@ This project fills this 15-year gap with a **100% native C/C++ suite** built dir
   * AES (128/192/256-bit), Blowfish, Twofish, and Serpent (CTR/CFB modes with PKCS#5 PBKDF2 HMAC-SHA-512).
   * Encrypt data blocks (`-p`) or full header + data (`-hp`).
 * **Autonomous SFX Engine (Linux, Windows x64, ARM64, RISC-V 64)**:
-  * Four modern C/C++ variants per platform ([**`SFX.md`**](SFX.md)): full CLI (`arc.sfx`), compact (`arc-mini.sfx`), minimalist native GUI (`arc-gui.sfx`: Win32 + zero-dep X11), and temporary self-cleanup installer (`arc-inst.sfx` driven via `-z` comment metadata).
+  * Four modern C/C++ variants per platform ([**`SFX_REFERENCE.md`**](SFX_REFERENCE.md)): full CLI (`arc.sfx`), compact (`arc-mini.sfx`), minimalist native GUI (`arc-gui.sfx`: Win32 + zero-dep X11), and temporary self-cleanup installer (`arc-inst.sfx` driven via `-z` comment metadata).
   * Create native or cross-platform SFX packages directly (`arc a -sfx setup ...`, `arc a -sfx=win64-gui Setup ...`, `arc a -sfx=mini ...`) or convert existing archives (`arc s archive.arc`).
   * Concatenation support (`cat build/linux/arc.sfx my.arc > my.run && chmod +x my.run`, or `copy /b arc-gui.sfx.exe+my.arc setup.exe` on Windows).
 * **Full POSIX Fidelity**:
@@ -260,7 +260,7 @@ arc a -sfx=inst -zinstall.cfg installer.run app_payload/
 arc s package.arc package.sfx
 ```
 
-> See [**`SFX.md`**](SFX.md) for all four SFX variants (`arc.sfx`, `arc-mini.sfx`, `arc-gui.sfx`, `arc-inst.sfx`), cross-platform `-sfx=` aliases, runtime options, and `-z` installer metadata directives.
+> See [**`SFX_REFERENCE.md`**](SFX_REFERENCE.md) for all four SFX variants (`arc.sfx`, `arc-mini.sfx`, `arc-gui.sfx`, `arc-inst.sfx`), cross-platform `-sfx=` aliases, runtime options, and `-z` installer metadata directives.
 
 ### Extracting & Listing
 
