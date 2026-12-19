@@ -202,7 +202,7 @@ int tor_compress_chunk (PackMethod m, CALLBACK_FUNC *callback, void *auxdata, by
     // ========================================================================
 
 finished:
-    stat (printf("\nTables %d * %d = %d bytes\n", int(table_count), int(table_sumlen/mymax(table_count,1)), int(table_sumlen)));
+    stat_only (printf("\nTables %d * %d = %d bytes\n", int(table_count), int(table_sumlen/mymax(table_count,1)), int(table_sumlen)));
     // Return mf/coder error code or mark data end and flush coder
     if (mf.error()    != FREEARC_OK)   return mf.error();
     if (coder.error() != FREEARC_OK)   return coder.error();
@@ -574,7 +574,7 @@ int tor_decompress0 (CALLBACK_FUNC *callback, void *auxdata, int _bufsize, int m
             } else {
                 len -= IMPOSSIBLE_LEN;
                 if (len==0 || dist*len > 2*_bufsize)  {errcode=FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished;}
-                stat (printf ("\n%d: Start %x, end %x, length %d      ", len, int(output-outbuf+tws.offset), int(output-outbuf+tws.offset+len*dist), len*dist));
+                stat_only (printf ("\n%d: Start %x, end %x, length %d      ", len, int(output-outbuf+tws.offset), int(output-outbuf+tws.offset+len*dist), len*dist));
                 // Add new table to list: len is row length of table and dist is number of rows
                 tables.add (len, output, dist);
                 // If list of data tables is full then flush it by preprocessing

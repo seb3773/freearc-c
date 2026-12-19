@@ -128,7 +128,7 @@ ENC_CFLAGS       = $(CODE_FLAGS) $(MODE_CFLAGS) $(DEFINES) -ICompression
 ENC_CFLAGS_NO_SA = $(CODE_FLAGS) $(MODE_CFLAGS) $(DEFINES) -ICompression -fno-strict-aliasing
 
 # --- Win64 configuration ---
-WIN64_DEFINES    = -DFREEARC_WIN -DFREEARC_INTEL_BYTE_ORDER -DFREEARC_64BIT
+WIN64_DEFINES    = -DFREEARC_WIN -DFREEARC_INTEL_BYTE_ORDER -DFREEARC_64BIT -D_FILE_OFFSET_BITS=64
 WIN64_OPT_FLAGS  = -O3 -fstrict-aliasing -ffunction-sections \
                    -fomit-frame-pointer -fno-math-errno -fmerge-all-constants \
                    -DNDEBUG -fno-threadsafe-statics

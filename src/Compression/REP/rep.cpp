@@ -608,7 +608,9 @@ static int rep_compress_impl (unsigned BlockSize, int MinCompression, int ChunkS
     int next_flush    = 0;
     int *ht = (int*) BigAlloc(HTBUFS*HTCOUNT*sizeof(*ht));
     MultipleProcessingThreads<Job> HashingThreads;  HashingThreads.MaxJobs = HTBUFS;  HashingThreads.NumThreads = HTJOBS;
+    bool hashing_started = false;
     if (ht==NULL || HashingThreads.start()!=0)  {errcode=FREEARC_ERRCODE_NOT_ENOUGH_MEMORY; goto finished;}
+    hashing_started = true;
     // BUGFIX: On Windows (legacy), BigAlloc wraps VirtualAlloc which zero-initializes memory.
     // On Linux, BigAlloc uses malloc/mmap: when jobs are not aligned to L, matching loop reads
     // uninitialized ht[] entries -> random indices -> segfault. Zeroing matches legacy encoder behavior.
@@ -759,12 +761,16 @@ static int rep_compress_impl (unsigned BlockSize, int MinCompression, int ChunkS
     FWRITE4 (0);
 finished:
     FCLOSE();
+    if (hashing_started) {
+        while (free_jobs < HTBUFS) {
+            HashingThreads.Get();
+            free_jobs++;
+        }
+        HashingThreads.finish();
+    }
     BigFree(buckets);
     BigFree(hasharr);
-    if (errcode>=0) {
-        HashingThreads.finish();
-        BigFree(ht);
-    }
+    BigFree(ht);
     BigFree(buf);
     return errcode>=0? 0 : errcode;
 }

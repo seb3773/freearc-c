@@ -186,7 +186,7 @@ typedef int CALLBACK_FUNC (const char *what, void *data, int size, void *auxdata
     FWRITE (flocalHeader, 4);                                              \
 }
 #define FFLUSH()  { WRITE (fbuffer.buf, fbuffer.len());  fbuffer.empty(); }
-#define FCLOSE()  { FFLUSH();  fbuffer.free(); }
+#define FCLOSE()  { if (errcode >= 0) { FFLUSH(); }  fbuffer.free(); }
 #endif // !FREEARC_STANDALONE_TORNADO
 
 

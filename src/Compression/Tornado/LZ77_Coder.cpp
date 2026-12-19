@@ -39,21 +39,21 @@ struct LZ77_ByteCoder : OutputByteStream
         }
 
         if (len<MINLEN) {
-            stat (chars++);
+            stat_only (chars++);
             put8 (*current);
             return 0;
         }
         uint dist = current - match;
         if (len<MINLEN+16 && dist<(1<<12)) {
-            stat (matches2++);
+            stat_only (matches2++);
             put16 (((len-MINLEN)<<12) + dist);
             flags += flagbit;    // Mark this position as short match
         } else if (len<MINLEN+64 && dist<(1<<18)) {
-            stat (matches3++);
+            stat_only (matches3++);
             put24 (((len-MINLEN)<<18) + dist);
             flags += flagbit*2;  // Mark this position as medium-length match
         } else {
-            stat (matches4++);
+            stat_only (matches4++);
             len -= MINLEN;
             if (dist >= (1<<24))   put8 (255), put8  (dist>>24);
             if (len>=254)          put8 (254), put24 (len>>8), len%=256;
@@ -292,26 +292,26 @@ struct LZ77_BitCoder : OutputBitStream
     {
         // Encode a literal if match is too short
         if ((len-=MINLEN) < 0)  {
-            stat (chars++);
+            stat_only (chars++);
             putbits (9, *current);
             return 0;
         }
 
         // It's a match
-        stat (matches++);
+        stat_only (matches++);
         uint dist = current - match;
 
         // Find len code
         uint lcode = lc.code(len);
         uint lbits = lc.extra_bits(lcode);
         uint lbase = lc.base_value(lcode);
-        stat (lencnt[lcode]++);
+        stat_only (lencnt[lcode]++);
 
         // Find dist code
         uint dcode = dc.code(dist);
         uint dbits = dc.extra_bits(dcode);
         uint dbase = dc.base_value(dcode);
-        stat (distcnt[dcode]++);
+        stat_only (distcnt[dcode]++);
 
         // Send combined len/dist code and remaining bits
         putbits (9, 256 + (lcode<<5) + dcode);
@@ -432,13 +432,13 @@ struct LZ77_Coder : public Coder
         // Encode a literal if match is too short
         if ((len-=MINLEN) < 0)  {
             if (*current == current[-prevdist0-1] && prevdist0>=0)
-                 Coder::encode (REPCHAR),  stat (rep0s++), debug (printf (" REPCHAR: \n"));
-            else Coder::encode (*current), stat (chars++);
+                 Coder::encode (REPCHAR),  stat_only (rep0s++), debug (printf (" REPCHAR: \n"));
+            else Coder::encode (*current), stat_only (chars++);
             return 0;
         }
 
         // It's a match
-        stat (matches++);
+        stat_only (matches++);
         encode_match (len, current-match-1);
         return 1;
     }
@@ -457,7 +457,7 @@ struct LZ77_Coder : public Coder
             dbase = dc.base_value(dcode);
             dcode += REPDIST_CODES;
         }
-        stat (distcnt[dcode]++);
+        stat_only (distcnt[dcode]++);
         debug (dcode<REPDIST_CODES &&  printf (" REPDIST: %d\n", dcode));
 
         // Improve table encoding by using codes of lengths 101..104 to represent tables
@@ -476,8 +476,8 @@ struct LZ77_Coder : public Coder
         uint lcode = lc2.code(len);
         uint lbits = lc2.extra_bits(lcode);
         uint lbase = lc2.base_value(lcode);
-        stat (lencnt[lcode]++);
-        stat (cnt[lcode][dcode]++);
+        stat_only (lencnt[lcode]++);
+        stat_only (cnt[lcode][dcode]++);
 
         // Send combined len/dist code and remaining bits
         Coder::encode (256 + dcode*elements(extra_lbits2) + lcode);

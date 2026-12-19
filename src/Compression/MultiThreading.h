@@ -136,8 +136,12 @@ struct MultipleProcessingThreads
             WorkerQueue.Put(task);
             WorkerThreadFinished.Lock();
         }
-        delete[] WorkerThreadsPtr;
-        WorkerThreadsPtr = NULL;
+        if (WorkerThreadsPtr) {
+            for (int i=0; i<NumThreads; i++)
+                WorkerThreadsPtr[i].Wait();
+            delete[] WorkerThreadsPtr;
+            WorkerThreadsPtr = NULL;
+        }
         for (int i=0; i<MaxJobs; i++)
             delete FreeEvents.Get();
     }

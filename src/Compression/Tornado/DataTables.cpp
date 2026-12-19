@@ -108,8 +108,8 @@ static bool check_for_data_table (int N, int &type, int &items, byte *p, byte *b
         diff_table (type, p, items);
         table_end = p+type*items;
         table_count++;  table_sumlen += type*items;
-        stat (printf("%08x-%08x %d*%d\n", int(p-buf+offset), int(p-buf+offset+type*items), type, items));
-        //stat (printf ("\n%d: Start %x, end %x, length %d      ", type, int(p-buf+offset), int(table_end-buf+offset), items));
+        stat_only (printf("%08x-%08x %d*%d\n", int(p-buf+offset), int(p-buf+offset+type*items), type, items));
+        //stat_only (printf ("\n%d: Start %x, end %x, length %d      ", type, int(p-buf+offset), int(table_end-buf+offset), items));
         return TRUE;
     }
 

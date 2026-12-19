@@ -231,7 +231,7 @@ int CELS_Call (TABI_ELEMENT* params);
     }                                                                      \
 }
 #define FFLUSH()  { WRITE (fbuffer.buf, fbuffer.len());  fbuffer.empty(); }
-#define FCLOSE()  { FFLUSH();  fbuffer.free(); }
+#define FCLOSE()  { if (errcode >= 0) { FFLUSH(); }  fbuffer.free(); }
 #endif // !FREEARC_STANDALONE_TORNADO
 
 

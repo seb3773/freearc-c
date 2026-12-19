@@ -562,12 +562,12 @@ extern FILE *g_logfile;
 #define debug(stmt)  ((void)0)
 #endif
 
-// Include statements marked as stat(..)  only if we enabled gathering stats
+// Include statements marked as stat_only(..) only if we enabled gathering stats.
+// Note: Do NOT redefine `stat(...)` here — it collides with POSIX/MinGW sys/stat.h
+// (notably `#define stat _stat64` when `-D_FILE_OFFSET_BITS=64` is enabled on Win64).
 #ifdef STAT
-#define stat(stmt)  stmt
 #define stat_only(stmt)  stmt
 #else
-#define stat(stmt)  ((void)0)
 #define stat_only(stmt)  ((void)0)
 #endif
 

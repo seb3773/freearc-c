@@ -31,8 +31,12 @@ extern "C" {
 #include "WinCompat.h"
 
 static ArcIni g_ini;
-#ifndef _WIN32
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#else
 #include <pthread.h>
+#include <sys/statvfs.h>
 #endif
 #ifdef _WIN32
 static inline void append_quoted_win_arg(std::wstring &out,
@@ -98,9 +102,6 @@ static inline int arc_rename(const char *oldp, const char *newp) {
   return rename(oldp, newp);
 #endif
 }
-#ifdef stat
-#undef stat
-#endif
 
 #include "ArcStructure.h"
 #define aARCHIVE_VERSION make4byte(0, 0, 5, 9)
@@ -226,6 +227,7 @@ static std::string g_sort_order = "gerpn";
 static bool g_sort_explicit = false;
 static std::string g_opt_groups_file = "--";
 static std::string g_work_dir;
+static std::string g_effective_block_temp_dir;
 static int g_opt_autodetect = -1;
 static std::string g_opt_solid_raw;
 static bool g_has_solid_raw = false;
@@ -6626,6 +6628,198 @@ static void write_footer(ByteWriter &w, BlockInfo *blocks, int nblocks,
     w.write_raw(comment.data(), comment.size());
 }
 
+static std::string format_human_bytes(uint64 bytes) {
+  char buf[64];
+  const double kib = 1024.0;
+  const double mib = kib * 1024.0;
+  const double gib = mib * 1024.0;
+  if ((double)bytes >= gib)
+    snprintf(buf, sizeof(buf), "%.1f GiB", (double)bytes / gib);
+  else if ((double)bytes >= mib)
+    snprintf(buf, sizeof(buf), "%.1f MiB", (double)bytes / mib);
+  else if ((double)bytes >= kib)
+    snprintf(buf, sizeof(buf), "%.1f KiB", (double)bytes / kib);
+  else
+    snprintf(buf, sizeof(buf), "%llu B", (unsigned long long)bytes);
+  return buf;
+}
+
+static std::string get_default_system_temp_dir() {
+#ifdef _WIN32
+  wchar_t tmp_dir[MAX_PATH];
+  DWORD len = GetTempPathW(MAX_PATH, tmp_dir);
+  if (len > 0 && len < MAX_PATH)
+    return win_wide_to_utf8(tmp_dir);
+  return ".";
+#else
+  const char *env = getenv("TMPDIR");
+  if (env && env[0])
+    return env;
+  return "/tmp";
+#endif
+}
+
+static std::string get_parent_dir_for_probe(const std::string &path) {
+  size_t slash = path.find_last_of("/\\");
+  if (slash == std::string::npos)
+    return ".";
+  if (slash == 0)
+    return path.substr(0, 1);
+#ifdef _WIN32
+  if (slash == 2 && path.size() >= 3 && path[1] == ':')
+    return path.substr(0, 3);
+#endif
+  return path.substr(0, slash);
+}
+
+static bool get_dir_free_space(const std::string &dir, uint64 &free_bytes) {
+  free_bytes = 0;
+  if (dir.empty())
+    return false;
+#ifdef _WIN32
+  std::wstring wdir = win_utf8_to_wide(dir.c_str());
+  if (wdir.empty())
+    return false;
+  ULARGE_INTEGER avail;
+  if (!GetDiskFreeSpaceExW(wdir.c_str(), &avail, NULL, NULL))
+    return false;
+  free_bytes = (uint64)avail.QuadPart;
+  return true;
+#else
+  struct statvfs vfs;
+  if (statvfs(dir.c_str(), &vfs) != 0)
+    return false;
+  free_bytes = (uint64)vfs.f_bavail * (uint64)vfs.f_frsize;
+  return true;
+#endif
+}
+
+static bool dirs_on_same_volume(const std::string &a, const std::string &b) {
+#ifdef _WIN32
+  std::wstring wa = win_utf8_to_wide(a.c_str());
+  std::wstring wb = win_utf8_to_wide(b.c_str());
+  if (wa.empty() || wb.empty())
+    return false;
+  wchar_t vol_a[MAX_PATH], vol_b[MAX_PATH];
+  if (!GetVolumePathNameW(wa.c_str(), vol_a, MAX_PATH) ||
+      !GetVolumePathNameW(wb.c_str(), vol_b, MAX_PATH))
+    return false;
+  return _wcsicmp(vol_a, vol_b) == 0;
+#else
+  struct stat sa, sb;
+  if (stat(a.c_str(), &sa) != 0 || stat(b.c_str(), &sb) != 0)
+    return false;
+  return sa.st_dev == sb.st_dev;
+#endif
+}
+
+static void choose_block_temp_dir(const std::string &archive_path,
+                                  const std::vector<BlockTask> &tasks,
+                                  const FileRec *files,
+                                  bool first_streams_direct) {
+  uint64 buffered_upper_bound = 0;
+  size_t first_idx = first_streams_direct ? 1 : 0;
+  for (size_t i = first_idx; i < tasks.size(); i++) {
+    for (int k = 0; k < tasks[i].count; k++)
+      buffered_upper_bound += files[tasks[i].start + k].size;
+  }
+
+  g_effective_block_temp_dir = g_work_dir;
+
+  // Buffers <= 16 MiB stay in RAM inside TempBlockWriter.
+  const uint64 kMemCap = 16ull * 1024ull * 1024ull;
+  if (buffered_upper_bound <= kMemCap)
+    return;
+
+  if (!g_work_dir.empty()) {
+    uint64 free_bytes = 0;
+    if (get_dir_free_space(g_work_dir, free_bytes) &&
+        free_bytes < buffered_upper_bound) {
+      msg("WARNING: temp dir \"%s\" has only %s free (up to %s may be needed "
+          "for parallel block buffering).\n",
+          g_work_dir.c_str(), format_human_bytes(free_bytes).c_str(),
+          format_human_bytes(buffered_upper_bound).c_str());
+    }
+    return;
+  }
+
+  std::string sys_tmp = get_default_system_temp_dir();
+  std::string arc_dir = get_parent_dir_for_probe(archive_path);
+  uint64 tmp_free = 0, arc_free = 0;
+  bool tmp_ok = get_dir_free_space(sys_tmp, tmp_free);
+  bool arc_ok = get_dir_free_space(arc_dir, arc_free);
+
+  if (tmp_ok && tmp_free < buffered_upper_bound) {
+    bool same_vol = dirs_on_same_volume(sys_tmp, arc_dir);
+    if (arc_ok && !same_vol && arc_free > tmp_free) {
+      g_effective_block_temp_dir = arc_dir;
+      msg("WARNING: temp dir \"%s\" has only %s free (up to %s may be needed "
+          "for parallel block buffering); falling back to archive directory "
+          "\"%s\" (%s free). Use -w <dir> to override.\n",
+          sys_tmp.c_str(), format_human_bytes(tmp_free).c_str(),
+          format_human_bytes(buffered_upper_bound).c_str(), arc_dir.c_str(),
+          format_human_bytes(arc_free).c_str());
+    } else {
+      msg("WARNING: temp dir \"%s\" has only %s free (up to %s may be needed "
+          "for parallel block buffering). Use -w <dir> to specify a temp "
+          "directory with more free space.\n",
+          sys_tmp.c_str(), format_human_bytes(tmp_free).c_str(),
+          format_human_bytes(buffered_upper_bound).c_str());
+    }
+  }
+}
+
+#ifdef _WIN32
+static FILE *open_temp_block_win(const wchar_t *dir, std::string &out_path) {
+  wchar_t tmp_file[MAX_PATH];
+  if (!GetTempFileNameW(dir, L"arc", 0, tmp_file))
+    return NULL;
+  HANDLE h = CreateFileW(
+      tmp_file, GENERIC_READ | GENERIC_WRITE,
+      FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+      FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+  if (h == INVALID_HANDLE_VALUE) {
+    DeleteFileW(tmp_file);
+    return NULL;
+  }
+  int fd = _open_osfhandle((intptr_t)h, _O_RDWR | _O_BINARY);
+  if (fd < 0) {
+    CloseHandle(h);
+    return NULL;
+  }
+  FILE *fp = _fdopen(fd, "w+b");
+  if (!fp) {
+    _close(fd);
+    return NULL;
+  }
+  out_path = win_wide_to_utf8(tmp_file);
+  return fp;
+}
+#else
+static FILE *open_temp_block_posix(const char *dir, std::string &out_path) {
+  if (!dir || !dir[0])
+    return NULL;
+  char temp_template[MY_FILENAME_MAX];
+  int n = snprintf(temp_template, sizeof(temp_template),
+                   "%s/arc_block_XXXXXX", dir);
+  if (n <= 0 || (size_t)n >= sizeof(temp_template))
+    return NULL;
+  int fd = mkstemp(temp_template);
+  if (fd < 0)
+    return NULL;
+  FILE *fp = fdopen(fd, "w+b");
+  if (!fp) {
+    close(fd);
+    unlink(temp_template);
+    return NULL;
+  }
+  // Unlink immediately so the kernel reclaims the file on exit, crash, or kill.
+  unlink(temp_template);
+  out_path = temp_template;
+  return fp;
+}
+#endif
+
 class TempBlockWriter : public IArchiveWriter {
 public:
   std::vector<char> mem_buf;
@@ -6639,10 +6833,7 @@ public:
       fclose(temp_file);
       temp_file = NULL;
     }
-    if (!temp_path.empty()) {
-      unlink(temp_path.c_str());
-      temp_path.clear();
-    }
+    temp_path.clear();
   }
 
   virtual bool write(const void *buf, size_t n) {
@@ -6659,44 +6850,48 @@ public:
     if (!temp_file) {
 #ifdef _WIN32
       wchar_t tmp_dir[MAX_PATH];
-      if (!g_work_dir.empty()) {
-        std::wstring wwork = win_utf8_to_wide(g_work_dir.c_str());
+      const std::string &pref = g_effective_block_temp_dir.empty()
+                                    ? g_work_dir
+                                    : g_effective_block_temp_dir;
+      if (!pref.empty()) {
+        std::wstring wwork = win_utf8_to_wide(pref.c_str());
         wcsncpy(tmp_dir, wwork.c_str(), MAX_PATH - 1);
         tmp_dir[MAX_PATH - 1] = L'\0';
-      } else {
-        GetTempPathW(MAX_PATH, tmp_dir);
+        temp_file = open_temp_block_win(tmp_dir, temp_path);
       }
-      wchar_t tmp_file[MAX_PATH];
-      if (GetTempFileNameW(tmp_dir, L"arc", 0, tmp_file) == 0 &&
-          !g_work_dir.empty()) {
-        GetTempPathW(MAX_PATH, tmp_dir);
-        GetTempFileNameW(tmp_dir, L"arc", 0, tmp_file);
+      if (!temp_file) {
+        DWORD len = GetTempPathW(MAX_PATH, tmp_dir);
+        if (len > 0 && len < MAX_PATH)
+          temp_file = open_temp_block_win(tmp_dir, temp_path);
       }
-      temp_path = win_wide_to_utf8(tmp_file);
-      temp_file = fopen(temp_path.c_str(), "w+b");
 #else
-      char temp_template[MY_FILENAME_MAX];
-      if (!g_work_dir.empty()) {
-        snprintf(temp_template, sizeof(temp_template), "%s/arc_block_XXXXXX",
-                 g_work_dir.c_str());
-      } else {
-        snprintf(temp_template, sizeof(temp_template), "/tmp/arc_block_XXXXXX");
+      const std::string &pref = g_effective_block_temp_dir.empty()
+                                    ? g_work_dir
+                                    : g_effective_block_temp_dir;
+      if (!pref.empty())
+        temp_file = open_temp_block_posix(pref.c_str(), temp_path);
+      if (!temp_file) {
+        std::string sys_tmp = get_default_system_temp_dir();
+        temp_file = open_temp_block_posix(sys_tmp.c_str(), temp_path);
       }
-      int fd = mkstemp(temp_template);
-      if (fd < 0 && !g_work_dir.empty()) {
-        snprintf(temp_template, sizeof(temp_template), "/tmp/arc_block_XXXXXX");
-        fd = mkstemp(temp_template);
-      }
-      if (fd >= 0) {
-        temp_path = temp_template;
-        temp_file = fdopen(fd, "w+b");
-      }
-#endif
       if (!temp_file)
+        temp_file = open_temp_block_posix("/tmp", temp_path);
+#endif
+      if (!temp_file) {
+        msg("ERROR: failed to create temporary block file\n");
         return false;
+      }
       if (!mem_buf.empty()) {
-        if (fwrite(&mem_buf[0], 1, mem_buf.size(), temp_file) != mem_buf.size())
+        size_t sz = mem_buf.size();
+        if (fwrite(&mem_buf[0], 1, sz, temp_file) != sz) {
+          msg("ERROR: failed to write %llu bytes to temporary file %s (disk "
+              "full?)\n",
+              (unsigned long long)sz, temp_path.c_str());
+          fclose(temp_file);
+          temp_file = NULL;
+          temp_path.clear();
           return false;
+        }
         mem_buf.clear();
         std::vector<char>().swap(mem_buf);
       }
@@ -6711,6 +6906,9 @@ public:
         msg("ERROR: failed to write %llu bytes to temporary file %s (disk "
             "full?)\n",
             (unsigned long long)cur, temp_path.c_str());
+        fclose(temp_file);
+        temp_file = NULL;
+        temp_path.clear();
         return false;
       }
       ptr += cur;
@@ -6736,15 +6934,18 @@ public:
       std::vector<char> buf(COPY_BUF);
       size_t nr;
       while ((nr = fread(&buf[0], 1, COPY_BUF, temp_file)) > 0) {
-        if (!out->write(&buf[0], nr))
+        if (!out->write(&buf[0], nr)) {
+          fclose(temp_file);
+          temp_file = NULL;
+          temp_path.clear();
           return false;
+        }
       }
+      bool read_ok = !ferror(temp_file);
       fclose(temp_file);
       temp_file = NULL;
-      if (!temp_path.empty()) {
-        unlink(temp_path.c_str());
-        temp_path.clear();
-      }
+      temp_path.clear();
+      return read_ok;
     }
     return true;
   }
@@ -8742,10 +8943,12 @@ static bool write_archive(
   }
 
   if (g_opt_nobitexact && threads > 1 && tasks.size() > 1) {
+    choose_block_temp_dir(arcname, tasks, files_ptr, true);
     compress_blocks_concurrently(&out, tasks, default_method, password,
                                  algorithm, files_ptr, threads, limit_comp_mem,
                                  nbx_hi_auto, data_blocks);
   } else if (use_auto && threads > 1 && tasks.size() > 1) {
+    choose_block_temp_dir(arcname, tasks, files_ptr, true);
     compress_groups_parallel(out, tasks, default_method, password, algorithm,
                              files_ptr, threads, limit_comp_mem, data_blocks);
   } else if (threads <= 1 || tasks.size() <= 1 || has_4x4 || use_auto ||
@@ -8763,6 +8966,7 @@ static bool write_archive(
       data_blocks.push_back(rec);
     }
   } else {
+    choose_block_temp_dir(arcname, tasks, files_ptr, false);
     std::vector<BlockCompressJob *> jobs;
     for (size_t i = 0; i < tasks.size(); i++) {
       BlockCompressJob *job = new BlockCompressJob();
@@ -9696,10 +9900,13 @@ int main(int argc, char **argv) {
       } else if (strcasecmp(a, "-w") == 0 || strcasecmp(a, "--workdir") == 0) {
         if (argi + 1 < argc && argv[argi + 1][0] != '-')
           g_work_dir = clean_option_path(argv[++argi]);
+        SetTempDir((CFILENAME)g_work_dir.c_str());
       } else if (start_with(a, "-w")) {
         g_work_dir = clean_option_path(a + 2);
+        SetTempDir((CFILENAME)g_work_dir.c_str());
       } else if (strncasecmp(a, "--workdir=", 10) == 0) {
         g_work_dir = clean_option_path(a + 10);
+        SetTempDir((CFILENAME)g_work_dir.c_str());
       } else if (strcasecmp(a, "-ds-") == 0 || strcasecmp(a, "--sort=-") == 0) {
         sort_files = false;
         g_sort_explicit = true;

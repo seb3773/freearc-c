@@ -743,7 +743,6 @@ bool SetFileDateTimeHandle (int fd, time_t mtime)
 
 void SetFileDateTime(const CFILENAME Filename, time_t mtime)
 {
-#undef stat
   struct stat st;
     stat (Filename, &st);
   struct utimbuf times;
