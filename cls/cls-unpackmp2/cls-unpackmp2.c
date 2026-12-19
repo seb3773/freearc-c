@@ -2,7 +2,7 @@
  * cls-unpackmp2.c - 64-bit FreeArc CLS v0.10 streaming MP2 Layer II filter
  * (Windows x64 & Linux x86_64/ARM64).
  *
- * Byte-exact clean-room C99 port of Shegorat's cls-unpackmp2 (.um2 format,
+ * Byte-exact C99 port by seb3773, reconstructed from Shegorat's cls-unpackmp2 (.um2 format,
  * BSD-3-Clause), adapted for bounded-memory streaming CLS_PARTIAL_READ /
  * CLS_FULL_WRITE I/O and thread-safe execution (CLS_THREAD_SAFE = 1).
  */

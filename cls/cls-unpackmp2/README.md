@@ -1,6 +1,6 @@
 # cls-unpackmp2 (64-bit CLS v0.10 — Windows x64 & Linux)
 
-Native streaming **MPEG-1 / MPEG-2 / MPEG-2.5 Layer II (`.mp2`) precompressor** (`.um2` format, BSD-3-Clause) for **FreeArc-c** (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`), rebuilt as a portable clean-room C99 engine and cross-verified byte-for-byte against [**Shegorat's `cls-unpackmp2`**](https://github.com/Shegorat/cls-unpackmp2).
+Native streaming **MPEG-1 / MPEG-2 / MPEG-2.5 Layer II (`.mp2`) precompressor** (`.um2` format, BSD-3-Clause) for **FreeArc-c** (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`), ported to portable C99 by [**`seb3773`**](https://github.com/seb3773) (reconstructed from the original Windows binary) and cross-verified byte-for-byte against [**Shegorat's `cls-unpackmp2`**](https://github.com/Shegorat/cls-unpackmp2).
 
 Scans solid asset streams for valid MPEG Audio Layer II frames (including joint stereo, dual channel, CRC/private flags, and filler bytes), unpacks frame headers, allocation bytes, `scfsi`, scalefactors, and bit-width-grouped subband samples into `.um2` blocks so downstream LZMA/Zstd/PPMd compressors achieve dramatic ratio improvements, and passes non-MP2 bytes through untouched (`100% bit-exact` roundtrip).
 

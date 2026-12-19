@@ -1,7 +1,7 @@
 /*
  * um2.h - portable reconstruction of the unpackmp2 MP2 transform engine.
  *
- * This is an independent, clean-room C implementation of the block
+ * C99 reconstruction by seb3773 of the block
  * compression/decompression engine found in cls-unpackmp2-x64.dll.
  * It does not depend on FreeArc, CLS, or Windows.
  *

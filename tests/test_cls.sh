@@ -2980,7 +2980,7 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-webp.so" ] && command -v qemu-aarch
   pass_case "Bundled Linux ARM64 cls-webp.so (NEON QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
-# 13l. cls-unpackmp2 (clean-room C99 port of Shegorat/cls-unpackmp2)
+# 13l. cls-unpackmp2 (C99 port by seb3773, reconstructed from Shegorat/cls-unpackmp2)
 cp "$ROOT_DIR/cls/build/linux/cls-unpackmp2.so" "$TMP/lin_bin/cls-unpackmp2.so"
 mkdir -p "$TMP/mp2_in" "$TMP/mp2_out_def" "$TMP/mp2_out_fpb" "$TMP/mp2_out_4x4" "$TMP/mp2_out_sub"
 python3 - <<'PY' "$TMP/mp2_in"

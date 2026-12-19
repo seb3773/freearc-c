@@ -620,7 +620,7 @@ sudo dpkg -i freearc_1.5.0_amd64.deb
   * `cls-bsc`: [inikep/libbsc](https://github.com/inikep/libbsc) / Ilya Grebnov (v3.3.12, `libsais`, BWT & Sort Transform `ST3`–`ST8` + QLFC, Apache-2.0)
   * `cls-lzma2`: [conor42/fast-lzma2](https://github.com/conor42/fast-lzma2) (v1.0.1, parallel radix match-finder LZMA2 + XXH32, BSD-3-Clause)
   * `cls-webp`: [webmproject/libwebp](https://github.com/webmproject/libwebp) (v1.6.0, lossless VP8L image compression for BMP/TGA/raw textures, BSD-3-Clause)
-  * `cls-unpackmp2`: Clean-room C99 port of [Shegorat/cls-unpackmp2](https://github.com/Shegorat/cls-unpackmp2) by [Shegorat](https://github.com/Shegorat) (MPEG Layer II `.um2` stream precompressor, BSD-3-Clause)
+  * `cls-unpackmp2`: C99 port by [seb3773](https://github.com/seb3773) (reconstructed from [Shegorat/cls-unpackmp2](https://github.com/Shegorat/cls-unpackmp2), MPEG Layer II `.um2` stream precompressor, BSD-3-Clause)
   * `cls-dds`: Self-contained pure C99 DDS (`DXT1`–`DXT5`, `ATI1`/`ATI2`, DX10 BC1–BC5) endpoint-delta & plane precompressor (`DDSP` v1 CRC-32, GPL-2.0)
   * `cls-pcap`: Self-contained pure C99 Classic PCAP (`LE`/`BE`, `µs`/`ns`) & PCAPNG (`LE`/`BE`, `SHB`/`IDB`/`EPB`/`SPB`) precompressor (`PCPP` v1 CRC-32, GPL-2.0)
   * `cls-lzham`: [richgel999/lzham_codec_devel](https://github.com/richgel999/lzham_codec_devel) (v1.1, streaming LZ+Huffman+Arithmetic, Public Domain / MIT)
