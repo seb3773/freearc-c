@@ -15,6 +15,7 @@ void UnarcQuit();
 
 #ifdef FREEARC_SFX_MINI
 void ppmd_release_thread_arenas(void) {}
+void SetEncryptionRuntimeDecompLimit(uint64) {}
 
 extern "C" int InjectDecryptionKey(char *method, char *password, char *out_method) {
   (void)password;

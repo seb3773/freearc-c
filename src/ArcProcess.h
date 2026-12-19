@@ -1042,6 +1042,7 @@ void BLOCK_EXTRACTOR::ExtractBlock (DIRECTORY_BLOCK *dirblock, int block_num, co
       if (prc < 0) {
         freearc_dll_set_errcode(prc == FREEARC_ERRCODE_BAD_COMPRESSED_DATA ? FREEARC_ERRCODE_BAD_COMPRESSED_DATA :
                                 prc == FREEARC_ERRCODE_OPERATION_TERMINATED ? FREEARC_ERRCODE_OPERATION_TERMINATED :
+                                prc == FREEARC_ERRCODE_NOT_ENOUGH_MEMORY ? FREEARC_ERRCODE_NOT_ENOUGH_MEMORY :
                                 prc == FREEARC_ERRCODE_GENERAL ? FREEARC_ERRCODE_GENERAL :
                                 FREEARC_ERRCODE_INVALID_COMPRESSOR);
       }
@@ -1052,6 +1053,7 @@ void BLOCK_EXTRACTOR::ExtractBlock (DIRECTORY_BLOCK *dirblock, int block_num, co
 #endif
       CHECK(prc != FREEARC_ERRCODE_GENERAL, (s, "ERROR: archive is encrypted, use -pPassword"));
       CHECK(prc != FREEARC_ERRCODE_BAD_COMPRESSED_DATA, (s, "ERROR: wrong password"));
+      CHECK(prc != FREEARC_ERRCODE_NOT_ENOUGH_MEMORY, (s, "ERROR: KDF decompression memory exceeds -ld limit or out of memory"));
       CHECK(prc >= 0, (s, "ERROR: unsupported compression method %s", data_block.compressor));
       CheckLimitDecompMem(resolved, cmd);
     }
@@ -1466,6 +1468,7 @@ void PROCESS::ExtractDirBlockParallel (DIRECTORY_BLOCK *dirblock, bool use_async
       if (prc < 0) {
         freearc_dll_set_errcode(prc == FREEARC_ERRCODE_BAD_COMPRESSED_DATA ? FREEARC_ERRCODE_BAD_COMPRESSED_DATA :
                                 prc == FREEARC_ERRCODE_OPERATION_TERMINATED ? FREEARC_ERRCODE_OPERATION_TERMINATED :
+                                prc == FREEARC_ERRCODE_NOT_ENOUGH_MEMORY ? FREEARC_ERRCODE_NOT_ENOUGH_MEMORY :
                                 prc == FREEARC_ERRCODE_GENERAL ? FREEARC_ERRCODE_GENERAL :
                                 FREEARC_ERRCODE_INVALID_COMPRESSOR);
       }
@@ -1476,6 +1479,7 @@ void PROCESS::ExtractDirBlockParallel (DIRECTORY_BLOCK *dirblock, bool use_async
 #endif
       CHECK(prc != FREEARC_ERRCODE_GENERAL, (s, "ERROR: archive is encrypted, use -pPassword"));
       CHECK(prc != FREEARC_ERRCODE_BAD_COMPRESSED_DATA, (s, "ERROR: wrong password"));
+      CHECK(prc != FREEARC_ERRCODE_NOT_ENOUGH_MEMORY, (s, "ERROR: KDF decompression memory exceeds -ld limit or out of memory"));
       CHECK(prc >= 0, (s, "ERROR: unsupported compression method %s", dirblock->data_block[b].compressor));
       CheckLimitDecompMem(resolved, cmd);
       task.resolved = resolved;

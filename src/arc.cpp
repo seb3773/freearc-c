@@ -172,7 +172,8 @@ static const char *g_usage =
     "  -dict              activate dictionary filter\n"
     "  -lzp               activate LZP filter\n"
     "  -mm                activate multimedia filter\n"
-    "  -v<size>[,<rest>]  create multi-volume archive (e.g. -v10m, -v390m,400m)\n"
+    "  -v<size>[,<rest>]  create multi-volume archive (e.g. -v10m, "
+    "-v390m,400m)\n"
     "  -s                 solid archive (default)\n"
     "  -s-                one data block per file (nonsolid)\n"
     "  -s<size>           solid block size (e.g. -s64m)\n"
@@ -184,19 +185,20 @@ static const char *g_usage =
     "  -ed, --nodirs      do not store directory entries / empty dirs\n"
     "  -ep                store basenames only\n"
     "  -ep1               strip the first path component\n"
-    "  -sfx[=STUB]        create SFX executable (aliases: mini, gui, inst, win64[-gui|-mini|-inst], linux, arm64, riscv64)\n"
-    "  --embed-cls[=LIST] (-ec) embed required CLS plugins inside SFX (+ optional satellites)\n"
+    "  -sfx[=STUB]        create SFX executable (aliases: mini, gui, inst, "
+    "win64[-gui|-mini|-inst], linux, arm64, riscv64)\n"
+    "  --embed-cls[=LIST] (-ec) embed required CLS plugins inside SFX (+ "
+    "optional satellites)\n"
     "  -ap<path>          set archive path prefix\n"
     "  -z TEXT            archive comment (or -zFILE to read a file)\n"
     "  -x PATTERN         exclude files matching pattern (@listfile "
     "supported)\n"
     "  -i PATTERN         include only files matching pattern (@listfile "
     "supported)\n"
-    "  -so                write extracted files to stdout\n"
-    "  -p PASS            encrypt data blocks\n"
     "  -hp PASS            encrypt headers and data\n"
-    "  -ae ALG            aes (default), aes-128, aes-256, blowfish, twofish, "
-    "serpent\n"
+    "  -ae ALG            aes (default), aes-128, aes-192, aes-256, "
+    "aes-256-gcm (AEAD+Argon2id), aes-192-gcm, aes-128-gcm, blowfish, "
+    "twofish, serpent\n"
     "  -ld<mem>           limit decompression memory (e.g. -ld64m, "
     "--LimitDecompMem)\n"
     "  -lc<mem>           limit compression memory (e.g. -lc128m, "
@@ -207,11 +209,15 @@ static const char *g_usage =
     "  -cfg<file>, --config=<file> use configuration file (default: arc.ini)\n"
     "  -cfg-, --no-config disable configuration file\n"
     "  --print-config     display definitions of compression methods\n"
-    "  --external-srep    force external [External compressor:srep] instead of built-in SREP\n"
-    "  --sha256, --md5    write SHA-256 / MD5 sidecar checksum file after archiving\n"
+    "  --external-srep    force external [External compressor:srep] instead of "
+    "built-in SREP\n"
+    "  --sha256, --md5    write SHA-256 / MD5 sidecar checksum file after "
+    "archiving\n"
     "  --checksum=<alg>   write sidecar checksum: sha256, md5, both, or none\n"
-    "  --checksum-stem    write <stem>.sha256/.md5 instead of <archive>.sha256/.md5\n"
-    "  --verify-checksum  (t/x/e/p) verify .sha256/.md5 sidecar before unpack/test\n"
+    "  --checksum-stem    write <stem>.sha256/.md5 instead of "
+    "<archive>.sha256/.md5\n"
+    "  --verify-checksum  (t/x/e/p) verify .sha256/.md5 sidecar before "
+    "unpack/test\n"
     "  -nobitexact, --max-ratio   maximize ratio, format-compatible with "
     "legacy unarc\n"
     "  -mc=N                      set LZMA match finder search cycles "
@@ -1673,19 +1679,33 @@ static std::string map_one_method(const char *m,
 static std::string map_enc_alg(const char *a) {
   if (!a || !*a)
     return "aes-256/ctr";
-  if (strequ(a, "aes") || strequ(a, "aes-256"))
-    return "aes-256/ctr";
-  if (strequ(a, "aes-128"))
-    return "aes-128/ctr";
-  if (strequ(a, "aes-192"))
-    return "aes-192/ctr";
-  if (strequ(a, "blowfish"))
-    return "blowfish/ctr";
-  if (strequ(a, "twofish"))
-    return "twofish/ctr";
-  if (strequ(a, "serpent"))
-    return "serpent/ctr";
-  return a;
+  std::string full(a);
+  std::string head = full;
+  std::string suffix;
+  size_t colon = full.find(':');
+  if (colon != std::string::npos) {
+    head = full.substr(0, colon);
+    suffix = full.substr(colon);
+  }
+  if (head == "aes" || head == "aes-256")
+    return "aes-256/ctr" + suffix;
+  if (head == "aes-128")
+    return "aes-128/ctr" + suffix;
+  if (head == "aes-192")
+    return "aes-192/ctr" + suffix;
+  if (head == "aes-gcm" || head == "aes-256-gcm" || head == "gcm")
+    return "aes-256/gcm" + suffix;
+  if (head == "aes-192-gcm")
+    return "aes-192/gcm" + suffix;
+  if (head == "aes-128-gcm")
+    return "aes-128/gcm" + suffix;
+  if (head == "blowfish")
+    return "blowfish/ctr" + suffix;
+  if (head == "twofish")
+    return "twofish/ctr" + suffix;
+  if (head == "serpent")
+    return "serpent/ctr" + suffix;
+  return full;
 }
 
 static void wrap_encryption(const char *base, const char *password,
@@ -3305,8 +3325,8 @@ static void detect_file_types(std::vector<FileRec> &files, int detect_level,
   }
   for (size_t i = 0; i < files.size(); i++) {
     if (files[i].datatype.empty())
-      files[i].datatype = detect_file_datatype(files[i], detect_level, nbx_hi,
-                                               allow_nbx_extra);
+      files[i].datatype =
+          detect_file_datatype(files[i], detect_level, nbx_hi, allow_nbx_extra);
   }
 }
 
@@ -5521,7 +5541,8 @@ static bool parse_sfx_alias(const std::string &spec, std::string &plat_dir,
         return false;
       }
     }
-    if (!has_plat && !has_var) return false;
+    if (!has_plat && !has_var)
+      return false;
   }
 
   stub_name = variant + (target_is_exe ? ".sfx.exe" : ".sfx");
@@ -5531,8 +5552,10 @@ static bool parse_sfx_alias(const std::string &spec, std::string &plat_dir,
 static bool sfx_spec_prefers_exe(const std::string &spec) {
   std::string p, s;
   bool foreign = false, is_exe = false;
-  if (parse_sfx_alias(spec, p, s, foreign, is_exe)) return is_exe;
-  if (spec.size() >= 4 && strcasecmp(spec.c_str() + spec.size() - 4, ".exe") == 0)
+  if (parse_sfx_alias(spec, p, s, foreign, is_exe))
+    return is_exe;
+  if (spec.size() >= 4 &&
+      strcasecmp(spec.c_str() + spec.size() - 4, ".exe") == 0)
     return true;
 #ifdef _WIN32
   return true;
@@ -5542,9 +5565,11 @@ static bool sfx_spec_prefers_exe(const std::string &spec) {
 }
 
 static bool sfx_is_regular_file(const std::string &path) {
-  if (path.empty()) return false;
+  if (path.empty())
+    return false;
   struct stat st;
-  if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return false;
+  if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode))
+    return false;
 #ifdef _WIN32
   return access(path.c_str(), 0) == 0;
 #else
@@ -5577,7 +5602,8 @@ static std::string find_sfx_stub(const char *argv0, const std::string &custom) {
     self_exe[len] = L'\0';
     std::string s = win_wide_to_utf8(self_exe);
     size_t slash = s.find_last_of("\\/");
-    if (slash != std::string::npos) exe_dirs.push_back(s.substr(0, slash + 1));
+    if (slash != std::string::npos)
+      exe_dirs.push_back(s.substr(0, slash + 1));
   }
 #else
   char self_exe[PATH_MAX];
@@ -5586,7 +5612,8 @@ static std::string find_sfx_stub(const char *argv0, const std::string &custom) {
     self_exe[len] = '\0';
     std::string s(self_exe);
     size_t slash = s.rfind('/');
-    if (slash != std::string::npos) exe_dirs.push_back(s.substr(0, slash + 1));
+    if (slash != std::string::npos)
+      exe_dirs.push_back(s.substr(0, slash + 1));
   }
 #endif
   if (argv0) {
@@ -5594,7 +5621,8 @@ static std::string find_sfx_stub(const char *argv0, const std::string &custom) {
     size_t slash = s.find_last_of("\\/");
     if (slash != std::string::npos) {
       std::string d = s.substr(0, slash + 1);
-      if (exe_dirs.empty() || exe_dirs[0] != d) exe_dirs.push_back(d);
+      if (exe_dirs.empty() || exe_dirs[0] != d)
+        exe_dirs.push_back(d);
     }
   }
 
@@ -5607,8 +5635,10 @@ static std::string find_sfx_stub(const char *argv0, const std::string &custom) {
   for (size_t i = 0; i < exe_dirs.size(); i++) {
     candidates.push_back(exe_dirs[i] + "../" + plat_dir + "/" + stub_name);
     candidates.push_back(exe_dirs[i] + plat_dir + "/" + stub_name);
-    candidates.push_back(exe_dirs[i] + "../../build/" + plat_dir + "/" + stub_name);
-    candidates.push_back(exe_dirs[i] + "../build/" + plat_dir + "/" + stub_name);
+    candidates.push_back(exe_dirs[i] + "../../build/" + plat_dir + "/" +
+                         stub_name);
+    candidates.push_back(exe_dirs[i] + "../build/" + plat_dir + "/" +
+                         stub_name);
   }
   candidates.push_back("build/" + plat_dir + "/" + stub_name);
   candidates.push_back("../build/" + plat_dir + "/" + stub_name);
@@ -5629,22 +5659,22 @@ static std::string find_sfx_stub(const char *argv0, const std::string &custom) {
   if (foreign_plat && is_exe) {
     for (size_t i = 0; i < exe_dirs.size(); i++) {
       std::string c = exe_dirs[i] + stub_name;
-      if (sfx_is_regular_file(c)) return c;
+      if (sfx_is_regular_file(c))
+        return c;
     }
-    if (sfx_is_regular_file("./" + stub_name)) return "./" + stub_name;
+    if (sfx_is_regular_file("./" + stub_name))
+      return "./" + stub_name;
   }
   return "";
 }
 
 static void sfx_infer_target_info(const std::string &stub_path,
                                   const std::string &sfx_spec,
-                                  std::string &plat_dir,
-                                  bool &target_is_exe,
-                                  bool &foreign_plat,
-                                  bool &use_bcj_x86) {
+                                  std::string &plat_dir, bool &target_is_exe,
+                                  bool &foreign_plat, bool &use_bcj_x86) {
   std::string stub_name;
-  bool parsed = parse_sfx_alias(sfx_spec, plat_dir, stub_name,
-                                foreign_plat, target_is_exe);
+  bool parsed = parse_sfx_alias(sfx_spec, plat_dir, stub_name, foreign_plat,
+                                target_is_exe);
   use_bcj_x86 = (plat_dir == "win64" || plat_dir == "linux");
 
   if (!parsed || sfx_spec.find('/') != std::string::npos ||
@@ -5786,10 +5816,8 @@ static bool sfx_is_builtin_codec(const std::string &low) {
       low == "exe" || low == "bcj" || low == "bcj_x86" || low == "4x4" ||
       low == "srep" || low == "tempfile" || low == "crc")
     return true;
-  if (low.compare(0, 4, "aes-") == 0 ||
-      low.compare(0, 8, "serpent-") == 0 ||
-      low.compare(0, 9, "blowfish-") == 0 ||
-      low.compare(0, 8, "twofish-") == 0)
+  if (low.compare(0, 4, "aes-") == 0 || low.compare(0, 8, "serpent-") == 0 ||
+      low.compare(0, 9, "blowfish-") == 0 || low.compare(0, 8, "twofish-") == 0)
     return true;
   return false;
 }
@@ -5806,8 +5834,10 @@ static void sfx_push_unique_str(std::vector<std::string> &v,
 static void sfx_collect_cls_from_stage(const std::string &stage_in,
                                        std::vector<std::string> &out) {
   size_t s = 0, e = stage_in.size();
-  while (s < e && isspace((unsigned char)stage_in[s])) s++;
-  while (e > s && isspace((unsigned char)stage_in[e - 1])) e--;
+  while (s < e && isspace((unsigned char)stage_in[s]))
+    s++;
+  while (e > s && isspace((unsigned char)stage_in[e - 1]))
+    e--;
   if (s >= e)
     return;
   std::string stage = stage_in.substr(s, e - s);
@@ -5821,9 +5851,8 @@ static void sfx_collect_cls_from_stage(const std::string &stage_in,
   size_t pos = 0;
   while (pos <= stage.size()) {
     size_t col = stage.find(':', pos);
-    std::string t = (col == std::string::npos)
-                        ? stage.substr(pos)
-                        : stage.substr(pos, col - pos);
+    std::string t = (col == std::string::npos) ? stage.substr(pos)
+                                               : stage.substr(pos, col - pos);
     toks.push_back(t);
     if (col == std::string::npos)
       break;
@@ -5839,9 +5868,9 @@ static void sfx_collect_cls_from_stage(const std::string &stage_in,
     size_t idx = 1;
     while (idx < toks.size()) {
       const std::string &p = toks[idx];
-      bool is_opt = !p.empty() &&
-                    (isdigit((unsigned char)p[0]) ||
-                     (p.size() > 1 && isdigit((unsigned char)p[1])));
+      bool is_opt =
+          !p.empty() && (isdigit((unsigned char)p[0]) ||
+                         (p.size() > 1 && isdigit((unsigned char)p[1])));
       if (!is_opt)
         break;
       idx++;
@@ -5924,9 +5953,8 @@ static bool sfx_prepare_cls_container(const char *argv0,
   bool target_is_exe = false, foreign_plat = false, use_bcj_x86 = false;
   sfx_infer_target_info(stub_path, sfx_spec, plat_dir, target_is_exe,
                         foreign_plat, use_bcj_x86);
-  std::vector<std::string> cls_dirs =
-      sfx_build_target_cls_dirs(argv0, stub_path, plat_dir, target_is_exe,
-                                foreign_plat);
+  std::vector<std::string> cls_dirs = sfx_build_target_cls_dirs(
+      argv0, stub_path, plat_dir, target_is_exe, foreign_plat);
   const char *cls_ext = target_is_exe ? ".dll" : ".so";
 
   std::vector<std::string> codec_names;
@@ -5958,7 +5986,7 @@ static bool sfx_prepare_cls_container(const char *argv0,
     std::string found = sfx_find_file_in_dirs(cls_dirs, fname, target_is_exe);
     CHECK(!found.empty(),
           (s, "ERROR: --embed-cls cannot find '%s' for target '%s'",
-              fname.c_str(), plat_dir.c_str()));
+           fname.c_str(), plat_dir.c_str()));
     push_embed_file(fname, found, !target_is_exe);
   }
 
@@ -5970,8 +5998,10 @@ static bool sfx_prepare_cls_container(const char *argv0,
                             ? g_opt_embed_cls_spec.substr(pos)
                             : g_opt_embed_cls_spec.substr(pos, comma - pos);
       size_t s0 = 0, e0 = raw.size();
-      while (s0 < e0 && isspace((unsigned char)raw[s0])) s0++;
-      while (e0 > s0 && isspace((unsigned char)raw[e0 - 1])) e0--;
+      while (s0 < e0 && isspace((unsigned char)raw[s0]))
+        s0++;
+      while (e0 > s0 && isspace((unsigned char)raw[e0 - 1]))
+        e0--;
       if (s0 < e0) {
         std::string item = raw.substr(s0, e0 - s0);
         std::string found;
@@ -6007,8 +6037,9 @@ static bool sfx_prepare_cls_container(const char *argv0,
           }
         }
         CHECK(!found.empty(),
-              (s, "ERROR: --embed-cls extra item '%s' not found for target '%s'",
-                  item.c_str(), plat_dir.c_str()));
+              (s,
+               "ERROR: --embed-cls extra item '%s' not found for target '%s'",
+               item.c_str(), plat_dir.c_str()));
         push_embed_file(base, found, is_exec);
       }
       if (comma == std::string::npos)
@@ -6774,10 +6805,10 @@ static FILE *open_temp_block_win(const wchar_t *dir, std::string &out_path) {
   wchar_t tmp_file[MAX_PATH];
   if (!GetTempFileNameW(dir, L"arc", 0, tmp_file))
     return NULL;
-  HANDLE h = CreateFileW(
-      tmp_file, GENERIC_READ | GENERIC_WRITE,
-      FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
-      FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+  HANDLE h =
+      CreateFileW(tmp_file, GENERIC_READ | GENERIC_WRITE,
+                  FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                  FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
   if (h == INVALID_HANDLE_VALUE) {
     DeleteFileW(tmp_file);
     return NULL;
@@ -6800,8 +6831,8 @@ static FILE *open_temp_block_posix(const char *dir, std::string &out_path) {
   if (!dir || !dir[0])
     return NULL;
   char temp_template[MY_FILENAME_MAX];
-  int n = snprintf(temp_template, sizeof(temp_template),
-                   "%s/arc_block_XXXXXX", dir);
+  int n = snprintf(temp_template, sizeof(temp_template), "%s/arc_block_XXXXXX",
+                   dir);
   if (n <= 0 || (size_t)n >= sizeof(temp_template))
     return NULL;
   int fd = mkstemp(temp_template);
@@ -7941,7 +7972,8 @@ static bool nbx_group_earns_split(const std::vector<BYTE> &sample,
     std::string spec = dt.substr(1);
     uint64 g = mdl_probe_bytes(p, n, (spec + "+grzip:m1:l2048:a").c_str());
     uint64 l = mdl_probe_bytes(p, n, (spec + "+" + lz).c_str());
-    uint64 specialized = (l != (uint64)-1 && (g == (uint64)-1 || l < g)) ? l : g;
+    uint64 specialized =
+        (l != (uint64)-1 && (g == (uint64)-1 || l < g)) ? l : g;
     uint64 parent = mdl_probe_bytes(p, n, lz);
     return specialized != (uint64)-1 && parent != (uint64)-1 &&
            specialized * 1000ull < parent * 980ull;
@@ -8111,7 +8143,8 @@ static bool write_archive(
               files[i].path.empty())
             continue;
           if (!legacy_groups.loaded_from_file) {
-            std::string nbx_dt = group_type_from_name(files[i].name, nbx_hi_auto);
+            std::string nbx_dt =
+                group_type_from_name(files[i].name, nbx_hi_auto);
             if (nbx_dt == "$code" || nbx_dt == "$dna" ||
                 nbx_dt == "$compressed_img") {
               bool in_auto = false;
@@ -8192,9 +8225,9 @@ static bool write_archive(
       }
       std::string text_method = auto_method_for_type(auto_groups, "$text");
       bool text_uses_ppmd = text_method.find("ppmd") != std::string::npos;
-      if (text_uses_ppmd &&
-          (code_gi < 0 || (!has_slash_groups && !legacy_groups.loaded_from_file &&
-                           code_bytes < 64ull * mb))) {
+      if (text_uses_ppmd && (code_gi < 0 || (!has_slash_groups &&
+                                             !legacy_groups.loaded_from_file &&
+                                             code_bytes < 64ull * mb))) {
         // Below 64 MB (small/sparse source sets), merging into $text PPMd
         // shares cross-file words better. At >= 64 MB, dedicated $code
         // (rep:256m+lzma:192m:pb0:lc4 without dict) wins hugely & decodes ~15x
@@ -8685,8 +8718,8 @@ static bool write_archive(
 
         if (is_mm_raw) {
           MdlHelper::make_sub2m(sample, sample2m);
-          nbx_arbitrate_mm_raw(mth, sample2m,
-                               rc->def_method ? *rc->def_method : std::string());
+          nbx_arbitrate_mm_raw(
+              mth, sample2m, rc->def_method ? *rc->def_method : std::string());
           return;
         }
 
@@ -8852,8 +8885,8 @@ static bool write_archive(
         return ARC_THREAD_RET_VAL;
       }
     };
-    MdlRunCtx mctx = {&tasks, files_ptr, threads, cur_lvl, nbx_budget, 0,
-                      &default_method};
+    MdlRunCtx mctx = {&tasks,     files_ptr, threads,        cur_lvl,
+                      nbx_budget, 0,         &default_method};
     int nw = std::min(std::min(threads, 4), (int)tasks.size());
     if (nw > 1) {
       std::vector<ArcThread> mthreads;
@@ -8917,12 +8950,12 @@ static bool write_archive(
       stub_bytes += nr;
     }
     fclose(sf);
-    CHECK(stub_bytes > 0, (s, "ERROR: SFX stub %s is empty or unreadable",
-                              sfx_stub.c_str()));
+    CHECK(stub_bytes > 0,
+          (s, "ERROR: SFX stub %s is empty or unreadable", sfx_stub.c_str()));
     if (!embed_cls_blob.empty()) {
       CHECK(out.write(&embed_cls_blob[0], embed_cls_blob.size()),
             (s, "ERROR: failed writing embedded CLS blob into %s",
-                arcname.c_str()));
+             arcname.c_str()));
     }
   }
 
@@ -9363,9 +9396,9 @@ static int decompress_cb(const char *what, void *buf, int size, void *aux) {
             return FREEARC_ERRCODE_WRITE;
           }
           BuildPathTo((char *)ctx->cur_full_dest.c_str());
-          ctx->cur_fd = safe_open_preserved_out(ctx->base_dir.c_str(),
-                                                ctx->base_dir_len,
-                                                ctx->cur_full_dest.c_str());
+          ctx->cur_fd =
+              safe_open_preserved_out(ctx->base_dir.c_str(), ctx->base_dir_len,
+                                      ctx->cur_full_dest.c_str());
           if (ctx->cur_fd < 0) {
             ctx->has_error = true;
             return FREEARC_ERRCODE_WRITE;
@@ -9459,7 +9492,8 @@ static bool extract_preserved_files(const std::string &arcname,
   DIRECTORY_BLOCK dir(arc, arc.control_blocks_descriptors[dir_idx]);
 
   std::string base_prefix = dest_dir;
-  if (!base_prefix.empty() && !is_path_sep_char(base_prefix[base_prefix.size() - 1]))
+  if (!base_prefix.empty() &&
+      !is_path_sep_char(base_prefix[base_prefix.size() - 1]))
     base_prefix += '/';
 
   char namebuf[MY_FILENAME_MAX * 4];
@@ -9482,8 +9516,8 @@ static bool extract_preserved_files(const std::string &arcname,
           remove_dir_recursive(dest_dir);
           return false;
         }
-        // Dirs, symlinks, and 0-byte preserved entries never touch disk during repack;
-        // FileRec preserves their metadata purely in memory.
+        // Dirs, symlinks, and 0-byte preserved entries never touch disk during
+        // repack; FileRec preserves their metadata purely in memory.
         if (!dir.isdir[i] && !dir.issymlink[i] && dir.size[i] > 0)
           block_needed = true;
       }
@@ -9581,10 +9615,8 @@ struct LogFileGuard {
 };
 
 static void emit_archive_checksums(const std::string &target_arc,
-                                   size_t expected_vols,
-                                   bool gen_md5,
-                                   bool gen_sha256,
-                                   bool stem_naming) {
+                                   size_t expected_vols, bool gen_md5,
+                                   bool gen_sha256, bool stem_naming) {
   if (!gen_md5 && !gen_sha256)
     return;
   std::vector<std::string> targets;
@@ -9788,7 +9820,8 @@ int main(int argc, char **argv) {
       } else if (start_with(a, "-sfx=")) {
         create_sfx = true;
         sfx_stub_path = a + 5;
-      } else if (strcasecmp(a, "--embed-cls") == 0 || strcasecmp(a, "-ec") == 0) {
+      } else if (strcasecmp(a, "--embed-cls") == 0 ||
+                 strcasecmp(a, "-ec") == 0) {
         g_opt_embed_cls = true;
       } else if (strncasecmp(a, "--embed-cls=", 12) == 0) {
         g_opt_embed_cls = true;
@@ -9988,14 +10021,17 @@ int main(int argc, char **argv) {
           gen_sha256 = true;
         } else if (strcasecmp(alg, "md5") == 0) {
           gen_md5 = true;
-        } else if (strcasecmp(alg, "both") == 0 || strcasecmp(alg, "all") == 0) {
+        } else if (strcasecmp(alg, "both") == 0 ||
+                   strcasecmp(alg, "all") == 0) {
           gen_sha256 = true;
           gen_md5 = true;
         } else if (strcasecmp(alg, "none") == 0 || strequ(alg, "-")) {
           gen_sha256 = false;
           gen_md5 = false;
         } else {
-          err_msg("ERROR: unknown --checksum algorithm '%s' (expected sha256, md5, both, or none)\n", alg);
+          err_msg("ERROR: unknown --checksum algorithm '%s' (expected sha256, "
+                  "md5, both, or none)\n",
+                  alg);
           return FREEARC_EXIT_ERROR;
         }
       } else if (strcasecmp(a, "--verify-checksum") == 0 ||
@@ -10058,13 +10094,17 @@ int main(int argc, char **argv) {
       } else if (strequ(a, "-v") && argi + 1 < argc) {
         const char *spec = argv[++argi];
         if (!parse_vol_spec(spec, vol_size, vol_rest_size)) {
-          err_msg("ERROR: invalid volume size specification '%s' (expected e.g. -v10m or -v390m,400m)\n", spec);
+          err_msg("ERROR: invalid volume size specification '%s' (expected "
+                  "e.g. -v10m or -v390m,400m)\n",
+                  spec);
           return FREEARC_EXIT_ERROR;
         }
       } else if (start_with(a, "-v")) {
         const char *spec = a + 2;
         if (!parse_vol_spec(spec, vol_size, vol_rest_size)) {
-          err_msg("ERROR: invalid volume size specification '%s' (expected e.g. -v10m or -v390m,400m)\n", spec);
+          err_msg("ERROR: invalid volume size specification '%s' (expected "
+                  "e.g. -v10m or -v390m,400m)\n",
+                  spec);
           return FREEARC_EXIT_ERROR;
         }
       } else if (strequ(a, "-m") && argi + 1 < argc)
@@ -10102,8 +10142,7 @@ int main(int argc, char **argv) {
         if (*v == '=')
           v++;
         algorithm = v;
-      }
-      else {
+      } else {
         err_msg("WARNING: unrecognized legacy option '%s' ignored\n", a);
       }
     } else {
@@ -10147,8 +10186,8 @@ int main(int argc, char **argv) {
 
   if ((vol_size > 0 && vol_size < 10240) ||
       (vol_rest_size > 0 && vol_rest_size < 10240)) {
-    err_msg(
-        "ERROR: volume size must be at least 10KB (e.g. -v10m or -v390m,400m)\n");
+    err_msg("ERROR: volume size must be at least 10KB (e.g. -v10m or "
+            "-v390m,400m)\n");
     return FREEARC_EXIT_ERROR;
   }
 
@@ -10164,6 +10203,7 @@ int main(int argc, char **argv) {
   SetCompressionThreads(num_threads);
   SetSrepRuntimeDecompLimit(limit_decomp_mem);
   SetSrepRuntimeCompLimit(limit_comp_mem);
+  SetEncryptionRuntimeDecompLimit(limit_decomp_mem);
   // Speed-oriented encoder paths in the compression library are enabled only in
   // -nobitexact mode
   nobitexact_speed_mode = g_opt_nobitexact ? 1 : 0;
@@ -10216,7 +10256,8 @@ int main(int argc, char **argv) {
 
   if (g_opt_embed_cls && cmd != 's' && !create_sfx &&
       !(archive_exists && existing_info.is_sfx)) {
-    err_msg("ERROR: --embed-cls requires -sfx (or 'arc s' / updating an SFX executable)\n");
+    err_msg("ERROR: --embed-cls requires -sfx (or 'arc s' / updating an SFX "
+            "executable)\n");
     return FREEARC_EXIT_ERROR;
   }
 
@@ -10237,8 +10278,8 @@ int main(int argc, char **argv) {
       int embed_cnt = 0;
       uint64_t embed_orig = 0;
       sfx_prepare_cls_container(argv[0], stub, sfx_stub_path,
-                                existing_info.block_compressors,
-                                embed_cls_blob, embed_cnt, embed_orig);
+                                existing_info.block_compressors, embed_cls_blob,
+                                embed_cnt, embed_orig);
       if (embed_cnt > 0) {
         msg("Embedding %d CLS file(s) (%llu -> %llu bytes)\n", embed_cnt,
             (unsigned long long)embed_orig,
@@ -10250,7 +10291,8 @@ int main(int argc, char **argv) {
       sfx_dest = inputs[0];
     } else {
       const bool stub_is_exe =
-          stub.size() >= 4 && strcasecmp(stub.c_str() + stub.size() - 4, ".exe") == 0;
+          stub.size() >= 4 &&
+          strcasecmp(stub.c_str() + stub.size() - 4, ".exe") == 0;
 #ifdef _WIN32
       const char *def_ext = ".exe";
       (void)stub_is_exe;
@@ -10312,8 +10354,10 @@ int main(int argc, char **argv) {
   if (create_sfx || (archive_exists && existing_info.is_sfx)) {
     active_sfx_stub = find_sfx_stub(argv[0], sfx_stub_path);
     CHECK(!active_sfx_stub.empty(),
-          (s, "ERROR: SFX stub '%s' not found; build SFX targets or specify -sfx=<path>",
-              sfx_stub_path.empty() ? "arc.sfx" : sfx_stub_path.c_str()));
+          (s,
+           "ERROR: SFX stub '%s' not found; build SFX targets or specify "
+           "-sfx=<path>",
+           sfx_stub_path.empty() ? "arc.sfx" : sfx_stub_path.c_str()));
   }
 
   if (cmd == 'd') {

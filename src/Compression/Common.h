@@ -531,7 +531,7 @@ extern FILE *g_logfile;
 #  elif defined(FREEARC_WIN)
 #    define CHECK(a,b)           {if (!(a))  {if (jmpready) longjmp(jumper,1);  char *s=(char*)malloc(MY_FILENAME_MAX*4);  if (s) {sprintf b; UINT cp=GetConsoleOutputCP(); if (cp==CP_UTF8 || cp==0) {printf("\n%s",s);} else {char *oem=(char*)malloc(MY_FILENAME_MAX*4); if (oem) {utf8_to_oem(s,oem); printf("\n%s",oem); free(oem);} else printf("\n%s",s);} if (g_logfile) {fprintf(g_logfile, "\n%s\n", s); fflush(g_logfile);} free(s);} ON_CHECK_FAIL();  exit(FREEARC_EXIT_ERROR);}}
 #  else
-#    define CHECK(a,b)           {if (!(a))  {if (jmpready) longjmp(jumper,1);  char s[MY_FILENAME_MAX*4];  sprintf b;  printf("\n%s",s);  if (g_logfile) {fprintf(g_logfile, "\n%s\n", s); fflush(g_logfile);}  ON_CHECK_FAIL();  exit(FREEARC_EXIT_ERROR);}}
+#    define CHECK(a,b)           {if (!(a))  {if (jmpready) longjmp(jumper,1);  char *s=(char*)malloc(MY_FILENAME_MAX*4);  if (s) {sprintf b;  printf("\n%s",s);  if (g_logfile) {fprintf(g_logfile, "\n%s\n", s); fflush(g_logfile);}  free(s);} else {printf("\nERROR: out of memory");}  ON_CHECK_FAIL();  exit(FREEARC_EXIT_ERROR);}}
 #  endif
 #endif
 

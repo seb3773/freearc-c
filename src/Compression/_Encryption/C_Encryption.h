@@ -1,6 +1,6 @@
 #include "Compression.h"
 
-// Максимальный размер ключа/iv/хеша в байтах
+// Maximum key/IV/salt size in bytes
 #define MAXKEYSIZE 64
 
 enum TEncrypt {ENCRYPT, DECRYPT};
@@ -10,37 +10,36 @@ int docrypt (enum TEncrypt DoEncryption, int cipher, int mode, BYTE *key, int ke
 
 #ifdef __cplusplus
 
-// Реализация стандартного интерфейса методов сжатия/шифрования COMPRESSION_METHOD
+// Standard COMPRESSION_METHOD implementation for FreeArc encryption (legacy CTR/CFB + modern AES-GCM & Argon2id)
 class ENCRYPTION_METHOD : public COMPRESSION_METHOD
 {
 public:
-  // Параметры этого метода шифрования
-  int  cipher;                   // ИД алгоритма шифрования
-  int  mode;                     // ИД режима шифрования (ctr, cfb...)
-  char key [MAXKEYSIZE*2+1];     // Ключ в base16 записи
-  char iv  [MAXKEYSIZE*2+1];     // Вектор инициализации в base16 записи
-  char salt[MAXKEYSIZE*2+1];     // "Соль" в base16 записи
-  char code[MAXKEYSIZE*2+1];     // Код самопроверки в base16 записи
-  int  numIterations;            // Количество итераций при генерации ключа по password+salt
-  int  rounds;                   // Количество шагов при шифровании, чем больше - тем медленней, но надёжней. 0 - использовать знаечние по умолчанию, рекомендованное создателями алгоритма
-  int  keySize;                  // Длина ключа в байтах (0 - использовать максимальную доступную)
-  int  ivSize;                   // Длина IV в байтах (=размеру блока алгоритма шифрования)
+  // Encryption parameters
+  int  cipher;                   // Cipher ID (aes, blowfish, twofish, serpent)
+  int  mode;                     // Mode ID: 0=ctr, 1=cfb, 2=gcm (AEAD, AES only)
+  int  kdf;                      // KDF ID:  0=PBKDF2-HMAC-SHA512, 1=Argon2id v1.3
+  int  argon2_mem_kib;           // Argon2id memory cost in KiB (default 65536 = 64 MiB)
+  int  argon2_time;              // Argon2id time cost / passes (default 3)
+  int  argon2_lanes;             // Argon2id parallelism / lanes (default 1)
+  char key [MAXKEYSIZE*2+1];     // Derived key in hex
+  char iv  [MAXKEYSIZE*2+1];     // Initialization vector / nonce in hex
+  char salt[MAXKEYSIZE*2+1];     // KDF salt in hex
+  char code[MAXKEYSIZE*2+1];     // 2-byte password check code in hex
+  int  numIterations;            // PBKDF2 iteration count (default 1000)
+  int  rounds;                   // Cipher rounds (0 = cipher default)
+  int  keySize;                  // Key length in bytes (0 = cipher max)
+  int  ivSize;                   // IV length in bytes (16 for CTR/CFB AES, 12 for GCM)
 
-  // Конструктор, присваивающий параметрам метода шифрования значения по умолчанию
   ENCRYPTION_METHOD();
 
-  // Универсальный метод, отвечает на запросы "encryption?", "KeySize" и "IVSize"
   virtual int doit (char *what, int param, void *data, CALLBACK_FUNC *callback);
-  // Функции распаковки и упаковки
   virtual int decompress (CALLBACK_FUNC *callback, void *auxdata);
 #ifndef FREEARC_DECOMPRESS_ONLY
   virtual int compress   (CALLBACK_FUNC *callback, void *auxdata);
-
-  // Записать в buf[MAX_METHOD_STRLEN] строку, описывающую метод сжатия и его параметры (функция, обратная к parse_ENCRYPTION)
   virtual void ShowCompressionMethod (char *buf);
 
-  // Получить/установить объём памяти, используемой при упаковке/распаковке, размер словаря или размер блока
-  virtual MemSize GetCompressionMem     (void)         {return 0;}
+  virtual MemSize GetCompressionMem     (void)         {return kdf == 1 ? (MemSize)((uint64)argon2_mem_kib * 1024ULL) : 0;}
+  virtual uint64  GetCompressionMem64   (void)         {return kdf == 1 ? (uint64)argon2_mem_kib * 1024ULL : 0;}
   virtual MemSize GetDictionary         (void)         {return 0;}
   virtual MemSize GetBlockSize          (void)         {return 0;}
   virtual void    SetCompressionMem     (MemSize mem)  {}
@@ -48,10 +47,10 @@ public:
   virtual void    SetDictionary         (MemSize dict) {}
   virtual void    SetBlockSize          (MemSize bs)   {}
 #endif
-  virtual MemSize GetDecompressionMem   (void)         {return 0;}
+  virtual MemSize GetDecompressionMem   (void)         {return kdf == 1 ? (MemSize)((uint64)argon2_mem_kib * 1024ULL) : 0;}
+  virtual uint64  GetDecompressionMem64 (void)         {return kdf == 1 ? (uint64)argon2_mem_kib * 1024ULL : 0;}
 };
 
-// Разборщик строки метода шифрования
 COMPRESSION_METHOD* parse_ENCRYPTION (char** parameters);
 
 #endif  // __cplusplus

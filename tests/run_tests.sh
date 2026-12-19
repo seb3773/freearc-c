@@ -142,6 +142,32 @@ check "Header Encryption Blowfish (-hp)" test_crypto "-hp" "blowfish"
 check "Header Encryption Twofish (-hp)" test_crypto "-hp" "twofish"
 check "Header Encryption Serpent (-hp)" test_crypto "-hp" "serpent"
 
+test_crypto_aead_argon2() {
+    local pw="AeadSecret!42"
+    local big="$T/aead_200k.bin"
+    local arc="$T/aead_gcm.arc"
+    local out="$T/out_aead"
+    head -c 200000 /dev/urandom > "$big"
+    # Create with AES-256-GCM + Argon2id (16 MiB, t=2 for fast CI)
+    "$ARC" a -m0 -ep -hp"$pw" -ae"aes-256-gcm:m16m:t2" "$arc" "$big" >/dev/null 2>&1 || return 1
+    # Wrong password rejected
+    if "$UNARC" t -p"wrong" "$arc" >/dev/null 2>&1; then return 1; fi
+    # -ld below Argon2id m_cost rejected cleanly
+    if "$UNARC" t -ld8m -p"$pw" "$arc" >/dev/null 2>&1; then return 1; fi
+    # Valid extract + bit-exact check
+    mkdir -p "$out"
+    "$UNARC" x -p"$pw" -dp"$out" "$arc" >/dev/null 2>&1 || return 1
+    diff -q "$big" "$out/aead_200k.bin" >/dev/null 2>&1 || return 1
+    # 1-bit flip in ciphertext must fail GCM tag verification
+    local bad="$T/aead_gcm_flip.arc"
+    cp "$arc" "$bad"
+    python3 -c "p='$bad'; d=bytearray(open(p,'rb').read()); d[80000]^=1; open(p,'wb').write(d)"
+    if "$UNARC" t -p"$pw" "$bad" >/dev/null 2>&1; then return 1; fi
+    return 0
+}
+
+check "Modern AEAD AES-256-GCM + Argon2id (-hp, -ld cap, tamper reject)" test_crypto_aead_argon2
+
 # ------------------------------------------------------------------
 # Test 4: POSIX Permissions and Symlinks Preservation
 # ------------------------------------------------------------------

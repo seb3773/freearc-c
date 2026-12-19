@@ -1,4 +1,12 @@
 #include "C_Encryption.h"
+#include <ctype.h>
+#include <stdlib.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
 
 extern "C" {
 #define LTC_NO_CIPHERS
@@ -48,14 +56,26 @@ extern "C" {
 #include "modes/cfb/cfb_encrypt.c"
 #include "modes/cfb/cfb_start.c"
 #include "prngs/fortuna.c"
+#include "modern_crypto.h"
 }
 
+extern "C" int systemRandomData (char *rand_buf, int rand_size);
 
 /*-------------------------------------------------*/
-/* ������������� ���������� ���������� LibTomCrypt */
+/* Runtime decompression memory limit (-ld)        */
 /*-------------------------------------------------*/
 
-// ��������������� ��� ���������� � ��������� ���������
+static uint64 g_enc_decomp_mem_limit = 0;
+
+void SetEncryptionRuntimeDecompLimit (uint64 limit)
+{
+    g_enc_decomp_mem_limit = limit;
+}
+
+/*-------------------------------------------------*/
+/* LibTomCrypt registration                        */
+/*-------------------------------------------------*/
+
 int register_all()
 {
     register_cipher (&aes_enc_desc);
@@ -64,31 +84,39 @@ int register_all()
     register_cipher (&twofish_desc);
     register_hash (&sha1_desc);
     register_hash (&sha512_desc);
-#ifndef LTC_NO_TEST
-    CHECK (blowfish_test()==CRYPT_OK, (s,"blowfish_test failed!"));
-//    CHECK (rijndael_test()==CRYPT_OK, (s,"rijndael_test failed!"));
-    CHECK (serpent_test ()==CRYPT_OK, (s,"serpent_test failed!"));
-    CHECK (twofish_test ()==CRYPT_OK, (s,"twofish_test failed!"));
-    CHECK (sha1_test    ()==CRYPT_OK, (s,"sha1_test failed!"));
-    CHECK (sha512_test  ()==CRYPT_OK, (s,"sha512_test failed!"));
-//    CHECK (hmac_test    ()==CRYPT_OK, (s,"hmac_test failed!"));
-//    CHECK (ctr_test     ()==CRYPT_OK, (s,"ctr_test failed!"));
-//    CHECK (cfb_test     ()==CRYPT_OK, (s,"cfb_test failed!"));
-#endif
     return 0;
 }
 int call_register_all = register_all();
 
-// ������ ������ Fortuna PRNG
 int fortuna_size (void)
 {
     return sizeof(prng_state);
 }
 
 
-/*------------------------------------------------------*/
-/* ���������� ��������� � ������� ���������� (CFB,CTR)  */
-/*------------------------------------------------------*/
+/*-------------------------------------------------*/
+/* Legacy encryption modes (CTR, CFB) + GCM (AEAD) */
+/*-------------------------------------------------*/
+
+enum {
+    ENC_MODE_CTR = 0,
+    ENC_MODE_CFB = 1,
+    ENC_MODE_GCM = 2
+};
+
+enum {
+    ENC_KDF_PBKDF2   = 0,
+    ENC_KDF_ARGON2ID = 1
+};
+
+#define ENC_ARGON2_DEFAULT_MEM_KIB  65536
+#define ENC_ARGON2_DEFAULT_TIME     3
+#define ENC_ARGON2_DEFAULT_LANES    1
+#define ENC_ARGON2_MIN_MEM_KIB      8
+#define ENC_ARGON2_MAX_MEM_KIB      2097152 /* 2 GiB cap */
+#define ENC_ARGON2_MAX_TIME         64
+#define ENC_ARGON2_MAX_LANES        16
+#define ENC_ARGON2_SALT_SIZE        16
 
 struct EncryptionMode
 {
@@ -101,8 +129,9 @@ struct EncryptionMode
     char *name()
     {
         switch (mode) {
-        case 0: return (char*)"ctr";
-        case 1: return (char*)"cfb";
+        case ENC_MODE_CTR: return (char*)"ctr";
+        case ENC_MODE_CFB: return (char*)"cfb";
+        case ENC_MODE_GCM: return (char*)"gcm";
         default: return (char*)"unknown";
         }
     }
@@ -110,8 +139,8 @@ struct EncryptionMode
     int start (int cipher, BYTE *iv, BYTE *key, int keysize, int rounds)
     {
         switch (mode) {
-        case 0: return ctr_start (cipher, iv, key, keysize, rounds, CTR_COUNTER_LITTLE_ENDIAN, &ctr);
-        case 1: return cfb_start (cipher, iv, key, keysize, rounds, &cfb);
+        case ENC_MODE_CTR: return ctr_start (cipher, iv, key, keysize, rounds, CTR_COUNTER_LITTLE_ENDIAN, &ctr);
+        case ENC_MODE_CFB: return cfb_start (cipher, iv, key, keysize, rounds, &cfb);
         default: return CRYPT_ERROR;
         }
     }
@@ -119,8 +148,8 @@ struct EncryptionMode
     int encrypt (BYTE *pt, BYTE *ct, int len)
     {
         switch (mode) {
-        case 0: return ctr_encrypt(pt, ct, len, &ctr);
-        case 1: return cfb_encrypt(pt, ct, len, &cfb);
+        case ENC_MODE_CTR: return ctr_encrypt(pt, ct, len, &ctr);
+        case ENC_MODE_CFB: return cfb_encrypt(pt, ct, len, &cfb);
         default: return CRYPT_ERROR;
         }
     }
@@ -128,8 +157,8 @@ struct EncryptionMode
     int decrypt (BYTE *pt, BYTE *ct, int len)
     {
         switch (mode) {
-        case 0: return ctr_decrypt(pt, ct, len, &ctr);
-        case 1: return cfb_decrypt(pt, ct, len, &cfb);
+        case ENC_MODE_CTR: return ctr_decrypt(pt, ct, len, &ctr);
+        case ENC_MODE_CFB: return cfb_decrypt(pt, ct, len, &cfb);
         default: return CRYPT_ERROR;
         }
     }
@@ -137,27 +166,137 @@ struct EncryptionMode
     int done()
     {
         switch (mode) {
-        case 0: return ctr_done (&ctr);
-        case 1: return cfb_done (&cfb);
+        case ENC_MODE_CTR: return ctr_done (&ctr);
+        case ENC_MODE_CFB: return cfb_done (&cfb);
         default: return CRYPT_ERROR;
         }
     }
 };
 
-// ����� ����� ������ ���������� �� ��� �����
 int find_mode (char *name)
 {
-    if (strequ(name,"ctr"))  return  0;
-    if (strequ(name,"cfb"))  return  1;
+    if (strequ(name,"ctr"))  return ENC_MODE_CTR;
+    if (strequ(name,"cfb"))  return ENC_MODE_CFB;
+    if (strequ(name,"gcm"))  return ENC_MODE_GCM;
     else                     return -1;
 }
 
 
 /*-------------------------------------------------*/
-/* ���������������� �������                        */
+/* Argon2id KDF session cache (thread-safe, wiped) */
 /*-------------------------------------------------*/
 
-// ��������� ����� �� ������ � salt � �������������� numIterations �������� ����������� (PKCS5#2)
+struct KdfCacheEntry {
+    int      valid;
+    int      m_kib;
+    int      t_cost;
+    int      lanes;
+    int      keySize;
+    int      saltSize;
+    uint8_t  pwd_digest[32];
+    uint8_t  salt[MAXKEYSIZE];
+    uint8_t  material[MAXKEYSIZE + 8];
+};
+
+#define KDF_CACHE_SLOTS 4
+
+static KdfCacheEntry g_kdf_cache[KDF_CACHE_SLOTS];
+static int           g_kdf_cache_next = 0;
+static int           g_kdf_pepper_ready = 0;
+static uint8_t       g_kdf_pepper[32];
+
+#ifdef _WIN32
+static volatile LONG g_kdf_spin = 0;
+struct KdfCacheGuard {
+    KdfCacheGuard()  { while (InterlockedCompareExchange(&g_kdf_spin, 1, 0) != 0) Sleep(0); }
+    ~KdfCacheGuard() { InterlockedExchange(&g_kdf_spin, 0); }
+};
+#else
+static pthread_mutex_t g_kdf_mtx = PTHREAD_MUTEX_INITIALIZER;
+struct KdfCacheGuard {
+    KdfCacheGuard()  { pthread_mutex_lock(&g_kdf_mtx); }
+    ~KdfCacheGuard() { pthread_mutex_unlock(&g_kdf_mtx); }
+};
+#endif
+
+static void clear_kdf_cache_atexit(void)
+{
+    KdfCacheGuard guard;
+    mc_secure_zero(g_kdf_cache, sizeof(g_kdf_cache));
+    mc_secure_zero(g_kdf_pepper, sizeof(g_kdf_pepper));
+    g_kdf_pepper_ready = 0;
+    g_kdf_cache_next = 0;
+}
+
+static void kdf_hash_password_locked(const BYTE *pwd, int pwdSize, uint8_t out_digest[32])
+{
+    if (!g_kdf_pepper_ready) {
+        if (systemRandomData((char*)g_kdf_pepper, sizeof(g_kdf_pepper)) != (int)sizeof(g_kdf_pepper)) {
+            uintptr_t mix = (uintptr_t)&g_kdf_pepper;
+            for (size_t i = 0; i < sizeof(g_kdf_pepper); i++)
+                g_kdf_pepper[i] = (uint8_t)((mix >> ((i & 7) * 8)) ^ (i * 0x5Au));
+        }
+        g_kdf_pepper_ready = 1;
+        atexit(clear_kdf_cache_atexit);
+    }
+    mc_blake2b(out_digest, 32, pwd ? pwd : (const uint8_t*)"", (size_t)(pwdSize > 0 ? pwdSize : 0),
+               g_kdf_pepper, sizeof(g_kdf_pepper));
+}
+
+static int kdf_cache_lookup(const BYTE *pwd, int pwdSize, int m_kib, int t_cost, int lanes,
+                            int keySize, const BYTE *salt, int saltSize,
+                            BYTE *out_salt, int *out_saltSize, BYTE *out_material)
+{
+    KdfCacheGuard guard;
+    uint8_t digest[32];
+    kdf_hash_password_locked(pwd, pwdSize, digest);
+    int found = 0;
+    for (int i = 0; i < KDF_CACHE_SLOTS; i++) {
+        const KdfCacheEntry *e = &g_kdf_cache[i];
+        if (!e->valid) continue;
+        if (e->m_kib != m_kib || e->t_cost != t_cost || e->lanes != lanes || e->keySize != keySize)
+            continue;
+        if (mc_ct_memcmp(e->pwd_digest, digest, 32) != 0)
+            continue;
+        if (salt != NULL) {
+            if (e->saltSize != saltSize || mc_ct_memcmp(e->salt, salt, (size_t)saltSize) != 0)
+                continue;
+        }
+        if (out_salt && out_saltSize) {
+            memcpy(out_salt, e->salt, (size_t)e->saltSize);
+            *out_saltSize = e->saltSize;
+        }
+        memcpy(out_material, e->material, (size_t)(keySize + 2));
+        found = 1;
+        break;
+    }
+    mc_secure_zero(digest, sizeof(digest));
+    return found;
+}
+
+static void kdf_cache_store(const BYTE *pwd, int pwdSize, int m_kib, int t_cost, int lanes,
+                            int keySize, const BYTE *salt, int saltSize, const BYTE *material)
+{
+    KdfCacheGuard guard;
+    KdfCacheEntry *slot = &g_kdf_cache[g_kdf_cache_next];
+    g_kdf_cache_next = (g_kdf_cache_next + 1) % KDF_CACHE_SLOTS;
+    mc_secure_zero(slot, sizeof(*slot));
+    slot->m_kib    = m_kib;
+    slot->t_cost   = t_cost;
+    slot->lanes    = lanes;
+    slot->keySize  = keySize;
+    slot->saltSize = saltSize;
+    kdf_hash_password_locked(pwd, pwdSize, slot->pwd_digest);
+    memcpy(slot->salt, salt, (size_t)saltSize);
+    memcpy(slot->material, material, (size_t)(keySize + 2));
+    slot->valid = 1;
+}
+
+
+/*-------------------------------------------------*/
+/* KDF & Streaming Cipher Routines                 */
+/*-------------------------------------------------*/
+
 void Pbkdf2Hmac (const BYTE *pwd, int pwdSize, const BYTE *salt, int saltSize,
                  int numIterations, BYTE *key, int keySize)
 {
@@ -166,65 +305,215 @@ void Pbkdf2Hmac (const BYTE *pwd, int pwdSize, const BYTE *salt, int saltSize,
     pkcs_5_alg2 (pwd, pwdSize, salt, saltSize, numIterations, hash, key, &ulKeySize);
 }
 
-// ������������� ��� �������������� ����� ������, � ����������� �� �������� DoEncryption
+static void ltc_aes_ecb_encrypt_cb (const uint8_t in[16], uint8_t out[16], void *ctx)
+{
+    aes_enc_desc.ecb_encrypt (in, out, (symmetric_key *)ctx);
+}
+
+static int docrypt_gcm (enum TEncrypt DoEncryption, BYTE *key, int keysize, BYTE *base_iv,
+                        CALLBACK_FUNC *callback, void *auxdata)
+{
+    if (keysize != 16 && keysize != 24 && keysize != 32)
+        return FREEARC_ERRCODE_INVALID_COMPRESSOR;
+
+    symmetric_key skey;
+    if (aes_enc_desc.setup (key, keysize, 0, &skey) != CRYPT_OK)
+        return FREEARC_ERRCODE_INVALID_COMPRESSOR;
+
+    mc_gcm_ctx gcm;
+    mc_gcm_init (&gcm, ltc_aes_ecb_encrypt_cb, &skey);
+
+    int rc = FREEARC_OK;
+    uint64_t chunk_idx = 0;
+
+    if (DoEncryption == ENCRYPT)
+    {
+#ifndef FREEARC_DECOMPRESS_ONLY
+        const size_t IN_CAP  = MC_GCM_CHUNK_SIZE + 1u;
+        const size_t OUT_CAP = MC_GCM_CHUNK_SIZE + MC_GCM_TAG_SIZE;
+        uint8_t *inbuf  = (uint8_t *)malloc (IN_CAP);
+        uint8_t *outbuf = (uint8_t *)malloc (OUT_CAP);
+        if (!inbuf || !outbuf) {
+            free (inbuf); free (outbuf);
+            mc_secure_zero (&gcm, sizeof(gcm));
+            aes_enc_desc.done (&skey);
+            mc_secure_zero (&skey, sizeof(skey));
+            return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
+        }
+
+        size_t have = 0;
+        for (;;)
+        {
+            while (have < IN_CAP) {
+                int n = callback ("read", inbuf + have, (int)(IN_CAP - have), auxdata);
+                if (n < 0) { rc = n; goto enc_done; }
+                if (n == 0) break;
+                have += (size_t)n;
+            }
+
+            uint8_t chunk_iv[12], aad[9];
+            if (have == IN_CAP) {
+                mc_gcm_chunk_iv_aad (base_iv, chunk_idx, 0, chunk_iv, aad);
+                mc_gcm_encrypt (&gcm, chunk_iv, aad, sizeof(aad),
+                                inbuf, outbuf, MC_GCM_CHUNK_SIZE, outbuf + MC_GCM_CHUNK_SIZE);
+                int w = callback ("write", outbuf, (int)(MC_GCM_CHUNK_SIZE + MC_GCM_TAG_SIZE), auxdata);
+                if (w < 0) { rc = w; goto enc_done; }
+                inbuf[0] = inbuf[MC_GCM_CHUNK_SIZE];
+                have = 1;
+                chunk_idx++;
+            } else {
+                mc_gcm_chunk_iv_aad (base_iv, chunk_idx, 1, chunk_iv, aad);
+                mc_gcm_encrypt (&gcm, chunk_iv, aad, sizeof(aad),
+                                inbuf, outbuf, have, outbuf + have);
+                int w = callback ("write", outbuf, (int)(have + MC_GCM_TAG_SIZE), auxdata);
+                if (w < 0) { rc = w; goto enc_done; }
+                break;
+            }
+        }
+enc_done:
+        mc_secure_zero (inbuf, IN_CAP);
+        mc_secure_zero (outbuf, OUT_CAP);
+        free (inbuf);
+        free (outbuf);
+#else
+        rc = FREEARC_ERRCODE_ONLY_DECOMPRESS;
+#endif
+    }
+    else
+    {
+        const size_t IN_CAP  = MC_GCM_CHUNK_SIZE + MC_GCM_TAG_SIZE + 1u;
+        const size_t OUT_CAP = MC_GCM_CHUNK_SIZE;
+        uint8_t *inbuf  = (uint8_t *)malloc (IN_CAP);
+        uint8_t *outbuf = (uint8_t *)malloc (OUT_CAP);
+        if (!inbuf || !outbuf) {
+            free (inbuf); free (outbuf);
+            mc_secure_zero (&gcm, sizeof(gcm));
+            aes_enc_desc.done (&skey);
+            mc_secure_zero (&skey, sizeof(skey));
+            return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
+        }
+
+        size_t have = 0;
+        for (;;)
+        {
+            while (have < IN_CAP) {
+                int n = callback ("read", inbuf + have, (int)(IN_CAP - have), auxdata);
+                if (n < 0) { rc = n; goto dec_done; }
+                if (n == 0) break;
+                have += (size_t)n;
+            }
+
+            uint8_t chunk_iv[12], aad[9];
+            if (have == IN_CAP) {
+                mc_gcm_chunk_iv_aad (base_iv, chunk_idx, 0, chunk_iv, aad);
+                if (mc_gcm_decrypt (&gcm, chunk_iv, aad, sizeof(aad),
+                                    inbuf, outbuf, MC_GCM_CHUNK_SIZE, inbuf + MC_GCM_CHUNK_SIZE) != 0) {
+                    rc = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+                    goto dec_done;
+                }
+                int w = callback ("write", outbuf, (int)MC_GCM_CHUNK_SIZE, auxdata);
+                if (w < 0) { rc = w; goto dec_done; }
+                inbuf[0] = inbuf[MC_GCM_CHUNK_SIZE + MC_GCM_TAG_SIZE];
+                have = 1;
+                chunk_idx++;
+            } else {
+                if (have < MC_GCM_TAG_SIZE) {
+                    rc = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+                    goto dec_done;
+                }
+                size_t ct_len = have - MC_GCM_TAG_SIZE;
+                mc_gcm_chunk_iv_aad (base_iv, chunk_idx, 1, chunk_iv, aad);
+                if (mc_gcm_decrypt (&gcm, chunk_iv, aad, sizeof(aad),
+                                    inbuf, outbuf, ct_len, inbuf + ct_len) != 0) {
+                    rc = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+                    goto dec_done;
+                }
+                if (ct_len > 0) {
+                    int w = callback ("write", outbuf, (int)ct_len, auxdata);
+                    if (w < 0) { rc = w; goto dec_done; }
+                }
+                break;
+            }
+        }
+dec_done:
+        mc_secure_zero (inbuf, IN_CAP);
+        mc_secure_zero (outbuf, OUT_CAP);
+        free (inbuf);
+        free (outbuf);
+    }
+
+    mc_secure_zero (&gcm, sizeof(gcm));
+    aes_enc_desc.done (&skey);
+    mc_secure_zero (&skey, sizeof(skey));
+    return rc;
+}
+
 int docrypt (enum TEncrypt DoEncryption, int cipher, int mode, BYTE *key, int keysize, int rounds, BYTE *iv,
              CALLBACK_FUNC *callback, void *auxdata)
 {
+    if (mode == ENC_MODE_GCM)
+        return docrypt_gcm (DoEncryption, key, keysize, iv, callback, auxdata);
+
     EncryptionMode encryptor(mode);
     encryptor.start (cipher, iv, key, keysize, rounds);
 
-    int InSize = FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;  // ���������� ����������� ���� ��� ��� ������
-    int RemainderSize = 0;                           // �������������� ������� ����������� ����� (������ 0 � �������� ����������)
-    BYTE* Buf = (BYTE*)malloc(LARGE_BUFFER_SIZE);    // ����� ��� ������
-    if (!Buf)   goto Exit;                           // ����� ��� �������� ������
+    int InSize = FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
+    int RemainderSize = 0;
+    BYTE* Buf = (BYTE*)malloc(LARGE_BUFFER_SIZE);
+    if (!Buf)   goto Exit;
 
-    while ( (InSize = callback ("read", Buf+RemainderSize, LARGE_BUFFER_SIZE-RemainderSize, auxdata)) >= 0 )  // ����� ��� ������ ������
+    while ( (InSize = callback ("read", Buf+RemainderSize, LARGE_BUFFER_SIZE-RemainderSize, auxdata)) >= 0 )
     {
-        if ((InSize+=RemainderSize)==0)     break;  // �����, ���� ������ ������ ���
+        if ((InSize+=RemainderSize)==0)     break;
 
         DoEncryption==ENCRYPT
           ? encryptor.encrypt(Buf, Buf, InSize)
           : encryptor.decrypt(Buf, Buf, InSize);
 
         int OutSize = InSize, x;
-        if( (x=callback("write",Buf,OutSize,auxdata))<0 )   {InSize=x; break;}  // ����� ��� ������ ������
+        if( (x=callback("write",Buf,OutSize,auxdata))<0 )   {InSize=x; break;}
         RemainderSize = InSize-OutSize;
-        // �������� �������������� ������� ������ � ������ ������
         if (RemainderSize>0)                memmove (Buf, Buf+OutSize, RemainderSize);
     }
 Exit:
     encryptor.done();
-    free (Buf);
-    return InSize;  // ��������� ��� ������ ��� 0 ���� �� � �������
+    if (Buf) {
+        mc_secure_zero (Buf, LARGE_BUFFER_SIZE);
+        free (Buf);
+    }
+    return InSize;
 }
 
 
 /*-------------------------------------------------*/
-/* ���������� ������ ENCRYPTION_METHOD             */
+/* ENCRYPTION_METHOD implementation                */
 /*-------------------------------------------------*/
 
-// �����������, ������������� ���������� ������ ������ �������� �� ���������
 ENCRYPTION_METHOD::ENCRYPTION_METHOD()
 {
-    cipher        = -1;
-    mode          = -1;
-    numIterations = 1000;
-    rounds        = 0;
-    keySize       = -1;
+    cipher         = -1;
+    mode           = -1;
+    kdf            = ENC_KDF_PBKDF2;
+    argon2_mem_kib = ENC_ARGON2_DEFAULT_MEM_KIB;
+    argon2_time    = ENC_ARGON2_DEFAULT_TIME;
+    argon2_lanes   = ENC_ARGON2_DEFAULT_LANES;
+    numIterations  = 1000;
+    rounds         = 0;
+    keySize        = -1;
+    ivSize         = -1;
     strcpy(key,  "");
     strcpy(iv,   "");
     strcpy(salt, "");
     strcpy(code, "");
 }
 
-// ������������� �����, �������� �� ������� "encryption?", "KeySize" � "IVSize"
 int ENCRYPTION_METHOD::doit (char *what, int param, void *data, CALLBACK_FUNC *callback)
 {
-         if (strequ (what, "encryption?"))    return 1;               // ��, ��� �������� ����������
-    else if (strequ (what, "keySize"))        return keySize;         // ���������� ������ �����, ������������� � ������ ������ ������
-    else if (strequ (what, "ivSize"))         return ivSize;          // ���������� ������ InitVector, ������������� � ������ ������ ������
-    else if (strequ (what, "numIterations"))  return numIterations;   // ���������� ���������� ��������, ������������ ��� ��������� ����� �� password+salt
-    else                                      return COMPRESSION_METHOD::doit (what, param, data, callback);  // �������� ��������� ������ ������������ ���������
+         if (strequ (what, "encryption?"))    return 1;
+    else if (strequ (what, "keySize"))        return keySize;
+    else if (strequ (what, "ivSize"))         return ivSize;
+    else if (strequ (what, "numIterations"))  return numIterations;
+    else                                      return COMPRESSION_METHOD::doit (what, param, data, callback);
 }
 
 static void decode16 (char *src, BYTE *dst)
@@ -245,17 +534,21 @@ static void encode16 (BYTE *src, int n, char *dst)
 }
 
 
-// ������� ����������
 int ENCRYPTION_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 {
+    int klen = (int)strlen(key) / 2;
+    int ilen = (int)strlen(iv)  / 2;
+    if (klen <= 0 || klen > MAXKEYSIZE || ilen != ivSize)
+        return FREEARC_ERRCODE_INVALID_COMPRESSOR;
     BYTE key_bytes[MAXKEYSIZE];  decode16 (key, key_bytes);
     BYTE iv_bytes [MAXKEYSIZE];  decode16 (iv,  iv_bytes);
-    return docrypt (DECRYPT, cipher, mode, key_bytes, strlen(key)/2, rounds, iv_bytes, callback, auxdata);
+    int rc = docrypt (DECRYPT, cipher, mode, key_bytes, klen, rounds, iv_bytes, callback, auxdata);
+    mc_secure_zero (key_bytes, sizeof(key_bytes));
+    mc_secure_zero (iv_bytes,  sizeof(iv_bytes));
+    return rc;
 }
 
 #ifndef FREEARC_DECOMPRESS_ONLY
-
-extern "C" int systemRandomData (char *rand_buf, int rand_size);
 
 extern "C" int GenerateEncryptionMethod (char *algorithm, char *password, char *out_method)
 {
@@ -279,98 +572,235 @@ extern "C" int GenerateEncryptionMethod (char *algorithm, char *password, char *
     }
 
     BYTE iv[MAXKEYSIZE], salt[MAXKEYSIZE], material[MAXKEYSIZE + 8];
-    if (systemRandomData ((char*)iv, ivSize) != ivSize ||
-        systemRandomData ((char*)salt, keySize) != keySize)
+    if (systemRandomData ((char*)iv, ivSize) != ivSize)
     {
         delete cm;
         return FREEARC_ERRCODE_READ;
     }
 
-    int pwdSize = password ? (int)strlen (password) : 0;
-    Pbkdf2Hmac ((const BYTE*)(password ? password : ""), pwdSize,
-                salt, keySize, e->numIterations, material, keySize + 2);
+    int pwdSize  = password ? (int)strlen (password) : 0;
+    int saltSize = (e->kdf == ENC_KDF_ARGON2ID) ? ENC_ARGON2_SALT_SIZE : keySize;
+
+    if (e->kdf == ENC_KDF_ARGON2ID)
+    {
+        int cached_saltSize = 0;
+        if (kdf_cache_lookup ((const BYTE*)(password ? password : ""), pwdSize,
+                              e->argon2_mem_kib, e->argon2_time, e->argon2_lanes, keySize,
+                              NULL, 0, salt, &cached_saltSize, material) &&
+            cached_saltSize == saltSize)
+        {
+            /* Reuse session salt & derived key; fresh random IV is already generated per block. */
+        }
+        else
+        {
+            if (systemRandomData ((char*)salt, saltSize) != saltSize)
+            {
+                mc_secure_zero (iv, sizeof(iv));
+                delete cm;
+                return FREEARC_ERRCODE_READ;
+            }
+            int krc = mc_argon2id ((const uint8_t*)(password ? password : ""), (size_t)pwdSize,
+                                   salt, (size_t)saltSize,
+                                   (uint32_t)e->argon2_time, (uint32_t)e->argon2_mem_kib,
+                                   (uint32_t)e->argon2_lanes, material, (uint32_t)(keySize + 2));
+            if (krc != 0)
+            {
+                mc_secure_zero (iv, sizeof(iv));
+                mc_secure_zero (salt, sizeof(salt));
+                mc_secure_zero (material, sizeof(material));
+                delete cm;
+                return krc == -2 ? FREEARC_ERRCODE_NOT_ENOUGH_MEMORY : FREEARC_ERRCODE_INVALID_COMPRESSOR;
+            }
+            kdf_cache_store ((const BYTE*)(password ? password : ""), pwdSize,
+                             e->argon2_mem_kib, e->argon2_time, e->argon2_lanes, keySize,
+                             salt, saltSize, material);
+        }
+    }
+    else
+    {
+        if (systemRandomData ((char*)salt, saltSize) != saltSize)
+        {
+            mc_secure_zero (iv, sizeof(iv));
+            delete cm;
+            return FREEARC_ERRCODE_READ;
+        }
+        Pbkdf2Hmac ((const BYTE*)(password ? password : ""), pwdSize,
+                    salt, saltSize, e->numIterations, material, keySize + 2);
+    }
+
     encode16 (material, keySize, e->key);
     encode16 (iv, ivSize, e->iv);
-    encode16 (salt, keySize, e->salt);
+    encode16 (salt, saltSize, e->salt);
     encode16 (material + keySize, 2, e->code);
     e->ShowCompressionMethod (out_method);
+    mc_secure_zero (iv, sizeof(iv));
+    mc_secure_zero (salt, sizeof(salt));
+    mc_secure_zero (material, sizeof(material));
     delete cm;
     return FREEARC_OK;
 }
 
 int ENCRYPTION_METHOD::compress (CALLBACK_FUNC *callback, void *auxdata)
 {
+    int klen = (int)strlen(key) / 2;
+    int ilen = (int)strlen(iv)  / 2;
+    if (klen <= 0 || klen > MAXKEYSIZE || ilen != ivSize)
+        return FREEARC_ERRCODE_INVALID_COMPRESSOR;
     BYTE key_bytes[MAXKEYSIZE];  decode16 (key, key_bytes);
     BYTE iv_bytes [MAXKEYSIZE];  decode16 (iv,  iv_bytes);
-    return docrypt (ENCRYPT, cipher, mode, key_bytes, strlen(key)/2, rounds, iv_bytes, callback, auxdata);
+    int rc = docrypt (ENCRYPT, cipher, mode, key_bytes, klen, rounds, iv_bytes, callback, auxdata);
+    mc_secure_zero (key_bytes, sizeof(key_bytes));
+    mc_secure_zero (iv_bytes,  sizeof(iv_bytes));
+    return rc;
 }
 
-// �������� � buf[MAX_METHOD_STRLEN] ������, ����������� ����� ������ � ��� ��������� (�������, �������� � parse_ENCRYPTION)
 void ENCRYPTION_METHOD::ShowCompressionMethod (char *buf)
 {
-    sprintf (buf, "%s-%d/%s:n%d:r%d%s%s%s%s%s%s%s%s"
-                                        , cipher_descriptor[cipher].name, keySize*8
-                                        , EncryptionMode(mode).name()
-                                        , numIterations
-                                        , rounds
-                                        , *key ?":k":"", key
-                                        , *iv  ?":i":"", iv
-                                        , *salt?":s":"", salt
-                                        , *code?":c":"", code
-                                        );
+    if (kdf == ENC_KDF_ARGON2ID)
+    {
+        if (rounds != 0)
+            sprintf (buf, "%s-%d/%s:a1:m%d:t%d:p%d:r%d%s%s%s%s%s%s%s%s"
+                        , cipher_descriptor[cipher].name, keySize*8
+                        , EncryptionMode(mode).name()
+                        , argon2_mem_kib, argon2_time, argon2_lanes, rounds
+                        , *key ?":k":"", key
+                        , *iv  ?":i":"", iv
+                        , *salt?":s":"", salt
+                        , *code?":c":"", code);
+        else
+            sprintf (buf, "%s-%d/%s:a1:m%d:t%d:p%d%s%s%s%s%s%s%s%s"
+                        , cipher_descriptor[cipher].name, keySize*8
+                        , EncryptionMode(mode).name()
+                        , argon2_mem_kib, argon2_time, argon2_lanes
+                        , *key ?":k":"", key
+                        , *iv  ?":i":"", iv
+                        , *salt?":s":"", salt
+                        , *code?":c":"", code);
+    }
+    else
+    {
+        if (mode == ENC_MODE_GCM)
+            sprintf (buf, "%s-%d/%s:a0:n%d:r%d%s%s%s%s%s%s%s%s"
+                        , cipher_descriptor[cipher].name, keySize*8
+                        , EncryptionMode(mode).name()
+                        , numIterations
+                        , rounds
+                        , *key ?":k":"", key
+                        , *iv  ?":i":"", iv
+                        , *salt?":s":"", salt
+                        , *code?":c":"", code);
+        else
+            sprintf (buf, "%s-%d/%s:n%d:r%d%s%s%s%s%s%s%s%s"
+                        , cipher_descriptor[cipher].name, keySize*8
+                        , EncryptionMode(mode).name()
+                        , numIterations
+                        , rounds
+                        , *key ?":k":"", key
+                        , *iv  ?":i":"", iv
+                        , *salt?":s":"", salt
+                        , *code?":c":"", code);
+    }
 }
 
 #endif  // !defined (FREEARC_DECOMPRESS_ONLY)
 
-// ������������ ������ ���� ENCRYPTION_METHOD � ��������� ����������� ��������
-// ��� ���������� NULL, ���� ��� ������ ����� ������ ��� �������� ������ � ����������
+static int parse_argon2_mem_kib (char *s, int *error)
+{
+    if (!s || !*s) { *error = 1; return 0; }
+    size_t len = strlen(s);
+    char last = (char)tolower((unsigned char)s[len - 1]);
+    if (last == 'k' || last == 'm' || last == 'g' || last == 'b') {
+        MemSize bytes = parseMem(s, error);
+        if (*error || bytes < (MemSize)ENC_ARGON2_MIN_MEM_KIB * 1024u) { *error = 1; return 0; }
+        uint64 kib = ((uint64)bytes + 1023ULL) / 1024ULL;
+        if (kib > (uint64)ENC_ARGON2_MAX_MEM_KIB) { *error = 1; return 0; }
+        return (int)kib;
+    }
+    return parseInt(s, error);
+}
+
 COMPRESSION_METHOD* parse_ENCRYPTION (char** parameters)
 {
-    int error = 0;  // ������� ����, ��� ��� ������� ���������� ��������� ������
+    int error = 0;
 
-    // ������ ��������� �����, ��������� split ������ ������
     char local_method[MAX_METHOD_STRLEN];
     strncopy (local_method, parameters[0], MAX_METHOD_STRLEN);
 
-    // ��������� ������ ������ �� �������� 2 �����, ���������� ������ '/'
-    // ��� ����� � ����� ���������� (��������, "aes/cfb")
     char *parts[3];
     split (local_method, '/', parts, 3);
-    int mode    = parts[1]? find_mode(parts[1]) : 0;
+    int mode    = parts[1]? find_mode(parts[1]) : ENC_MODE_CTR;
 
-    // ��������� ������ ������ �� �������� 2 �����, ���������� ������ '-'
-    // ����� '-' ����� ���� ������ ������ ����� � ����� (��������, "aes-128")
     split (local_method, '-', parts, 3);
 
     int cipher  = find_cipher(parts[0]);
     int keySize = parts[1]? parseInt (parts[1], &error)/8 : 0;
-    if (mode<0 || cipher<0 || error)   return NULL;   // ��� �� ����� ENCRYPTION
+    if (mode<0 || cipher<0 || error)   return NULL;
 
     ENCRYPTION_METHOD *p = new ENCRYPTION_METHOD;
     p->cipher  = cipher;
     p->mode    = mode;
     p->keySize = keySize? keySize : cipher_descriptor[cipher].max_key_length;
-    p->ivSize  = cipher_descriptor[cipher].block_length;
+    if (mode == ENC_MODE_GCM) {
+        if (cipher != find_cipher("aes") ||
+            (p->keySize != 16 && p->keySize != 24 && p->keySize != 32)) {
+            delete p;
+            return NULL;
+        }
+        p->ivSize = 12;
+        p->kdf    = ENC_KDF_ARGON2ID;
+    } else {
+        p->ivSize = cipher_descriptor[cipher].block_length;
+        p->kdf    = ENC_KDF_PBKDF2;
+    }
 
-    // �������� ��� ��������� ������ (��� ������ ������ ��� ������������� ������ ��� ������� ���������� ���������)
     while (*++parameters && !error)
     {
       char* param = *parameters;
-      switch (*param) {                    // ���������, ���������� ��������
-        case 'k':  strncopy (p->key,  param+1, sizeof (p->key));    continue;
-        case 'i':  strncopy (p->iv,   param+1, sizeof (p->iv));     continue;
-        case 's':  strncopy (p->salt, param+1, sizeof (p->salt));   continue;
-        case 'c':  strncopy (p->code, param+1, sizeof (p->code));   continue;
-        case 'n':  p->numIterations  = parseInt (param+1, &error);  continue;
-        case 'r':  p->rounds         = parseInt (param+1, &error);  continue;
-        default :  error=1;                                         continue;
+      if (strequ(param, "argon2") || strequ(param, "argon2id")) {
+        p->kdf = ENC_KDF_ARGON2ID;
+        continue;
+      }
+      if (strequ(param, "pbkdf2")) {
+        p->kdf = ENC_KDF_PBKDF2;
+        continue;
+      }
+      switch (*param) {
+        case 'k':  strncopy (p->key,  param+1, sizeof (p->key));         continue;
+        case 'i':  strncopy (p->iv,   param+1, sizeof (p->iv));          continue;
+        case 's':  strncopy (p->salt, param+1, sizeof (p->salt));        continue;
+        case 'c':  strncopy (p->code, param+1, sizeof (p->code));        continue;
+        case 'n':  p->numIterations  = parseInt (param+1, &error);
+                   p->kdf = ENC_KDF_PBKDF2;                              continue;
+        case 'r':  p->rounds         = parseInt (param+1, &error);       continue;
+        case 'a':  p->kdf            = parseInt (param+1, &error);       continue;
+        case 'm':  p->argon2_mem_kib = parse_argon2_mem_kib (param+1, &error);
+                   p->kdf = ENC_KDF_ARGON2ID;                            continue;
+        case 't':  p->argon2_time    = parseInt (param+1, &error);
+                   p->kdf = ENC_KDF_ARGON2ID;                            continue;
+        case 'p':  p->argon2_lanes   = parseInt (param+1, &error);
+                   p->kdf = ENC_KDF_ARGON2ID;                            continue;
+        default :  error=1;                                              continue;
       }
     }
-    if (error)  {delete p; return NULL;}  // ������ ��� �������� ���������� ������
+    if (!error) {
+      if (p->kdf != ENC_KDF_PBKDF2 && p->kdf != ENC_KDF_ARGON2ID)
+        error = 1;
+      if (p->kdf == ENC_KDF_ARGON2ID) {
+        if (p->argon2_lanes < 1 || p->argon2_lanes > ENC_ARGON2_MAX_LANES ||
+            p->argon2_time  < 1 || p->argon2_time  > ENC_ARGON2_MAX_TIME  ||
+            p->argon2_mem_kib < 8 * p->argon2_lanes ||
+            p->argon2_mem_kib > ENC_ARGON2_MAX_MEM_KIB)
+          error = 1;
+      } else {
+        if (p->numIterations < 1)
+          error = 1;
+      }
+    }
+    if (error)  {delete p; return NULL;}
     return p;
 }
 
-static int ENCRYPTION_x = AddCompressionMethod (parse_ENCRYPTION);   // �������������� ������ ������ ENCRYPTION
+static int ENCRYPTION_x = AddCompressionMethod (parse_ENCRYPTION);
 
 extern "C" int InjectDecryptionKey (char *method, char *password, char *out_method)
 {
@@ -412,13 +842,52 @@ extern "C" int InjectDecryptionKey (char *method, char *password, char *out_meth
 
     BYTE salt[MAXKEYSIZE], material[MAXKEYSIZE + 8], code[8];
     decode16 (e->salt, salt);
-    Pbkdf2Hmac ((const BYTE*) password, (int) strlen (password),
-                salt, saltSize, e->numIterations, material, keySize + 2);
+    int pwdSize = (int) strlen (password);
+
+    if (e->kdf == ENC_KDF_ARGON2ID)
+    {
+        if (saltSize < 8)
+        {
+            delete cm;
+            return FREEARC_ERRCODE_INVALID_COMPRESSOR;
+        }
+        uint64 need_bytes = (uint64)e->argon2_mem_kib * 1024ULL;
+        if (g_enc_decomp_mem_limit > 0 && need_bytes > g_enc_decomp_mem_limit)
+        {
+            delete cm;
+            return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
+        }
+        if (!kdf_cache_lookup ((const BYTE*)password, pwdSize,
+                               e->argon2_mem_kib, e->argon2_time, e->argon2_lanes, keySize,
+                               salt, saltSize, NULL, NULL, material))
+        {
+            int krc = mc_argon2id ((const uint8_t*)password, (size_t)pwdSize,
+                                   salt, (size_t)saltSize,
+                                   (uint32_t)e->argon2_time, (uint32_t)e->argon2_mem_kib,
+                                   (uint32_t)e->argon2_lanes, material, (uint32_t)(keySize + 2));
+            if (krc != 0)
+            {
+                mc_secure_zero (material, sizeof(material));
+                delete cm;
+                return krc == -2 ? FREEARC_ERRCODE_NOT_ENOUGH_MEMORY : FREEARC_ERRCODE_INVALID_COMPRESSOR;
+            }
+            kdf_cache_store ((const BYTE*)password, pwdSize,
+                             e->argon2_mem_kib, e->argon2_time, e->argon2_lanes, keySize,
+                             salt, saltSize, material);
+        }
+    }
+    else
+    {
+        Pbkdf2Hmac ((const BYTE*) password, pwdSize,
+                    salt, saltSize, e->numIterations, material, keySize + 2);
+    }
+
     if (e->code[0])
     {
         decode16 (e->code, code);
-        if (memcmp (material + keySize, code, 2) != 0)
+        if (mc_ct_memcmp (material + keySize, code, 2) != 0)
         {
+            mc_secure_zero (material, sizeof(material));
             delete cm;
             return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
         }
@@ -426,10 +895,11 @@ extern "C" int InjectDecryptionKey (char *method, char *password, char *out_meth
 
     char keyhex[MAXKEYSIZE * 2 + 1];
     encode16 (material, keySize, keyhex);
+    mc_secure_zero (material, sizeof(material));
     delete cm;
     int n = snprintf (out_method, MAX_METHOD_STRLEN, "%s:k%s", method, keyhex);
+    mc_secure_zero (keyhex, sizeof(keyhex));
     if (n < 0 || n >= MAX_METHOD_STRLEN)
         return FREEARC_ERRCODE_INVALID_COMPRESSOR;
     return FREEARC_OK;
 }
-

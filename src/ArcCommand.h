@@ -862,6 +862,7 @@ void COMMAND::Prepare()
   SetArchivePassword (password);
   SetSrepExternalMode (external_srep ? 1 : 0);
   SetSrepRuntimeDecompLimit (limit_decomp_mem);
+  SetEncryptionRuntimeDecompLimit (limit_decomp_mem);
 }
 
 

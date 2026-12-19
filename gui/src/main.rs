@@ -2275,7 +2275,16 @@ impl App {
                     })
                     .show_ui(ui, |ui| {
                         for algo in [
-                            "", "aes", "aes-128", "aes-192", "aes-256", "blowfish", "twofish",
+                            "",
+                            "aes",
+                            "aes-128",
+                            "aes-192",
+                            "aes-256",
+                            "aes-256-gcm",
+                            "aes-192-gcm",
+                            "aes-128-gcm",
+                            "blowfish",
+                            "twofish",
                             "serpent",
                         ] {
                             ui.selectable_value(
