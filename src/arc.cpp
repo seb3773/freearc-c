@@ -3213,9 +3213,31 @@ static std::string detect_file_datatype(FileRec &f, int detect_level,
   if ((uint64)n * blocksize < filesize)
     step = (filesize - (uint64)n * blocksize) / (uint64)n;
   std::vector<char> buf((size_t)blocksize);
-  std::vector<unsigned char> head32k;
   std::vector<std::string> dataTypes;
   int exec_magic = 0;
+  int nbx_sampled = 0;
+  int nbx_incomp_votes = 0;
+  uint32_t mm_keys[5] = {0, 0, 0, 0, 0};
+  int mm_counts[5] = {0, 0, 0, 0, 0};
+  int mm_unique = 0;
+  // Pick up to 5 evenly spaced chunk indices already read by this loop (0 extra I/O).
+  int nbx_picks[5];
+  int nbx_npicks = 0;
+  if (allow_nbx_extra && n > 0) {
+    if (n <= 5) {
+      for (int k = 0; k < n; k++)
+        nbx_picks[nbx_npicks++] = k;
+    } else {
+      nbx_picks[0] = 0;
+      nbx_picks[1] = n / 4;
+      nbx_picks[2] = n / 2;
+      nbx_picks[3] = (3 * n) / 4;
+      nbx_picks[4] = n - 1;
+      nbx_npicks = 5;
+    }
+  }
+  int nbx_pick_cursor = 0;
+
   for (int i = 0; i < n; i++) {
     uint64 pos = (uint64)i * (blocksize + step);
     size_t got = 0;
@@ -3231,11 +3253,36 @@ static std::string detect_file_datatype(FileRec &f, int detect_level,
       exec_magic = detect_x86_exec_magic((const BYTE *)&buf[0], got);
       if (defaultType == "$exe" && exec_magic == -1)
         defaultType.clear();
-      if (allow_nbx_extra && got >= 4096 && exec_magic == 0 &&
+    }
+    if (nbx_pick_cursor < nbx_npicks && i == nbx_picks[nbx_pick_cursor]) {
+      nbx_pick_cursor++;
+      if (exec_magic == 0 && got >= 4096 &&
           (defaultType.empty() || defaultType == "$iso")) {
-        size_t take = got > 32768u ? 32768u : got;
-        head32k.assign((const unsigned char *)&buf[0],
-                       (const unsigned char *)&buf[0] + take);
+        NbxFeat feat;
+        nbx_analyze((const unsigned char *)&buf[0],
+                    got > 32768u ? 32768u : got, &feat);
+        nbx_sampled++;
+        if (feat.incomp)
+          nbx_incomp_votes++;
+        if (feat.mm_word > 0) {
+          uint32_t key = ((uint32_t)(feat.mm_chan & 0xFF) << 16) |
+                         ((uint32_t)(feat.mm_word & 0xFF) << 8) |
+                         (uint32_t)(feat.mm_float ? 1u : 0u);
+          int found = -1;
+          for (int m = 0; m < mm_unique; m++) {
+            if (mm_keys[m] == key) {
+              found = m;
+              break;
+            }
+          }
+          if (found >= 0) {
+            mm_counts[found]++;
+          } else if (mm_unique < 5) {
+            mm_keys[mm_unique] = key;
+            mm_counts[mm_unique] = 1;
+            mm_unique++;
+          }
+        }
       }
     }
     char typ[64];
@@ -3252,17 +3299,22 @@ static std::string detect_file_datatype(FileRec &f, int detect_level,
   if (g_opt_nobitexact && exec_magic == 1 && res == "default" &&
       (defaultType.empty() || defaultType == "$iso"))
     return "$exe";
-  if (allow_nbx_extra && exec_magic == 0 && !head32k.empty() &&
+  if (allow_nbx_extra && exec_magic == 0 && nbx_sampled > 0 &&
       (res == "default" || res.empty())) {
-    NbxFeat feat;
-    nbx_analyze(&head32k[0], head32k.size(), &feat);
-    if (feat.mm_word > 0) {
+    int best_mm = -1;
+    for (int m = 0; m < mm_unique; m++) {
+      if (best_mm < 0 || mm_counts[m] > mm_counts[best_mm])
+        best_mm = m;
+    }
+    if (best_mm >= 0 && mm_counts[best_mm] >= (nbx_sampled / 2) + 1) {
+      int ch = (int)((mm_keys[best_mm] >> 16) & 0xFF);
+      int wd = (int)((mm_keys[best_mm] >> 8) & 0xFF);
+      int fl = (int)(mm_keys[best_mm] & 1u);
       char tbuf[32];
-      snprintf(tbuf, sizeof(tbuf), feat.mm_float ? "$mm:%d*%df" : "$mm:%d*%d",
-               feat.mm_chan, feat.mm_word);
+      snprintf(tbuf, sizeof(tbuf), fl ? "$mm:%d*%df" : "$mm:%d*%d", ch, wd);
       return std::string(tbuf);
     }
-    if (feat.incomp)
+    if (nbx_incomp_votes * 4 >= nbx_sampled * 3)
       return "$incomp";
   }
   return res;
@@ -8013,11 +8065,28 @@ static void nbx_fold_small_groups(std::vector<FileRec> &files) {
       if (!fp)
         continue;
       size_t want = 512u * 1024u - sample.size();
-      size_t old = sample.size();
-      sample.resize(old + want);
-      size_t got = fread(&sample[old], 1, want, fp);
+      if (files[i].size > (uint64)want && want >= 131072u) {
+        // Sample 4 evenly spread interior windows so a small compressible header
+        // at offset 0 does not skew the MDL probe for large containers.
+        const int kSlices = 4;
+        size_t slice = want / kSlices;
+        uint64 span = files[i].size - (uint64)slice;
+        for (int s = 0; s < kSlices; s++) {
+          uint64 off = (span * (uint64)(2 * s + 1)) / (uint64)(2 * kSlices);
+          if (fseeko(fp, (off_t)off, SEEK_SET) != 0)
+            break;
+          size_t old = sample.size();
+          sample.resize(old + slice);
+          size_t got = fread(&sample[old], 1, slice, fp);
+          sample.resize(old + got);
+        }
+      } else {
+        size_t old = sample.size();
+        sample.resize(old + want);
+        size_t got = fread(&sample[old], 1, want, fp);
+        sample.resize(old + got);
+      }
       fclose(fp);
-      sample.resize(old + got);
     }
     keep[dt] = nbx_group_earns_split(sample, dt);
   }
