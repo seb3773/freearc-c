@@ -1,0 +1,24 @@
+[package]
+name = "cls-pco"
+version = "1.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "FreeArc-c CLS v0.11 64-bit plugin wrapping pcodec (pco 1.1.0) for lossless numeric/NPY compression"
+publish = false
+
+[lib]
+name = "cls_pco"
+crate-type = ["cdylib"]
+
+[dependencies]
+pco = "1.1.0"
+half = "2.0"
+crc32fast = "1.5"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+codegen-units = 1
+panic = "unwind"
+

@@ -5114,6 +5114,106 @@ PY
   fi
 fi
 
+# 13ac. cls-pco (optional Rust CLS v0.11 plugin wrapping pcodec/pco 1.1.0 Apache-2.0)
+if [ -f "$ROOT_DIR/cls/build/linux/cls-pco.so" ]; then
+  cp "$ROOT_DIR/cls/build/linux/cls-pco.so" "$TMP/lin_bin/cls-pco.so"
+  mkdir -p "$TMP/pco_in" "$TMP/pco_out" "$TMP/pco_raw_out" "$TMP/pco_out_4x4" "$TMP/pco_out_sub"
+  TMP="$TMP" python3 - <<'PY'
+import math, os, pathlib, random, struct
+
+out = pathlib.Path(os.environ["TMP"]) / "pco_in"
+rng = random.Random(0x20260110)
+
+# Synthetic smooth float64 NumPy v1.0 (.npy) with -0.0 and NaN payload
+n = 25000
+data = bytearray()
+for i in range(n):
+    if i == 7:
+        data.extend(struct.pack("<d", -0.0))
+    elif i == 11:
+        data.extend(struct.pack("<Q", 0x7FF8000000001234))
+    else:
+        v = 100.0 + i * 0.015 + 3.0 * math.sin(i * 0.025) + rng.gauss(0, 0.002)
+        data.extend(struct.pack("<d", v))
+hdr = f"{{'descr': '<f8', 'fortran_order': False, 'shape': ({n},), }}"
+while (10 + len(hdr) + 1) % 64 != 0:
+    hdr += " "
+hdr += "\n"
+npy = b"\x93NUMPY\x01\x00" + struct.pack("<H", len(hdr)) + hdr.encode("ascii") + bytes(data)
+(out / "series.npy").write_bytes(npy)
+
+# Raw 3-column interleaved float32 sensor stream
+imu = bytearray()
+for i in range(8000):
+    imu.extend(struct.pack("<fff", i * 0.1, 500.0 + math.sin(i * 0.04) * 5.0, -i * 0.02))
+(out / "imu.f32").write_bytes(bytes(imu))
+(out / "empty.bin").write_bytes(b"")
+(out / "plain.txt").write_bytes(b"NOT_NUMPY_TEXT_" * 200)
+PY
+
+  "$TMP/lin_bin/arc" a -cfg- -m9 "$TMP/pco_m9.arc" -dp"$TMP/pco_in" series.npy >/dev/null
+  "$TMP/lin_bin/arc" a -cfg- -mpco:l=8 "$TMP/pco_l8.arc" -dp"$TMP/pco_in" series.npy >/dev/null
+  PCO_M9=$(stat -c%s "$TMP/pco_m9.arc")
+  PCO_SZ=$(stat -c%s "$TMP/pco_l8.arc")
+  test "$PCO_SZ" -lt "$PCO_M9"
+
+  "$TMP/lin_bin/arc" a -cfg- -mpco:l=6:b=1m "$TMP/pco_all.arc" -dp"$TMP/pco_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/pco_out" "$TMP/pco_all.arc" >/dev/null
+  diff -qr "$TMP/pco_in" "$TMP/pco_out"
+
+  "$TMP/lin_bin/arc" a -cfg- -mpco:type=f32:cols=3:l=8 "$TMP/pco_raw.arc" -dp"$TMP/pco_in" imu.f32 >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/pco_raw_out" "$TMP/pco_raw.arc" >/dev/null
+  cmp -s "$TMP/pco_in/imu.f32" "$TMP/pco_raw_out/imu.f32"
+
+  "$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b256k:pco:l=4 "$TMP/pco_4x4.arc" -dp"$TMP/pco_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/pco_out_4x4" "$TMP/pco_4x4.arc" >/dev/null
+  diff -qr "$TMP/pco_in" "$TMP/pco_out_4x4"
+
+  "$TMP/lin_bin/arc" a -cfg- -s100m -mpco:l=8 "$TMP/pco_solid.arc" -dp"$TMP/pco_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/pco_out_sub" "$TMP/pco_solid.arc" series.npy >/dev/null
+  cmp -s "$TMP/pco_in/series.npy" "$TMP/pco_out_sub/series.npy"
+
+  "$TMP/lin_bin/unarc" p -cfg- "$TMP/pco_solid.arc" series.npy > "$TMP/pco_pipe.npy"
+  cmp -s "$TMP/pco_in/series.npy" "$TMP/pco_pipe.npy"
+
+  for bad_pco in "pco:l=13" "pco:type=bogus" "pco:cols=0" "pco:b=1k" "pco:delta=c9" "pco:mode=nope"; do
+    if "$TMP/lin_bin/arc" a -cfg- "-m${bad_pco}" "$TMP/bad_pco.arc" -dp"$TMP/pco_in" series.npy >/dev/null 2>&1; then
+      echo "ERROR: -m${bad_pco} should have failed" >&2
+      exit 1
+    fi
+  done
+  pass_case "Optional Rust cls-pco.so (series.npy m9=$PCO_M9->pco:l=8 $PCO_SZ B, type=f32:cols=3, 4x4 MT, solid -9, unarc p, invalid reject)"
+
+  if [ -f "$ROOT_DIR/cls/build/win64/cls-pco.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+    cp "$ROOT_DIR/cls/build/win64/cls-pco.dll" "$TMP/win_bin/cls-pco.dll"
+    cp "$ROOT_DIR/cls/build/win64/cls-pco.dll" "$TMP/win_dll_only/cls-pco.dll"
+    mkdir -p "$TMP/win_pco_out" "$TMP/win_from_lin_pco" "$TMP/lin_from_win_pco" "$TMP/win_dll_pco_out"
+    WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mpco:l=6 "$(winepath -w "$TMP/win_pco.arc")" -dp"$(winepath -w "$TMP/pco_in")" -r . >/dev/null
+    WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_pco_out")" "$(winepath -w "$TMP/win_pco.arc")" >/dev/null
+    diff -qr "$TMP/pco_in" "$TMP/win_pco_out"
+    WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+      "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+      "-dp$(winepath -w "$TMP/win_dll_pco_out")" "$(winepath -w "$TMP/win_pco.arc")" >/dev/null
+    diff -qr "$TMP/pco_in" "$TMP/win_dll_pco_out"
+    "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_pco" "$TMP/win_pco.arc" >/dev/null
+    diff -qr "$TMP/pco_in" "$TMP/lin_from_win_pco"
+    WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_pco")" "$TMP/pco_solid.arc" >/dev/null
+    diff -qr "$TMP/pco_in" "$TMP/win_from_lin_pco"
+    pass_case "Optional Win64 cls-pco.dll (Wine roundtrip, unarc.dll unarc_run, Linux<->Win64 cross-compat)"
+  fi
+
+  if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-pco.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+    cp "$ROOT_DIR/cls/build/linux-arm64/cls-pco.so" "$TMP/arm_bin/cls-pco.so"
+    mkdir -p "$TMP/arm_pco_out" "$TMP/arm_from_lin_pco"
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mpco:l=6 "$TMP/arm_pco.arc" -dp"$TMP/pco_in" -r . >/dev/null
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_pco_out" "$TMP/arm_pco.arc" >/dev/null
+    diff -qr "$TMP/pco_in" "$TMP/arm_pco_out"
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_pco" "$TMP/pco_solid.arc" >/dev/null
+    diff -qr "$TMP/pco_in" "$TMP/arm_from_lin_pco"
+    pass_case "Optional Linux ARM64 cls-pco.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+  fi
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -5345,7 +5445,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc >= 29 && argc <= 32);
+  assert(argc >= 29 && argc <= 33);
   ClsMainFn zpaq  = load_cls(argv[1]);
   ClsMainFn bcm   = load_cls(argv[2]);
   ClsMainFn bz3   = load_cls(argv[3]);
@@ -6653,7 +6753,7 @@ int main(int argc, char **argv) {
       MemCtx bad_paia_opt = {NULL, 0, 0, NULL, 0, 0, "gif=2", 0};
       assert(paia(CLS_PREPARE_METHOD, mem_cb, &bad_paia_opt) == CLS_ERROR_INVALID_COMPRESSOR);
     }
-    if (argc == 32) {
+    if (argc >= 32) {
       ClsMainFn ppa = load_cls(argv[31]);
       static const uint8_t mngm[8] = {0x8a,'M','N','G','\r','\n',0x1a,'\n'};
       static const uint8_t jngm[8] = {0x8b,'J','N','G','\r','\n',0x1a,'\n'};
@@ -6672,6 +6772,21 @@ int main(int argc, char **argv) {
       assert(ppa(CLS_PROBE, meta_cb, &m) >= 95);
       MemCtx bad_ppa_opt = {NULL, 0, 0, NULL, 0, 0, "l=6", 0};
       assert(ppa(CLS_PREPARE_METHOD, mem_cb, &bad_ppa_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+    }
+    if (argc == 33) {
+      ClsMainFn pco = load_cls(argv[32]);
+      static const uint8_t npym[12] = {0x93,'N','U','M','P','Y', 1, 0, 54, 0, '{', '\''};
+      MetaCtx m = {0,0,0,0, junk, sizeof(junk), 0};
+      assert(pco(CLS_INIT, meta_cb, &m) == CLS_OK);
+      assert((m.stream_mode & (CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC)) ==
+             (CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC));
+      assert(pco(CLS_PREPARE_METHOD, meta_cb, &m) == CLS_OK);
+      assert(m.mem > 0 && m.dmem > 0 && m.blk > 0);
+      assert(pco(CLS_PROBE, meta_cb, &m) == 0);
+      m.in = npym; m.in_len = sizeof(npym); m.in_pos = 0;
+      assert(pco(CLS_PROBE, meta_cb, &m) >= 90);
+      MemCtx bad_pco_opt = {NULL, 0, 0, NULL, 0, 0, "l=13", 0};
+      assert(pco(CLS_PREPARE_METHOD, mem_cb, &bad_pco_opt) == CLS_ERROR_INVALID_COMPRESSOR);
     }
   }
 
@@ -6710,8 +6825,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-nest.so" \
   $([ -f "$ROOT_DIR/cls/build/linux/cls-precomp2.so" ] && printf '%s' "$ROOT_DIR/cls/build/linux/cls-precomp2.so") \
   $([ -f "$ROOT_DIR/cls/build/linux/cls-paia.so" ] && printf '%s' "$ROOT_DIR/cls/build/linux/cls-paia.so") \
-  $([ -f "$ROOT_DIR/cls/build/linux/cls-ppa.so" ] && printf '%s' "$ROOT_DIR/cls/build/linux/cls-ppa.so")
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg/lzo/mp12/packpnm/glza/raw16/cso/nest$([ -f "$ROOT_DIR/cls/build/linux/cls-precomp2.so" ] && echo '/precomp2')$([ -f "$ROOT_DIR/cls/build/linux/cls-paia.so" ] && echo '/paia')$([ -f "$ROOT_DIR/cls/build/linux/cls-ppa.so" ] && echo '/ppa') malformed reject)"
+  $([ -f "$ROOT_DIR/cls/build/linux/cls-ppa.so" ] && printf '%s' "$ROOT_DIR/cls/build/linux/cls-ppa.so") \
+  $([ -f "$ROOT_DIR/cls/build/linux/cls-pco.so" ] && printf '%s' "$ROOT_DIR/cls/build/linux/cls-pco.so")
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg/lzo/mp12/packpnm/glza/raw16/cso/nest$([ -f "$ROOT_DIR/cls/build/linux/cls-precomp2.so" ] && echo '/precomp2')$([ -f "$ROOT_DIR/cls/build/linux/cls-paia.so" ] && echo '/paia')$([ -f "$ROOT_DIR/cls/build/linux/cls-ppa.so" ] && echo '/ppa')$([ -f "$ROOT_DIR/cls/build/linux/cls-pco.so" ] && echo '/pco') malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"

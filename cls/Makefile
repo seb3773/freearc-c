@@ -1,4 +1,4 @@
-# Build 35 native C/C++ 64-bit CLS v0.10/v0.11 plugins (+ optional Rust cls-precomp2 via 'make precomp2' and optional Free Pascal cls-paia/cls-ppa via 'make paia' / 'make ppa') for Linux, Windows x64, and Linux ARM64
+# Build 35 native C/C++ 64-bit CLS v0.10/v0.11 plugins (+ optional Rust cls-precomp2/cls-pco via 'make precomp2' / 'make pco' and optional Free Pascal cls-paia/cls-ppa via 'make paia' / 'make ppa') for Linux, Windows x64, and Linux ARM64
 #
 # Targets:
 #   make               - Build Linux x86_64 (.so) plugins into cls/build/linux/
@@ -6,6 +6,7 @@
 #   make arm64         - Build Linux ARM64 (.so) plugins into cls/build/linux-arm64/
 #   make all-platforms - Build all available platforms (Linux, Win64, ARM64)
 #   make precomp2      - Build optional Rust cls-precomp2 (requires cargo + git access)
+#   make pco           - Build optional Rust cls-pco (requires cargo + crates.io pco 1.1.0)
 #   make paia          - Build optional Free Pascal cls-paia (requires fpc 3.2.2 + cross-RTL in ~/.local/fpc)
 #   make ppa           - Build optional Free Pascal cls-ppa (requires fpc 3.2.2 + cross-RTL in ~/.local/fpc)
 #   make clean         - Remove build outputs
@@ -1530,6 +1531,20 @@ precomp2-arm64:
 precomp2: precomp2-linux
 	@if command -v $(CC_WIN64) >/dev/null 2>&1; then $(MAKE) precomp2-win64; else echo "Note: $(CC_WIN64) not found; skipping Win64 cls-precomp2"; fi
 	@if command -v $(CC_ARM64) >/dev/null 2>&1; then $(MAKE) precomp2-arm64; else echo "Note: $(CC_ARM64) not found; skipping ARM64 cls-precomp2"; fi
+
+# Optional Rust CLS plugin (requires cargo + pco 1.1.0 from crates.io; kept outside all-platforms)
+pco-linux:
+	$(MAKE) -C cls-pco linux
+
+pco-win64:
+	$(MAKE) -C cls-pco win64
+
+pco-arm64:
+	$(MAKE) -C cls-pco arm64
+
+pco: pco-linux
+	@if command -v $(CC_WIN64) >/dev/null 2>&1; then $(MAKE) pco-win64; else echo "Note: $(CC_WIN64) not found; skipping Win64 cls-pco"; fi
+	@if command -v $(CC_ARM64) >/dev/null 2>&1; then $(MAKE) pco-arm64; else echo "Note: $(CC_ARM64) not found; skipping ARM64 cls-pco"; fi
 
 # Optional Free Pascal CLS plugin (requires fpc 3.2.2; cross-RTL expected under ~/.local/fpc; kept outside all-platforms)
 paia-linux:
