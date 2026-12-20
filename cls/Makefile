@@ -1,10 +1,11 @@
-# Build 35 native 64-bit CLS v0.10 plugins (cls-lz4, cls-zstd, cls-zpaq, cls-brotli, cls-bzip3, cls-lizard, cls-lzav, cls-bcm, cls-bitshuffle, cls-reflate, cls-base64, cls-wavpack, cls-uharc, cls-kanzi, cls-nanozip, cls-precomp, cls-xtool, cls-zlib, cls-bsc, cls-lzma2, cls-webp, cls-unpackmp2, cls-dds, cls-pcap, cls-lzham, cls-ecm, cls-brunsli, cls-balrogg, cls-lzo, cls-mp12, cls-packpnm, cls-glza, cls-raw16, cls-cso, cls-nest) for Linux, Windows x64, and Linux ARM64
+# Build 35 native C/C++ 64-bit CLS v0.10 plugins (+ optional Rust cls-precomp2 via 'make precomp2') for Linux, Windows x64, and Linux ARM64
 #
 # Targets:
 #   make               - Build Linux x86_64 (.so) plugins into cls/build/linux/
 #   make win64         - Build Windows x64 (.dll) plugins into cls/build/win64/
 #   make arm64         - Build Linux ARM64 (.so) plugins into cls/build/linux-arm64/
 #   make all-platforms - Build all available platforms (Linux, Win64, ARM64)
+#   make precomp2      - Build optional Rust cls-precomp2 (requires cargo + git access)
 #   make clean         - Remove build outputs
 
 CC_LIN    ?= gcc
@@ -422,7 +423,7 @@ ARM64_CXXFLAGS = -O3 -std=c++11 -fno-rtti -fPIC -fvisibility=hidden -fvisibility
 LIB_FLAGS_O3_C   = -O3 -w
 LIB_FLAGS_O3_CPP = -O3 -std=c++11 -fno-rtti -w
 
-.PHONY: all linux win64 arm64 all-platforms clean
+.PHONY: all linux win64 arm64 all-platforms precomp2 precomp2-linux precomp2-win64 precomp2-arm64 clean
 
 all: linux
 
@@ -1513,6 +1514,20 @@ build/linux-arm64/cls-cso.so: cls-cso/cls-cso.cpp $(CSO_PF_ARM_OBJS) build/linux
 build/linux-arm64/cls-nest.so: $(NEST_DEPS) $(CSO_PF_ARM_OBJS) $(BRUNSLI_ARM64_OBJS) $(BROTLI_ARM64_OBJS) build/linux-arm64/obj_xtool/zstd/zstd.o
 	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -fsigned-char -DBRUNSLI_DISABLE_LOG -ffunction-sections -fdata-sections $(XTOOL_PCH) $(CLS_INC) $(NEST_INC) cls-nest/cls-nest.cpp \
 	  $(CSO_PF_ARM_OBJS) $(BRUNSLI_ARM64_OBJS) $(BROTLI_ARM64_OBJS) build/linux-arm64/obj_xtool/zstd/zstd.o $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,--version-script=cls-nest/nest.map -o $@
+
+# Optional Rust CLS plugin (requires cargo + pinned darkskygit/precomp2 git fetch; kept outside all-platforms for offline C/C++ builds)
+precomp2-linux:
+	$(MAKE) -C cls-precomp2 linux
+
+precomp2-win64:
+	$(MAKE) -C cls-precomp2 win64
+
+precomp2-arm64:
+	$(MAKE) -C cls-precomp2 arm64
+
+precomp2: precomp2-linux
+	@if command -v $(CC_WIN64) >/dev/null 2>&1; then $(MAKE) precomp2-win64; else echo "Note: $(CC_WIN64) not found; skipping Win64 cls-precomp2"; fi
+	@if command -v $(CC_ARM64) >/dev/null 2>&1; then $(MAKE) precomp2-arm64; else echo "Note: $(CC_ARM64) not found; skipping ARM64 cls-precomp2"; fi
 
 clean:
 	rm -rf build

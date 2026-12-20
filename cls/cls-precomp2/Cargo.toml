@@ -1,0 +1,25 @@
+[package]
+name = "cls-precomp2"
+version = "0.3.4"
+edition = "2021"
+license = "Apache-2.0"
+description = "FreeArc-c CLS 64-bit plugin wrapping darkskygit/precomp2 0.3.4"
+publish = false
+
+[lib]
+name = "cls_precomp2"
+crate-type = ["cdylib"]
+
+[dependencies]
+precomp2 = { git = "https://github.com/darkskygit/precomp2.git", rev = "ba299bc96892e26a22d01d10f462f75d014cc796" }
+crc32fast = "1.5"
+
+[dev-dependencies]
+flate2 = "1.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+codegen-units = 1
+panic = "unwind"

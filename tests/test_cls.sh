@@ -4837,6 +4837,105 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-nest.so" ] && command -v qemu-aarch
   pass_case "Bundled Linux ARM64 cls-nest.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13z. cls-precomp2 (optional Rust CLS plugin wrapping darkskygit/precomp2 0.3.4)
+if [ -f "$ROOT_DIR/cls/build/linux/cls-precomp2.so" ]; then
+  cp "$ROOT_DIR/cls/build/linux/cls-precomp2.so" "$TMP/lin_bin/cls-precomp2.so"
+  mkdir -p "$TMP/pc2_in" "$TMP/pc2_out" "$TMP/pc2_out_4x4" "$TMP/pc2_out_sub" "$TMP/pc2_out_64k"
+  TMP="$TMP" python3 - <<'PY'
+import base64, bz2, gzip, os, pathlib, random, struct, zlib
+
+out = pathlib.Path(os.environ["TMP"]) / "pc2_in"
+
+# RGBA 256x256 PNG with alpha==0 carrying RGB data (showcases pngwebp=1 lossless carrier)
+def png_chunk(tag, data):
+    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+w, h = 256, 256
+raw = bytearray()
+for y in range(h):
+    raw.append(0)
+    for x in range(w):
+        raw.extend(((x * 3 + y) & 255, ((x ^ y) * 2) & 255, (x + y * 5) & 255, 0))
+png = (
+    b"\x89PNG\r\n\x1a\n"
+    + png_chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+    + png_chunk(b"IDAT", zlib.compress(bytes(raw), 6))
+    + png_chunk(b"IEND", b"")
+)
+(out / "alpha0.png").write_bytes(png)
+
+# Gzip + MIME base64(bzip2) + empty + random (>64 KiB for b=64k multi-record)
+text = (b"precomp2 streaming test payload line 0123456789abcdef\n" * 60)
+(out / "sample.gz").write_bytes(gzip.compress(text, compresslevel=6))
+bz = bz2.compress(text, compresslevel=6)
+b64 = base64.encodebytes(bz)
+(out / "sample.b64").write_bytes(b64)
+(out / "empty.bin").write_bytes(b"")
+rng = random.Random(0xC0DE2026)
+(out / "rand.bin").write_bytes(rng.randbytes(80000))
+PY
+
+  "$TMP/lin_bin/arc" a -cfg- -m9 "$TMP/pc2_m9.arc" -dp"$TMP/pc2_in" alpha0.png >/dev/null
+  "$TMP/lin_bin/arc" a -cfg- -mprecomp2:pngwebp=0+lzma "$TMP/pc2_nowebp.arc" -dp"$TMP/pc2_in" alpha0.png >/dev/null
+  "$TMP/lin_bin/arc" a -cfg- -mprecomp2:pngwebp=1+lzma "$TMP/pc2_webp.arc" -dp"$TMP/pc2_in" alpha0.png >/dev/null
+  PC2_M9=$(stat -c%s "$TMP/pc2_m9.arc")
+  PC2_NW=$(stat -c%s "$TMP/pc2_nowebp.arc")
+  PC2_WP=$(stat -c%s "$TMP/pc2_webp.arc")
+  test "$PC2_WP" -lt "$PC2_NW"
+  test "$PC2_WP" -lt "$PC2_M9"
+
+  "$TMP/lin_bin/arc" a -cfg- -mprecomp2:b=64k+lzma "$TMP/pc2_64k.arc" -dp"$TMP/pc2_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/pc2_out_64k" "$TMP/pc2_64k.arc" >/dev/null
+  diff -qr "$TMP/pc2_in" "$TMP/pc2_out_64k"
+
+  "$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b256k:precomp2 "$TMP/pc2_4x4.arc" -dp"$TMP/pc2_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/pc2_out_4x4" "$TMP/pc2_4x4.arc" >/dev/null
+  diff -qr "$TMP/pc2_in" "$TMP/pc2_out_4x4"
+
+  "$TMP/lin_bin/arc" a -cfg- -s100m -mprecomp2+lzma "$TMP/pc2_solid.arc" -dp"$TMP/pc2_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/pc2_out_sub" "$TMP/pc2_solid.arc" sample.b64 >/dev/null
+  cmp -s "$TMP/pc2_in/sample.b64" "$TMP/pc2_out_sub/sample.b64"
+
+  "$TMP/lin_bin/unarc" p -cfg- "$TMP/pc2_solid.arc" alpha0.png > "$TMP/pc2_pipe.png"
+  cmp -s "$TMP/pc2_in/alpha0.png" "$TMP/pc2_pipe.png"
+
+  for bad_pc2 in "precomp2:bogus=1" "precomp2:b=1k" "precomp2:depth=0" "precomp2:depth=9" "precomp2:pngwebp=2" "precomp2:pdffilters=33"; do
+    if "$TMP/lin_bin/arc" a -cfg- "-m${bad_pc2}" "$TMP/bad_pc2.arc" -dp"$TMP/pc2_in" sample.gz >/dev/null 2>&1; then
+      echo "ERROR: -m${bad_pc2} should have failed" >&2
+      exit 1
+    fi
+  done
+  pass_case "Optional Rust cls-precomp2.so (alpha0.png m9=$PC2_M9/nowebp=$PC2_NW->webp=$PC2_WP B, b=64k, 4x4 MT, solid -9, unarc p, invalid reject)"
+
+  if [ -f "$ROOT_DIR/cls/build/win64/cls-precomp2.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+    cp "$ROOT_DIR/cls/build/win64/cls-precomp2.dll" "$TMP/win_bin/cls-precomp2.dll"
+    cp "$ROOT_DIR/cls/build/win64/cls-precomp2.dll" "$TMP/win_dll_only/cls-precomp2.dll"
+    mkdir -p "$TMP/win_pc2_out" "$TMP/win_from_lin_pc2" "$TMP/lin_from_win_pc2" "$TMP/win_dll_pc2_out"
+    WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mprecomp2+lzma "$(winepath -w "$TMP/win_pc2.arc")" -dp"$(winepath -w "$TMP/pc2_in")" -r . >/dev/null
+    WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_pc2_out")" "$(winepath -w "$TMP/win_pc2.arc")" >/dev/null
+    diff -qr "$TMP/pc2_in" "$TMP/win_pc2_out"
+    WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+      "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+      "-dp$(winepath -w "$TMP/win_dll_pc2_out")" "$(winepath -w "$TMP/win_pc2.arc")" >/dev/null
+    diff -qr "$TMP/pc2_in" "$TMP/win_dll_pc2_out"
+    "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_pc2" "$TMP/win_pc2.arc" >/dev/null
+    diff -qr "$TMP/pc2_in" "$TMP/lin_from_win_pc2"
+    WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_pc2")" "$TMP/pc2_solid.arc" >/dev/null
+    diff -qr "$TMP/pc2_in" "$TMP/win_from_lin_pc2"
+    pass_case "Optional Win64 cls-precomp2.dll (Wine roundtrip, unarc.dll unarc_run, Linux<->Win64 cross-compat)"
+  fi
+
+  if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-precomp2.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+    cp "$ROOT_DIR/cls/build/linux-arm64/cls-precomp2.so" "$TMP/arm_bin/cls-precomp2.so"
+    mkdir -p "$TMP/arm_pc2_out" "$TMP/arm_from_lin_pc2"
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mprecomp2+lzma "$TMP/arm_pc2.arc" -dp"$TMP/pc2_in" -r . >/dev/null
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_pc2_out" "$TMP/arm_pc2.arc" >/dev/null
+    diff -qr "$TMP/pc2_in" "$TMP/arm_pc2_out"
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_pc2" "$TMP/pc2_solid.arc" >/dev/null
+    diff -qr "$TMP/pc2_in" "$TMP/arm_from_lin_pc2"
+    pass_case "Optional Linux ARM64 cls-precomp2.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+  fi
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -5030,7 +5129,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 29);
+  assert(argc == 29 || argc == 30);
   ClsMainFn zpaq  = load_cls(argv[1]);
   ClsMainFn bcm   = load_cls(argv[2]);
   ClsMainFn bz3   = load_cls(argv[3]);
@@ -6233,6 +6332,39 @@ int main(int argc, char **argv) {
   MemCtx bad_nest_opt = {NULL, 0, 0, NULL, 0, 0, "woff=1", 0};
   assert(nest(CLS_PREPARE_METHOD, mem_cb, &bad_nest_opt) == CLS_ERROR_INVALID_COMPRESSOR);
 
+  /* 29. optional cls-precomp2 (Rust) PC21 container + trickle 17B + trailing/bitflip/forged huge hdr/bad opts */
+  if (argc == 30) {
+    ClsMainFn pc2 = load_cls(argv[29]);
+    uint8_t pc2_in[2048];
+    for (size_t i = 0; i < sizeof(pc2_in); i++) pc2_in[i] = (uint8_t)((i * 31u + 5u) & 0xFFu);
+    MemCtx cpc2 = {pc2_in, sizeof(pc2_in), 0, NULL, 0, 0, "b=64k:depth=2", 17};
+    assert(pc2(CLS_COMPRESS, mem_cb, &cpc2) == CLS_OK);
+    assert(cpc2.out_len > 32u && memcmp(cpc2.out, "PC21", 4) == 0);
+    MemCtx dpc2 = {cpc2.out, cpc2.out_len, 0, NULL, 0, 0, "", 17};
+    assert(pc2(CLS_DECOMPRESS, mem_cb, &dpc2) == CLS_OK);
+    assert(dpc2.out_len == sizeof(pc2_in) && memcmp(dpc2.out, pc2_in, sizeof(pc2_in)) == 0);
+    free(dpc2.out);
+    {
+      uint8_t *tr = (uint8_t *)malloc(cpc2.out_len + 1u);
+      assert(tr != NULL);
+      memcpy(tr, cpc2.out, cpc2.out_len); tr[cpc2.out_len] = 0x5A;
+      MemCtx dtr = {tr, cpc2.out_len + 1u, 0, NULL, 0, 0, "", 17};
+      assert(pc2(CLS_DECOMPRESS, mem_cb, &dtr) == CLS_ERROR_BAD_COMPRESSED_DATA);
+      free(dtr.out); free(tr);
+      cpc2.out[22u] ^= 0xFFu;
+      MemCtx dfl = {cpc2.out, cpc2.out_len, 0, NULL, 0, 0, "", 13};
+      assert(pc2(CLS_DECOMPRESS, mem_cb, &dfl) == CLS_ERROR_BAD_COMPRESSED_DATA);
+      free(dfl.out);
+    }
+    free(cpc2.out);
+    static const uint8_t pc2_bad_hdr[12] = {'P','C','2','1', 1, 0, 4, 0, 0, 0, 0, 0};
+    MemCtx dpc2_bh = {pc2_bad_hdr, sizeof(pc2_bad_hdr), 0, NULL, 0, 0, "", 0};
+    assert(pc2(CLS_DECOMPRESS, mem_cb, &dpc2_bh) == CLS_ERROR_BAD_COMPRESSED_DATA);
+    free(dpc2_bh.out);
+    MemCtx bad_pc2_opt = {NULL, 0, 0, NULL, 0, 0, "pngwebp=2", 0};
+    assert(pc2(CLS_PREPARE_METHOD, mem_cb, &bad_pc2_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+  }
+
   return 0;
 }
 EOF
@@ -6265,8 +6397,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-glza.so" \
   "$ROOT_DIR/cls/build/linux/cls-raw16.so" \
   "$ROOT_DIR/cls/build/linux/cls-cso.so" \
-  "$ROOT_DIR/cls/build/linux/cls-nest.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg/lzo/mp12/packpnm/glza/raw16/cso/nest malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-nest.so" \
+  $([ -f "$ROOT_DIR/cls/build/linux/cls-precomp2.so" ] && printf '%s' "$ROOT_DIR/cls/build/linux/cls-precomp2.so")
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg/lzo/mp12/packpnm/glza/raw16/cso/nest$([ -f "$ROOT_DIR/cls/build/linux/cls-precomp2.so" ] && echo '/precomp2') malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"
