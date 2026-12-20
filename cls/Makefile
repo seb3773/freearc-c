@@ -1,4 +1,4 @@
-# Build 35 native C/C++ 64-bit CLS v0.10 plugins (+ optional Rust cls-precomp2 via 'make precomp2') for Linux, Windows x64, and Linux ARM64
+# Build 35 native C/C++ 64-bit CLS v0.10/v0.11 plugins (+ optional Rust cls-precomp2 via 'make precomp2' and optional Free Pascal cls-paia via 'make paia') for Linux, Windows x64, and Linux ARM64
 #
 # Targets:
 #   make               - Build Linux x86_64 (.so) plugins into cls/build/linux/
@@ -6,6 +6,7 @@
 #   make arm64         - Build Linux ARM64 (.so) plugins into cls/build/linux-arm64/
 #   make all-platforms - Build all available platforms (Linux, Win64, ARM64)
 #   make precomp2      - Build optional Rust cls-precomp2 (requires cargo + git access)
+#   make paia          - Build optional Free Pascal cls-paia (requires fpc 3.2.2 + cross-RTL in ~/.local/fpc)
 #   make clean         - Remove build outputs
 
 CC_LIN    ?= gcc
@@ -423,7 +424,7 @@ ARM64_CXXFLAGS = -O3 -std=c++11 -fno-rtti -fPIC -fvisibility=hidden -fvisibility
 LIB_FLAGS_O3_C   = -O3 -w
 LIB_FLAGS_O3_CPP = -O3 -std=c++11 -fno-rtti -w
 
-.PHONY: all linux win64 arm64 all-platforms precomp2 precomp2-linux precomp2-win64 precomp2-arm64 clean
+.PHONY: all linux win64 arm64 all-platforms precomp2 precomp2-linux precomp2-win64 precomp2-arm64 paia paia-linux paia-win64 paia-arm64 clean
 
 all: linux
 
@@ -1528,6 +1529,20 @@ precomp2-arm64:
 precomp2: precomp2-linux
 	@if command -v $(CC_WIN64) >/dev/null 2>&1; then $(MAKE) precomp2-win64; else echo "Note: $(CC_WIN64) not found; skipping Win64 cls-precomp2"; fi
 	@if command -v $(CC_ARM64) >/dev/null 2>&1; then $(MAKE) precomp2-arm64; else echo "Note: $(CC_ARM64) not found; skipping ARM64 cls-precomp2"; fi
+
+# Optional Free Pascal CLS plugin (requires fpc 3.2.2; cross-RTL expected under ~/.local/fpc; kept outside all-platforms)
+paia-linux:
+	$(MAKE) -C cls-paia linux
+
+paia-win64:
+	$(MAKE) -C cls-paia win64
+
+paia-arm64:
+	$(MAKE) -C cls-paia arm64
+
+paia: paia-linux
+	@if [ -d "$(HOME)/.local/fpc/units/x86_64-win64/rtl" ] && command -v $(CC_WIN64) >/dev/null 2>&1; then $(MAKE) paia-win64; else echo "Note: FPC Win64 cross-RTL not found; skipping Win64 cls-paia"; fi
+	@if [ -x "$(HOME)/.local/fpc/bin/ppcrossa64" ] && [ -d "$(HOME)/.local/fpc/units/aarch64-linux/rtl" ]; then $(MAKE) paia-arm64; else echo "Note: FPC ARM64 cross-compiler/RTL not found; skipping ARM64 cls-paia"; fi
 
 clean:
 	rm -rf build

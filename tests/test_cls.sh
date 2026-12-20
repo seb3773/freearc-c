@@ -4924,7 +4924,7 @@ PY
     pass_case "Optional Win64 cls-precomp2.dll (Wine roundtrip, unarc.dll unarc_run, Linux<->Win64 cross-compat)"
   fi
 
-  if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-precomp2.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+    if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-precomp2.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
     cp "$ROOT_DIR/cls/build/linux-arm64/cls-precomp2.so" "$TMP/arm_bin/cls-precomp2.so"
     mkdir -p "$TMP/arm_pc2_out" "$TMP/arm_from_lin_pc2"
     qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mprecomp2+lzma "$TMP/arm_pc2.arc" -dp"$TMP/pc2_in" -r . >/dev/null
@@ -4933,6 +4933,97 @@ PY
     qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_pc2" "$TMP/pc2_solid.arc" >/dev/null
     diff -qr "$TMP/pc2_in" "$TMP/arm_from_lin_pc2"
     pass_case "Optional Linux ARM64 cls-precomp2.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+  fi
+fi
+
+# 13aa. cls-paia (optional Free Pascal CLS v0.11 plugin wrapping YadeWira/PAIA MIT)
+if [ -f "$ROOT_DIR/cls/build/linux/cls-paia.so" ]; then
+  cp "$ROOT_DIR/cls/build/linux/cls-paia.so" "$TMP/lin_bin/cls-paia.so"
+  mkdir -p "$TMP/paia_in" "$TMP/paia_out" "$TMP/paia_out_4x4" "$TMP/paia_out_sub"
+  TMP="$TMP" python3 - <<'PY'
+import io, os, pathlib, random
+from PIL import Image
+
+out = pathlib.Path(os.environ["TMP"]) / "paia_in"
+# Deterministic animated GIF (128x128, 6 frames) to exercise PAIA's GIF pixel model
+frames = []
+for f in range(6):
+    im = Image.new("P", (128, 128))
+    pal = []
+    for i in range(256):
+        pal.extend([(i * 3) & 255, (i * 5) & 255, (i * 7) & 255])
+    im.putpalette(pal)
+    px = im.load()
+    for y in range(128):
+        for x in range(128):
+            px[x, y] = ((x + f * 4) ^ (y + f * 2)) & 255
+    frames.append(im)
+buf = io.BytesIO()
+frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=80, loop=0, optimize=False)
+(out / "anim.gif").write_bytes(buf.getvalue())
+
+(out / "empty.bin").write_bytes(b"")
+rng = random.Random(0xFA1AC0DE)
+(out / "rand.bin").write_bytes(rng.randbytes(4096))
+(out / "bogus.bin").write_bytes(b"GIF89a\x01\x00\x01\x00\x00\x00\x00\x3b" + b"BROKEN" * 16)
+PY
+
+  "$TMP/lin_bin/arc" a -cfg- -m9 "$TMP/paia_m9.arc" -dp"$TMP/paia_in" anim.gif >/dev/null
+  "$TMP/lin_bin/arc" a -cfg- -mpaia+lzma "$TMP/paia_ok.arc" -dp"$TMP/paia_in" anim.gif >/dev/null
+  PAIA_M9=$(stat -c%s "$TMP/paia_m9.arc")
+  PAIA_SZ=$(stat -c%s "$TMP/paia_ok.arc")
+  test "$PAIA_SZ" -lt "$PAIA_M9"
+
+  "$TMP/lin_bin/arc" a -cfg- -mpaia:b=64k:gif=1+lzma "$TMP/paia_all.arc" -dp"$TMP/paia_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/paia_out" "$TMP/paia_all.arc" >/dev/null
+  diff -qr "$TMP/paia_in" "$TMP/paia_out"
+
+  "$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b256k:paia "$TMP/paia_4x4.arc" -dp"$TMP/paia_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/paia_out_4x4" "$TMP/paia_4x4.arc" >/dev/null
+  diff -qr "$TMP/paia_in" "$TMP/paia_out_4x4"
+
+  "$TMP/lin_bin/arc" a -cfg- -s100m -mpaia+lzma "$TMP/paia_solid.arc" -dp"$TMP/paia_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/paia_out_sub" "$TMP/paia_solid.arc" anim.gif >/dev/null
+  cmp -s "$TMP/paia_in/anim.gif" "$TMP/paia_out_sub/anim.gif"
+
+  "$TMP/lin_bin/unarc" p -cfg- "$TMP/paia_solid.arc" anim.gif > "$TMP/paia_pipe.gif"
+  cmp -s "$TMP/paia_in/anim.gif" "$TMP/paia_pipe.gif"
+
+  for bad_paia in "paia:bogus=1" "paia:b=1k" "paia:gif=2" "paia:maxout=100" "paia::gif=1" "paia:gif=1:"; do
+    if "$TMP/lin_bin/arc" a -cfg- "-m${bad_paia}" "$TMP/bad_paia.arc" -dp"$TMP/paia_in" anim.gif >/dev/null 2>&1; then
+      echo "ERROR: -m${bad_paia} should have failed" >&2
+      exit 1
+    fi
+  done
+  pass_case "Optional Free Pascal cls-paia.so (anim.gif m9=$PAIA_M9->paia+lzma $PAIA_SZ B, 4x4 MT, solid -9, unarc p, invalid reject)"
+
+  if [ -f "$ROOT_DIR/cls/build/win64/cls-paia.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+    cp "$ROOT_DIR/cls/build/win64/cls-paia.dll" "$TMP/win_bin/cls-paia.dll"
+    cp "$ROOT_DIR/cls/build/win64/cls-paia.dll" "$TMP/win_dll_only/cls-paia.dll"
+    mkdir -p "$TMP/win_paia_out" "$TMP/win_from_lin_paia" "$TMP/lin_from_win_paia" "$TMP/win_dll_paia_out"
+    WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mpaia+lzma "$(winepath -w "$TMP/win_paia.arc")" -dp"$(winepath -w "$TMP/paia_in")" -r . >/dev/null
+    WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_paia_out")" "$(winepath -w "$TMP/win_paia.arc")" >/dev/null
+    diff -qr "$TMP/paia_in" "$TMP/win_paia_out"
+    WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+      "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+      "-dp$(winepath -w "$TMP/win_dll_paia_out")" "$(winepath -w "$TMP/win_paia.arc")" >/dev/null
+    diff -qr "$TMP/paia_in" "$TMP/win_dll_paia_out"
+    "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_paia" "$TMP/win_paia.arc" >/dev/null
+    diff -qr "$TMP/paia_in" "$TMP/lin_from_win_paia"
+    WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_paia")" "$TMP/paia_solid.arc" >/dev/null
+    diff -qr "$TMP/paia_in" "$TMP/win_from_lin_paia"
+    pass_case "Optional Win64 cls-paia.dll (Wine roundtrip, unarc.dll unarc_run, Linux<->Win64 cross-compat)"
+  fi
+
+  if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-paia.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+    cp "$ROOT_DIR/cls/build/linux-arm64/cls-paia.so" "$TMP/arm_bin/cls-paia.so"
+    mkdir -p "$TMP/arm_paia_out" "$TMP/arm_from_lin_paia"
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mpaia+lzma "$TMP/arm_paia.arc" -dp"$TMP/paia_in" -r . >/dev/null
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_paia_out" "$TMP/arm_paia.arc" >/dev/null
+    diff -qr "$TMP/paia_in" "$TMP/arm_paia_out"
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_paia" "$TMP/paia_solid.arc" >/dev/null
+    diff -qr "$TMP/paia_in" "$TMP/arm_from_lin_paia"
+    pass_case "Optional Linux ARM64 cls-paia.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
   fi
 fi
 
@@ -5167,7 +5258,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 29 || argc == 30);
+  assert(argc >= 29 && argc <= 31);
   ClsMainFn zpaq  = load_cls(argv[1]);
   ClsMainFn bcm   = load_cls(argv[2]);
   ClsMainFn bz3   = load_cls(argv[3]);
@@ -6440,7 +6531,7 @@ int main(int argc, char **argv) {
         assert(v11[i].fn(CLS_PROBE, meta_cb, &m) == CLS_ERROR_NOT_IMPLEMENTED);
       }
     }
-    if (argc == 30) {
+    if (argc >= 30) {
       ClsMainFn pc2 = load_cls(argv[29]);
       MetaCtx m = {0,0,0,0, junk, sizeof(junk), 0};
       assert(pc2(CLS_INIT, meta_cb, &m) == CLS_OK);
@@ -6453,6 +6544,27 @@ int main(int argc, char **argv) {
       assert(pc2(CLS_PROBE, meta_cb, &m) >= 95);
       m.in = pngm; m.in_len = sizeof(pngm); m.in_pos = 0;
       assert(pc2(CLS_PROBE, meta_cb, &m) >= 95);
+    }
+    if (argc == 31) {
+      ClsMainFn paia = load_cls(argv[30]);
+      static const uint8_t gifm[10] = {'G','I','F','8','9','a', 1, 0, 1, 0};
+      static const uint8_t webpm[12] = {'R','I','F','F', 0,0,0,0, 'W','E','B','P'};
+      static const uint8_t flifm[8] = {'F','L','I','F', 0, 0, 0, 0};
+      MetaCtx m = {0,0,0,0, junk, sizeof(junk), 0};
+      assert(paia(CLS_INIT, meta_cb, &m) == CLS_OK);
+      assert((m.stream_mode & (CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC)) ==
+             (CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC));
+      assert(paia(CLS_PREPARE_METHOD, meta_cb, &m) == CLS_OK);
+      assert(m.mem > 0 && m.dmem > 0 && m.blk > 0);
+      assert(paia(CLS_PROBE, meta_cb, &m) == 0);
+      m.in = gifm; m.in_len = sizeof(gifm); m.in_pos = 0;
+      assert(paia(CLS_PROBE, meta_cb, &m) >= 95);
+      m.in = webpm; m.in_len = sizeof(webpm); m.in_pos = 0;
+      assert(paia(CLS_PROBE, meta_cb, &m) >= 95);
+      m.in = flifm; m.in_len = sizeof(flifm); m.in_pos = 0;
+      assert(paia(CLS_PROBE, meta_cb, &m) >= 95);
+      MemCtx bad_paia_opt = {NULL, 0, 0, NULL, 0, 0, "gif=2", 0};
+      assert(paia(CLS_PREPARE_METHOD, mem_cb, &bad_paia_opt) == CLS_ERROR_INVALID_COMPRESSOR);
     }
   }
 
@@ -6489,8 +6601,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-raw16.so" \
   "$ROOT_DIR/cls/build/linux/cls-cso.so" \
   "$ROOT_DIR/cls/build/linux/cls-nest.so" \
-  $([ -f "$ROOT_DIR/cls/build/linux/cls-precomp2.so" ] && printf '%s' "$ROOT_DIR/cls/build/linux/cls-precomp2.so")
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg/lzo/mp12/packpnm/glza/raw16/cso/nest$([ -f "$ROOT_DIR/cls/build/linux/cls-precomp2.so" ] && echo '/precomp2') malformed reject)"
+  $([ -f "$ROOT_DIR/cls/build/linux/cls-precomp2.so" ] && printf '%s' "$ROOT_DIR/cls/build/linux/cls-precomp2.so") \
+  $([ -f "$ROOT_DIR/cls/build/linux/cls-paia.so" ] && printf '%s' "$ROOT_DIR/cls/build/linux/cls-paia.so")
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg/lzo/mp12/packpnm/glza/raw16/cso/nest$([ -f "$ROOT_DIR/cls/build/linux/cls-precomp2.so" ] && echo '/precomp2')$([ -f "$ROOT_DIR/cls/build/linux/cls-paia.so" ] && echo '/paia') malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"

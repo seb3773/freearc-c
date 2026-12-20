@@ -1,0 +1,93 @@
+PAIA
+Copyright (c) 2026 Yade Bravo (YadeWira)
+Licensed under the MIT License (see LICENSE).
+
+Third-party work
+----------------
+
+BLAKE3 (pas/paiablake3.pas) and its test (pas/tests/test_blake3.pas,
+pas/tests/kat.txt): taken from PJA (github.com/YadeWira/PJA), same author
+and license; written there from the BLAKE3 specification and checked
+against the official implementation's output.
+
+FLIF (pas/paiaflif.pas): the decoder that replays a FLIF's decisions is a
+port to FreePascal of the decoder of FLIF's reference implementation,
+version 0.4 (github.com/FLIF-hub/FLIF: flif-dec.cpp, common.cpp, the
+decoder side of maniac/ and transform/): its chance tables and constants,
+symbol coder, MANIAC trees, transforms' parameters and colour ranges, and
+pixel orders. FLIF's decoder is distributed under the Apache License,
+version 2.0:
+
+  Copyright 2010-2016, Jon Sneyers & Pieter Wuille
+
+  Licensed under the Apache License, Version 2.0 (the "License"); you may
+  not use this file except in compliance with the License. You may obtain
+  a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+
+The range encoder that writes the decisions back (TFlifRacOut) is not
+taken from FLIF's encoder (LGPL): it is written as the inverse of the
+decoder.
+
+VP8 (pas/paiavp8.pas, pas/paiavp8tables.inc): the default coefficient
+probabilities, their update probabilities and the 4x4 intra mode
+probabilities (the tables of RFC 6386) are taken from libwebp 1.5.0,
+src/dec/tree_dec.c; the order of the frame header's fields, the mode and
+coefficient trees and the boolean writer (VP8BitWriter) follow libwebp's
+code. libwebp is distributed under the BSD 3-Clause license:
+
+  Copyright (c) 2010, Google Inc. All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions are
+  met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in
+      the documentation and/or other materials provided with the
+      distribution.
+
+    * Neither the name of Google nor the names of its contributors may
+      be used to endorse or promote products derived from this software
+      without specific prior written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+  "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+  A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+  HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+  SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+  LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+  DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+  THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+  (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+VP8L (pas/paiawebp.pas): written from the WebP Lossless Bitstream
+Specification; the distance map (CODE_TO_PLANE) is the specification's.
+
+The zpaq-std plugin's heap on Windows (pas/plugin/paiaheap.pas): taken
+from PJA (pas/pjaheap.pas, github.com/YadeWira/PJA), same author and
+license; it works around FreePascal 3.2.2's heap lock in a DLL.
+
+Credits (ideas, no code taken)
+------------------------------
+
+The arithmetic coder, counters, mixer, adaptive probability map and match
+model (pas/paiaarith.pas) follow the forms of Matt Mahoney's lpaq and paq8.
+
+The VP8 coefficient contexts (the coefficients at the same place in the
+neighbouring blocks) follow the idea of Lepton (Dropbox) and packJPG.
+
+Pinned upstream commit
+---------------------
+YadeWira/PAIA commit 151dc87ee6d7edda6f56838ce25788f0c4497774
+https://github.com/YadeWira/PAIA.git
