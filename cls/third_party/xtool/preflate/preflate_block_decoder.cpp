@@ -48,7 +48,7 @@ bool PreflateBlockDecoder::readBlock(PreflateTokenBlock &block, bool &last) {
     return false;
   case 0: {
     block.type = PreflateTokenBlock::STORED;
-    block.paddingBitCount = (_input.bitPos()) & 7;
+    block.paddingBitCount = (-_input.bitPos()) & 7;
     block.paddingBits = _input.get(block.paddingBitCount);
     size_t len = _readBits(16);
     size_t ilen = _readBits(16);

@@ -4710,6 +4710,133 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-cso.so" ] && command -v qemu-aarch6
   pass_case "Bundled Linux ARM64 cls-cso.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13y. cls-nest (recursive bit-exact container precompressor with data/meta/coded split; no WOFF)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-nest.so" ]; then
+  echo "ERROR: $ROOT_DIR/cls/build/linux/cls-nest.so missing. Run 'make -C cls all-platforms'." >&2
+  exit 1
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-nest.so" "$TMP/lin_bin/cls-nest.so"
+mkdir -p "$TMP/nest_in" "$TMP/nest_out" "$TMP/nest_out_flat" "$TMP/nest_out_4x4" "$TMP/nest_out_sub"
+TMP="$TMP" python3 - <<'PY'
+import gzip, io, os, pathlib, random, struct, tarfile, zipfile, zlib
+
+out = pathlib.Path(os.environ["TMP"]) / "nest_in"
+
+# Deterministic compressible text + raw random data + empty + bogus headers
+text = "".join(f"row {i:04d}: recursive nest precompression test payload {(i*31337)%99991}\n" for i in range(1800)).encode()
+(out / "notes.txt").write_bytes(text)
+(out / "empty.bin").write_bytes(b"")
+rng = random.Random(0x5EED1234)
+rand_blob = bytes(rng.randrange(256) for _ in range(4096))
+(out / "bogus.bin").write_bytes(b"PK\x03\x04\x14\x00\x00\x00\x08\x00" + b"\x1f\x8b\x08\x00" + b"\x89PNG\r\n\x1a\n" + b"\xff\xd8\xff\xe0" + rand_blob[:256])
+
+# Stored Deflate gzip (exercises the xtool/preflate stored-block alignment fix)
+co = zlib.compressobj(0, zlib.DEFLATED, -15)
+stored_def = co.compress(rand_blob) + co.flush()
+gz_hdr = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03"
+gz_trl = struct.pack("<II", zlib.crc32(rand_blob) & 0xFFFFFFFF, len(rand_blob) & 0xFFFFFFFF)
+(out / "stored.gz").write_bytes(gz_hdr + stored_def + gz_trl)
+
+# Multi-IDAT PNG
+def png_chunk(tag, data):
+    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+w, h = 128, 96
+raw_img = bytearray()
+for y in range(h):
+    raw_img.append(0)
+    for x in range(w):
+        raw_img.extend(((x * 3 + y) & 255, ((x ^ y) * 2) & 255, (x + y * 5) & 255))
+zimg = zlib.compress(bytes(raw_img), 6)
+mid = len(zimg) // 2
+png_bytes = (
+    b"\x89PNG\r\n\x1a\n"
+    + png_chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+    + png_chunk(b"IDAT", zimg[:mid])
+    + png_chunk(b"IDAT", zimg[mid:])
+    + png_chunk(b"IEND", b"")
+)
+
+# Nested ZIP -> TAR -> GZIP
+zip_buf = io.BytesIO()
+with zipfile.ZipFile(zip_buf, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+    zf.writestr("doc/notes.txt", text)
+    zf.writestr("img/multi.png", png_bytes)
+    zf.writestr("raw/stored.bin", rand_blob[:1024], compress_type=zipfile.ZIP_STORED)
+inner_zip = zip_buf.getvalue()
+(out / "pngs.zip").write_bytes(inner_zip)
+
+tar_buf = io.BytesIO()
+with tarfile.open(fileobj=tar_buf, mode="w", format=tarfile.USTAR_FORMAT) as tf:
+    ti = tarfile.TarInfo("bundle.zip")
+    ti.size = len(inner_zip)
+    tf.addfile(ti, io.BytesIO(inner_zip))
+    ti2 = tarfile.TarInfo("readme.txt")
+    ti2.size = len(text)
+    tf.addfile(ti2, io.BytesIO(text))
+(out / "bundle.tar.gz").write_bytes(gzip.compress(tar_buf.getvalue(), compresslevel=6))
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -m9 "$TMP/nest_m9.arc" -dp"$TMP/nest_in" bundle.tar.gz >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -mnest+lzma "$TMP/nest_l0.arc" -dp"$TMP/nest_in" bundle.tar.gz >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -mnest:flat=1+lzma "$TMP/nest_flat.arc" -dp"$TMP/nest_in" bundle.tar.gz >/dev/null
+NEST_M9=$(stat -c%s "$TMP/nest_m9.arc")
+NEST_SZ=$(stat -c%s "$TMP/nest_l0.arc")
+test "$NEST_SZ" -lt "$NEST_M9"
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/nest_out_flat" "$TMP/nest_flat.arc" >/dev/null
+cmp -s "$TMP/nest_in/bundle.tar.gz" "$TMP/nest_out_flat/bundle.tar.gz"
+
+"$TMP/lin_bin/arc" a -cfg- -mnest:b=64k:depth=4+lzma "$TMP/nest_all.arc" -dp"$TMP/nest_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/nest_out" "$TMP/nest_all.arc" >/dev/null
+diff -qr "$TMP/nest_in" "$TMP/nest_out"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b256k:nest "$TMP/nest_4x4.arc" -dp"$TMP/nest_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/nest_out_4x4" "$TMP/nest_4x4.arc" >/dev/null
+diff -qr "$TMP/nest_in" "$TMP/nest_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mnest+lzma "$TMP/nest_solid.arc" -dp"$TMP/nest_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/nest_out_sub" "$TMP/nest_solid.arc" stored.gz >/dev/null
+cmp -s "$TMP/nest_in/stored.gz" "$TMP/nest_out_sub/stored.gz"
+
+"$TMP/lin_bin/unarc" p -cfg- "$TMP/nest_solid.arc" bundle.tar.gz > "$TMP/nest_pipe.tar.gz"
+cmp -s "$TMP/nest_in/bundle.tar.gz" "$TMP/nest_pipe.tar.gz"
+
+for bad_nest in "nest:bogus" "nest:b=1k" "nest:depth=0" "nest:depth=9" "nest:zip=2" "nest:woff=1"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_nest}" "$TMP/bad_nest.arc" -dp"$TMP/nest_in" notes.txt >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_nest} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-nest.so (bundle.tar.gz m9=$NEST_M9->nest+lzma $NEST_SZ B, stored.gz, flat=1, 4x4 MT, solid -9, unarc p, woff=1/invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-nest.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-nest.dll" "$TMP/win_bin/cls-nest.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-nest.dll" "$TMP/win_dll_only/cls-nest.dll"
+  mkdir -p "$TMP/win_nest_out" "$TMP/win_from_lin_nest" "$TMP/lin_from_win_nest" "$TMP/win_dll_nest_out"
+  WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mnest+lzma "$(winepath -w "$TMP/win_nest.arc")" -dp"$(winepath -w "$TMP/nest_in")" -r . >/dev/null
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_nest_out")" "$(winepath -w "$TMP/win_nest.arc")" >/dev/null
+  diff -qr "$TMP/nest_in" "$TMP/win_nest_out"
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_nest_out")" "$(winepath -w "$TMP/win_nest.arc")" >/dev/null
+  diff -qr "$TMP/nest_in" "$TMP/win_dll_nest_out"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_nest" "$TMP/win_nest.arc" >/dev/null
+  diff -qr "$TMP/nest_in" "$TMP/lin_from_win_nest"
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_nest")" "$TMP/nest_solid.arc" >/dev/null
+  diff -qr "$TMP/nest_in" "$TMP/win_from_lin_nest"
+  pass_case "Bundled Win64 cls-nest.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-nest.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-nest.so" "$TMP/arm_bin/cls-nest.so"
+  mkdir -p "$TMP/arm_nest_out" "$TMP/arm_from_lin_nest"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mnest+lzma "$TMP/arm_nest.arc" -dp"$TMP/nest_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_nest_out" "$TMP/arm_nest.arc" >/dev/null
+  diff -qr "$TMP/nest_in" "$TMP/arm_nest_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_nest" "$TMP/nest_solid.arc" >/dev/null
+  diff -qr "$TMP/nest_in" "$TMP/arm_from_lin_nest"
+  pass_case "Bundled Linux ARM64 cls-nest.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -4903,7 +5030,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 28);
+  assert(argc == 29);
   ClsMainFn zpaq  = load_cls(argv[1]);
   ClsMainFn bcm   = load_cls(argv[2]);
   ClsMainFn bz3   = load_cls(argv[3]);
@@ -4931,6 +5058,7 @@ int main(int argc, char **argv) {
   ClsMainFn glza  = load_cls(argv[25]);
   ClsMainFn raw16 = load_cls(argv[26]);
   ClsMainFn cso   = load_cls(argv[27]);
+  ClsMainFn nest  = load_cls(argv[28]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -6075,6 +6203,36 @@ int main(int argc, char **argv) {
   MemCtx bad_cso_opt = {NULL, 0, 0, NULL, 0, 0, "zso=2", 0};
   assert(cso(CLS_PREPARE_METHOD, mem_cb, &bad_cso_opt) == CLS_ERROR_INVALID_COMPRESSOR);
 
+  /* 28. cls-nest NST1 container + trickle 17B + trailing/bitflip/bad hdr/bad opts (incl. removed woff) */
+  uint8_t nest_in[2048];
+  for (size_t i = 0; i < sizeof(nest_in); i++) nest_in[i] = (uint8_t)((i * 29u + 7u) & 0xFFu);
+  MemCtx cnest = {nest_in, sizeof(nest_in), 0, NULL, 0, 0, "b=64k:depth=2", 17};
+  assert(nest(CLS_COMPRESS, mem_cb, &cnest) == CLS_OK);
+  assert(cnest.out_len > 32u && memcmp(cnest.out, "NST1", 4) == 0);
+  MemCtx dnest = {cnest.out, cnest.out_len, 0, NULL, 0, 0, "", 17};
+  assert(nest(CLS_DECOMPRESS, mem_cb, &dnest) == CLS_OK);
+  assert(dnest.out_len == sizeof(nest_in) && memcmp(dnest.out, nest_in, sizeof(nest_in)) == 0);
+  free(dnest.out);
+  {
+    uint8_t *tr = (uint8_t *)malloc(cnest.out_len + 1u);
+    assert(tr != NULL);
+    memcpy(tr, cnest.out, cnest.out_len); tr[cnest.out_len] = 0x5A;
+    MemCtx dtr = {tr, cnest.out_len + 1u, 0, NULL, 0, 0, "", 17};
+    assert(nest(CLS_DECOMPRESS, mem_cb, &dtr) == CLS_ERROR_BAD_COMPRESSED_DATA);
+    free(dtr.out); free(tr);
+    cnest.out[22u] ^= 0xFFu;
+    MemCtx dfl = {cnest.out, cnest.out_len, 0, NULL, 0, 0, "", 13};
+    assert(nest(CLS_DECOMPRESS, mem_cb, &dfl) == CLS_ERROR_BAD_COMPRESSED_DATA);
+    free(dfl.out);
+  }
+  free(cnest.out);
+  static const uint8_t nest_bad_hdr[12] = {'N','S','T','1', 1, 0, 0, 0, 0, 0, 0, 0};
+  MemCtx dnest_bh = {nest_bad_hdr, sizeof(nest_bad_hdr), 0, NULL, 0, 0, "", 0};
+  assert(nest(CLS_DECOMPRESS, mem_cb, &dnest_bh) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dnest_bh.out);
+  MemCtx bad_nest_opt = {NULL, 0, 0, NULL, 0, 0, "woff=1", 0};
+  assert(nest(CLS_PREPARE_METHOD, mem_cb, &bad_nest_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
   return 0;
 }
 EOF
@@ -6106,8 +6264,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-packpnm.so" \
   "$ROOT_DIR/cls/build/linux/cls-glza.so" \
   "$ROOT_DIR/cls/build/linux/cls-raw16.so" \
-  "$ROOT_DIR/cls/build/linux/cls-cso.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg/lzo/mp12/packpnm/glza/raw16/cso malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-cso.so" \
+  "$ROOT_DIR/cls/build/linux/cls-nest.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg/lzo/mp12/packpnm/glza/raw16/cso/nest malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"
