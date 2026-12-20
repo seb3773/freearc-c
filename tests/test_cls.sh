@@ -4336,6 +4336,218 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-packpnm.so" ] && command -v qemu-aa
   pass_case "Bundled Linux ARM64 cls-packpnm.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13v. cls-glza (GLZA grammar compressor, Apache-2.0)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-glza.so" ]; then
+  echo "ERROR: $ROOT_DIR/cls/build/linux/cls-glza.so missing. Run 'make -C cls all-platforms'." >&2
+  exit 1
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-glza.so" "$TMP/lin_bin/cls-glza.so"
+mkdir -p "$TMP/glza_in" "$TMP/glza_out" "$TMP/glza_out_opt" "$TMP/glza_out_4x4" "$TMP/glza_out_sub"
+python3 - <<'PY' "$TMP/glza_in"
+import os, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+prose = (
+    "The quick brown fox jumps over the lazy dog while exploring grammar-based data compression. "
+    "FreeArc-c integrates native 64-bit CLS plugins cleanly across Linux x86_64, Windows x64, and Linux ARM64.\n"
+    "In computer science, straight-line grammar compression replaces repeated substrings with production rules.\n"
+) * 1800
+(root / "text.txt").write_bytes(prose.encode("utf-8"))
+(root / "code.c").write_bytes((
+    "static int compute_checksum(const unsigned char *buf, int len) {\n"
+    "  unsigned int c = 0;\n"
+    "  for (int i = 0; i < len; i++) c = (c * 131u) ^ buf[i];\n"
+    "  return (int)c;\n}\n"
+).encode("ascii") * 900)
+(root / "random.bin").write_bytes(os.urandom(32768))
+(root / "empty.bin").write_bytes(b"")
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -mglza "$TMP/glza_txt.arc" -dp"$TMP/glza_in" text.txt >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -m9 "$TMP/glza_txt_m9.arc" -dp"$TMP/glza_in" text.txt >/dev/null
+GLZA_TXT_SZ=$(stat -c %s "$TMP/glza_txt.arc")
+GLZA_TXT_M9=$(stat -c %s "$TMP/glza_txt_m9.arc")
+if [ "$GLZA_TXT_SZ" -ge "$GLZA_TXT_M9" ]; then
+  echo "ERROR: -mglza text ratio failed ($GLZA_TXT_SZ vs m9=$GLZA_TXT_M9)" >&2
+  exit 1
+fi
+
+"$TMP/lin_bin/arc" a -cfg- -mglza:b=256k "$TMP/glza_def.arc" -dp"$TMP/glza_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/glza_out" "$TMP/glza_def.arc" >/dev/null
+diff -qr "$TMP/glza_in" "$TMP/glza_out"
+
+"$TMP/lin_bin/arc" a -cfg- -mglza:b=256k:x:r=64:d=0:c=2:m=1:w=0:p=1.5:o=0.5 "$TMP/glza_opt.arc" -dp"$TMP/glza_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/glza_out_opt" "$TMP/glza_opt.arc" >/dev/null
+diff -qr "$TMP/glza_in" "$TMP/glza_out_opt"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b128k:glza:r=64 "$TMP/glza_4x4.arc" -dp"$TMP/glza_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/glza_out_4x4" "$TMP/glza_4x4.arc" >/dev/null
+diff -qr "$TMP/glza_in" "$TMP/glza_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mglza:b=256k "$TMP/glza_solid.arc" -dp"$TMP/glza_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/glza_out_sub" "$TMP/glza_solid.arc" code.c >/dev/null
+cmp -s "$TMP/glza_in/code.c" "$TMP/glza_out_sub/code.c"
+
+for bad_glza in "glza:bogus" "glza:b=1k" "glza:b=257m" "glza:r=99999" "glza:c=3" "glza:m=3" "glza:x=2" "glza:p=99" "glza:o=2"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_glza}" "$TMP/bad_glza.arc" -dp"$TMP/glza_in" text.txt >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_glza} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-glza.so (text m9=$GLZA_TXT_M9->glza $GLZA_TXT_SZ B, b=256k/x/opts, 4x4 MT, solid subset, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-glza.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-glza.dll" "$TMP/win_bin/cls-glza.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-glza.dll" "$TMP/win_dll_only/cls-glza.dll"
+  mkdir -p "$TMP/win_glza_out" "$TMP/win_from_lin_glza" "$TMP/lin_from_win_glza" "$TMP/win_dll_glza_out"
+  WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mglza:b=256k "$(winepath -w "$TMP/win_glza.arc")" -dp"$(winepath -w "$TMP/glza_in")" -r . >/dev/null
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_glza_out")" "$(winepath -w "$TMP/win_glza.arc")" >/dev/null
+  diff -qr "$TMP/glza_in" "$TMP/win_glza_out"
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_glza_out")" "$(winepath -w "$TMP/win_glza.arc")" >/dev/null
+  diff -qr "$TMP/glza_in" "$TMP/win_dll_glza_out"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_glza" "$TMP/win_glza.arc" >/dev/null
+  diff -qr "$TMP/glza_in" "$TMP/lin_from_win_glza"
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_glza")" "$TMP/glza_solid.arc" >/dev/null
+  diff -qr "$TMP/glza_in" "$TMP/win_from_lin_glza"
+  pass_case "Bundled Win64 cls-glza.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-glza.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-glza.so" "$TMP/arm_bin/cls-glza.so"
+  mkdir -p "$TMP/arm_glza_out" "$TMP/arm_from_lin_glza"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mglza:b=256k "$TMP/arm_glza.arc" -dp"$TMP/glza_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_glza_out" "$TMP/arm_glza.arc" >/dev/null
+  diff -qr "$TMP/glza_in" "$TMP/arm_glza_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_glza" "$TMP/glza_solid.arc" >/dev/null
+  diff -qr "$TMP/glza_in" "$TMP/arm_from_lin_glza"
+  pass_case "Bundled Linux ARM64 cls-glza.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
+# 13w. cls-raw16 (CharLS JPEG-LS lossless 8/16-bit TIFF/FITS/PNM-16/raw heightmaps, BSD-3-Clause)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-raw16.so" ]; then
+  echo "ERROR: $ROOT_DIR/cls/build/linux/cls-raw16.so missing. Run 'make -C cls all-platforms'." >&2
+  exit 1
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-raw16.so" "$TMP/lin_bin/cls-raw16.so"
+mkdir -p "$TMP/r16_in" "$TMP/r16_out" "$TMP/r16_out_raw" "$TMP/r16_out_4x4" "$TMP/r16_out_sub"
+python3 - <<'PY' "$TMP/r16_in"
+import math, pathlib, random, struct, sys
+
+root = pathlib.Path(sys.argv[1])
+rng = random.Random(123)
+w, h = 192, 128
+
+def val16(x, y):
+    v = int(32000 + 18000 * math.sin(x * 0.03) * math.cos(y * 0.025) + 9000 * math.sin((x + y) * 0.019) + rng.gauss(0, 12.0))
+    return max(0, min(65535, v))
+
+grid = [[val16(x, y) for x in range(w)] for y in range(h)]
+
+def write_tiff(path, be=False):
+    e = ">" if be else "<"
+    px = b"".join(struct.pack(e + "H", grid[y][x]) for y in range(h) for x in range(w))
+    ifd_off, nent = 8, 8
+    pix_off = ifd_off + 2 + nent * 12 + 4
+    def ent(tag, typ, cnt, val):
+        return struct.pack(e + "HHII", tag, typ, cnt, (val << 16) if (be and typ == 3 and cnt == 1) else val)
+    hdr = (b"MM" if be else b"II") + struct.pack(e + "HI", 42, ifd_off)
+    ifd = struct.pack(e + "H", nent) + ent(256, 4, 1, w) + ent(257, 4, 1, h) + ent(258, 3, 1, 16) + \
+          ent(259, 3, 1, 1) + ent(262, 3, 1, 1) + ent(273, 4, 1, pix_off) + ent(277, 3, 1, 1) + \
+          ent(279, 4, 1, len(px)) + struct.pack(e + "I", 0)
+    data = hdr + ifd + px
+    path.write_bytes(data)
+    return data
+
+def write_fits(path):
+    cards = [
+        "SIMPLE  =                    T / standard FITS",
+        "BITPIX  =                   16 / signed 16-bit integer",
+        "NAXIS   =                    2 / 2D image",
+        f"NAXIS1  = {w:20d} / width",
+        f"NAXIS2  = {h:20d} / height",
+        "END",
+    ]
+    hdr = bytearray(b"".join(c.ljust(80)[:80].encode("ascii") for c in cards))
+    while len(hdr) % 2880 != 0:
+        hdr.extend(b" " * 80)
+    px = b"".join(struct.pack(">h", grid[y][x] - 32768) for y in range(h) for x in range(w))
+    data = bytes(hdr) + px + b"\x00" * ((-len(px)) % 2880)
+    path.write_bytes(data)
+    return data
+
+tif = write_tiff(root / "scan_le.tif", False)
+write_tiff(root / "scan_be.tif", True)
+fits = write_fits(root / "astro.fits")
+(root / "height.pgm").write_bytes(f"P5\n{w} {h}\n65535\n".encode("ascii") + b"".join(struct.pack(">H", grid[y][x]) for y in range(h) for x in range(w)))
+(root / "dem.hgt").write_bytes(b"".join(struct.pack(">h", grid[y][x] - 32768) for y in range(h) for x in range(w)))
+(root / "mixed.bin").write_bytes(b"PRE\x00" * 20 + tif + b"MID\xAA" * 16 + fits + b"END" * 20)
+(root / "empty.bin").write_bytes(b"")
+(root / "bogus.tif").write_bytes(b"II\x2a\x00\x08\x00\x00\x00\xff\xff" + b"\x00" * 200)
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -mraw16 "$TMP/r16_fits.arc" -dp"$TMP/r16_in" astro.fits >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -m9 "$TMP/r16_fits_m9.arc" -dp"$TMP/r16_in" astro.fits >/dev/null
+R16_FITS_SZ=$(stat -c %s "$TMP/r16_fits.arc")
+R16_FITS_M9=$(stat -c %s "$TMP/r16_fits_m9.arc")
+if [ "$R16_FITS_SZ" -ge "$R16_FITS_M9" ]; then
+  echo "ERROR: -mraw16 FITS ratio failed ($R16_FITS_SZ vs m9=$R16_FITS_M9)" >&2
+  exit 1
+fi
+
+"$TMP/lin_bin/arc" a -cfg- -mraw16:raw=192x128:bpp=16:be=1:signed=1 "$TMP/r16_raw.arc" -dp"$TMP/r16_in" dem.hgt >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/r16_out_raw" "$TMP/r16_raw.arc" >/dev/null
+cmp -s "$TMP/r16_in/dem.hgt" "$TMP/r16_out_raw/dem.hgt"
+
+"$TMP/lin_bin/arc" a -cfg- -mraw16 "$TMP/r16_def.arc" -dp"$TMP/r16_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/r16_out" "$TMP/r16_def.arc" >/dev/null
+diff -qr "$TMP/r16_in" "$TMP/r16_out"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b256k:raw16 "$TMP/r16_4x4.arc" -dp"$TMP/r16_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/r16_out_4x4" "$TMP/r16_4x4.arc" >/dev/null
+diff -qr "$TMP/r16_in" "$TMP/r16_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mraw16 "$TMP/r16_solid.arc" -dp"$TMP/r16_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/r16_out_sub" "$TMP/r16_solid.arc" astro.fits >/dev/null
+cmp -s "$TMP/r16_in/astro.fits" "$TMP/r16_out_sub/astro.fits"
+
+for bad_r16 in "raw16:bogus" "raw16:b=1k" "raw16:tiff=2" "raw16:raw=128" "raw16:w=128" "raw16:bpp=12" "raw16:ch=2"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_r16}" "$TMP/bad_r16.arc" -dp"$TMP/r16_in" scan_le.tif >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_r16} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-raw16.so (FITS m9=$R16_FITS_M9->r16 $R16_FITS_SZ B, TIFF LE/BE, PGM16, raw SRTM, 4x4 MT, solid subset, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-raw16.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-raw16.dll" "$TMP/win_bin/cls-raw16.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-raw16.dll" "$TMP/win_dll_only/cls-raw16.dll"
+  mkdir -p "$TMP/win_r16_out" "$TMP/win_from_lin_r16" "$TMP/lin_from_win_r16" "$TMP/win_dll_r16_out"
+  WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mraw16 "$(winepath -w "$TMP/win_r16.arc")" -dp"$(winepath -w "$TMP/r16_in")" -r . >/dev/null
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_r16_out")" "$(winepath -w "$TMP/win_r16.arc")" >/dev/null
+  diff -qr "$TMP/r16_in" "$TMP/win_r16_out"
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_r16_out")" "$(winepath -w "$TMP/win_r16.arc")" >/dev/null
+  diff -qr "$TMP/r16_in" "$TMP/win_dll_r16_out"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_r16" "$TMP/win_r16.arc" >/dev/null
+  diff -qr "$TMP/r16_in" "$TMP/lin_from_win_r16"
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_r16")" "$TMP/r16_solid.arc" >/dev/null
+  diff -qr "$TMP/r16_in" "$TMP/win_from_lin_r16"
+  pass_case "Bundled Win64 cls-raw16.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-raw16.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-raw16.so" "$TMP/arm_bin/cls-raw16.so"
+  mkdir -p "$TMP/arm_r16_out" "$TMP/arm_from_lin_r16"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mraw16 "$TMP/arm_r16.arc" -dp"$TMP/r16_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_r16_out" "$TMP/arm_r16.arc" >/dev/null
+  diff -qr "$TMP/r16_in" "$TMP/arm_r16_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_r16" "$TMP/r16_solid.arc" >/dev/null
+  diff -qr "$TMP/r16_in" "$TMP/arm_from_lin_r16"
+  pass_case "Bundled Linux ARM64 cls-raw16.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -4529,7 +4741,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 25);
+  assert(argc == 27);
   ClsMainFn zpaq  = load_cls(argv[1]);
   ClsMainFn bcm   = load_cls(argv[2]);
   ClsMainFn bz3   = load_cls(argv[3]);
@@ -4554,6 +4766,8 @@ int main(int argc, char **argv) {
   ClsMainFn lzo   = load_cls(argv[22]);
   ClsMainFn mp12  = load_cls(argv[23]);
   ClsMainFn ppn   = load_cls(argv[24]);
+  ClsMainFn glza  = load_cls(argv[25]);
+  ClsMainFn raw16 = load_cls(argv[26]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -5627,6 +5841,47 @@ int main(int argc, char **argv) {
   MemCtx bad_ppn_opt = {NULL, 0, 0, NULL, 0, 0, "b=0", 0};
   assert(ppn(CLS_PREPARE_METHOD, mem_cb, &bad_ppn_opt) == CLS_ERROR_INVALID_COMPRESSOR);
 
+  /* 25. cls-glza GLZ1 container + trickle 17B + trailing/trunc/bitflip/bad opts */
+  static const uint8_t glz_bad_hdr[12] = {'G','L','Z','1', 1, 0, 0, 0, 0, 0, 0, 0};
+  MemCtx dglz_bh = {glz_bad_hdr, sizeof(glz_bad_hdr), 0, NULL, 0, 0, "", 0};
+  assert(glza(CLS_DECOMPRESS, mem_cb, &dglz_bh) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dglz_bh.out);
+
+  MemCtx cglz_z = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(glza(CLS_COMPRESS, mem_cb, &cglz_z) == CLS_OK);
+  MemCtx dglz_z = {cglz_z.out, cglz_z.out_len, 0, NULL, 0, 0, "", 17};
+  assert(glza(CLS_DECOMPRESS, mem_cb, &dglz_z) == CLS_OK && dglz_z.out_len == 0);
+  free(dglz_z.out); free(cglz_z.out);
+
+  MemCtx bad_glz_opt = {NULL, 0, 0, NULL, 0, 0, "r=99999", 0};
+  assert(glza(CLS_PREPARE_METHOD, mem_cb, &bad_glz_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
+  /* 26. cls-raw16 R161 container + trickle 17B + trailing/trunc/bitflip/bad opts */
+  uint8_t r16_in[2048];
+  for (size_t i = 0; i < sizeof(r16_in); i++) r16_in[i] = (uint8_t)((i * 19u + 7u) & 0xFFu);
+  MemCtx cr16 = {r16_in, sizeof(r16_in), 0, NULL, 0, 0, "b=64k", 17};
+  assert(raw16(CLS_COMPRESS, mem_cb, &cr16) == CLS_OK);
+  assert(cr16.out_len > 32u && memcmp(cr16.out, "R161", 4) == 0);
+  MemCtx dr16 = {cr16.out, cr16.out_len, 0, NULL, 0, 0, "", 17};
+  assert(raw16(CLS_DECOMPRESS, mem_cb, &dr16) == CLS_OK);
+  assert(dr16.out_len == sizeof(r16_in) && memcmp(dr16.out, r16_in, sizeof(r16_in)) == 0);
+  free(dr16.out);
+  {
+    uint8_t *tr = (uint8_t *)malloc(cr16.out_len + 1u);
+    assert(tr != NULL);
+    memcpy(tr, cr16.out, cr16.out_len); tr[cr16.out_len] = 0x5A;
+    MemCtx dtr = {tr, cr16.out_len + 1u, 0, NULL, 0, 0, "", 17};
+    assert(raw16(CLS_DECOMPRESS, mem_cb, &dtr) == CLS_ERROR_BAD_COMPRESSED_DATA);
+    free(dtr.out); free(tr);
+    cr16.out[22u] ^= 0xFFu;
+    MemCtx dfl = {cr16.out, cr16.out_len, 0, NULL, 0, 0, "", 13};
+    assert(raw16(CLS_DECOMPRESS, mem_cb, &dfl) == CLS_ERROR_BAD_COMPRESSED_DATA);
+    free(dfl.out);
+  }
+  free(cr16.out);
+  MemCtx bad_r16_opt = {NULL, 0, 0, NULL, 0, 0, "bpp=12", 0};
+  assert(raw16(CLS_PREPARE_METHOD, mem_cb, &bad_r16_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
   return 0;
 }
 EOF
@@ -5655,8 +5910,10 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-balrogg.so" \
   "$ROOT_DIR/cls/build/linux/cls-lzo.so" \
   "$ROOT_DIR/cls/build/linux/cls-mp12.so" \
-  "$ROOT_DIR/cls/build/linux/cls-packpnm.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg/lzo/mp12/packpnm malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-packpnm.so" \
+  "$ROOT_DIR/cls/build/linux/cls-glza.so" \
+  "$ROOT_DIR/cls/build/linux/cls-raw16.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg/lzo/mp12/packpnm/glza/raw16 malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"
