@@ -5490,6 +5490,44 @@ PY
   pass_case "Free Pascal cls.pas / cls-xor.so (0x55+lzma, 4x4 MT cthreads, solid -9 partial extract, invalid reject)"
 fi
 
+# 19. Optional Rust (cargo) CLS v0.10 template verification
+if command -v cargo >/dev/null 2>&1 && [ -f "$ROOT_DIR/cls/templates/rust/Cargo.toml" ]; then
+  mkdir -p "$TMP/rs_in" "$TMP/rs_out" "$TMP/rs_out_4x4" "$TMP/rs_out_sub"
+  CARGO_TARGET_DIR="$TMP/rs_target" cargo build --release --manifest-path "$ROOT_DIR/cls/templates/rust/Cargo.toml" >/dev/null 2>&1
+  cp -f "$TMP/rs_target/release/libcls_xor.so" "$TMP/lin_bin/cls-xor.so"
+
+  python3 - << 'PY' "$TMP/rs_in"
+import os, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+(root / "a.bin").write_bytes((b"RUST_CLS_64BIT_TEST_" * 8000))
+(root / "b.bin").write_bytes(os.urandom(32768))
+(root / "empty.bin").write_bytes(b"")
+PY
+
+  "$TMP/lin_bin/arc" a -cfg- -mxor:0x55+lzma "$TMP/rs_xor.arc" -dp"$TMP/rs_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/rs_out" "$TMP/rs_xor.arc" >/dev/null
+  diff -qr "$TMP/rs_in" "$TMP/rs_out"
+
+  "$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b128k:xor:k=0x3C "$TMP/rs_4x4.arc" -dp"$TMP/rs_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/rs_out_4x4" "$TMP/rs_4x4.arc" >/dev/null
+  diff -qr "$TMP/rs_in" "$TMP/rs_out_4x4"
+
+  "$TMP/lin_bin/arc" a -cfg- -s100m -mxor+lzma "$TMP/rs_solid.arc" -dp"$TMP/rs_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/rs_out_sub" "$TMP/rs_solid.arc" b.bin >/dev/null
+  cmp -s "$TMP/rs_in/b.bin" "$TMP/rs_out_sub/b.bin"
+
+  "$TMP/lin_bin/unarc" p -cfg- "$TMP/rs_solid.arc" b.bin > "$TMP/rs_pipe_b.bin"
+  cmp -s "$TMP/rs_in/b.bin" "$TMP/rs_pipe_b.bin"
+
+  for bad_rs in "xor:bogus" "xor:300"; do
+    if "$TMP/lin_bin/arc" a -cfg- "-m${bad_rs}" "$TMP/bad_rs.arc" -dp"$TMP/rs_in" a.bin >/dev/null 2>&1; then
+      echo "ERROR: -m${bad_rs} should have failed" >&2
+      exit 1
+    fi
+  done
+  pass_case "Rust freearc_cls.rs / cls-xor.so (0x55+lzma, 4x4 MT, solid -9, pipe p, invalid reject)"
+fi
+
 echo "=================================================================="
 echo " CLS Host Integration Tests Summary: $PASS passed, 0 failed"
 echo "=================================================================="

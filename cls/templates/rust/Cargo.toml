@@ -1,0 +1,19 @@
+[package]
+name = "cls-xor"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = "symbols"
+# Keep unwind enabled so freearc_cls::dispatch catches panics safely
+# and returns CLS_ERROR_GENERAL instead of aborting the host process.
+panic = "unwind"
+
+[dependencies]
+

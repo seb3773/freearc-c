@@ -278,6 +278,26 @@ make -C cls/templates/pascal
 make -C cls/templates/pascal win64
 ```
 
+### Rust (`cargo`) 64-Bit SDK & Template (`freearc_cls.rs`)
+
+For writing modern 64-bit CLS filters in Rust (or wrapping `crates.io` codecs), use the zero-dependency ABI module [`src/Compression/_CLS/freearc_cls.rs`](src/Compression/_CLS/freearc_cls.rs) and the starter kit in [`cls/templates/rust/`](cls/templates/rust/) (`Cargo.toml`, `src/lib.rs`, `Makefile`, `README.md`):
+
+- **Safe FFI boundary**: Implement the `ClsPlugin` trait and invoke `export_cls!(MyPlugin);` — panics are trapped with `catch_unwind` and mapped to `CLS_ERROR_GENERAL` (`-1`), while null callbacks are rejected safely.
+- **Idiomatic I/O without UB**: `ClsHost::partial_read` / `full_read` take `&mut [u8]` (avoiding the immutable-slice aliasing UB present in legacy community snippets), and `host.stream()` implements `std::io::Read` + `std::io::Write` with lossless recovery of `CLS_ERROR_NO_MORE_DATA_REQUIRED` (`-9`) via `From<io::Error> for ClsError`.
+- **No `stdout` pollution**: Never call `println!` inside `ClsMain`, so pipe extraction (`-so` / `unarc p`) remains clean.
+- **Library naming**: Cargo outputs `libcls_xor.so` / `cls_xor.dll`; the `Makefile` renames them to `cls-xor.so` / `cls-xor.dll` as required by FreeArc-c.
+
+```bash
+# Build Linux x86_64 cls-xor.so
+make -C cls/templates/rust
+
+# Windows x64 cls-xor.dll (requires x86_64-pc-windows-gnu + MinGW-w64)
+make -C cls/templates/rust win64
+
+# Linux ARM64 cls-xor-arm64.so (requires aarch64-unknown-linux-gnu + cross gcc)
+make -C cls/templates/rust arm64
+```
+
 ### Wrapping Any External CLI Tool in ~30 Lines (`cls_stdio_bridge.hpp`)
 
 For CLI tools that read `stdin` and write `stdout` (e.g., `paq8px`, or future Linux ports of Windows repack tools), include [`cls/common/cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp). It provides `cls_bridge::run_stdio_filter(...)` with POSIX `pipe/fork/execvp`, Win64 `CreatePipe/CreateProcessW`, plugin-directory executable lookup, and a 2-thread anti-deadlock pipe loop.
