@@ -58,6 +58,7 @@ struct ClsPluginInfo {
   char id[256];
   char version[64];
   bool thread_safe;
+  int stream_mode;
   CLS_MAIN *main_fn;
   std::string path;
   volatile int refs;
@@ -71,8 +72,8 @@ struct ClsPluginInfo {
   pthread_mutex_t call_mtx;
 #endif
   ClsPluginInfo()
-      : thread_safe(false), main_fn(NULL), refs(1), in_flight(0),
-        handle(NULL) {
+      : thread_safe(false), stream_mode(0), main_fn(NULL), refs(1),
+        in_flight(0), handle(NULL) {
     name[0] = '\0';
     id[0] = '\0';
     version[0] = '\0';
@@ -318,6 +319,10 @@ static int __cdecl cls_init_cb(void *instance, int op, void *ptr, int n) {
     return CLS_OK;
   case CLS_THREAD_SAFE:
     info->thread_safe = (n != 0);
+    return CLS_OK;
+  case CLS_STREAM_MODE:
+    if (n >= 0 && ptr == NULL)
+      info->stream_mode = n;
     return CLS_OK;
   case CLS_MALLOC: {
     if (!ptr || n < 0)
@@ -961,4 +966,127 @@ COMPRESSION_METHOD *parse_CLS_dispatch(char **parameters) {
     return NULL;
   }
   return m;
+}
+
+struct ClsProbeContext {
+  const uint8_t *buf;
+  size_t len;
+  size_t pos;
+  std::vector<void *> allocs;
+  ~ClsProbeContext() { free_tracked_allocs(allocs); }
+};
+
+static int __cdecl cls_probe_cb(void *instance, int op, void *ptr, int n) {
+  ClsProbeContext *ctx = (ClsProbeContext *)instance;
+  if (!ctx)
+    return CLS_ERROR_GENERAL;
+  switch (op) {
+  case CLS_FULL_READ:
+  case CLS_PARTIAL_READ: {
+    if (!ptr || n < 0)
+      return CLS_ERROR_GENERAL;
+    if (n == 0 || ctx->pos >= ctx->len)
+      return 0;
+    size_t take = ctx->len - ctx->pos;
+    if (take > (size_t)n)
+      take = (size_t)n;
+    memcpy(ptr, ctx->buf + ctx->pos, take);
+    ctx->pos += take;
+    return (int)take;
+  }
+  case CLS_MALLOC: {
+    if (!ptr || n < 0)
+      return CLS_ERROR_GENERAL;
+    void *p = malloc(n > 0 ? (size_t)n : 1);
+    if (!p)
+      return CLS_ERROR_NOT_ENOUGH_MEMORY;
+    ctx->allocs.push_back(p);
+    *(void **)ptr = p;
+    return CLS_OK;
+  }
+  case CLS_FREE: {
+    if (ptr) {
+      for (size_t i = 0; i < ctx->allocs.size(); i++) {
+        if (ctx->allocs[i] == ptr) {
+          ctx->allocs[i] = ctx->allocs.back();
+          ctx->allocs.pop_back();
+          break;
+        }
+      }
+      free(ptr);
+    }
+    return CLS_OK;
+  }
+  default:
+    return CLS_ERROR_NOT_IMPLEMENTED;
+  }
+}
+
+static ClsPluginInfo *acquire_plugin_by_name(const char *method_name) {
+  if (!method_name || !method_name[0])
+    return NULL;
+  std::string req = method_name;
+  ascii_tolower(req);
+  ClsLock lock;
+  if (!g_cls_initialized)
+    refresh_cls_locked();
+  for (size_t i = 0; i < g_cls_plugins.size(); i++) {
+    if (strcmp(g_cls_plugins[i]->name, req.c_str()) == 0) {
+      ClsPluginInfo *p = g_cls_plugins[i];
+      __atomic_add_fetch(&p->refs, 1, __ATOMIC_ACQ_REL);
+      return p;
+    }
+  }
+  return NULL;
+}
+
+extern "C" int GetClsStreamMode(const char *method_name) {
+  ClsPluginInfo *plug = acquire_plugin_by_name(method_name);
+  if (!plug)
+    return 0;
+  int mode = plug->stream_mode;
+  release_plugin_ref(plug, true);
+  return mode;
+}
+
+extern "C" int ProbeClsPlugin(const char *method_name, const void *buf,
+                              int len) {
+  if (!buf || len < 0)
+    return CLS_ERROR_GENERAL;
+  ClsPluginInfo *plug = acquire_plugin_by_name(method_name);
+  if (!plug || !plug->main_fn) {
+    if (plug)
+      release_plugin_ref(plug, true);
+    return CLS_ERROR_NOT_IMPLEMENTED;
+  }
+  ClsProbeContext pctx;
+  pctx.buf = (const uint8_t *)buf;
+  pctx.len = (size_t)len;
+  pctx.pos = 0;
+  __atomic_add_fetch(&plug->in_flight, 1, __ATOMIC_ACQ_REL);
+  tl_inflight_cls = plug;
+  int rc;
+  if (plug->thread_safe) {
+    rc = plug->main_fn(CLS_PROBE, cls_probe_cb, &pctx);
+  } else {
+#ifdef FREEARC_WIN
+    EnterCriticalSection(&plug->call_cs);
+    tl_locked_cls = plug;
+    rc = plug->main_fn(CLS_PROBE, cls_probe_cb, &pctx);
+    tl_locked_cls = NULL;
+    LeaveCriticalSection(&plug->call_cs);
+#else
+    pthread_mutex_lock(&plug->call_mtx);
+    tl_locked_cls = plug;
+    rc = plug->main_fn(CLS_PROBE, cls_probe_cb, &pctx);
+    tl_locked_cls = NULL;
+    pthread_mutex_unlock(&plug->call_mtx);
+#endif
+  }
+  tl_inflight_cls = NULL;
+  __atomic_sub_fetch(&plug->in_flight, 1, __ATOMIC_ACQ_REL);
+  release_plugin_ref(plug, true);
+  if (rc > 100)
+    return 100;
+  return rc;
 }

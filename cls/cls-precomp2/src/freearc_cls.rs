@@ -20,7 +20,7 @@ use std::fmt;
 use std::io;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-pub const CLS_API_VERSION: c_int = 10;
+pub const CLS_API_VERSION: c_int = 11;
 
 // Operations passed to ClsMain(operation, callback, instance)
 pub const CLS_INIT: c_int = 1;
@@ -29,6 +29,9 @@ pub const CLS_COMPRESS: c_int = 3;
 pub const CLS_DECOMPRESS: c_int = 4;
 pub const CLS_PREPARE_METHOD: c_int = 5;
 pub const CLS_FLUSH: c_int = 6;
+/// Optional (v0.11): probe an in-memory prefix; returns confidence `0..=100` or
+/// `CLS_ERROR_NOT_IMPLEMENTED` (`-2`).
+pub const CLS_PROBE: c_int = 7;
 
 // Callback I/O & host metadata operations
 pub const CLS_FULL_READ: c_int = 4096;
@@ -50,6 +53,14 @@ pub const CLS_EXPAND_DATA: c_int = 10;
 pub const CLS_ID: c_int = 101;
 pub const CLS_VERSION: c_int = 102;
 pub const CLS_THREAD_SAFE: c_int = 103;
+/// Optional (v0.11): bitmask of `CLS_MODE_*` flags passed in `n` (`ptr == NULL`).
+pub const CLS_STREAM_MODE: c_int = 104;
+
+// CLS_STREAM_MODE bitmask flags (0 = unspecified)
+pub const CLS_MODE_STREAMING: c_int = 1 << 0;
+pub const CLS_MODE_WHOLE_FILE: c_int = 1 << 1;
+pub const CLS_MODE_BLOCK_SAFE: c_int = 1 << 2;
+pub const CLS_MODE_DETERMINISTIC: c_int = 1 << 3;
 
 // Error / status codes
 pub const CLS_OK: c_int = 0;
@@ -342,6 +353,20 @@ impl ClsHost {
         Ok(())
     }
 
+    /// Declares optional CLS v0.11 stream capability flags during `CLS_INIT` (`CLS_STREAM_MODE`).
+    /// Safely ignored on legacy CLS v0.10 hosts that return `CLS_ERROR_NOT_IMPLEMENTED`.
+    pub fn set_stream_mode(&self, mode_flags: c_int) -> Result<(), ClsError> {
+        if mode_flags == 0 {
+            return Ok(());
+        }
+        let rc = self.raw_call(CLS_STREAM_MODE, std::ptr::null_mut(), mode_flags);
+        if rc == CLS_ERROR_NOT_IMPLEMENTED {
+            return Ok(());
+        }
+        self.check_status(rc)?;
+        Ok(())
+    }
+
     /// Partial read from default input stream (`0`). Returns `0` on EOF.
     pub fn partial_read(&self, buf: &mut [u8]) -> Result<usize, ClsError> {
         self.partial_read_stream(0, buf)
@@ -501,12 +526,15 @@ pub trait ClsPlugin {
     const VERSION: &'static str;
     /// Set to `true` only if concurrent `ClsMain` calls share no mutable global state.
     const THREAD_SAFE: bool = false;
+    /// Optional CLS v0.11 `CLS_MODE_*` bitmask reported during `CLS_INIT` (`0` = unspecified).
+    const STREAM_MODE: c_int = 0;
 
     /// Called once on plugin load (`CLS_INIT`).
     fn init(host: &ClsHost) -> Result<(), ClsError> {
         host.set_id(Self::ID)?;
         host.set_version(Self::VERSION)?;
         host.set_thread_safe(Self::THREAD_SAFE)?;
+        host.set_stream_mode(Self::STREAM_MODE)?;
         Ok(())
     }
 
@@ -530,6 +558,12 @@ pub trait ClsPlugin {
 
     /// Decompresses input from `host.stream()` to output on `host.stream()`.
     fn decompress(host: &ClsHost, params: &str) -> Result<(), ClsError>;
+
+    /// Optional CLS v0.11 format probe on a small prefix read from `host.stream()`.
+    /// Returns confidence `0..=100`, or `Err(ClsError::NotImplemented)` if unsupported.
+    fn probe(_host: &ClsHost) -> Result<c_int, ClsError> {
+        Err(ClsError::NotImplemented)
+    }
 }
 
 /// Safe `ClsMain` dispatcher catching all Rust panics across the C ABI boundary.
@@ -549,27 +583,28 @@ pub fn dispatch<P: ClsPlugin>(
             instance,
         };
         match operation {
-            CLS_INIT => P::init(&host),
-            CLS_DONE => P::done(&host),
-            CLS_FLUSH => P::flush(&host),
+            CLS_INIT => P::init(&host).map(|()| CLS_OK),
+            CLS_DONE => P::done(&host).map(|()| CLS_OK),
+            CLS_FLUSH => P::flush(&host).map(|()| CLS_OK),
             CLS_PREPARE_METHOD => {
                 let params = host.get_param_str()?;
-                P::prepare(&host, &params)
+                P::prepare(&host, &params).map(|()| CLS_OK)
             }
             CLS_COMPRESS => {
                 let params = host.get_param_str()?;
-                P::compress(&host, &params)
+                P::compress(&host, &params).map(|()| CLS_OK)
             }
             CLS_DECOMPRESS => {
                 let params = host.get_param_str()?;
-                P::decompress(&host, &params)
+                P::decompress(&host, &params).map(|()| CLS_OK)
             }
+            CLS_PROBE => P::probe(&host).map(|score| score.clamp(0, 100)),
             _ => Err(ClsError::NotImplemented),
         }
     }));
 
     match result {
-        Ok(Ok(())) => CLS_OK,
+        Ok(Ok(code)) => code,
         Ok(Err(err)) => err.code(),
         Err(_) => CLS_ERROR_GENERAL,
     }

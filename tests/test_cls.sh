@@ -5112,6 +5112,44 @@ static int __cdecl mem_cb(void *inst, int op, void *ptr, int n) {
     return CLS_OK;
   case CLS_ID: case CLS_VERSION: case CLS_THREAD_SAFE: case CLS_THREADS:
   case CLS_MEMORY: case CLS_DECOMPRESSION_MEMORY: case CLS_BLOCK:
+  case CLS_STREAM_MODE: case CLS_EXPAND_DATA:
+    return CLS_OK;
+  default:
+    return CLS_ERROR_NOT_IMPLEMENTED;
+  }
+}
+
+typedef struct {
+  int stream_mode;
+  int mem;
+  int dmem;
+  int blk;
+  const uint8_t *in;
+  size_t in_len;
+  size_t in_pos;
+} MetaCtx;
+
+static int meta_cb(void *inst, int op, void *ptr, int n) {
+  MetaCtx *m = (MetaCtx *)inst;
+  switch (op) {
+  case CLS_FULL_READ:
+  case CLS_PARTIAL_READ: {
+    if (!m->in || n <= 0 || m->in_pos >= m->in_len) return 0;
+    size_t take = m->in_len - m->in_pos;
+    if (take > (size_t)n) take = (size_t)n;
+    memcpy(ptr, m->in + m->in_pos, take);
+    m->in_pos += take;
+    return (int)take;
+  }
+  case CLS_GET_PARAMSTR:
+    if (ptr && n > 0) ((char *)ptr)[0] = '\0';
+    return CLS_OK;
+  case CLS_STREAM_MODE: m->stream_mode = n; return CLS_OK;
+  case CLS_MEMORY: if (n > 0) m->mem = n; return CLS_OK;
+  case CLS_DECOMPRESSION_MEMORY: if (n > 0) m->dmem = n; return CLS_OK;
+  case CLS_BLOCK: if (n > 0) m->blk = n; return CLS_OK;
+  case CLS_ID: case CLS_VERSION: case CLS_THREAD_SAFE:
+  case CLS_EXPAND_DATA: case CLS_SET_PARAMSTR: case CLS_DECOMPRESSOR_VERSION:
     return CLS_OK;
   default:
     return CLS_ERROR_NOT_IMPLEMENTED;
@@ -6363,6 +6401,59 @@ int main(int argc, char **argv) {
     free(dpc2_bh.out);
     MemCtx bad_pc2_opt = {NULL, 0, 0, NULL, 0, 0, "pngwebp=2", 0};
     assert(pc2(CLS_PREPARE_METHOD, mem_cb, &bad_pc2_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+  }
+
+  /* 30. CLS v0.11 backwards-compatible CLS_STREAM_MODE, CLS_PROBE, and memory/block metadata */
+  {
+    static const uint8_t junk[32] = "NOT_A_KNOWN_HEADER_0123456789AB";
+    static const uint8_t ciso[24] = {'C','I','S','O', 24,0,0,0, 0,0,0,0,0,0,0,0, 0,8,0,0, 1, 0, 0,0};
+    static const uint8_t zipm[8]  = {'P','K', 3, 4, 20, 0, 0, 0};
+    static const uint8_t pngm[8]  = {0x89,'P','N','G','\r','\n',0x1a,'\n'};
+    static const uint8_t pdfm[8]  = {'%','P','D','F','-','1','.','7'};
+    static const uint8_t tifm[8]  = {'I','I', 42, 0, 8, 0, 0, 0};
+    static const uint8_t pnpm[8]  = {'P','6','\n','8',' ','8','\n','2'};
+
+    /* Unchanged v0.10 plugin (lz4) safely returns CLS_ERROR_NOT_IMPLEMENTED (-2) */
+    MetaCtx mlz4 = {0,0,0,0, junk, sizeof(junk), 0};
+    assert(lz4(CLS_INIT, meta_cb, &mlz4) == CLS_OK);
+    assert(mlz4.stream_mode == 0);
+    assert(lz4(CLS_PROBE, meta_cb, &mlz4) == CLS_ERROR_NOT_IMPLEMENTED);
+
+    struct { ClsMainFn fn; int req_mode; const uint8_t *hit; size_t hit_len; int min_score; } v11[] = {
+      {cso,   CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC, ciso, sizeof(ciso), 100},
+      {nest,  CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC, zipm, sizeof(zipm), 90},
+      {raw16, CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC, tifm, sizeof(tifm), 95},
+      {ppn,   CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC, pnpm, sizeof(pnpm), 85},
+      {glza,  CLS_MODE_STREAMING | CLS_MODE_BLOCK_SAFE | CLS_MODE_DETERMINISTIC, NULL, 0,            CLS_ERROR_NOT_IMPLEMENTED},
+    };
+    for (size_t i = 0; i < sizeof(v11)/sizeof(v11[0]); i++) {
+      MetaCtx m = {0,0,0,0, junk, sizeof(junk), 0};
+      assert(v11[i].fn(CLS_INIT, meta_cb, &m) == CLS_OK);
+      assert((m.stream_mode & v11[i].req_mode) == v11[i].req_mode);
+      assert(v11[i].fn(CLS_PREPARE_METHOD, meta_cb, &m) == CLS_OK);
+      assert(m.mem > 0 && m.dmem > 0 && m.blk > 0);
+      if (v11[i].hit) {
+        assert(v11[i].fn(CLS_PROBE, meta_cb, &m) == 0);
+        m.in = v11[i].hit; m.in_len = v11[i].hit_len; m.in_pos = 0;
+        assert(v11[i].fn(CLS_PROBE, meta_cb, &m) >= v11[i].min_score);
+      } else {
+        assert(v11[i].fn(CLS_PROBE, meta_cb, &m) == CLS_ERROR_NOT_IMPLEMENTED);
+      }
+    }
+    if (argc == 30) {
+      ClsMainFn pc2 = load_cls(argv[29]);
+      MetaCtx m = {0,0,0,0, junk, sizeof(junk), 0};
+      assert(pc2(CLS_INIT, meta_cb, &m) == CLS_OK);
+      assert((m.stream_mode & (CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC)) ==
+             (CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC));
+      assert(pc2(CLS_PREPARE_METHOD, meta_cb, &m) == CLS_OK);
+      assert(m.mem > 0 && m.dmem > 0 && m.blk > 0);
+      assert(pc2(CLS_PROBE, meta_cb, &m) == 0);
+      m.in = pdfm; m.in_len = sizeof(pdfm); m.in_pos = 0;
+      assert(pc2(CLS_PROBE, meta_cb, &m) >= 95);
+      m.in = pngm; m.in_len = sizeof(pngm); m.in_pos = 0;
+      assert(pc2(CLS_PROBE, meta_cb, &m) >= 95);
+    }
   }
 
   return 0;

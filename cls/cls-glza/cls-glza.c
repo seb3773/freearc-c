@@ -630,6 +630,12 @@ static int do_decompress(CLS_CALLBACK cb, void *inst) {
   }
 }
 
+static int clamp_mem_i32(uint64_t bytes) {
+  if (bytes > (uint64_t)INT_MAX)
+    return INT_MAX;
+  return (int)bytes;
+}
+
 CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   if (!callback)
     return CLS_ERROR_GENERAL;
@@ -639,6 +645,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     callback(instance, CLS_ID, (void *)"glza.freearc-c", 0);
     callback(instance, CLS_VERSION, (void *)"1.6.0", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 0);
+    callback(instance, CLS_STREAM_MODE, NULL,
+             CLS_MODE_STREAMING | CLS_MODE_BLOCK_SAFE | CLS_MODE_DETERMINISTIC);
     return CLS_OK;
 
   case CLS_DONE:
@@ -655,6 +663,13 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     rc = parse_params(raw, &opts);
     if (rc != CLS_OK)
       return rc;
+    uint64_t blk = opts.chunk_size;
+    uint64_t cmem = opts.ram_mb > 0 ? ((uint64_t)opts.ram_mb << 20)
+                                    : (blk * 12ULL + (64ULL << 20));
+    uint64_t dmem = blk * 3ULL + (16ULL << 20);
+    callback(instance, CLS_BLOCK, NULL, clamp_mem_i32(blk));
+    callback(instance, CLS_MEMORY, NULL, clamp_mem_i32(cmem));
+    callback(instance, CLS_DECOMPRESSION_MEMORY, NULL, clamp_mem_i32(dmem));
     callback(instance, CLS_EXPAND_DATA, NULL, 1);
     return CLS_OK;
   }

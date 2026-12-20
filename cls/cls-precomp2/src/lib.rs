@@ -6,7 +6,8 @@
 pub mod freearc_cls;
 
 use freearc_cls::{
-    ClsError, ClsHost, ClsPlugin, CLS_MAX_PARAMSTR_SIZE,
+    ClsError, ClsHost, ClsPlugin, CLS_MAX_PARAMSTR_SIZE, CLS_MODE_DETERMINISTIC,
+    CLS_MODE_STREAMING, CLS_MODE_WHOLE_FILE,
 };
 use precomp2::{DecodeConfig, EncodeConfig, Pcf2File, SegmentKind};
 
@@ -516,6 +517,37 @@ impl ClsPlugin for Precomp2Plugin {
     const ID: &'static str = "precomp2";
     const VERSION: &'static str = "0.3.4-cls1";
     const THREAD_SAFE: bool = true;
+    const STREAM_MODE: std::ffi::c_int =
+        CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC;
+
+    fn probe(host: &ClsHost) -> Result<std::ffi::c_int, ClsError> {
+        let mut buf = [0u8; 64];
+        let got = host.full_read(&mut buf)?;
+        let s = &buf[..got];
+        let score = if s.starts_with(b"%PDF-") {
+            95
+        } else if s.starts_with(b"\x89PNG\r\n\x1a\n") {
+            95
+        } else if s.starts_with(b"UnityFS\0") {
+            95
+        } else if s.starts_with(b"PK\x03\x04") {
+            90
+        } else if s.len() >= 3 && s[0] == 0x1F && s[1] == 0x8B && s[2] == 0x08 {
+            90
+        } else if s.len() >= 3 && s[0] == 0xFF && s[1] == 0xD8 && s[2] == 0xFF {
+            85
+        } else if s.len() >= 4
+            && s[0] == b'B'
+            && s[1] == b'Z'
+            && s[2] == b'h'
+            && (b'1'..=b'9').contains(&s[3])
+        {
+            80
+        } else {
+            0
+        };
+        Ok(score)
+    }
 
     fn prepare(host: &ClsHost, params: &str) -> Result<(), ClsError> {
         let opts = parse_options(params)?;
@@ -677,6 +709,33 @@ uLm6u7y9vr/AwcLDxMXGx8jJysvMzc7P0NHS09TV1tfY2drb3N3e3+Dh4uPk5ebn6Onq6+zt7u/w\n\
             decompress_bytes(&stream, &opts),
             Err(ClsError::BadCompressedData)
         );
+    }
+
+    #[test]
+    fn probe_and_stream_mode_v011() {
+        let mut h = Box::new(Harness {
+            params: "",
+            input: b"%PDF-1.7\n".to_vec(),
+            pos: 0,
+            output: vec![],
+            trickle: 0,
+            fail_write: false,
+        });
+        let rc = dispatch::<Precomp2Plugin>(
+            freearc_cls::CLS_PROBE,
+            Some(harness_cb),
+            (&mut *h as *mut Harness).cast::<c_void>(),
+        );
+        assert_eq!(rc, 95);
+
+        h.input = b"NOT_A_KNOWN_HEADER".to_vec();
+        h.pos = 0;
+        let rc = dispatch::<Precomp2Plugin>(
+            freearc_cls::CLS_PROBE,
+            Some(harness_cb),
+            (&mut *h as *mut Harness).cast::<c_void>(),
+        );
+        assert_eq!(rc, 0);
     }
 
     fn valid_header(depth: u16) -> [u8; PC21_HEADER_LEN] {

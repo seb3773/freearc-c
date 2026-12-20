@@ -308,6 +308,26 @@ static int do_decompress(CLS_CALLBACK cb, void* inst) {
   }
 }
 
+static int do_probe(CLS_CALLBACK cb, void* inst) {
+  uint8_t buf[512];
+  int got = cls_read_full(cb, inst, buf, sizeof(buf));
+  if (got < 0) return got;
+  if (got >= 8 && memcmp(buf, "\x89PNG\r\n\x1a\n", 8) == 0) return 95;
+  if (got >= 4 && memcmp(buf, "PK\x03\x04", 4) == 0) return 90;
+  if (got >= 4 && buf[0] == 0x28 && buf[1] == 0xB5 && buf[2] == 0x2F &&
+      buf[3] == 0xFD)
+    return 90;
+  if (got >= 3 && buf[0] == 0x1F && buf[1] == 0x8B && buf[2] == 0x08) return 90;
+  if (got >= 3 && buf[0] == 0xFF && buf[1] == 0xD8 && buf[2] == 0xFF) return 85;
+  if (got >= 512 && nest::tar_header_quick(buf)) return 85;
+  return 0;
+}
+
+static int clamp_mem_i32(uint64_t bytes) {
+  if (bytes > (uint64_t)INT_MAX) return INT_MAX;
+  return (int)bytes;
+}
+
 }  // namespace
 
 NEST_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
@@ -318,17 +338,29 @@ NEST_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
         callback(instance, CLS_ID, (void*)"nest.freearc-c", 0);
         callback(instance, CLS_VERSION, (void*)"1.0.0", 0);
         callback(instance, CLS_THREAD_SAFE, NULL, 1);
+        callback(instance, CLS_STREAM_MODE, NULL,
+                 CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE |
+                     CLS_MODE_DETERMINISTIC);
         return CLS_OK;
 
       case CLS_DONE:
       case CLS_FLUSH:
         return CLS_OK;
 
+      case CLS_PROBE:
+        return do_probe(callback, instance);
+
       case CLS_PREPARE_METHOD: {
         char raw[CLS_MAX_PARAMSTR_SIZE];
         NestOpts opts;
         int rc = get_params(callback, instance, &opts, raw, sizeof(raw));
         if (rc != CLS_OK) return rc;
+        uint64_t blk = opts.chunk_size;
+        callback(instance, CLS_BLOCK, NULL, clamp_mem_i32(blk));
+        callback(instance, CLS_MEMORY, NULL,
+                 clamp_mem_i32(opts.max_exp + blk * 2ULL));
+        callback(instance, CLS_DECOMPRESSION_MEMORY, NULL,
+                 clamp_mem_i32(opts.max_exp + blk));
         callback(instance, CLS_EXPAND_DATA, NULL, 1);
         return CLS_OK;
       }

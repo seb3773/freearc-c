@@ -618,6 +618,30 @@ static int do_decompress(CLS_CALLBACK cb, void* inst) {
   }
 }
 
+static int do_probe(CLS_CALLBACK cb, void* inst) {
+  uint8_t buf[32];
+  int got = cls_read_full(cb, inst, buf, sizeof(buf));
+  if (got < 0) return got;
+  if (got >= 18 && buf[0] == 'B' && buf[1] == 'M') {
+    uint32_t fsz = ld32(buf + 2);
+    uint32_t off = ld32(buf + 10);
+    uint32_t dib = ld32(buf + 14);
+    if (fsz >= 54u && off >= 54u && off < fsz &&
+        (dib == 40u || dib == 108u || dib == 124u))
+      return 90;
+  }
+  if (got >= 3 && buf[0] == 'P' &&
+      (buf[1] == '4' || buf[1] == '5' || buf[1] == '6') &&
+      (buf[2] == '\n' || buf[2] == ' ' || buf[2] == '\t' || buf[2] == '\r'))
+    return 85;
+  return 0;
+}
+
+static int clamp_mem_i32(uint64_t bytes) {
+  if (bytes > (uint64_t)INT_MAX) return INT_MAX;
+  return (int)bytes;
+}
+
 } // namespace
 
 CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
@@ -629,11 +653,16 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
       callback(instance, CLS_ID, (void*)"packpnm.freearc-c", 0);
       callback(instance, CLS_VERSION, (void*)"1.6.0", 0);
       callback(instance, CLS_THREAD_SAFE, NULL, 0);
+      callback(instance, CLS_STREAM_MODE, NULL,
+               CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC);
       return CLS_OK;
 
     case CLS_DONE:
     case CLS_FLUSH:
       return CLS_OK;
+
+    case CLS_PROBE:
+      return do_probe(callback, instance);
 
     case CLS_PREPARE_METHOD: {
       char raw[CLS_MAX_PARAMSTR_SIZE];
@@ -643,6 +672,11 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
       PpnOpts opts;
       rc = parse_params(raw, &opts);
       if (rc != CLS_OK) return rc;
+      uint64_t blk = opts.chunk_size;
+      callback(instance, CLS_BLOCK, NULL, clamp_mem_i32(blk));
+      callback(instance, CLS_MEMORY, NULL, clamp_mem_i32(blk * 3ULL + (8ULL << 20)));
+      callback(instance, CLS_DECOMPRESSION_MEMORY, NULL,
+               clamp_mem_i32(blk * 2ULL + (8ULL << 20)));
       callback(instance, CLS_EXPAND_DATA, NULL, 1);
       return CLS_OK;
     }

@@ -20,7 +20,7 @@ type
 {$ENDIF}
 
 const
-  CLS_API_VERSION = 10;
+  CLS_API_VERSION = 11;
 
   { Operations passed to ClsMain(operation, callback, instance) }
   CLS_INIT           = 1;
@@ -29,6 +29,7 @@ const
   CLS_DECOMPRESS     = 4;
   CLS_PREPARE_METHOD = 5;
   CLS_FLUSH          = 6;
+  CLS_PROBE          = 7; { Optional (v0.11): returns confidence 0..100 or -2 }
 
   { Callback I/O & host metadata operations }
   CLS_FULL_READ            = 4096;
@@ -50,6 +51,13 @@ const
   CLS_ID          = 101;
   CLS_VERSION     = 102;
   CLS_THREAD_SAFE = 103;
+  CLS_STREAM_MODE = 104; { Optional (v0.11): bitmask of CLS_MODE_* flags in n }
+
+  { CLS_STREAM_MODE bitmask flags (0 = unspecified) }
+  CLS_MODE_STREAMING     = 1 shl 0;
+  CLS_MODE_WHOLE_FILE    = 1 shl 1;
+  CLS_MODE_BLOCK_SAFE    = 1 shl 2;
+  CLS_MODE_DETERMINISTIC = 1 shl 3;
 
   { Error / status codes }
   CLS_OK                          = 0;

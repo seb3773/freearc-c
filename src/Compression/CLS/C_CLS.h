@@ -11,6 +11,8 @@ void SetClsSearchDirs(const char *ini_dir, const char *exe_dir);
 int  RefreshClsCompressors(void);
 void CleanupClsCompressors(void);
 void UnwindClsThreadState(void);
+int  GetClsStreamMode(const char *method_name);
+int  ProbeClsPlugin(const char *method_name, const void *buf, int len);
 
 #ifdef __cplusplus
 }

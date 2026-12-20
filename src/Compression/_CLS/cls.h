@@ -1,5 +1,5 @@
-// CLS version 0.10
-#define CLS_API_VERSION 10
+// CLS version 0.11 (100% ABI-compatible superset of CLS 0.10)
+#define CLS_API_VERSION 11
 
 #include <stdlib.h>
 #include <string.h>
@@ -38,6 +38,7 @@ CLS_MAIN ClsMain;
 const int CLS_INIT                          = 1;       // Called on codec load in order to get more info about it
 const int CLS_DONE                          = 2;       // Called before code unload
 const int CLS_FLUSH                         = 6;       // Called after batch of operations were performed in order to allow codec to release resources
+const int CLS_PROBE                         = 7;       // Optional (v0.11): probe an in-memory prefix read via CLS_PARTIAL_READ/CLS_FULL_READ; returns confidence 0..100 or CLS_ERROR_NOT_IMPLEMENTED (-2)
 const int CLS_COMPRESS                      = 3;       // Request to compress (encode) data using I/O via callbacks
 const int CLS_DECOMPRESS                    = 4;       // Request to decompress (decode) data using I/O via callbacks
 const int CLS_PREPARE_METHOD                = 5;       // Apply all restrictions to method and then return its new formatted params and info (memreqs/blocksize/threads...)
@@ -61,6 +62,13 @@ const int CLS_EXPAND_DATA                   = 10;      // May this compressor ex
 const int CLS_ID                            = 101;     // Codec ID as unique ASCIIZ string (for example, "lzma.7zip.org")
 const int CLS_VERSION                       = 102;     // Codec version as ASCIIZ string (for example, "1.2.3")
 const int CLS_THREAD_SAFE                   = 103;     // Is the DLL thread-safe, i.e. allows to run multiple copies of ClsMain() simultaneously?
+const int CLS_STREAM_MODE                   = 104;     // Optional (v0.11): bitmask of CLS_MODE_* flags passed in n (ptr == NULL)
+
+// CLS_STREAM_MODE bitmask flags (all optional hints for host/router; 0 = unspecified)
+const int CLS_MODE_STREAMING                = 1 << 0;  // Processes input incrementally without buffering the whole file
+const int CLS_MODE_WHOLE_FILE               = 1 << 1;  // Prefers/requires full-file context for container framing or ratio
+const int CLS_MODE_BLOCK_SAFE               = 1 << 2;  // Safe to slice blindly across arbitrary chunks (e.g. 4x4)
+const int CLS_MODE_DETERMINISTIC            = 1 << 3;  // Encoding output is deterministic for identical input and params
 
 // Error codes
 const int CLS_OK                            = 0;       // ALL RIGHT

@@ -902,6 +902,28 @@ static int do_decompress(CLS_CALLBACK cb, void* inst) {
   }
 }
 
+static int do_probe(CLS_CALLBACK cb, void* inst) {
+  uint8_t hdr[24];
+  int got = cls_read_full(cb, inst, hdr, sizeof(hdr));
+  if (got < 0) return got;
+  if (got < 24) return 0;
+  if (memcmp(hdr, "CISO", 4) != 0 && memcmp(hdr, "ZISO", 4) != 0) return 0;
+  uint32_t hdr_sz = ld32(hdr + 4);
+  uint32_t blk_sz = ld32(hdr + 16);
+  uint8_t ver = hdr[20];
+  uint8_t shift = hdr[21];
+  if ((hdr_sz != 0u && hdr_sz != 24u) || blk_sz < 512u || blk_sz > (1u << 22) ||
+      (blk_sz & (blk_sz - 1u)) != 0u || shift > 16u)
+    return 0;
+  if (hdr[0] == 'C') return (ver == 1u || ver == 2u) ? 100 : 0;
+  return (ver == 1u) ? 100 : 0;
+}
+
+static int clamp_mem_i32(uint64_t bytes) {
+  if (bytes > (uint64_t)INT_MAX) return INT_MAX;
+  return (int)bytes;
+}
+
 } // namespace
 
 CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
@@ -913,11 +935,16 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
       callback(instance, CLS_ID, (void*)"cso.freearc-c", 0);
       callback(instance, CLS_VERSION, (void*)"1.6.0", 0);
       callback(instance, CLS_THREAD_SAFE, NULL, 1);
+      callback(instance, CLS_STREAM_MODE, NULL,
+               CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC);
       return CLS_OK;
 
     case CLS_DONE:
     case CLS_FLUSH:
       return CLS_OK;
+
+    case CLS_PROBE:
+      return do_probe(callback, instance);
 
     case CLS_PREPARE_METHOD: {
       char raw[CLS_MAX_PARAMSTR_SIZE];
@@ -927,6 +954,11 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
       CsoOpts opts;
       rc = parse_params(raw, &opts);
       if (rc != CLS_OK) return rc;
+      uint64_t blk = opts.chunk_size;
+      callback(instance, CLS_BLOCK, NULL, clamp_mem_i32(blk));
+      callback(instance, CLS_MEMORY, NULL, clamp_mem_i32(blk * 3ULL + (16ULL << 20)));
+      callback(instance, CLS_DECOMPRESSION_MEMORY, NULL,
+               clamp_mem_i32(blk * 2ULL + (16ULL << 20)));
       callback(instance, CLS_EXPAND_DATA, NULL, 1);
       return CLS_OK;
     }
