@@ -4170,6 +4170,172 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-mp12.so" ] && command -v qemu-aarch
   pass_case "Bundled Linux ARM64 cls-mp12.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13u. cls-packpnm (packPNM lossless BMP/PPM/PGM/PBM filter, LGPL-3.0)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-packpnm.so" ]; then
+  echo "ERROR: $ROOT_DIR/cls/build/linux/cls-packpnm.so missing. Run 'make -C cls all-platforms'." >&2
+  exit 1
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-packpnm.so" "$TMP/lin_bin/cls-packpnm.so"
+mkdir -p "$TMP/ppn_in" "$TMP/ppn_out" "$TMP/ppn_out_bmp" "$TMP/ppn_out_pnm" "$TMP/ppn_out_4x4" "$TMP/ppn_out_sub"
+python3 - <<'PY' "$TMP/ppn_in"
+import math, pathlib, random, struct, sys
+
+root = pathlib.Path(sys.argv[1])
+rng = random.Random(42)
+w, h = 192, 128
+
+def rgb_pixel(x, y):
+    r = int(127.5 + 75 * math.sin(x * 0.031 + y * 0.017) + 38 * math.cos(y * 0.043) + rng.gauss(0, 4.0))
+    g = int(127.5 + 70 * math.cos(x * 0.027 - y * 0.023) + 42 * math.sin(y * 0.039) + rng.gauss(0, 4.0))
+    b = int(127.5 + 62 * math.sin((x + y) * 0.025 + 1.1) + 44 * math.cos(x * 0.033) + rng.gauss(0, 4.0))
+    return (max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b)))
+
+grid = [[rgb_pixel(x, y) for x in range(w)] for y in range(h)]
+
+def write_bmp24(path):
+    row_stride = (w * 3 + 3) & ~3
+    raw = bytearray()
+    for y in range(h - 1, -1, -1):
+        row = bytearray()
+        for x in range(w):
+            r, g, b = grid[y][x]
+            row.extend((b, g, r))
+        row.extend(b"\x00" * (row_stride - w * 3))
+        raw.extend(row)
+    data = struct.pack("<2sIHHI", b"BM", 54 + len(raw), 0, 0, 54) + \
+           struct.pack("<IIIHHIIIIII", 40, w, h, 1, 24, 0, len(raw), 2835, 2835, 0, 0) + raw
+    path.write_bytes(data)
+    return data
+
+def write_bmp32(path):
+    raw = bytearray()
+    for y in range(h - 1, -1, -1):
+        for x in range(w):
+            r, g, b = grid[y][x]
+            raw.extend((b, g, r, (x * 3 + y * 5) & 0xFF))
+    data = struct.pack("<2sIHHI", b"BM", 54 + len(raw), 0, 0, 54) + \
+           struct.pack("<IIIHHIIIIII", 40, w, h, 1, 32, 0, len(raw), 2835, 2835, 0, 0) + raw
+    path.write_bytes(data)
+
+def write_bmp8(path):
+    pal = bytearray()
+    for i in range(256):
+        pal.extend((i, (i * 2) & 0xFF, 255 - i, 0))
+    row_stride = (w + 3) & ~3
+    raw = bytearray()
+    for y in range(h - 1, -1, -1):
+        row = bytearray((sum(grid[y][x]) // 3) for x in range(w))
+        row.extend(b"\x00" * (row_stride - w))
+        raw.extend(row)
+    off = 54 + len(pal)
+    data = struct.pack("<2sIHHI", b"BM", off + len(raw), 0, 0, off) + \
+           struct.pack("<IIIHHIIIIII", 40, w, h, 1, 8, 0, len(raw), 2835, 2835, 256, 256) + pal + raw
+    path.write_bytes(data)
+
+def write_ppm(path):
+    px = bytearray()
+    for y in range(h):
+        for x in range(w):
+            px.extend(grid[y][x])
+    data = f"P6\n# cls-packpnm test\n{w} {h}\n255\n".encode("ascii") + px
+    path.write_bytes(data)
+    return data
+
+def write_pgm(path):
+    px = bytearray((sum(grid[y][x]) // 3) for y in range(h) for x in range(w))
+    path.write_bytes(f"P5\n{w} {h}\n255\n".encode("ascii") + px)
+
+def write_pbm(path):
+    bpr = (w + 7) // 8
+    px = bytearray((0xAA if (y & 1) else 0x55) for y in range(h) for _ in range(bpr))
+    path.write_bytes(f"P4\n{w} {h}\n".encode("ascii") + px)
+
+bmp_data = write_bmp24(root / "photo.bmp")
+write_bmp32(root / "rgba.bmp")
+write_bmp8(root / "pal.bmp")
+ppm_data = write_ppm(root / "photo.ppm")
+write_pgm(root / "photo.pgm")
+write_pbm(root / "pattern.pbm")
+(root / "mixed.bin").write_bytes(b"HDR\x00" * 40 + bmp_data + b"MID\xFF" * 30 + ppm_data + b"END" * 50)
+(root / "empty.bin").write_bytes(b"")
+(root / "bogus.bmp").write_bytes(struct.pack("<2sIHHI", b"BM", 1000, 0, 0, 10) + struct.pack("<IIIHHIIIIII", 40, 100, 0x80000000, 1, 24, 0, 0, 0, 0, 0, 0) + b"\x00" * 500)
+(root / "bogus_pnm.ppm").write_bytes(b"P6\n999999 999999\n255\n" + b"ABC" * 200)
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -mpackpnm+lzma "$TMP/ppn_def.arc" -dp"$TMP/ppn_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/ppn_out" "$TMP/ppn_def.arc" >/dev/null
+diff -qr "$TMP/ppn_in" "$TMP/ppn_out"
+
+# Ratio check: PGM beats -m9 and PBM shrinks strongly
+"$TMP/lin_bin/arc" a -cfg- -mpackpnm "$TMP/ppn_pgm.arc" -dp"$TMP/ppn_in" photo.pgm >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -m9 "$TMP/ppn_pgm_m9.arc" -dp"$TMP/ppn_in" photo.pgm >/dev/null
+PPN_PGM_SZ=$(stat -c %s "$TMP/ppn_pgm.arc")
+PPN_PGM_M9=$(stat -c %s "$TMP/ppn_pgm_m9.arc")
+if [ "$PPN_PGM_SZ" -ge "$PPN_PGM_M9" ]; then
+  echo "ERROR: -mpackpnm PGM ratio failed ($PPN_PGM_SZ vs m9=$PPN_PGM_M9)" >&2
+  exit 1
+fi
+"$TMP/lin_bin/arc" a -cfg- -mpackpnm "$TMP/ppn_ppm.arc" -dp"$TMP/ppn_in" photo.ppm >/dev/null
+PPN_PPM_RAW=$(stat -c %s "$TMP/ppn_in/photo.ppm")
+PPN_PPM_SZ=$(stat -c %s "$TMP/ppn_ppm.arc")
+if [ "$PPN_PPM_SZ" -ge "$PPN_PPM_RAW" ]; then
+  echo "ERROR: -mpackpnm PPM did not shrink ($PPN_PPM_SZ vs raw=$PPN_PPM_RAW)" >&2
+  exit 1
+fi
+
+"$TMP/lin_bin/arc" a -cfg- -mpackpnm:b=64k:bmp=1:pnm=0 "$TMP/ppn_bmp.arc" -dp"$TMP/ppn_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/ppn_out_bmp" "$TMP/ppn_bmp.arc" >/dev/null
+diff -qr "$TMP/ppn_in" "$TMP/ppn_out_bmp"
+
+"$TMP/lin_bin/arc" a -cfg- -mpackpnm:b=64k:bmp=0:pnm=1:verify=0 "$TMP/ppn_pnm.arc" -dp"$TMP/ppn_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/ppn_out_pnm" "$TMP/ppn_pnm.arc" >/dev/null
+diff -qr "$TMP/ppn_in" "$TMP/ppn_out_pnm"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b128k:packpnm "$TMP/ppn_4x4.arc" -dp"$TMP/ppn_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/ppn_out_4x4" "$TMP/ppn_4x4.arc" >/dev/null
+diff -qr "$TMP/ppn_in" "$TMP/ppn_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mpackpnm "$TMP/ppn_solid.arc" -dp"$TMP/ppn_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/ppn_out_sub" "$TMP/ppn_solid.arc" photo.ppm >/dev/null
+cmp -s "$TMP/ppn_in/photo.ppm" "$TMP/ppn_out_sub/photo.ppm"
+
+for bad_ppn in "packpnm:bogus" "packpnm:b=1k" "packpnm:b=257m" "packpnm:min=16" "packpnm:bmp=2" "packpnm:pnm=2" "packpnm:verify=2"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_ppn}" "$TMP/bad_ppn.arc" -dp"$TMP/ppn_in" photo.bmp >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_ppn} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-packpnm.so (PGM m9=$PPN_PGM_M9->ppn $PPN_PGM_SZ B, PPM $PPN_PPM_RAW->$PPN_PPM_SZ B, bmp/pnm opts, 4x4 MT, solid subset, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-packpnm.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-packpnm.dll" "$TMP/win_bin/cls-packpnm.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-packpnm.dll" "$TMP/win_dll_only/cls-packpnm.dll"
+  mkdir -p "$TMP/win_ppn_out" "$TMP/win_from_lin_ppn" "$TMP/lin_from_win_ppn" "$TMP/win_dll_ppn_out"
+  WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mpackpnm "$(winepath -w "$TMP/win_ppn.arc")" -dp"$(winepath -w "$TMP/ppn_in")" -r . >/dev/null
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_ppn_out")" "$(winepath -w "$TMP/win_ppn.arc")" >/dev/null
+  diff -qr "$TMP/ppn_in" "$TMP/win_ppn_out"
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_ppn_out")" "$(winepath -w "$TMP/win_ppn.arc")" >/dev/null
+  diff -qr "$TMP/ppn_in" "$TMP/win_dll_ppn_out"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_ppn" "$TMP/win_ppn.arc" >/dev/null
+  diff -qr "$TMP/ppn_in" "$TMP/lin_from_win_ppn"
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_ppn")" "$TMP/ppn_solid.arc" >/dev/null
+  diff -qr "$TMP/ppn_in" "$TMP/win_from_lin_ppn"
+  pass_case "Bundled Win64 cls-packpnm.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-packpnm.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-packpnm.so" "$TMP/arm_bin/cls-packpnm.so"
+  mkdir -p "$TMP/arm_ppn_out" "$TMP/arm_from_lin_ppn"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mpackpnm "$TMP/arm_ppn.arc" -dp"$TMP/ppn_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_ppn_out" "$TMP/arm_ppn.arc" >/dev/null
+  diff -qr "$TMP/ppn_in" "$TMP/arm_ppn_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_ppn" "$TMP/ppn_solid.arc" >/dev/null
+  diff -qr "$TMP/ppn_in" "$TMP/arm_from_lin_ppn"
+  pass_case "Bundled Linux ARM64 cls-packpnm.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -4363,7 +4529,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 24);
+  assert(argc == 25);
   ClsMainFn zpaq  = load_cls(argv[1]);
   ClsMainFn bcm   = load_cls(argv[2]);
   ClsMainFn bz3   = load_cls(argv[3]);
@@ -4387,6 +4553,7 @@ int main(int argc, char **argv) {
   ClsMainFn blg   = load_cls(argv[21]);
   ClsMainFn lzo   = load_cls(argv[22]);
   ClsMainFn mp12  = load_cls(argv[23]);
+  ClsMainFn ppn   = load_cls(argv[24]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -5410,6 +5577,56 @@ int main(int argc, char **argv) {
   MemCtx bad_mp12_opt = {NULL, 0, 0, NULL, 0, 0, "b=0", 0};
   assert(mp12(CLS_PREPARE_METHOD, mem_cb, &bad_mp12_opt) == CLS_ERROR_INVALID_COMPRESSOR);
 
+  /* 24. cls-packpnm PPN1 container + trickle 17B + trailing/trunc/bitflip/forged bounds/bad opts */
+  uint8_t ppn_probe_in[2048];
+  for (size_t i = 0; i < sizeof(ppn_probe_in); i++)
+    ppn_probe_in[i] = (uint8_t)((i * 17u + 3u) & 0xFFu);
+  MemCtx cppn = {ppn_probe_in, sizeof(ppn_probe_in), 0, NULL, 0, 0, "b=64k:min=128", 17};
+  assert(ppn(CLS_COMPRESS, mem_cb, &cppn) == CLS_OK);
+  assert(cppn.out_len > 28u && memcmp(cppn.out, "PPN1", 4) == 0);
+
+  MemCtx dppn = {cppn.out, cppn.out_len, 0, NULL, 0, 0, "", 17};
+  assert(ppn(CLS_DECOMPRESS, mem_cb, &dppn) == CLS_OK);
+  assert(dppn.out_len == sizeof(ppn_probe_in) && memcmp(dppn.out, ppn_probe_in, sizeof(ppn_probe_in)) == 0);
+  free(dppn.out);
+
+  {
+    uint8_t *tr = (uint8_t *)malloc(cppn.out_len + 1u);
+    assert(tr != NULL);
+    memcpy(tr, cppn.out, cppn.out_len);
+    tr[cppn.out_len] = 0x5A;
+    MemCtx dtr = {tr, cppn.out_len + 1u, 0, NULL, 0, 0, "", 17};
+    assert(ppn(CLS_DECOMPRESS, mem_cb, &dtr) == CLS_ERROR_BAD_COMPRESSED_DATA);
+    free(dtr.out);
+    free(tr);
+
+    MemCtx dtu = {cppn.out, cppn.out_len - 5u, 0, NULL, 0, 0, "", 13};
+    assert(ppn(CLS_DECOMPRESS, mem_cb, &dtu) == CLS_ERROR_BAD_COMPRESSED_DATA);
+    free(dtu.out);
+
+    cppn.out[20u] ^= 0xFFu;
+    MemCtx dfl = {cppn.out, cppn.out_len, 0, NULL, 0, 0, "", 13};
+    assert(ppn(CLS_DECOMPRESS, mem_cb, &dfl) == CLS_ERROR_BAD_COMPRESSED_DATA);
+    free(dfl.out);
+  }
+  free(cppn.out);
+
+  MemCtx cppn_z = {(const uint8_t *)"", 0, 0, NULL, 0, 0, "", 0};
+  assert(ppn(CLS_COMPRESS, mem_cb, &cppn_z) == CLS_OK);
+  MemCtx dppn_z = {cppn_z.out, cppn_z.out_len, 0, NULL, 0, 0, "", 0};
+  assert(ppn(CLS_DECOMPRESS, mem_cb, &dppn_z) == CLS_OK);
+  assert(dppn_z.out_len == 0);
+  free(dppn_z.out);
+  free(cppn_z.out);
+
+  static const uint8_t ppn_bad_hdr[12] = {'P','P','N','1', 1, 0, 0, 0, 0, 0, 0, 0};
+  MemCtx dppn_bh = {ppn_bad_hdr, sizeof(ppn_bad_hdr), 0, NULL, 0, 0, "", 0};
+  assert(ppn(CLS_DECOMPRESS, mem_cb, &dppn_bh) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dppn_bh.out);
+
+  MemCtx bad_ppn_opt = {NULL, 0, 0, NULL, 0, 0, "b=0", 0};
+  assert(ppn(CLS_PREPARE_METHOD, mem_cb, &bad_ppn_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
   return 0;
 }
 EOF
@@ -5437,8 +5654,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-brunsli.so" \
   "$ROOT_DIR/cls/build/linux/cls-balrogg.so" \
   "$ROOT_DIR/cls/build/linux/cls-lzo.so" \
-  "$ROOT_DIR/cls/build/linux/cls-mp12.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg/lzo/mp12 malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-mp12.so" \
+  "$ROOT_DIR/cls/build/linux/cls-packpnm.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg/lzo/mp12/packpnm malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"
