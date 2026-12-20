@@ -4548,6 +4548,168 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-raw16.so" ] && command -v qemu-aarc
   pass_case "Bundled Linux ARM64 cls-raw16.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13x. cls-cso (CSO v1/v2 & ZSO v1 lossless precompressor reusing preflate + lz4)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-cso.so" ]; then
+  echo "ERROR: $ROOT_DIR/cls/build/linux/cls-cso.so missing. Run 'make -C cls all-platforms'." >&2
+  exit 1
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-cso.so" "$TMP/lin_bin/cls-cso.so"
+mkdir -p "$TMP/cso_in" "$TMP/cso_out" "$TMP/cso_out_opt" "$TMP/cso_out_4x4" "$TMP/cso_out_sub"
+python3 - <<'PY' "$TMP/cso_in" "$ROOT_DIR/cls/build/linux/cls-lz4.so"
+import ctypes, pathlib, struct, sys, zlib
+root = pathlib.Path(sys.argv[1])
+liblz4 = ctypes.CDLL(sys.argv[2])
+liblz4.LZ4_compressBound.argtypes = [ctypes.c_int]
+liblz4.LZ4_compressBound.restype = ctypes.c_int
+liblz4.LZ4_compress_default.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_int]
+liblz4.LZ4_compress_default.restype = ctypes.c_int
+
+def lz4_comp(b):
+    cap = liblz4.LZ4_compressBound(len(b))
+    dst = ctypes.create_string_buffer(cap)
+    n = liblz4.LZ4_compress_default(b, dst, len(b), cap)
+    assert n > 0
+    return dst.raw[:n]
+
+def deflate_raw(b, level=6):
+    c = zlib.compressobj(level, zlib.DEFLATED, -15)
+    return c.compress(b) + c.flush()
+
+block_size = 2048
+base = b"PSP_GAME_ASSET_BLOCK_0123456789ABCDEF" + bytes(((i * 13 + (i >> 3) * 7) & 0xFF) for i in range(2011))
+sectors = [
+    bytes(((i * 97 + j * 131 + (j >> 2) * 41) & 0xFF) for j in range(block_size))
+    if (i % 8 == 7) else (f"SEC{i:04d}".encode("ascii") + base[7:])
+    for i in range(64)
+]
+
+def build_cso1(path, shift=0, pad_byte=0x00, ver=1):
+    align = 1 << shift
+    table_end = 24 + (len(sectors) + 1) * 4
+    cur = (table_end + align - 1) & ~(align - 1)
+    hdr_pad = bytes([pad_byte]) * (cur - table_end)
+    entries, blobs = [], []
+    for s in sectors:
+        c = deflate_raw(s, 6)
+        if len(c) < len(s):
+            entries.append(cur >> shift); blob = c
+        else:
+            entries.append((cur >> shift) | 0x80000000); blob = s
+        pad = (-len(blob)) % align
+        blobs.append(blob + bytes([pad_byte]) * pad)
+        cur += len(blob) + pad
+    entries.append(cur >> shift)
+    data = struct.pack("<4sIQIBB2s", b"CISO", 0x18, len(sectors) * block_size, block_size, ver, shift, b"\x00\x00") + \
+           b"".join(struct.pack("<I", e) for e in entries) + hdr_pad + b"".join(blobs)
+    path.write_bytes(data)
+    return data
+
+def build_cso2(path):
+    cur = 24 + (len(sectors) + 1) * 4
+    entries, blobs = [], []
+    for i, s in enumerate(sectors):
+        if i % 3 == 0:
+            c = deflate_raw(s, 9)
+            if len(c) < block_size:
+                entries.append(cur); blobs.append(c); cur += len(c); continue
+        elif i % 3 == 1:
+            c = lz4_comp(s)
+            if len(c) < block_size:
+                entries.append(cur | 0x80000000); blobs.append(c); cur += len(c); continue
+        entries.append(cur); blobs.append(s); cur += len(s)
+    entries.append(cur)
+    path.write_bytes(struct.pack("<4sIQIBB2s", b"CISO", 0x18, len(sectors) * block_size, block_size, 2, 0, b"\x00\x00") +
+                     b"".join(struct.pack("<I", e) for e in entries) + b"".join(blobs))
+
+def build_zso1(path, shift=1):
+    align = 1 << shift
+    table_end = 24 + (len(sectors) + 1) * 4
+    cur = (table_end + align - 1) & ~(align - 1)
+    entries, blobs = [], []
+    for s in sectors:
+        c = lz4_comp(s)
+        if len(c) < len(s):
+            entries.append(cur >> shift); blob = c
+        else:
+            entries.append((cur >> shift) | 0x80000000); blob = s
+        pad = (-len(blob)) % align
+        blobs.append(blob + b"\x00" * pad)
+        cur += len(blob) + pad
+    entries.append(cur >> shift)
+    path.write_bytes(struct.pack("<4sIQIBB2s", b"ZISO", 0x18, len(sectors) * block_size, block_size, 1, shift, b"\x00\x00") +
+                     b"".join(struct.pack("<I", e) for e in entries) + b"\x00" * (cur - table_end) + b"".join(blobs))
+
+cso1 = build_cso1(root / "game.cso", shift=0)
+build_cso1(root / "game_pad.cso", shift=2, pad_byte=0xEE, ver=0)
+build_cso2(root / "game_v2.cso")
+build_zso1(root / "game.zso", shift=1)
+(root / "mixed.bin").write_bytes(b"PRE" * 40 + cso1 + b"POST" * 30)
+(root / "empty.bin").write_bytes(b"")
+(root / "bogus.cso").write_bytes(b"CISO\x18\x00\x00\x00" + b"\xff" * 64)
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -mcso+lzma "$TMP/cso_v1.arc" -dp"$TMP/cso_in" game.cso >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -m9 "$TMP/cso_v1_m9.arc" -dp"$TMP/cso_in" game.cso >/dev/null
+CSO_V1_SZ=$(stat -c %s "$TMP/cso_v1.arc")
+CSO_V1_M9=$(stat -c %s "$TMP/cso_v1_m9.arc")
+if [ "$CSO_V1_SZ" -ge "$CSO_V1_M9" ]; then
+  echo "ERROR: -mcso+lzma CSO v1 ratio failed ($CSO_V1_SZ vs m9=$CSO_V1_M9)" >&2
+  exit 1
+fi
+
+"$TMP/lin_bin/arc" a -cfg- -mcso+lzma "$TMP/cso_def.arc" -dp"$TMP/cso_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/cso_out" "$TMP/cso_def.arc" >/dev/null
+diff -qr "$TMP/cso_in" "$TMP/cso_out"
+
+"$TMP/lin_bin/arc" a -cfg- -mcso:cso=1:zso=0:lz4=0+lzma "$TMP/cso_opt.arc" -dp"$TMP/cso_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/cso_out_opt" "$TMP/cso_opt.arc" >/dev/null
+diff -qr "$TMP/cso_in" "$TMP/cso_out_opt"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b256k:cso "$TMP/cso_4x4.arc" -dp"$TMP/cso_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/cso_out_4x4" "$TMP/cso_4x4.arc" >/dev/null
+diff -qr "$TMP/cso_in" "$TMP/cso_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mcso+lzma "$TMP/cso_solid.arc" -dp"$TMP/cso_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/cso_out_sub" "$TMP/cso_solid.arc" game.zso >/dev/null
+cmp -s "$TMP/cso_in/game.zso" "$TMP/cso_out_sub/game.zso"
+
+for bad_cso in "cso:bogus" "cso:b=1k" "cso:cso=2" "cso:zso=2" "cso:lz4=2" "cso:verify=2"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_cso}" "$TMP/bad_cso.arc" -dp"$TMP/cso_in" game.cso >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_cso} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-cso.so (CSO1 m9=$CSO_V1_M9->cso+lzma $CSO_V1_SZ B, CSO2/ZSO/pad, -mcso CLI fix, 4x4 MT, solid subset, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-cso.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-cso.dll" "$TMP/win_bin/cls-cso.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-cso.dll" "$TMP/win_dll_only/cls-cso.dll"
+  mkdir -p "$TMP/win_cso_out" "$TMP/win_from_lin_cso" "$TMP/lin_from_win_cso" "$TMP/win_dll_cso_out"
+  WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mcso+lzma "$(winepath -w "$TMP/win_cso.arc")" -dp"$(winepath -w "$TMP/cso_in")" -r . >/dev/null
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_cso_out")" "$(winepath -w "$TMP/win_cso.arc")" >/dev/null
+  diff -qr "$TMP/cso_in" "$TMP/win_cso_out"
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_cso_out")" "$(winepath -w "$TMP/win_cso.arc")" >/dev/null
+  diff -qr "$TMP/cso_in" "$TMP/win_dll_cso_out"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_cso" "$TMP/win_cso.arc" >/dev/null
+  diff -qr "$TMP/cso_in" "$TMP/lin_from_win_cso"
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_cso")" "$TMP/cso_solid.arc" >/dev/null
+  diff -qr "$TMP/cso_in" "$TMP/win_from_lin_cso"
+  pass_case "Bundled Win64 cls-cso.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-cso.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-cso.so" "$TMP/arm_bin/cls-cso.so"
+  mkdir -p "$TMP/arm_cso_out" "$TMP/arm_from_lin_cso"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mcso+lzma "$TMP/arm_cso.arc" -dp"$TMP/cso_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_cso_out" "$TMP/arm_cso.arc" >/dev/null
+  diff -qr "$TMP/cso_in" "$TMP/arm_cso_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_cso" "$TMP/cso_solid.arc" >/dev/null
+  diff -qr "$TMP/cso_in" "$TMP/arm_from_lin_cso"
+  pass_case "Bundled Linux ARM64 cls-cso.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -4741,7 +4903,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 27);
+  assert(argc == 28);
   ClsMainFn zpaq  = load_cls(argv[1]);
   ClsMainFn bcm   = load_cls(argv[2]);
   ClsMainFn bz3   = load_cls(argv[3]);
@@ -4768,6 +4930,7 @@ int main(int argc, char **argv) {
   ClsMainFn ppn   = load_cls(argv[24]);
   ClsMainFn glza  = load_cls(argv[25]);
   ClsMainFn raw16 = load_cls(argv[26]);
+  ClsMainFn cso   = load_cls(argv[27]);
 
   /* 1. zpaq rejects garbage and SHA-1 bitflip */
   static const uint8_t junk[128] = "NOT_A_ZPAQ_STREAM_GARBAGE_DATA_CHECK";
@@ -5882,6 +6045,36 @@ int main(int argc, char **argv) {
   MemCtx bad_r16_opt = {NULL, 0, 0, NULL, 0, 0, "bpp=12", 0};
   assert(raw16(CLS_PREPARE_METHOD, mem_cb, &bad_r16_opt) == CLS_ERROR_INVALID_COMPRESSOR);
 
+  /* 27. cls-cso CSO1 container + trickle 17B + trailing/bitflip/bad hdr/bad opts */
+  uint8_t cso_in[2048];
+  for (size_t i = 0; i < sizeof(cso_in); i++) cso_in[i] = (uint8_t)((i * 23u + 11u) & 0xFFu);
+  MemCtx ccso = {cso_in, sizeof(cso_in), 0, NULL, 0, 0, "b=64k", 17};
+  assert(cso(CLS_COMPRESS, mem_cb, &ccso) == CLS_OK);
+  assert(ccso.out_len > 32u && memcmp(ccso.out, "CSO1", 4) == 0);
+  MemCtx dcso = {ccso.out, ccso.out_len, 0, NULL, 0, 0, "", 17};
+  assert(cso(CLS_DECOMPRESS, mem_cb, &dcso) == CLS_OK);
+  assert(dcso.out_len == sizeof(cso_in) && memcmp(dcso.out, cso_in, sizeof(cso_in)) == 0);
+  free(dcso.out);
+  {
+    uint8_t *tr = (uint8_t *)malloc(ccso.out_len + 1u);
+    assert(tr != NULL);
+    memcpy(tr, ccso.out, ccso.out_len); tr[ccso.out_len] = 0x5A;
+    MemCtx dtr = {tr, ccso.out_len + 1u, 0, NULL, 0, 0, "", 17};
+    assert(cso(CLS_DECOMPRESS, mem_cb, &dtr) == CLS_ERROR_BAD_COMPRESSED_DATA);
+    free(dtr.out); free(tr);
+    ccso.out[22u] ^= 0xFFu;
+    MemCtx dfl = {ccso.out, ccso.out_len, 0, NULL, 0, 0, "", 13};
+    assert(cso(CLS_DECOMPRESS, mem_cb, &dfl) == CLS_ERROR_BAD_COMPRESSED_DATA);
+    free(dfl.out);
+  }
+  free(ccso.out);
+  static const uint8_t cso_bad_hdr[12] = {'C','S','O','1', 1, 0, 0, 0, 0, 0, 0, 0};
+  MemCtx dcso_bh = {cso_bad_hdr, sizeof(cso_bad_hdr), 0, NULL, 0, 0, "", 0};
+  assert(cso(CLS_DECOMPRESS, mem_cb, &dcso_bh) == CLS_ERROR_BAD_COMPRESSED_DATA);
+  free(dcso_bh.out);
+  MemCtx bad_cso_opt = {NULL, 0, 0, NULL, 0, 0, "zso=2", 0};
+  assert(cso(CLS_PREPARE_METHOD, mem_cb, &bad_cso_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+
   return 0;
 }
 EOF
@@ -5912,8 +6105,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-mp12.so" \
   "$ROOT_DIR/cls/build/linux/cls-packpnm.so" \
   "$ROOT_DIR/cls/build/linux/cls-glza.so" \
-  "$ROOT_DIR/cls/build/linux/cls-raw16.so"
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg/lzo/mp12/packpnm/glza/raw16 malformed reject)"
+  "$ROOT_DIR/cls/build/linux/cls-raw16.so" \
+  "$ROOT_DIR/cls/build/linux/cls-cso.so"
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg/lzo/mp12/packpnm/glza/raw16/cso malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"

@@ -10399,7 +10399,9 @@ int main(int argc, char **argv) {
         else if (aptr[0] >= '0' && aptr[0] <= '9' && aptr[1] == '\0')
           g_opt_autodetect = aptr[0] - '0';
       } else if (start_with(a, "-mc=") || start_with(a, "--mc=") ||
-                 start_with(a, "-mc") || start_with(a, "--mc")) {
+                 strequ(a, "-mc") || strequ(a, "--mc") ||
+                 (start_with(a, "-mc") && isdigit((unsigned char)a[3])) ||
+                 (start_with(a, "--mc") && isdigit((unsigned char)a[4]))) {
         const char *val = NULL;
         if (strncasecmp(a, "--mc=", 5) == 0)
           val = a + 5;
