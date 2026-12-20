@@ -1,0 +1,22 @@
+zlib-ng 2.3.3 (tag 2.3.3, commit 12731092979c6d07f42da27da673a9f6c7b13586),
+https://github.com/zlib-ng/zlib-ng, by the zlib-ng contributors and Jean-loup
+Gailly and Mark Adler: from `git archive 2.3.3 --prefix=zlib-ng-2.3.3/`
+(its .tar.gz: sha256
+41004ec00b92ba16a1835808e8679f309693287d6c76ed4771bc3f12ebaad10d), only the
+files its deflate is built from (generic C, arch/generic), copied
+unmodified; the CRC-32 sources it would carry for gzip are left out.
+zlib license (LICENSE.md).
+
+PPA uses it for deflate recipe kind 2, encoder 4 (doc/PREFLATE.md): a
+stream zlib-ng wrote (Fedora's zlib is zlib-ng; python-zlib-ng) is rebuilt
+by calling it again with the stream's parameters, fed as the program fed
+it. pas/ppazngc.c builds it with no C runtime and no CPU detection, every
+symbol prefixed ppa_ (pas/ppazngmangle.h); nothing else of zlib-ng is used
+(PPA has its own inflate).
+
+zlib-ng 2.1.x without SIMD, 2.2.x and 2.3.x with or without it give the
+same bytes (checked); 2.0.x, and 2.1.x with SIMD, differ at levels 1 to 5
+and would be another variant of encoder 4.
+
+Do not patch these files here: a new release comes in whole, replacing
+this directory, and only if it gives the same bytes (or as a new variant).

@@ -5027,6 +5027,93 @@ PY
   fi
 fi
 
+# 13ab. cls-ppa (optional Free Pascal CLS v0.11 plugin wrapping YadeWira/PPA 0.9.0 MIT)
+if [ -f "$ROOT_DIR/cls/build/linux/cls-ppa.so" ]; then
+  cp "$ROOT_DIR/cls/build/linux/cls-ppa.so" "$TMP/lin_bin/cls-ppa.so"
+  mkdir -p "$TMP/ppa_in" "$TMP/ppa_out" "$TMP/ppa_out_4x4" "$TMP/ppa_out_sub"
+  TMP="$TMP" python3 - <<'PY'
+import io, math, os, pathlib, random
+from PIL import Image
+
+out = pathlib.Path(os.environ["TMP"]) / "ppa_in"
+rng = random.Random(0x20260900)
+
+# Synthetic photographic 256x256 RGB PNG (exercises PPA pixel context model)
+w, h = 256, 256
+im = Image.new("RGB", (w, h))
+px = im.load()
+for y in range(h):
+    for x in range(w):
+        r = int(127.5 + 80 * math.sin(x * 0.04 + y * 0.02) + 35 * math.cos(y * 0.07) + rng.gauss(0, 5))
+        g = int(127.5 + 75 * math.cos(x * 0.03 - y * 0.05) + 38 * math.sin(x * 0.06) + rng.gauss(0, 5))
+        b = int(127.5 + 70 * math.sin((x - y) * 0.03) + 40 * math.cos((x + y) * 0.04) + rng.gauss(0, 5))
+        px[x, y] = (max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b)))
+im.save(out / "photo.png", format="PNG", compress_level=6)
+
+(out / "empty.bin").write_bytes(b"")
+(out / "rand.bin").write_bytes(rng.randbytes(4096))
+(out / "bogus.bin").write_bytes(b"\x89PNG\r\n\x1a\n" + b"NOT_A_VALID_PNG" * 8)
+PY
+
+  "$TMP/lin_bin/arc" a -cfg- -m9 "$TMP/ppa_m9.arc" -dp"$TMP/ppa_in" photo.png >/dev/null
+  "$TMP/lin_bin/arc" a -cfg- -mppa:l=3+lzma "$TMP/ppa_l3.arc" -dp"$TMP/ppa_in" photo.png >/dev/null
+  PPA_M9=$(stat -c%s "$TMP/ppa_m9.arc")
+  PPA_SZ=$(stat -c%s "$TMP/ppa_l3.arc")
+  test "$PPA_SZ" -lt "$PPA_M9"
+
+  "$TMP/lin_bin/arc" a -cfg- -mppa:l=1:b=64k+lzma "$TMP/ppa_all.arc" -dp"$TMP/ppa_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/ppa_out" "$TMP/ppa_all.arc" >/dev/null
+  diff -qr "$TMP/ppa_in" "$TMP/ppa_out"
+
+  "$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b256k:ppa:l=1 "$TMP/ppa_4x4.arc" -dp"$TMP/ppa_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/ppa_out_4x4" "$TMP/ppa_4x4.arc" >/dev/null
+  diff -qr "$TMP/ppa_in" "$TMP/ppa_out_4x4"
+
+  "$TMP/lin_bin/arc" a -cfg- -s100m -mppa:l=3+lzma "$TMP/ppa_solid.arc" -dp"$TMP/ppa_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/ppa_out_sub" "$TMP/ppa_solid.arc" photo.png >/dev/null
+  cmp -s "$TMP/ppa_in/photo.png" "$TMP/ppa_out_sub/photo.png"
+
+  "$TMP/lin_bin/unarc" p -cfg- "$TMP/ppa_solid.arc" photo.png > "$TMP/ppa_pipe.png"
+  cmp -s "$TMP/ppa_in/photo.png" "$TMP/ppa_pipe.png"
+
+  for bad_ppa in "ppa:bogus=1" "ppa:l=0" "ppa:l=6" "ppa:b=1k" "ppa:png=2" "ppa:maxout=100" "ppa::png=1" "ppa:png=1:"; do
+    if "$TMP/lin_bin/arc" a -cfg- "-m${bad_ppa}" "$TMP/bad_ppa.arc" -dp"$TMP/ppa_in" photo.png >/dev/null 2>&1; then
+      echo "ERROR: -m${bad_ppa} should have failed" >&2
+      exit 1
+    fi
+  done
+  pass_case "Optional Free Pascal cls-ppa.so (photo.png m9=$PPA_M9->ppa:l=3+lzma $PPA_SZ B, 4x4 MT, solid -9, unarc p, invalid reject)"
+
+  if [ -f "$ROOT_DIR/cls/build/win64/cls-ppa.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+    cp "$ROOT_DIR/cls/build/win64/cls-ppa.dll" "$TMP/win_bin/cls-ppa.dll"
+    cp "$ROOT_DIR/cls/build/win64/cls-ppa.dll" "$TMP/win_dll_only/cls-ppa.dll"
+    mkdir -p "$TMP/win_ppa_out" "$TMP/win_from_lin_ppa" "$TMP/lin_from_win_ppa" "$TMP/win_dll_ppa_out"
+    WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mppa:l=1+lzma "$(winepath -w "$TMP/win_ppa.arc")" -dp"$(winepath -w "$TMP/ppa_in")" -r . >/dev/null
+    WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_ppa_out")" "$(winepath -w "$TMP/win_ppa.arc")" >/dev/null
+    diff -qr "$TMP/ppa_in" "$TMP/win_ppa_out"
+    WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+      "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+      "-dp$(winepath -w "$TMP/win_dll_ppa_out")" "$(winepath -w "$TMP/win_ppa.arc")" >/dev/null
+    diff -qr "$TMP/ppa_in" "$TMP/win_dll_ppa_out"
+    "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_ppa" "$TMP/win_ppa.arc" >/dev/null
+    diff -qr "$TMP/ppa_in" "$TMP/lin_from_win_ppa"
+    WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_ppa")" "$TMP/ppa_solid.arc" >/dev/null
+    diff -qr "$TMP/ppa_in" "$TMP/win_from_lin_ppa"
+    pass_case "Optional Win64 cls-ppa.dll (Wine roundtrip, unarc.dll unarc_run, Linux<->Win64 cross-compat)"
+  fi
+
+  if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-ppa.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+    cp "$ROOT_DIR/cls/build/linux-arm64/cls-ppa.so" "$TMP/arm_bin/cls-ppa.so"
+    mkdir -p "$TMP/arm_ppa_out" "$TMP/arm_from_lin_ppa"
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mppa:l=1+lzma "$TMP/arm_ppa.arc" -dp"$TMP/ppa_in" -r . >/dev/null
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_ppa_out" "$TMP/arm_ppa.arc" >/dev/null
+    diff -qr "$TMP/ppa_in" "$TMP/arm_ppa_out"
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_ppa" "$TMP/ppa_solid.arc" >/dev/null
+    diff -qr "$TMP/ppa_in" "$TMP/arm_from_lin_ppa"
+    pass_case "Optional Linux ARM64 cls-ppa.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+  fi
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -5258,7 +5345,7 @@ static ClsMainFn load_cls(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc >= 29 && argc <= 31);
+  assert(argc >= 29 && argc <= 32);
   ClsMainFn zpaq  = load_cls(argv[1]);
   ClsMainFn bcm   = load_cls(argv[2]);
   ClsMainFn bz3   = load_cls(argv[3]);
@@ -6545,7 +6632,7 @@ int main(int argc, char **argv) {
       m.in = pngm; m.in_len = sizeof(pngm); m.in_pos = 0;
       assert(pc2(CLS_PROBE, meta_cb, &m) >= 95);
     }
-    if (argc == 31) {
+    if (argc >= 31) {
       ClsMainFn paia = load_cls(argv[30]);
       static const uint8_t gifm[10] = {'G','I','F','8','9','a', 1, 0, 1, 0};
       static const uint8_t webpm[12] = {'R','I','F','F', 0,0,0,0, 'W','E','B','P'};
@@ -6565,6 +6652,26 @@ int main(int argc, char **argv) {
       assert(paia(CLS_PROBE, meta_cb, &m) >= 95);
       MemCtx bad_paia_opt = {NULL, 0, 0, NULL, 0, 0, "gif=2", 0};
       assert(paia(CLS_PREPARE_METHOD, mem_cb, &bad_paia_opt) == CLS_ERROR_INVALID_COMPRESSOR);
+    }
+    if (argc == 32) {
+      ClsMainFn ppa = load_cls(argv[31]);
+      static const uint8_t mngm[8] = {0x8a,'M','N','G','\r','\n',0x1a,'\n'};
+      static const uint8_t jngm[8] = {0x8b,'J','N','G','\r','\n',0x1a,'\n'};
+      MetaCtx m = {0,0,0,0, junk, sizeof(junk), 0};
+      assert(ppa(CLS_INIT, meta_cb, &m) == CLS_OK);
+      assert((m.stream_mode & (CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC)) ==
+             (CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC));
+      assert(ppa(CLS_PREPARE_METHOD, meta_cb, &m) == CLS_OK);
+      assert(m.mem > 0 && m.dmem > 0 && m.blk > 0);
+      assert(ppa(CLS_PROBE, meta_cb, &m) == 0);
+      m.in = pngm; m.in_len = sizeof(pngm); m.in_pos = 0;
+      assert(ppa(CLS_PROBE, meta_cb, &m) >= 95);
+      m.in = mngm; m.in_len = sizeof(mngm); m.in_pos = 0;
+      assert(ppa(CLS_PROBE, meta_cb, &m) >= 95);
+      m.in = jngm; m.in_len = sizeof(jngm); m.in_pos = 0;
+      assert(ppa(CLS_PROBE, meta_cb, &m) >= 95);
+      MemCtx bad_ppa_opt = {NULL, 0, 0, NULL, 0, 0, "l=6", 0};
+      assert(ppa(CLS_PREPARE_METHOD, mem_cb, &bad_ppa_opt) == CLS_ERROR_INVALID_COMPRESSOR);
     }
   }
 
@@ -6602,8 +6709,9 @@ gcc -O2 -Wall -Wextra -I"$ROOT_DIR/src/Compression/_CLS" "$TMP/cls_probe.c" -ldl
   "$ROOT_DIR/cls/build/linux/cls-cso.so" \
   "$ROOT_DIR/cls/build/linux/cls-nest.so" \
   $([ -f "$ROOT_DIR/cls/build/linux/cls-precomp2.so" ] && printf '%s' "$ROOT_DIR/cls/build/linux/cls-precomp2.so") \
-  $([ -f "$ROOT_DIR/cls/build/linux/cls-paia.so" ] && printf '%s' "$ROOT_DIR/cls/build/linux/cls-paia.so")
-pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg/lzo/mp12/packpnm/glza/raw16/cso/nest$([ -f "$ROOT_DIR/cls/build/linux/cls-precomp2.so" ] && echo '/precomp2')$([ -f "$ROOT_DIR/cls/build/linux/cls-paia.so" ] && echo '/paia') malformed reject)"
+  $([ -f "$ROOT_DIR/cls/build/linux/cls-paia.so" ] && printf '%s' "$ROOT_DIR/cls/build/linux/cls-paia.so") \
+  $([ -f "$ROOT_DIR/cls/build/linux/cls-ppa.so" ] && printf '%s' "$ROOT_DIR/cls/build/linux/cls-ppa.so")
+pass_case "CLS plugin hardening (reflate safe_end, zstd ws=28, bcm partial -9, zpaq/bzip3/lz4/base64/wavpack/kanzi/nanozip/precomp/xtool/zlib/bsc/lzma2/webp/unpackmp2/dds/pcap/lzham/ecm/brunsli/balrogg/lzo/mp12/packpnm/glza/raw16/cso/nest$([ -f "$ROOT_DIR/cls/build/linux/cls-precomp2.so" ] && echo '/precomp2')$([ -f "$ROOT_DIR/cls/build/linux/cls-paia.so" ] && echo '/paia')$([ -f "$ROOT_DIR/cls/build/linux/cls-ppa.so" ] && echo '/ppa') malformed reject)"
 
 # 17. Explicit -m$code=zstd:1/$text=ppmd/lzma routing under -nobitexact for < 64 MiB code files
 mkdir -p "$TMP/code_route_in" "$TMP/code_route_out"
