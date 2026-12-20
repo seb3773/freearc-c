@@ -27,6 +27,7 @@ extern "C" {
 #define FREEARC_WIN_POSIX_UTF8
 #include "ArcIni.h"
 #include "Checksum.h"
+#include "Recovery.h"
 #include "SfxEmbedCls.h"
 #include "WinCompat.h"
 
@@ -157,6 +158,10 @@ static const char *g_usage =
     "  e                  extract files without pathnames\n"
     "  x, extract         extract files with pathnames\n"
     "  p                  extract files to standard output (pipe)\n"
+    "  r, repair          repair damaged archive using Reed-Solomon recovery "
+    "record\n"
+    "  rr[spec]           add/replace Reed-Solomon recovery record (e.g. "
+    "rr5%)\n"
     "  s                  convert archive to self-extracting executable (SFX)\n"
     "Options:\n"
     "  -dp<DIR>, --diskpath=<DIR>  base directory on disk\n"
@@ -180,6 +185,8 @@ static const char *g_usage =
     "  -s<N>f             solid block by file count (e.g. -s10f)\n"
     "  -r                 recurse directories (default)\n"
     "  -r-                do not recurse\n"
+    "  -rr[spec]          add Reed-Solomon recovery record (default 3%; e.g. "
+    "-rr5%, -rr10m, -rr5%;4k, -rr100*4k; -rr- disables)\n"
     "  --dirs             store directory entries including empty dirs "
     "(default)\n"
     "  -ed, --nodirs      do not store directory entries / empty dirs\n"
@@ -885,7 +892,7 @@ static std::string join_fspath(const std::string &base,
 #endif
 }
 
-static char parse_arc_cmd(const char *s) {
+static char parse_arc_cmd(const char *s, std::string *rr_cmd_spec = NULL) {
   if (strcasecmp(s, "a") == 0 || strcasecmp(s, "add") == 0)
     return 'a';
   if (strcasecmp(s, "c") == 0 || strcasecmp(s, "create") == 0)
@@ -898,6 +905,16 @@ static char parse_arc_cmd(const char *s) {
     return 'd';
   if (strcasecmp(s, "m") == 0 || strcasecmp(s, "move") == 0)
     return 'm';
+  if (strcasecmp(s, "r") == 0 || strcasecmp(s, "repair") == 0)
+    return 'r';
+  if (strncasecmp(s, "rr", 2) == 0) {
+    const char *spec = s + 2;
+    if (*spec == '\0' || recovery_spec_valid(spec)) {
+      if (rr_cmd_spec)
+        *rr_cmd_spec = spec;
+      return 'R';
+    }
+  }
   if (strcasecmp(s, "s") == 0)
     return 's';
   return 0;
@@ -1013,6 +1030,49 @@ public:
       n -= written;
     }
     return true;
+  }
+
+  void flush() {
+    if (cur_f)
+      fflush(cur_f);
+  }
+
+  // Reads already-written bytes across created volumes (used by -rr builder)
+  bool read_written_range(uint64_t offset, uint8_t *buf, size_t len) {
+    flush();
+    if (len == 0)
+      return true;
+    if (offset + len > total_written)
+      return false;
+    size_t done = 0;
+    uint64_t voff = 0;
+    for (size_t i = 0; i < volume_names.size() && done < len; i++) {
+      uint64_t vsz = (i + 1 < volume_names.size())
+                         ? ((i == 0) ? vol_first_size : vol_rest_size)
+                         : cur_vol_written;
+      if (offset + done >= voff + vsz) {
+        voff += vsz;
+        continue;
+      }
+      uint64_t local_off = (offset + done) - voff;
+      size_t take =
+          (size_t)std::min<uint64_t>(len - done, vsz - local_off);
+      FILE *rf = fopen(volume_names[i].c_str(), "rb");
+      if (!rf)
+        return false;
+#ifdef _WIN32
+      bool sok = (_fseeki64(rf, (__int64)local_off, SEEK_SET) == 0);
+#else
+      bool sok = (fseeko(rf, (off_t)local_off, SEEK_SET) == 0);
+#endif
+      size_t nr = sok ? fread(buf + done, 1, take, rf) : 0;
+      fclose(rf);
+      if (nr != take)
+        return false;
+      done += nr;
+      voff += vsz;
+    }
+    return done == len;
   }
 
   void close() {
@@ -3145,6 +3205,38 @@ static bool compute_simhash64(const BYTE *b, size_t n, uint64 &out_hash) {
   return true;
 }
 
+static size_t nbx_base64_cover(const BYTE *p, size_t n) {
+  size_t cover = 0, start = 0;
+  unsigned flags = 0;
+  for (size_t i = 0; i <= n; i++) {
+    unsigned f = 0;
+    if (i < n) {
+      unsigned char c = p[i];
+      if (c >= 'a' && c <= 'f')
+        f = 1;
+      else if (c >= 'g' && c <= 'z')
+        f = 1 | 8;
+      else if (c >= 'A' && c <= 'F')
+        f = 2;
+      else if (c >= 'G' && c <= 'Z')
+        f = 2 | 8;
+      else if (c >= '0' && c <= '9')
+        f = 4;
+      else if (c == '+' || c == '/')
+        f = 8;
+    }
+    if (f) {
+      flags |= f;
+    } else {
+      if (i - start >= 40 && flags == 15)
+        cover += (i - start);
+      start = i + 1;
+      flags = 0;
+    }
+  }
+  return cover;
+}
+
 static std::string detect_file_datatype(FileRec &f, int detect_level,
                                         bool nbx_hi = false,
                                         bool allow_nbx_extra = false) {
@@ -3215,6 +3307,7 @@ static std::string detect_file_datatype(FileRec &f, int detect_level,
   std::vector<char> buf((size_t)blocksize);
   std::vector<std::string> dataTypes;
   int exec_magic = 0;
+  size_t b64_bytes = 0, b64_total = 0;
   int nbx_sampled = 0;
   int nbx_incomp_votes = 0;
   uint32_t mm_keys[5] = {0, 0, 0, 0, 0};
@@ -3288,6 +3381,10 @@ static std::string detect_file_datatype(FileRec &f, int detect_level,
     char typ[64];
     detect_datatype_utf8((BYTE *)&buf[0], (int)got, typ,
                          g_opt_nobitexact ? 1 : 0);
+    if (g_opt_nobitexact && detect_level >= 4 && strequ(typ, "$text")) {
+      b64_bytes += nbx_base64_cover((const BYTE *)&buf[0], got);
+      b64_total += got;
+    }
     dataTypes.push_back(typ);
   }
   fclose(fp);
@@ -3296,6 +3393,10 @@ static std::string detect_file_datatype(FileRec &f, int detect_level,
                ? defaultType
                : std::string("default");
   std::string res = choose_detected_type(dataTypes, defaultType, nbx_hi);
+  if (g_opt_nobitexact && detect_level >= 4 && res == "$text" &&
+      b64_total > 0 && b64_bytes * 1024 >= b64_total * 32) {
+    return "default";
+  }
   if (g_opt_nobitexact && exec_magic == 1 && res == "default" &&
       (defaultType.empty() || defaultType == "$iso"))
     return "$exe";
@@ -6692,7 +6793,8 @@ static void write_dir_block(ByteWriter &w, std::vector<DataBlockRec> &blocks,
 }
 
 static void write_footer(ByteWriter &w, BlockInfo *blocks, int nblocks,
-                         FILESIZE footer_pos, const std::string &comment) {
+                         FILESIZE footer_pos, const std::string &comment,
+                         const std::string &rr_settings = std::string()) {
   w.writeInteger((uint64)nblocks);
   for (int i = 0; i < nblocks; i++) {
     BlockInfo &b = blocks[i];
@@ -6705,10 +6807,157 @@ static void write_footer(ByteWriter &w, BlockInfo *blocks, int nblocks,
   }
   w.write_u8(0);
   w.writeInteger(0);
-  w.writeString("");
+  w.writeString(rr_settings.c_str());
   w.writeInteger((uint64)comment.size());
   if (!comment.empty())
     w.write_raw(comment.data(), comment.size());
+}
+
+struct MemInVecOut {
+  const char *in;
+  int in_left;
+  std::vector<uint8_t> *out;
+};
+
+static int mem_to_vec_callback(const char *what, void *buf, int size,
+                               void *auxdata) {
+  MemInVecOut *ctx = (MemInVecOut *)auxdata;
+  if (strequ(what, "read")) {
+    int n = (size < ctx->in_left) ? size : ctx->in_left;
+    if (n > 0) {
+      memcpy(buf, ctx->in, (size_t)n);
+      ctx->in += n;
+      ctx->in_left -= n;
+    }
+    return n;
+  }
+  if (strequ(what, "write")) {
+    if (size > 0) {
+      const uint8_t *p = (const uint8_t *)buf;
+      ctx->out->insert(ctx->out->end(), p, p + size);
+    }
+    return size;
+  }
+  return FREEARC_OK;
+}
+
+static void serialize_control_block_to_mem(int type,
+                                           const char *compress_method,
+                                           const char *store_method,
+                                           ByteWriter &content,
+                                           std::vector<uint8_t> &wire_out) {
+  wire_out.clear();
+  uint32 crc = content.size() ? CalcCRC(content.data(), (uint)content.size()) : 0;
+  MemInVecOut ctx;
+  ctx.in = (const char *)content.data();
+  ctx.in_left = (int)content.size();
+  ctx.out = &wire_out;
+  int rc = MultiCompress((char *)compress_method, mem_to_vec_callback, &ctx);
+  CHECK(rc >= 0, (s, "ERROR: compression failed (%d) method \"%s\"", rc,
+                  compress_method));
+  FILESIZE compsize = (FILESIZE)wire_out.size();
+
+  ByteWriter d;
+  d.write_u32(aSIGNATURE);
+  d.writeInteger((uint64)type);
+  d.writeString(store_method);
+  d.writeInteger((uint64)content.size());
+  d.writeInteger((uint64)compsize);
+  d.write_u32(crc);
+  uint dcrc = CalcCRC(d.data(), (uint)d.size());
+  d.write_u32(dcrc);
+  const uint8_t *dp = (const uint8_t *)d.data();
+  wire_out.insert(wire_out.end(), dp, dp + d.size());
+}
+
+static bool vol_rr_read_cb(void *ctx, uint64_t offset, uint8_t *buf,
+                           size_t len) {
+  return ((VolumeWriter *)ctx)->read_written_range(offset, buf, len);
+}
+
+static bool vol_rr_emit_cb(void *ctx, const uint8_t *buf, size_t len) {
+  return ((VolumeWriter *)ctx)->write(buf, len);
+}
+
+static void write_recovery_and_footer(
+    VolumeWriter &out, const BlockInfo &header_block, const BlockInfo &dir_block,
+    const char *footer_compress_m, const char *footer_store_m,
+    const std::string &comment, const std::string &rr_spec) {
+  if (rr_spec.empty()) {
+    FILESIZE footer_pos = out.tell();
+    BlockInfo control[2];
+    control[0] = header_block;
+    control[1] = dir_block;
+    ByteWriter footer;
+    write_footer(footer, control, 2, footer_pos, comment);
+    write_control_block(&out, FOOTER_BLOCK, footer_compress_m, footer_store_m,
+                        footer);
+    return;
+  }
+
+  uint64_t rec_pos = (uint64_t)out.tell();
+  RecoveryPlan plan;
+  std::vector<uint8_t> footer_wire;
+  uint64_t tail_est = 512;
+  for (int iter = 0; iter < 5; iter++) {
+    CHECK(recovery_make_plan(rec_pos, tail_est, rr_spec, plan),
+          (s, "ERROR: invalid recovery record specification '%s'",
+           rr_spec.c_str()));
+
+    BlockInfo rec_block;
+    memset(&rec_block, 0, sizeof(rec_block));
+    rec_block.type = RECOVERY_BLOCK;
+    strncopy(rec_block.compressor, (char *)"storing", MAX_METHOD_STRLEN);
+    rec_block.pos = (FILESIZE)rec_pos;
+    rec_block.origsize = (FILESIZE)plan.rec_len;
+    rec_block.compsize = (FILESIZE)plan.rec_len;
+    rec_block.crc = 0;
+
+    FILESIZE footer_pos =
+        (FILESIZE)(rec_pos + plan.rec_len + plan.rec_descr_len);
+    BlockInfo control[3];
+    control[0] = header_block;
+    control[1] = dir_block;
+    control[2] = rec_block;
+    ByteWriter footer;
+    write_footer(footer, control, 3, footer_pos, comment, rr_spec);
+    serialize_control_block_to_mem(FOOTER_BLOCK, footer_compress_m,
+                                   footer_store_m, footer, footer_wire);
+
+    RecoveryPlan plan2;
+    CHECK(recovery_make_plan(rec_pos, footer_wire.size(), rr_spec, plan2),
+          (s, "ERROR: invalid recovery record specification '%s'",
+           rr_spec.c_str()));
+    if (plan2.rec_len == plan.rec_len &&
+        plan2.rec_descr_len == plan.rec_descr_len) {
+      plan = plan2;
+      break;
+    }
+    tail_est = footer_wire.size();
+    plan = plan2;
+  }
+
+  uint32_t payload_crc = 0;
+  std::string rr_err;
+  CHECK(recovery_build_payload(plan, vol_rr_read_cb, &out,
+                               footer_wire.empty() ? NULL : &footer_wire[0],
+                               vol_rr_emit_cb, &out, payload_crc, rr_err),
+        (s, "ERROR: %s", rr_err.c_str()));
+
+  std::vector<uint8_t> rec_descr;
+  recovery_encode_local_descr(plan.rec_len, payload_crc, rec_descr);
+  CHECK(out.write(&rec_descr[0], rec_descr.size()),
+        (s, "ERROR: archive write failed (recovery descriptor)"));
+  CHECK(out.write(&footer_wire[0], footer_wire.size()),
+        (s, "ERROR: archive write failed (footer block)"));
+
+  if (!g_quiet) {
+    msg("Added Reed-Solomon recovery record: %llu bytes (%u parity x %llu "
+        "stripe(s) x %u B sectors, spec=%s)\n",
+        (unsigned long long)plan.rec_len, (unsigned)plan.parity,
+        (unsigned long long)plan.stripes, (unsigned)plan.sector_size,
+        rr_spec.c_str());
+  }
 }
 
 static std::string format_human_bytes(uint64 bytes) {
@@ -8147,7 +8396,8 @@ static bool write_archive(
     int solid_block_files = 0,
     const std::vector<std::string> &extra_filters = std::vector<std::string>(),
     bool sort_files = true, uint64 limit_decomp_mem = 0,
-    uint64 limit_comp_mem = 0, uint64 vol_rest_size = 0) {
+    uint64 limit_comp_mem = 0, uint64 vol_rest_size = 0,
+    const std::string &rr_spec = std::string()) {
   bool use_auto =
       method && (is_auto_method_name(method) || strchr(method, '/'));
   bool nbx_hi_auto = g_opt_nobitexact && use_auto && !strchr(method, '/') &&
@@ -9132,14 +9382,8 @@ static bool write_archive(
   wrap_encryption(footer_method.c_str(), hp_password, algorithm,
                   footer_compress_m, footer_store_m);
 
-  FILESIZE footer_pos = out.tell();
-  BlockInfo control[2];
-  control[0] = header_block;
-  control[1] = dir_block;
-  ByteWriter footer;
-  write_footer(footer, control, 2, footer_pos, comment);
-  write_control_block(&out, FOOTER_BLOCK, footer_compress_m, footer_store_m,
-                      footer);
+  write_recovery_and_footer(out, header_block, dir_block, footer_compress_m,
+                            footer_store_m, comment, rr_spec);
 
   out_vol_names = out.volume_names;
   out_total_written = out.total_written;
@@ -9263,6 +9507,7 @@ struct ExistingArchiveInfo {
   uint64 first_vol_size;
   uint64 rest_vol_size;
   std::string comment;
+  std::string rr_settings;
   std::vector<ExistingFile> files;
   int num_blocks;
   std::vector<BLOCK> data_blocks;
@@ -9290,6 +9535,7 @@ static bool inspect_archive(const std::string &arcname, const char *password,
   info.data_blocks.clear();
   info.block_compressors.clear();
   info.comment.clear();
+  info.rr_settings.clear();
 
   if (!check_archive_exists(arcname))
     return false;
@@ -9312,6 +9558,9 @@ static bool inspect_archive(const std::string &arcname, const char *password,
   info.is_sfx = (arc.SFXSize > 0);
   if (arc.arcComment.size > 0) {
     info.comment.assign(arc.arcComment.data, arc.arcComment.size);
+  }
+  if (arc.arcRRSettings && arc.arcRRSettings[0]) {
+    info.rr_settings = arc.arcRRSettings;
   }
 
   int dir_idx = -1;
@@ -9745,6 +9994,9 @@ int main(int argc, char **argv) {
   uint64 vol_size = 0;
   uint64 vol_rest_size = 0;
   std::string comment;
+  std::string rr_spec;
+  std::string rr_cmd_spec;
+  bool rr_disabled = false;
   std::string arcprefix;
   std::vector<std::string> excludes;
   std::vector<std::string> includes;
@@ -9952,6 +10204,24 @@ int main(int argc, char **argv) {
         recurse = 1;
       else if (strequ(a, "-r-"))
         recurse = 0;
+      else if (strcasecmp(a, "-rr-") == 0) {
+        rr_disabled = true;
+        rr_spec.clear();
+      } else if (strcasecmp(a, "-rr") == 0) {
+        rr_disabled = false;
+        rr_spec = "3%";
+      } else if (strncasecmp(a, "-rr", 3) == 0) {
+        const char *spec = a + 3;
+        if (*spec == '=')
+          spec++;
+        if (!recovery_spec_valid(spec)) {
+          err_msg("ERROR: invalid -rr recovery record specification '%s'\n",
+                  spec);
+          return FREEARC_EXIT_ERROR;
+        }
+        rr_disabled = false;
+        rr_spec = spec;
+      }
       else if (strequ(a, "-ep"))
         ep = 1;
       else if (strequ(a, "-ep1"))
@@ -10216,7 +10486,7 @@ int main(int argc, char **argv) {
       }
     } else {
       if (!cmd_specified) {
-        char parsed_cmd = parse_arc_cmd(a);
+        char parsed_cmd = parse_arc_cmd(a, &rr_cmd_spec);
         if (parsed_cmd) {
           cmd = parsed_cmd;
           cmd_specified = true;
@@ -10247,8 +10517,9 @@ int main(int argc, char **argv) {
   }
   if (cmd == 'd') {
     CHECK(!inputs.empty(), (s, "ERROR: specify files or patterns to delete"));
-  } else if (cmd == 's') {
-    // SFX conversion: destination can be omitted or specified
+  } else if (cmd == 's' || cmd == 'r' || cmd == 'R') {
+    // SFX conversion, repair, and recovery-record update take archive only
+    // (optional output path for s/r)
   } else {
     CHECK(!inputs.empty(), (s, "ERROR: no files to archive"));
   }
@@ -10319,9 +10590,148 @@ int main(int argc, char **argv) {
 
   g_opt_sfx_spec = sfx_stub_path;
 
+  if (cmd == 'r') {
+    RecoveryRepairResult rres;
+    std::string out_override = inputs.empty() ? std::string() : inputs[0];
+    bool ok = recovery_repair_archive(arcname, out_override, rres);
+    if (!rres.found) {
+      err_msg("ERROR: %s\n", rres.error_message.c_str());
+      return FREEARC_EXIT_ERROR;
+    }
+    msg("Recovery record: %llu bytes (%u parity x %llu stripe(s) x %u B "
+        "sectors, %llu data sector(s))\n",
+        (unsigned long long)rres.info.rec_len, (unsigned)rres.info.parity,
+        (unsigned long long)rres.info.stripes, (unsigned)rres.info.sector_size,
+        (unsigned long long)rres.info.num_data);
+    if (rres.intact) {
+      msg("Archive %s is intact, no repair needed.\nAll OK\n", arcname.c_str());
+      return 0;
+    }
+    if (ok && rres.repaired_all) {
+      msg("Repaired %llu damaged data sector(s) and %llu recovery record "
+          "part(s) -> %s\nAll OK\n",
+          (unsigned long long)rres.repaired_data_sectors,
+          (unsigned long long)rres.bad_record_parts, rres.output_path.c_str());
+      return 0;
+    }
+    if (!rres.error_message.empty()) {
+      err_msg("ERROR: %s\n", rres.error_message.c_str());
+    } else {
+      err_msg("ERROR: archive %s has %llu unrecoverable sector(s) (%llu "
+              "damaged data sector(s), %llu damaged record part(s))\n",
+              arcname.c_str(), (unsigned long long)rres.unrecoverable_sectors,
+              (unsigned long long)rres.bad_data_sectors,
+              (unsigned long long)rres.bad_record_parts);
+    }
+    return FREEARC_EXIT_ERROR;
+  }
+
+  if (cmd == 'R') {
+    std::string eff_spec = rr_spec;
+    if (eff_spec.empty())
+      eff_spec = rr_cmd_spec.empty() ? "3%" : rr_cmd_spec;
+    if (rr_disabled)
+      eff_spec.clear();
+    CHECK(check_archive_exists(arcname),
+          (s, "ERROR: archive %s not found", arcname.c_str()));
+
+    SetArchivePassword((char *)(password ? password : hp_password));
+    ARCHIVE arc;
+    arc.arcfile.open((char *)arcname.c_str(), READ_MODE);
+    CHECK(arc.arcfile.isopen(),
+          (s, "ERROR: cannot open archive %s", arcname.c_str()));
+    bool is_mv = (arc.arcfile.num_vols > 1);
+    uint64 mv_first = is_mv ? (uint64)arc.arcfile.vols[0].size : 0;
+    uint64 mv_rest =
+        (is_mv && arc.arcfile.num_vols > 2) ? (uint64)arc.arcfile.vols[1].size : mv_first;
+
+    arc.read_structure();
+    bool is_sfx_arc = (arc.SFXSize > 0);
+    std::string orig_comment;
+    if (arc.arcComment.size > 0)
+      orig_comment.assign(arc.arcComment.data, arc.arcComment.size);
+
+    BlockInfo header_block, dir_block;
+    memset(&header_block, 0, sizeof(header_block));
+    memset(&dir_block, 0, sizeof(dir_block));
+    bool has_header = false, has_dir = false;
+    FILESIZE cut_pos = arc.footerPos;
+    for (int i = 0; i < arc.control_blocks_descriptors.size; i++) {
+      BLOCK_DESCRIPTOR &bd = arc.control_blocks_descriptors[i];
+      if (bd.type == HEADER_BLOCK && !has_header) {
+        header_block.type = bd.type;
+        strncopy(header_block.compressor, bd.compressor, MAX_METHOD_STRLEN);
+        header_block.pos = bd.pos;
+        header_block.origsize = bd.origsize;
+        header_block.compsize = bd.compsize;
+        header_block.crc = bd.crc;
+        has_header = true;
+      } else if (bd.type == DIR_BLOCK && !has_dir) {
+        dir_block.type = bd.type;
+        strncopy(dir_block.compressor, bd.compressor, MAX_METHOD_STRLEN);
+        dir_block.pos = bd.pos;
+        dir_block.origsize = bd.origsize;
+        dir_block.compsize = bd.compsize;
+        dir_block.crc = bd.crc;
+        has_dir = true;
+      } else if (bd.type == RECOVERY_BLOCK) {
+        if (bd.pos < cut_pos)
+          cut_pos = bd.pos;
+      }
+    }
+    CHECK(has_header && has_dir && cut_pos > 0,
+          (s, "ERROR: archive %s has unsupported control block layout",
+           arcname.c_str()));
+
+    std::string tmp_arc = arcname + ".tmp_rr";
+    VolumeWriter out(tmp_arc, is_mv ? mv_first : 0, is_mv ? mv_rest : 0);
+    CHECK(out.open(), (s, "ERROR: cannot create temporary archive %s",
+                       tmp_arc.c_str()));
+
+    // Copy [0 .. cut_pos) verbatim (no recompression of data blocks!)
+    arc.arcfile.seek(0);
+    std::vector<char> copybuf(256u << 10);
+    FILESIZE rem = cut_pos;
+    while (rem > 0) {
+      int chunk = (int)std::min<FILESIZE>((FILESIZE)copybuf.size(), rem);
+      int got = arc.arcfile.tryRead(&copybuf[0], chunk);
+      CHECK(got == chunk, (s, "ERROR: reading source archive %s failed",
+                           arcname.c_str()));
+      CHECK(out.write(&copybuf[0], (size_t)got),
+            (s, "ERROR: writing temporary archive %s failed", tmp_arc.c_str()));
+      rem -= got;
+    }
+    arc.arcfile.close();
+
+    std::string footer_method =
+        canonize_method_chain(aDEFAULT_DIR_COMPRESSION, 0);
+    char footer_compress_m[MAX_METHOD_STRLEN],
+        footer_store_m[MAX_METHOD_STRLEN];
+    wrap_encryption(footer_method.c_str(), hp_password, algorithm,
+                    footer_compress_m, footer_store_m);
+    write_recovery_and_footer(out, header_block, dir_block, footer_compress_m,
+                              footer_store_m,
+                              comment.empty() ? orig_comment : comment,
+                              eff_spec);
+    size_t nvols = out.volume_names.size();
+    out.close();
+
+    replace_archive_files(arcname, tmp_arc, is_mv ? mv_first : 0, is_sfx_arc);
+    emit_archive_checksums(arcname, nvols, gen_md5, gen_sha256, checksum_stem);
+    if (eff_spec.empty())
+      msg("Removed recovery record from %s\nAll OK\n", arcname.c_str());
+    else
+      msg("All OK\n");
+    return 0;
+  }
+
   ExistingArchiveInfo existing_info;
   bool archive_exists = inspect_archive(
       arcname, password ? password : hp_password, existing_info);
+  if (!rr_disabled && rr_spec.empty() && archive_exists &&
+      !existing_info.rr_settings.empty()) {
+    rr_spec = existing_info.rr_settings;
+  }
 
   if (g_opt_embed_cls && cmd != 's' && !create_sfx &&
       !(archive_exists && existing_info.is_sfx)) {
@@ -10489,7 +10899,7 @@ int main(int argc, char **argv) {
                   hp_password, algorithm,
                   comment.empty() ? existing_info.comment : comment, out_vols,
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
-                  extra_filters, true, 0, 0, vol_rest_size);
+                  extra_filters, true, 0, 0, vol_rest_size, rr_spec);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
     remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
@@ -10579,7 +10989,7 @@ int main(int argc, char **argv) {
                   hp_password, algorithm,
                   comment.empty() ? existing_info.comment : comment, out_vols,
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
-                  extra_filters, true, 0, 0, vol_rest_size);
+                  extra_filters, true, 0, 0, vol_rest_size, rr_spec);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
     remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
@@ -10673,7 +11083,7 @@ int main(int argc, char **argv) {
                   hp_password, algorithm,
                   comment.empty() ? existing_info.comment : comment, out_vols,
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
-                  extra_filters, true, 0, 0, vol_rest_size);
+                  extra_filters, true, 0, 0, vol_rest_size, rr_spec);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
     remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
@@ -10732,7 +11142,7 @@ int main(int argc, char **argv) {
                   hp_password, algorithm,
                   comment.empty() ? existing_info.comment : comment, out_vols,
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
-                  extra_filters, true, 0, 0, vol_rest_size);
+                  extra_filters, true, 0, 0, vol_rest_size, rr_spec);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
     remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
@@ -10777,7 +11187,7 @@ int main(int argc, char **argv) {
   write_archive(arcname, vol_size, files, solid, method, password, hp_password,
                 algorithm, comment, out_vols, total_w, active_sfx_stub,
                 solid_block_size, solid_block_files, extra_filters, sort_files,
-                limit_decomp_mem, limit_comp_mem, vol_rest_size);
+                limit_decomp_mem, limit_comp_mem, vol_rest_size, rr_spec);
   if (!active_sfx_stub.empty()) {
     chmod(arcname.c_str(), 0755);
     msg("Created SFX archive %s (%llu bytes)\n", arcname.c_str(),

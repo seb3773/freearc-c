@@ -36,6 +36,7 @@ See also: [README.md](README.md) (overview, benchmarks, `arc.ini`, C library API
 | **Encrypted private archive (hidden headers)** | `arc a -nobitexact -m5 -hp "Secret" priv.arc dir/` | Encrypts both directory headers and data blocks (`aes-256/ctr` by default; filename list stays hidden without password). |
 | **Split into fixed-size volumes** | `arc a -nobitexact -m5 -v1g out.arc bigdir/` | Splits output across sequential volumes (`.arc.001`, `.arc.002`, ...; minimum volume size `10240` bytes). |
 | **Standalone SFX self-extractor (`arc.sfx` / `.exe`)** | `arc a -nobitexact -m5 -sfx setup app/` | Embeds `arc.sfx` stub; produces `setup.sfx` on Linux (`./setup.sfx -d/target`) or `setup.exe` on Windows (`setup.exe -dC:\target`). |
+| **Damage-resilient archive (`-rr`)** | `arc a -nobitexact -m5 -rr5% out.arc dir/` | Embeds a Reed–Solomon `RECOVERY_BLOCK` (100% compatible with legacy `unarc 0.6x`); repair later with `arc r out.arc`. |
 
 ---
 
@@ -81,6 +82,8 @@ arc.sfx         [options]               [filenames | @listfile ...]
 | `d` | `delete` | `arc` | Remove matching files/patterns from an existing archive. |
 | `m` | `move` | `arc` | Archive files and delete the source files from disk once archiving succeeds. |
 | `s` | *(none)* | `arc` | Convert an existing `.arc` archive into a standalone SFX executable (`arc s in.arc [out.sfx]`). |
+| `r` | `repair` | `arc` | Repair a damaged archive (single, SFX, `-hp` encrypted, or multi-volume) using its Reed–Solomon recovery record, writing `fixed.<archive>` (or optional `[out.arc]`) without modifying the original. |
+| `rr[spec]` | *(none)* | `arc` | Add, replace, or remove (`arc rr -rr-`) a Reed–Solomon recovery record on an existing archive without recompressing data blocks (e.g., `arc rr5% archive.arc`). |
 | `l` | `list` | `unarc` *(delegated by `arc`)* | Compact listing of archive entries (names, sizes, packed info). |
 | `v` | `view` | `unarc` *(delegated by `arc`)* | Verbose listing including Unix mode bits/permissions, symlinks, compressed size, CRC32, block details. |
 | `lt` | *(none)* | `unarc` *(delegated by `arc`)* | Technical listing: per-file table (full paths, sizes, CRC32, solid block index, method) and per-block table (exact pipeline, raw/packed sizes, ratio %, file count, encryption). |
@@ -246,6 +249,7 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
 | `-sfx[=STUB]` | `arc` | Off (`arc.sfx` / `arc.sfx.exe`) | Create standalone self-extracting executable (`.sfx`/`.run` on Unix, `.exe` on Windows). Optional `=STUB` path selects a custom SFX stub binary instead of searching default locations (`arc.sfx.exe` on Windows, `arc.sfx` on Unix). |
 | `--embed-cls[=LIST]`, `-ec[=LIST]` | `arc` | Off | When creating (`a`) or converting (`s`) an SFX, compress and embed the target-platform CLS plugins used by the archive (`cls-<name>.dll`/`.so`) inside the SFX executable (`ACLS` container), making it 100% single-file standalone. Optional comma-separated `LIST` adds extra CLS plugins or satellite files (e.g. `xtool.ini`, `oo2core_8_win64.dll`). |
 | `-z <TEXT\|FILE>`, `-z<TEXT\|FILE>` | `arc` | *(none)* | Embed archive comment. If `<arg>` opens as a readable file on disk, its contents are used (trailing CR/LF trimmed); otherwise used as literal comment text. |
+| `-rr[spec]`, `-rr-` | `arc` | Off *(bare `-rr` = `3%`)* | Embed an interleaved $\text{GF}(2^8)$ Reed–Solomon recovery record inside a standard `RECOVERY_BLOCK` before `FOOTER_BLOCK` (100% transparent to legacy `unarc 0.6x`). Spec forms: `<N>%` (e.g. `-rr5%`, `-rr0.5%`), `<N>[b\|k\|m\|g]` (byte budget), `<N>[s]` (sectors), `<amount>;<sector>` (custom sector size `512..64m`, e.g. `-rr5%;4k`), `<count>*<sector>` (`0*4k` = checks-only). `-rr-` disables/strips recovery records. Automatically preserved across `a`/`u`/`f`/`d`/`m` updates unless `-rr-` is passed. |
 
 ### E. Configuration, Logging, Output & Help
 

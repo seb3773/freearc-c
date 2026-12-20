@@ -171,4 +171,16 @@ rep:512m+bcj+lzma:max:64m:bt4:128
 
 * **Data Encryption (`-p`)**: Encrypts individual `DATA_BLOCK`s. The block compressor string is wrapped with a cipher descriptor (e.g. `aes+lzma`).
 * **Header Encryption (`-hp`)**: Encrypts both `DIR_BLOCK` and `FOOTER_BLOCK`. The entire file inventory, filenames, directory structure, sizes, and timestamps are protected and unreadable without the password.
-* Key derivation utilizes **PKCS#5 PBKDF2** with HMAC-SHA-512 (`numIterations = 1000` by default) and random salts.
+* Key derivation utilizes **PKCS#5 PBKDF2** with HMAC-SHA-512 (`numIterations = 1000` by default) and random salts, or **Argon2id v1.3** (`m=64 MiB, t=3, p=1` default) for modern AEAD ciphers (`aes-128-gcm`, `aes-192-gcm`, `aes-256-gcm`).
+
+---
+
+## 9. Reed–Solomon Recovery Record (`RECOVERY_BLOCK`, `FArr` v1)
+
+When created with `-rr[spec]` (or added via `arc rr[spec]`), FreeArc-c writes a standard `RECOVERY_BLOCK` (`type = 5`, method `"storing"`) immediately **before** `FOOTER_BLOCK`, listed in `FOOTER_BLOCK`'s `control_blocks_descriptors` (and recording `rr_settings`). Legacy `unarc 0.6x` ignores `RECOVERY_BLOCK` entries cleanly, preserving 100% `.arc` format compatibility.
+
+* **Coding**: Systematic Cauchy Reed–Solomon erasure code over GF(2^8) (polynomial `0x11D`, `k + m <= 256`), interleaved across `S` stripes (`sector i -> stripe i mod S`) so both scattered damage (up to `m` sectors per stripe) and contiguous bursts (up to `S * m` sectors) are repaired bit-for-bit.
+* **Protected range**: Virtual concatenation of `[0 .. rec_pos)` (SFX stub, `HEADER_BLOCK`, all `DATA_BLOCK`s, `DIR_BLOCK`) and `[tail_pos .. EOF)` (`FOOTER_BLOCK` + `FOOTER_BLOCK_LOCAL_DESCRIPTOR`), so even a wiped or truncated `FOOTER_BLOCK` (including `-hp` encrypted headers) is repaired without needing the password.
+* **Payload layout (`FArr` v1, little-endian)**:
+  `RecDesc A (64 B, magic "FArr", flag=0, CRC32) | StripeTable A (S x u32 CRC32 + u32 table CRC32) | DataChecks (N x W) | Parity (S*m x sector_size) | ParityChecks (S*m x W) | StripeTable B (copy) | RecDesc B (64 B, flag=1, CRC32)`
+  followed by its standard `LOCAL_BLOCK_DESCRIPTOR` (reconstructed on repair).

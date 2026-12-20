@@ -524,6 +524,19 @@ test_unarc_yn_and_ae_eq() {
 check "unarc x -y / -n overwrite policies and arc -ae=aes-128 syntax" test_unarc_yn_and_ae_eq
 
 # ------------------------------------------------------------------
+# Test Group 17: Reed-Solomon Recovery Record (-rr, r, rr)
+# ------------------------------------------------------------------
+echo ""
+echo "=== Test Group 17: Reed-Solomon Recovery Record (-rr, r, rr) ==="
+
+test_recovery_group() {
+    "$SCRIPT_DIR/test_recovery.sh" || return 1
+    return 0
+}
+
+check "Reed-Solomon recovery record (-rr, r, rr, burst/scattered/footer/truncated/SFX/multi-vol/Win64)" test_recovery_group
+
+# ------------------------------------------------------------------
 # Summary
 # ------------------------------------------------------------------
 echo ""

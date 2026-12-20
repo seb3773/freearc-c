@@ -498,8 +498,11 @@ public:
   ARRAY <char>             arcComment; // ����������� � ������. ����� ��������� ������� �������
   FILESIZE                 SFXSize;    // ������ SFX-������ ����� �������
 
-  ARCHIVE () {}
-  ARCHIVE (FILENAME arcname) : arcfile (arcname, READ_MODE) {}   // ��������� ���� ������
+  const char              *arcRRSettings;
+  FILESIZE                 footerPos;
+
+  ARCHIVE () : arcLocked(0), SFXSize(0), arcRRSettings(""), footerPos(0) {}
+  ARCHIVE (FILENAME arcname) : arcfile (arcname, READ_MODE), arcLocked(0), SFXSize(0), arcRRSettings(""), footerPos(0) {}   // ��������� ���� ������
   void read_structure();               // ��������� �������� ��������� ������
 };
 
@@ -507,7 +510,8 @@ public:
 void ARCHIVE::read_structure()
 {
   FILESIZE pos = FindFooterDescriptor (arcfile);            // ����� � ������ ���������� FOOTER BLOCK
-  FOOTER_BLOCK_LOCAL_DESCRIPTOR arcFooter (arcfile, pos);   // ��������� ���� ���������� � ������������ ���
+  FOOTER_BLOCK_LOCAL_DESCRIPTOR arcFooter (arcfile, pos);
+  footerPos = arcFooter.pos;   // ��������� ���� ���������� � ������������ ���
   buffer.openCompressedCheckCRC (arcFooter.compressor, arcFooter.origsize, arcfile, arcFooter.pos, arcFooter.compsize, arcFooter.crc); // ��������� � ����� ���������� FOOTER BLOCK
   buffer.read (&control_blocks_descriptors);
   CHECK (control_blocks_descriptors.size > 0, (s,"ERROR: archive structure corrupted (no control blocks)"));
@@ -521,7 +525,8 @@ void ARCHIVE::read_structure()
   arcComment.set (cmtlen, buffer.p);
   for (int i=0; i<cmtlen; i++)  arcComment[i] = buffer.p[i*4];
   buffer.skip (cmtlen*4);
-  char *rr_settings; if (!buffer.eof())  buffer.read (&rr_settings);
+  char *rr_settings = (char*)""; if (!buffer.eof())  buffer.read (&rr_settings);
+  arcRRSettings = rr_settings ? rr_settings : "";
   if (!buffer.eof()) {
     buffer.read (&cmtlen);
     if (cmtlen>0) {
