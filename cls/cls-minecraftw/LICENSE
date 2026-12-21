@@ -1,0 +1,9 @@
+cls-minecraftw is part of FreeArc-c (GPL-2.0).
+
+Hilbert curve ordering concept for Minecraft Anvil (.mca/.mcr) region files
+inspired by ChaoticTrials/sbk (https://github.com/ChaoticTrials/sbk, MIT).
+
+Links existing vendored libraries from cls/third_party/:
+- preflate (Apache-2.0) — Dirk Steinke / XTool
+- lz4 & xxhash (BSD-2-Clause) — Yann Collet
+

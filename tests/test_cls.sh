@@ -5214,6 +5214,127 @@ PY
   fi
 fi
 
+# 13ad. cls-minecraftw (Minecraft .mca/.mcr Hilbert-ordered precompressor)
+cp "$ROOT_DIR/cls/build/linux/cls-minecraftw.so" "$TMP/lin_bin/cls-minecraftw.so"
+mkdir -p "$TMP/mcw_in" "$TMP/mcw_out" "$TMP/mcw_out_no2d" "$TMP/mcw_out_4x4" "$TMP/mcw_out_sub"
+TMP="$TMP" python3 - <<'PY'
+import gzip, os, pathlib, random, struct, zlib
+
+out = pathlib.Path(os.environ["TMP"]) / "mcw_in"
+
+# Build a realistic synthetic Anvil .mca region with 64 chunks mixing zlib(2), gzip(1), raw(3)
+# Shared block-state palette + heightmap + per-chunk local variations (bit-exact pad/gap test)
+rng = random.Random(0xC0FFEE)
+palette = b"".join(
+    f"minecraft:block_variant_{i:03d}_properties_axis_y_waterlogged_false;".encode()
+    for i in range(60)
+)
+shared_heightmap = bytes(rng.randrange(64, 96) for _ in range(1024))
+
+hdr = bytearray(8192)
+body = bytearray()
+cur_sec = 2
+slot_idx = 0
+for cz in range(8):
+    for cx in range(8):
+        slot = cz * 32 + cx
+        nbt = bytearray(palette)
+        nbt.extend(shared_heightmap)
+        nbt.extend(struct.pack("<II", cx, cz))
+        nbt.extend(bytes((b ^ ((cx + cz) & 1)) for b in shared_heightmap))
+        for _ in range(256):
+            nbt.extend(struct.pack("<HH", rng.randrange(0, 12), (cx * 31 + cz) & 0xFF))
+        if slot_idx % 5 == 0:
+            ctype = 1
+            comp = gzip.compress(bytes(nbt), compresslevel=6, mtime=0)
+        elif slot_idx % 5 == 4:
+            ctype = 3
+            comp = bytes(nbt)
+        else:
+            ctype = 2
+            comp = zlib.compress(bytes(nbt), level=6)
+        raw_chunk = struct.pack(">IB", len(comp) + 1, ctype) + comp
+        nsec = (len(raw_chunk) + 4095) // 4096
+        pad = nsec * 4096 - len(raw_chunk)
+        # Put non-zero padding in one slot to test bit-exact preservation
+        pad_bytes = (b"\xAB" * pad) if (slot_idx == 3 and pad > 0) else (b"\x00" * pad)
+        struct.pack_into(">I", hdr, slot * 4, (cur_sec << 8) | nsec)
+        struct.pack_into(">I", hdr, 4096 + slot * 4, 1700000000 + slot_idx)
+        body.extend(raw_chunk)
+        body.extend(pad_bytes)
+        cur_sec += nsec
+        slot_idx += 1
+
+# Add one unreferenced zero gap sector + one non-zero gap sector
+body.extend(b"\x00" * 4096)
+body.extend(b"\x5A" * 4096)
+(out / "r.0.0.mca").write_bytes(bytes(hdr + body))
+(out / "empty.bin").write_bytes(b"")
+(out / "plain.txt").write_bytes(b"NOT_AN_MCA_REGION_" * 120)
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -m9 "$TMP/mcw_m9.arc" -dp"$TMP/mcw_in" r.0.0.mca >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -mminecraftw+lzma "$TMP/mcw_lzma.arc" -dp"$TMP/mcw_in" r.0.0.mca >/dev/null
+MCW_M9=$(stat -c%s "$TMP/mcw_m9.arc")
+MCW_SZ=$(stat -c%s "$TMP/mcw_lzma.arc")
+test "$MCW_SZ" -lt "$MCW_M9"
+
+"$TMP/lin_bin/arc" a -cfg- -mminecraftw+lzma "$TMP/mcw_all.arc" -dp"$TMP/mcw_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mcw_out" "$TMP/mcw_all.arc" >/dev/null
+diff -qr "$TMP/mcw_in" "$TMP/mcw_out"
+
+"$TMP/lin_bin/arc" a -cfg- -mminecraftw:hilbert=0+lzma "$TMP/mcw_no2d.arc" -dp"$TMP/mcw_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mcw_out_no2d" "$TMP/mcw_no2d.arc" >/dev/null
+diff -qr "$TMP/mcw_in" "$TMP/mcw_out_no2d"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b256k:minecraftw "$TMP/mcw_4x4.arc" -dp"$TMP/mcw_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mcw_out_4x4" "$TMP/mcw_4x4.arc" >/dev/null
+diff -qr "$TMP/mcw_in" "$TMP/mcw_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mminecraftw+lzma "$TMP/mcw_solid.arc" -dp"$TMP/mcw_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mcw_out_sub" "$TMP/mcw_solid.arc" r.0.0.mca >/dev/null
+cmp -s "$TMP/mcw_in/r.0.0.mca" "$TMP/mcw_out_sub/r.0.0.mca"
+
+"$TMP/lin_bin/unarc" p -cfg- "$TMP/mcw_solid.arc" r.0.0.mca > "$TMP/mcw_pipe.mca"
+cmp -s "$TMP/mcw_in/r.0.0.mca" "$TMP/mcw_pipe.mca"
+
+for bad_mcw in "minecraftw:hilbert=2" "minecraftw:b=1k" "minecraftw:bogus=1" "minecraftw:deflate=x" "minecraftw:maxout=100"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_mcw}" "$TMP/bad_mcw.arc" -dp"$TMP/mcw_in" r.0.0.mca >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_mcw} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-minecraftw.so (r.0.0.mca m9=$MCW_M9->minecraftw+lzma $MCW_SZ B, Hilbert/no2d, non-zero pad/gaps, 4x4 MT, solid -9, unarc p)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-minecraftw.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-minecraftw.dll" "$TMP/win_bin/cls-minecraftw.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-minecraftw.dll" "$TMP/win_dll_only/cls-minecraftw.dll"
+  mkdir -p "$TMP/win_mcw_out" "$TMP/win_from_lin_mcw" "$TMP/lin_from_win_mcw" "$TMP/win_dll_mcw_out"
+  WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mminecraftw+lzma "$(winepath -w "$TMP/win_mcw.arc")" -dp"$(winepath -w "$TMP/mcw_in")" -r . >/dev/null
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_mcw_out")" "$(winepath -w "$TMP/win_mcw.arc")" >/dev/null
+  diff -qr "$TMP/mcw_in" "$TMP/win_mcw_out"
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_mcw_out")" "$(winepath -w "$TMP/win_mcw.arc")" >/dev/null
+  diff -qr "$TMP/mcw_in" "$TMP/win_dll_mcw_out"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_mcw" "$TMP/win_mcw.arc" >/dev/null
+  diff -qr "$TMP/mcw_in" "$TMP/lin_from_win_mcw"
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_mcw")" "$TMP/mcw_solid.arc" >/dev/null
+  diff -qr "$TMP/mcw_in" "$TMP/win_from_lin_mcw"
+  pass_case "Bundled Win64 cls-minecraftw.dll (Wine roundtrip, unarc.dll unarc_run, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-minecraftw.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-minecraftw.so" "$TMP/arm_bin/cls-minecraftw.so"
+  mkdir -p "$TMP/arm_mcw_out" "$TMP/arm_from_lin_mcw"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mminecraftw+lzma "$TMP/arm_mcw.arc" -dp"$TMP/mcw_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_mcw_out" "$TMP/arm_mcw.arc" >/dev/null
+  diff -qr "$TMP/mcw_in" "$TMP/arm_mcw_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_mcw" "$TMP/mcw_solid.arc" >/dev/null
+  diff -qr "$TMP/mcw_in" "$TMP/arm_from_lin_mcw"
+  pass_case "Bundled Linux ARM64 cls-minecraftw.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"

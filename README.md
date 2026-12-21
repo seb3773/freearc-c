@@ -550,7 +550,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── WinCompat.h      # Windows 64-bit POSIX compatibility shims
 │   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, SREP enc/dec, CLS, Filters, asm/)
 ├── cls/                 # Native 64-bit CLS v0.10 plugins (zstd, lz4, zpaq, brotli, bzip3, lizard, lzav, bcm, bitshuffle, reflate, base64, uharc, wavpack, kanzi, nanozip, precomp, xtool, zlib, bsc, lzma2, webp, unpackmp2, dds, pcap, lzham, ecm, brunsli, balrogg, lzo), common/cls_stdio_bridge.hpp & presets/ (lolz, pja)
-├── cls/                 # Native 64-bit CLS v0.10/v0.11 plugins (35 default + 4 optional Rust/FPC — see CLS_64BITS.md), common/cls_stdio_bridge.hpp, templates/ & presets/ (lolz, pja)
+├── cls/                 # Native 64-bit CLS v0.10/v0.11 plugins (36 default + 4 optional Rust/FPC — see CLS_64BITS.md), common/cls_stdio_bridge.hpp, templates/ & presets/ (lolz, pja)
 ├── gui/                 # Optional lightweight Rust (eframe) CLI wrapper GUI for quick testing
 ├── bench/               # Decoder & encoder A/B benchmark harnesses and fuzzers
 ├── tests/
@@ -565,7 +565,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── test_arc_ini.sh     # arc.ini configuration parity & external compressor safety suite
 │   ├── test_checksum.sh    # MD5 / SHA-256 sidecar generation & pre-extraction verification suite
 │   ├── test_cls.sh         # CLS v0.10 cross-platform host & all 26 bundled plugins test suite
-│   ├── test_cls.sh         # CLS v0.10/v0.11 cross-platform host & all 39 plugins test suite
+│   ├── test_cls.sh         # CLS v0.10/v0.11 cross-platform host & all 40 plugins test suite
 │   ├── test_srep_decoder.sh # Built-in SREP v1..v4 decoder conformance & fuzz suite
 │   ├── test_srep_encoder.sh # Built-in SREP encoder, -lc spill & 0.67 interop suite
 │   ├── test_security.sh    # Adversarial archive, path traversal & bounds-hardening suite
@@ -636,6 +636,7 @@ sudo dpkg -i freearc_1.5.0_amd64.deb
   * `cls-glza`: [kidq330/GLZA](https://github.com/kidq330/GLZA) by Kennon Conrad (pure-C grammar compressor, Apache-2.0)
   * `cls-raw16`: [team-charls/charls](https://github.com/team-charls/charls) (stateless lossless JPEG-LS for 8/16-bit TIFF/FITS/PNM/raw DEMs, BSD-3-Clause)
   * `cls-cso`: Self-contained CSO v1/v2 & ZSO v1 precompressor + vendored `preflate` (Apache-2.0) & [lz4/lz4](https://github.com/lz4/lz4) (BSD-2-Clause)
+  * `cls-minecraftw`: Self-contained Minecraft `.mca`/`.mcr` precompressor (Hilbert 32×32 concept from [ChaoticTrials/sbk](https://github.com/ChaoticTrials/sbk), MIT) + vendored `preflate` (Apache-2.0) & [lz4/lz4](https://github.com/lz4/lz4) (BSD-2-Clause)
   * `cls-nest`: Self-contained recursive nested-container precompressor + vendored `preflate` (Apache-2.0), [google/brunsli](https://github.com/google/brunsli)/[brotli](https://github.com/google/brotli) (MIT), & [facebook/zstd](https://github.com/facebook/zstd) (BSD-3-Clause)
   * `cls-precomp2` *(optional Rust)*: [darkskygit/precomp2](https://github.com/darkskygit/precomp2) (v0.3.4, `ba299bc`, Apache-2.0)
   * `cls-paia` *(optional Free Pascal)*: [YadeWira/PAIA](https://github.com/YadeWira/PAIA) (`151dc87`, MIT; includes [FLIF-hub/FLIF](https://github.com/FLIF-hub/FLIF) v0.4 decoder Apache-2.0, [libwebp](https://github.com/webmproject/libwebp) 1.5.0 tables BSD-3-Clause, & [YadeWira/PJA](https://github.com/YadeWira/PJA) helpers MIT)
