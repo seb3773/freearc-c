@@ -5114,6 +5114,93 @@ PY
   fi
 fi
 
+# 13ad. cls-tovyct (optional Free Pascal CLS v0.11 plugin wrapping YadeWira/tovyCT 1.2.0 MIT)
+if [ -f "$ROOT_DIR/cls/build/linux/cls-tovyct.so" ]; then
+  cp "$ROOT_DIR/cls/build/linux/cls-tovyct.so" "$TMP/lin_bin/cls-tovyct.so"
+  mkdir -p "$TMP/tvct_in" "$TMP/tvct_out" "$TMP/tvct_out_4x4" "$TMP/tvct_out_sub"
+  python3 - "$TMP/tvct_in" <<'PY'
+import os, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+sents = [
+    "The quick brown fox jumps over the lazy dog while FreeArc-c compresses text cleanly. ",
+    "Structured logs record timestamps, worker states, checksums, and block metadata daily. ",
+    "Cross-platform Pascal and C kernels emit byte-identical TVC1 streams across targets. ",
+    "Adaptive QLFC entropy coding outperforms static tables on heterogeneous English prose. ",
+]
+doc = "".join(f"[{i:04d}] " + sents[(i * 7 + (i // 3)) % len(sents)] + ("\n" if i % 2 == 0 else " ") for i in range(4000))
+(root / "doc.txt").write_text(doc, encoding="utf-8")
+(root / "rand.bin").write_bytes(os.urandom(32768))
+(root / "empty.bin").write_bytes(b"")
+PY
+
+  "$TMP/lin_bin/arc" a -cfg- -m9 "$TMP/tvct_m9.arc" -dp"$TMP/tvct_in" doc.txt >/dev/null
+  "$TMP/lin_bin/arc" a -cfg- -mtovyct:c=2:text=2 "$TMP/tvct_def.arc" -dp"$TMP/tvct_in" -r . >/dev/null
+  "$TMP/lin_bin/arc" a -cfg- -mtovyct:c=2:text=2 "$TMP/tvct_doc.arc" -dp"$TMP/tvct_in" doc.txt >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/tvct_out" "$TMP/tvct_def.arc" >/dev/null
+  diff -qr "$TMP/tvct_in" "$TMP/tvct_out"
+
+  TVCT_M9=$(stat -c%s "$TMP/tvct_m9.arc")
+  TVCT_SZ=$(stat -c%s "$TMP/tvct_doc.arc")
+  if [ "$TVCT_SZ" -ge "$TVCT_M9" ]; then
+    echo "ERROR: cls-tovyct c=2:text=2 ($TVCT_SZ B) did not beat -m9 ($TVCT_M9 B) on doc.txt" >&2
+    exit 1
+  fi
+
+  # c=3 (fast QLFC v6), seg=4 (v5), 4x4 MT, solid -9, unarc p
+  "$TMP/lin_bin/arc" a -cfg- -mtovyct:c=3 "$TMP/tvct_c3.arc" -dp"$TMP/tvct_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" t -cfg- "$TMP/tvct_c3.arc" >/dev/null
+  "$TMP/lin_bin/arc" a -cfg- -mtovyct:c=2:text=2:seg=4:b=64k:digest=1 "$TMP/tvct_seg.arc" -dp"$TMP/tvct_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" t -cfg- "$TMP/tvct_seg.arc" >/dev/null
+  "$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b128k:tovyct:c=3 "$TMP/tvct_4x4.arc" -dp"$TMP/tvct_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/tvct_out_4x4" "$TMP/tvct_4x4.arc" >/dev/null
+  diff -qr "$TMP/tvct_in" "$TMP/tvct_out_4x4"
+
+  "$TMP/lin_bin/arc" a -cfg- -s100m -mtovyct:c=1 "$TMP/tvct_solid.arc" -dp"$TMP/tvct_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/tvct_out_sub" "$TMP/tvct_solid.arc" rand.bin >/dev/null
+  cmp -s "$TMP/tvct_in/rand.bin" "$TMP/tvct_out_sub/rand.bin"
+  "$TMP/lin_bin/unarc" p -cfg- "$TMP/tvct_solid.arc" doc.txt > "$TMP/tvct_pipe_doc.txt"
+  cmp -s "$TMP/tvct_in/doc.txt" "$TMP/tvct_pipe_doc.txt"
+
+  for bad_tvct in "tovyct:c=9" "tovyct:bogus=1" "tovyct:b=1k" "tovyct:t=0"; do
+    if "$TMP/lin_bin/arc" a -cfg- "-m${bad_tvct}" "$TMP/bad_tvct.arc" -dp"$TMP/tvct_in" doc.txt >/dev/null 2>&1; then
+      echo "ERROR: -m${bad_tvct} should have failed" >&2
+      exit 1
+    fi
+  done
+  pass_case "Optional Free Pascal cls-tovyct.so (doc.txt m9=$TVCT_M9->tovyct $TVCT_SZ B, c=1/2/3/seg, 4x4 MT, solid -9, unarc p, invalid reject)"
+
+  if [ -f "$ROOT_DIR/cls/build/win64/cls-tovyct.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+    cp "$ROOT_DIR/cls/build/win64/cls-tovyct.dll" "$TMP/win_bin/cls-tovyct.dll"
+    cp "$ROOT_DIR/cls/build/win64/cls-tovyct.dll" "$TMP/win_dll_only/cls-tovyct.dll"
+    mkdir -p "$TMP/win_tvct_out" "$TMP/win_from_lin_tvct" "$TMP/lin_from_win_tvct" "$TMP/win_dll_tvct_out"
+    WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mtovyct:c=3 "$(winepath -w "$TMP/win_tvct.arc")" -dp"$(winepath -w "$TMP/tvct_in")" -r . >/dev/null
+    WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_tvct_out")" "$(winepath -w "$TMP/win_tvct.arc")" >/dev/null
+    diff -qr "$TMP/tvct_in" "$TMP/win_tvct_out"
+    WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+      "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+      "-dp$(winepath -w "$TMP/win_dll_tvct_out")" "$(winepath -w "$TMP/win_tvct.arc")" >/dev/null
+    diff -qr "$TMP/tvct_in" "$TMP/win_dll_tvct_out"
+    "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_tvct" "$TMP/win_tvct.arc" >/dev/null
+    diff -qr "$TMP/tvct_in" "$TMP/lin_from_win_tvct"
+    WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_tvct")" "$TMP/tvct_solid.arc" >/dev/null
+    diff -qr "$TMP/tvct_in" "$TMP/win_from_lin_tvct"
+    pass_case "Optional Win64 cls-tovyct.dll (Wine roundtrip, unarc.dll unarc_run, Linux<->Win64 cross-compat)"
+  fi
+
+  if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-tovyct.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+    cp "$ROOT_DIR/cls/build/linux-arm64/cls-tovyct.so" "$TMP/arm_bin/cls-tovyct.so"
+    mkdir -p "$TMP/arm_tvct_out" "$TMP/arm_from_lin_tvct" "$TMP/lin_from_arm_tvct"
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mtovyct:c=3 "$TMP/arm_tvct.arc" -dp"$TMP/tvct_in" -r . >/dev/null
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_tvct_out" "$TMP/arm_tvct.arc" >/dev/null
+    diff -qr "$TMP/tvct_in" "$TMP/arm_tvct_out"
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_tvct" "$TMP/tvct_solid.arc" >/dev/null
+    diff -qr "$TMP/tvct_in" "$TMP/arm_from_lin_tvct"
+    "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_arm_tvct" "$TMP/arm_tvct.arc" >/dev/null
+    diff -qr "$TMP/tvct_in" "$TMP/lin_from_arm_tvct"
+    pass_case "Optional Linux ARM64 cls-tovyct.so (QEMU roundtrip + x86_64<->ARM64 bidirectional cross-compat)"
+  fi
+fi
+
 # 13ac. cls-pco (optional Rust CLS v0.11 plugin wrapping pcodec/pco 1.1.0 Apache-2.0)
 if [ -f "$ROOT_DIR/cls/build/linux/cls-pco.so" ]; then
   cp "$ROOT_DIR/cls/build/linux/cls-pco.so" "$TMP/lin_bin/cls-pco.so"

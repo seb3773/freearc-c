@@ -1,0 +1,49 @@
+tovyCT
+Copyright (c) 2026 YadeWira
+Licensed under the MIT License (see LICENSE, an exact copy of
+upstream_tovyct/LICENSE).
+
+Upstream snapshot
+-----------------
+upstream_tovyct/ is YadeWira/tovyCT 1.2.0 (TVCT_VERSION = '1.2.0', format
+v4 frozen + optional v5/v6), snapshot of
+https://github.com/YadeWira/tovyCT.git at commit
+d977e10d67f3e6a101aa796a8cfc3cea320d09cd. Its Pascal units
+(tvct.{version,crc,kernels,sais,bsc,bwt,codec,guard,host}.pas) and C
+sources (src/c/tvct_{crc,guard,kernels,text}.c) are compiled unmodified
+by this plugin's Makefile.
+
+Third-party work bundled in tovyCT
+----------------------------------
+
+third_party/libsais is libsais 2.10.4 by Ilya Grebnov
+(https://github.com/IlyaGrebnov/libsais), Apache License 2.0
+(upstream_tovyct/third_party/libsais/LICENSE). It is the optional C
+suffix-array / BWT accelerator, compiled with -DTVCT_LIBSAIS.
+
+third_party/libbsc is the QLFC entropy coder of libbsc 3.4.0 by Ilya
+Grebnov (https://github.com/IlyaGrebnov/libbsc), Copyright (c) 2009-2026
+Ilya Grebnov, Apache License 2.0
+(upstream_tovyct/third_party/libbsc/LICENSE), with tovyCT's decoder
+hardening changes marked in the source. Only the coder subset
+(coder/qlfc/qlfc.cpp, coder/coder.cpp, coder/qlfc/qlfc_model.cpp,
+platform/platform.cpp, adler32/adler32.cpp) is compiled.
+
+third_party/pjablake3 is pjablake3, BLAKE3-128 in Pascal, from
+https://github.com/YadeWira/PJA at commit 542504b, Copyright (c) 2026
+Yade Bravo (YadeWira), MIT License
+(upstream_tovyct/third_party/pjablake3/LICENSE). It provides the optional
+internal BLAKE3-128 stream digest.
+
+CLS v0.11 SDK
+-------------
+cls.pas is copied verbatim from include/cls.pas (the canonical 64-bit
+FreeArc-c CLS v0.11 binding, CLS_API_VERSION = 11).
+
+Windows DLL heap
+----------------
+tovyct_heap.pas is the process-heap memory manager from PJA's
+pas/pjaheap.pas / PPA's pas/ppaheap.pas, Copyright (c) 2026 Yade Bravo
+(YadeWira), MIT License. It is used only in the Windows x64 DLL, first in
+the uses clause, so that FreePascal 3.2.2's own DLL heap lock cannot be
+deleted under a short-lived loader thread.

@@ -163,7 +163,7 @@ make lib-all      # all of the above (plus riscv64 if cross-compiler is installe
 # Compile 64-bit CLS v0.10/v0.11 plugins across all available platforms
 make -C cls all-platforms   # or: make cls (38 default C/C++ plugins)
 make cls-rust               # optional Rust plugins (precomp2, pco, orz)
-make cls-pascal             # optional Free Pascal plugins (paia, ppa)
+make cls-pascal             # optional Free Pascal plugins (paia, ppa, tovyct)
 
 # Run the automated CLI validation suites
 make test         # Linux x86_64 CLI suite
@@ -173,7 +173,7 @@ make test-riscv64 # Linux RISC-V 64 CLI suite (via QEMU)
 make test-all     # Standard CLI suites (Linux, Win64, ARM64)
 
 # Run dedicated subsystem & sanitizer suites
-make test-cls      # 64-bit CLS v0.10/v0.11 host & all 43 plugins (Linux, Win64, ARM64)
+make test-cls      # 64-bit CLS v0.10/v0.11 host & all 44 plugins (Linux, Win64, ARM64)
 make test-sfx      # Self-extracting executable (SFX) & --embed-cls suite
 make test-checksum # SHA-256 / MD5 sidecar generation & verification
 make test-security # Hostile archive & path/symlink hardening suite
@@ -548,7 +548,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── nbx_feat.h/.cpp  # Fast -nobitexact content feature & multimedia/incompressibility analyzer
 │   ├── WinCompat.h      # Windows 64-bit POSIX compatibility shims
 │   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, SREP enc/dec, CLS, Filters, asm/)
-├── cls/                 # Native 64-bit CLS v0.10/v0.11 plugins (38 default + 5 optional Rust/FPC — see CLS_64BITS.md), common/cls_stdio_bridge.hpp, templates/ & presets/ (lolz, pja)
+├── cls/                 # Native 64-bit CLS v0.10/v0.11 plugins (38 default + 6 optional Rust/FPC — see CLS_64BITS.md), common/cls_stdio_bridge.hpp, templates/ & presets/ (lolz, pja)
 ├── gui/                 # Optional lightweight Rust (eframe) CLI wrapper GUI for quick testing
 ├── bench/               # Decoder & encoder A/B benchmark harnesses and fuzzers
 ├── tests/
@@ -562,7 +562,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── test_parity_067.sh  # Direct 0.67 Wine parity across -m1..-m9x, multi-chunk dict, MT 4x4:lzma & sort orders
 │   ├── test_arc_ini.sh     # arc.ini configuration parity & external compressor safety suite
 │   ├── test_checksum.sh    # MD5 / SHA-256 sidecar generation & pre-extraction verification suite
-│   ├── test_cls.sh         # CLS v0.10/v0.11 cross-platform host & all 43 plugins test suite
+│   ├── test_cls.sh         # CLS v0.10/v0.11 cross-platform host & all 44 plugins test suite
 │   ├── test_srep_decoder.sh # Built-in SREP v1..v4 decoder conformance & fuzz suite
 │   ├── test_srep_encoder.sh # Built-in SREP encoder, -lc spill & 0.67 interop suite
 │   ├── test_security.sh    # Adversarial archive, path traversal & bounds-hardening suite
@@ -637,6 +637,7 @@ sudo dpkg -i freearc_1.5.0_amd64.deb
   * `cls-precomp2` *(optional Rust)*: [darkskygit/precomp2](https://github.com/darkskygit/precomp2) (v0.3.4, `ba299bc`, Apache-2.0)
   * `cls-paia` *(optional Free Pascal)*: [YadeWira/PAIA](https://github.com/YadeWira/PAIA) (`151dc87`, MIT; includes [FLIF-hub/FLIF](https://github.com/FLIF-hub/FLIF) v0.4 decoder Apache-2.0, [libwebp](https://github.com/webmproject/libwebp) 1.5.0 tables BSD-3-Clause, & [YadeWira/PJA](https://github.com/YadeWira/PJA) helpers MIT)
   * `cls-ppa` *(optional Free Pascal)*: [YadeWira/PPA](https://github.com/YadeWira/PPA) (v0.9.0, `0d5412a`, MIT; vendors [YadeWira/PJA](https://github.com/YadeWira/PJA) 0.9.18, [YadeWira/pBLAKE3](https://github.com/YadeWira/pBLAKE3), [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) 1.26, [zlib-ng/zlib-ng](https://github.com/zlib-ng/zlib-ng) 2.3.3, & [google/zopfli](https://github.com/google/zopfli) 1.0.3)
+  * `cls-tovyct` *(optional Free Pascal)*: [YadeWira/tovyCT](https://github.com/YadeWira/tovyCT) (v1.2.0, `d977e10`, MIT; vendors [IlyaGrebnov/libsais](https://github.com/IlyaGrebnov/libsais) 2.10.4 Apache-2.0, [IlyaGrebnov/libbsc](https://github.com/IlyaGrebnov/libbsc) 3.4.0 QLFC Apache-2.0, & `pjablake3` from [YadeWira/PJA](https://github.com/YadeWira/PJA) `542504b` MIT)
   * `cls-pco` *(optional Rust)*: [pcodec/pcodec](https://github.com/pcodec/pcodec) (`pco` v1.1.0, Apache-2.0)
   * `cls-balz`: BALZ v1.20 by Ilya Muravyov (ROLZ + CM + E8/E9, Public Domain; wrapper GPL-2.0)
   * `cls-orz` *(optional Rust)*: [richox/orz](https://github.com/richox/orz) (v1.6.1, `29414c6`, stable Rust port, MIT OR Apache-2.0)
