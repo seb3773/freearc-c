@@ -1,0 +1,7 @@
+/* Export only ClsMain from cls-mcm.so. */
+{
+  global:
+    ClsMain;
+  local:
+    *;
+};

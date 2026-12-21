@@ -1,0 +1,20 @@
+cls-mcm - FreeArc-c CLS v0.11 plugin wrapping the mcm file compressor.
+
+This deliverable contains adapted sources of MCM (MCM file compressor),
+Copyright (C) 2016, Google Inc.
+Author: Mathieu Chartier
+
+Upstream repository: https://github.com/mathieuchartier/mcm.git
+Pinned upstream commit: 1c44c95a3c90df01939757a8cceb556d8b55a7d0
+Upstream version: 0.84 (GPL-3.0)
+
+The adapted engine sources live in the mcm/ subdirectory. The wrapper
+(cls-mcm.cpp), the MCM1 container, the CLS v0.11 interface code, the build
+files, the tests and the documentation were written for this deliverable.
+
+License: GNU General Public License v3.0. The full license text is in the
+LICENSE file, an exact copy of upstream_mcm/COPYING.
+
+MCM is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
+A PARTICULAR PURPOSE. See the GNU General Public License for more details.

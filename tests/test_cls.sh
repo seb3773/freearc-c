@@ -5665,6 +5665,89 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-hatanaka.so" ] && command -v qemu-a
   pass_case "Bundled Linux ARM64 cls-hatanaka.so (QEMU roundtrip + x86_64<->ARM64 bidirectional cross-compat)"
 fi
 
+# 13ah. cls-mcm (mathieuchartier/mcm v0.84 GPL-3.0 adapted C++17 CM engine, MCM1 v1)
+cp "$ROOT_DIR/cls/build/linux/cls-mcm.so" "$TMP/lin_bin/cls-mcm.so"
+mkdir -p "$TMP/mcm_in" "$TMP/mcm_out" "$TMP/mcm_out_4x4" "$TMP/mcm_out_sub"
+python3 - "$TMP/mcm_in" <<'PY'
+import os, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+sents = [
+    "The FreeArc-c archiver integrates hardened 64-bit CLS v0.11 compression plugins cleanly. ",
+    "Context mixing combines order-0 through order-13 models with adaptive neural mixers daily. ",
+    "Deterministic MCM1 containers verify payload CRC-32 checksums before invoking the decoder. ",
+    "Portable scalar fallbacks guarantee byte-identical archives across x86_64 and ARM64 CPUs. ",
+]
+code_lines = []
+for i in range(1500):
+    code_lines.append(f"static int process_item_{i % 32}(int idx, unsigned int val) {{ return (val ^ (idx * {i % 17 + 3})) + {i % 9}; }}\n")
+(root / "doc.txt").write_text("".join(f"[{i:04d}] " + sents[(i * 5 + (i // 4)) % len(sents)] + "\n" for i in range(1800)), encoding="utf-8")
+(root / "code.c").write_text("".join(code_lines), encoding="utf-8")
+(root / "rand.bin").write_bytes(os.urandom(16384))
+(root / "empty.bin").write_bytes(b"")
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -m9 "$TMP/mcm_m9.arc" -dp"$TMP/mcm_in" code.c >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -mmcm:m:l=3 "$TMP/mcm_code.arc" -dp"$TMP/mcm_in" code.c >/dev/null
+MCM_M9=$(stat -c%s "$TMP/mcm_m9.arc")
+MCM_SZ=$(stat -c%s "$TMP/mcm_code.arc")
+if [ "$MCM_SZ" -ge "$MCM_M9" ]; then
+  echo "ERROR: cls-mcm m:l=3 ($MCM_SZ B) did not beat -m9 ($MCM_M9 B) on code.c" >&2
+  exit 1
+fi
+
+"$TMP/lin_bin/arc" a -cfg- -mmcm:t:l=2:b=64k "$TMP/mcm_all.arc" -dp"$TMP/mcm_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mcm_out" "$TMP/mcm_all.arc" >/dev/null
+diff -qr "$TMP/mcm_in" "$TMP/mcm_out"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b128k:mcm:t:l=1 "$TMP/mcm_4x4.arc" -dp"$TMP/mcm_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mcm_out_4x4" "$TMP/mcm_4x4.arc" >/dev/null
+diff -qr "$TMP/mcm_in" "$TMP/mcm_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mmcm:x:l=1 "$TMP/mcm_solid.arc" -dp"$TMP/mcm_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mcm_out_sub" "$TMP/mcm_solid.arc" rand.bin >/dev/null
+cmp -s "$TMP/mcm_in/rand.bin" "$TMP/mcm_out_sub/rand.bin"
+"$TMP/lin_bin/unarc" p -cfg- "$TMP/mcm_solid.arc" doc.txt > "$TMP/mcm_pipe_doc.txt"
+cmp -s "$TMP/mcm_in/doc.txt" "$TMP/mcm_pipe_doc.txt"
+
+for bad_mcm in "mcm:mode=z" "mcm:l=11" "mcm:b=1k" "mcm:bogus=1"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_mcm}" "$TMP/bad_mcm.arc" -dp"$TMP/mcm_in" doc.txt >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_mcm} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-mcm.so (code.c m9=$MCM_M9->mcm:m:l=3 $MCM_SZ B, t/m/x, b=64k, 4x4 MT, solid -9, unarc p, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-mcm.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-mcm.dll" "$TMP/win_bin/cls-mcm.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-mcm.dll" "$TMP/win_dll_only/cls-mcm.dll"
+  mkdir -p "$TMP/win_mcm_out" "$TMP/win_from_lin_mcm" "$TMP/lin_from_win_mcm" "$TMP/win_dll_mcm_out"
+  WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mmcm:t:l=2 "$(winepath -w "$TMP/win_mcm.arc")" -dp"$(winepath -w "$TMP/mcm_in")" -r . >/dev/null
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_mcm_out")" "$(winepath -w "$TMP/win_mcm.arc")" >/dev/null
+  diff -qr "$TMP/mcm_in" "$TMP/win_mcm_out"
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_mcm_out")" "$(winepath -w "$TMP/win_mcm.arc")" >/dev/null
+  diff -qr "$TMP/mcm_in" "$TMP/win_dll_mcm_out"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_mcm" "$TMP/win_mcm.arc" >/dev/null
+  diff -qr "$TMP/mcm_in" "$TMP/lin_from_win_mcm"
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_mcm")" "$TMP/mcm_solid.arc" >/dev/null
+  diff -qr "$TMP/mcm_in" "$TMP/win_from_lin_mcm"
+  pass_case "Bundled Win64 cls-mcm.dll (Wine roundtrip, unarc.dll unarc_run, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-mcm.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-mcm.so" "$TMP/arm_bin/cls-mcm.so"
+  mkdir -p "$TMP/arm_mcm_out" "$TMP/arm_from_lin_mcm" "$TMP/lin_from_arm_mcm"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mmcm:t:l=2 "$TMP/arm_mcm.arc" -dp"$TMP/mcm_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_mcm_out" "$TMP/arm_mcm.arc" >/dev/null
+  diff -qr "$TMP/mcm_in" "$TMP/arm_mcm_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_mcm" "$TMP/mcm_solid.arc" >/dev/null
+  diff -qr "$TMP/mcm_in" "$TMP/arm_from_lin_mcm"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_arm_mcm" "$TMP/arm_mcm.arc" >/dev/null
+  diff -qr "$TMP/mcm_in" "$TMP/lin_from_arm_mcm"
+  pass_case "Bundled Linux ARM64 cls-mcm.so (QEMU roundtrip + x86_64<->ARM64 bidirectional cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
