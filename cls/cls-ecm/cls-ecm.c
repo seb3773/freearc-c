@@ -576,6 +576,28 @@ static int check_params(CLS_CALLBACK callback, void *instance) {
   return CLS_OK;
 }
 
+static int do_probe(CLS_CALLBACK callback, void *instance) {
+  static const uint8_t sync12[12] = {
+      0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+      0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00
+  };
+  uint8_t buf[32];
+  int got = 0;
+  while (got < (int)sizeof(buf)) {
+    int n = callback(instance, CLS_PARTIAL_READ, buf + got, (int)sizeof(buf) - got);
+    if (n == CLS_ERROR_NOT_IMPLEMENTED && got == 0)
+      n = callback(instance, CLS_FULL_READ, buf, (int)sizeof(buf));
+    if (n < 0) return n;
+    if (n == 0) break;
+    got += n;
+  }
+  if (got >= 16 && memcmp(buf, sync12, 12) == 0 &&
+      (buf[15] == 1u || buf[15] == 2u)) {
+    return 90;
+  }
+  return 0;
+}
+
 CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   int rc;
   switch (op) {
@@ -583,7 +605,12 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
       callback(instance, CLS_ID, (void *)"ecm.cdimage", 0);
       callback(instance, CLS_VERSION, (void *)"1.0.0", 0);
       callback(instance, CLS_THREAD_SAFE, NULL, 1);
+      rc = callback(instance, CLS_STREAM_MODE, NULL,
+                    CLS_MODE_STREAMING | CLS_MODE_DETERMINISTIC);
+      if (rc < 0 && rc != CLS_ERROR_NOT_IMPLEMENTED) return rc;
       return CLS_OK;
+    case CLS_PROBE:
+      return do_probe(callback, instance);
     case CLS_DONE:
     case CLS_FLUSH:
       return CLS_OK;

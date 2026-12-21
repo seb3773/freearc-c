@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "Compression/Compression.h"
+#include "Compression/CLS/C_CLS.h"
 #include "Environment.h"
 #include "nbx_feat.h"
 extern "C" {
@@ -227,6 +228,8 @@ static const char *g_usage =
     "unpack/test\n"
     "  -nobitexact, --max-ratio   maximize ratio, format-compatible with "
     "legacy unarc\n"
+    "  --auto-cls                 opt-in content-based CLS_PROBE routing via "
+    "installed plugins\n"
     "  -mc=N                      set LZMA match finder search cycles "
     "(16..1000)\n"
     "  -fb=N                      set LZMA fast bytes / nice match length "
@@ -235,6 +238,7 @@ static const char *g_usage =
 
 static int g_quiet = 0;
 bool g_opt_nobitexact = false;
+static bool g_opt_auto_cls = false;
 static bool g_opt_solid_continuous = false;
 static std::string g_sort_order = "gerpn";
 static bool g_sort_explicit = false;
@@ -8813,6 +8817,76 @@ static bool write_archive(
       }
     }
 
+    if (g_opt_auto_cls && !normal.empty() && default_method != aNO_COMPRESSION) {
+      RefreshClsCompressors();
+      static const char *const kAutoClsOrder[] = {
+          "cso", "minecraftw", "hatanaka", "pco", "ecm", "pcap",
+          "dds", "wavpack", "brunsli", "ppa", "paia", "raw16",
+          "packpnm", "precomp2", "nest"
+      };
+      static const size_t kAutoClsCount =
+          sizeof(kAutoClsOrder) / sizeof(kAutoClsOrder[0]);
+      std::string cls_base =
+          use_auto ? auto_default_method(auto_groups) : default_method;
+      if (cls_base.empty())
+        cls_base = "lzma:8m";
+      // Only probe plugins that are actually present and return a real score.
+      std::vector<const char *> active_plugins;
+      active_plugins.reserve(kAutoClsCount);
+      for (size_t pi = 0; pi < kAutoClsCount; pi++) {
+        unsigned char dummy[16] = {0};
+        int pr = ProbeClsPlugin(kAutoClsOrder[pi], dummy, (int)sizeof(dummy));
+        if (pr >= 0)
+          active_plugins.push_back(kAutoClsOrder[pi]);
+      }
+      if (!active_plugins.empty() && cls_base != aNO_COMPRESSION) {
+        std::vector<std::vector<FileRec> > cls_buckets(active_plugins.size());
+        std::vector<FileRec> remaining;
+        remaining.reserve(normal.size());
+        unsigned char pbuf[512];
+        for (size_t i = 0; i < normal.size(); i++) {
+          const FileRec &fr = normal[i];
+          int matched = -1;
+          if (!fr.isdir && !fr.is_symlink && fr.size >= 64 &&
+              !fr.path.empty()) {
+            FILE *pfp = fopen(fr.path.c_str(), "rb");
+            if (pfp) {
+              size_t got = fread(pbuf, 1, sizeof(pbuf), pfp);
+              fclose(pfp);
+              if (got > 0) {
+                for (size_t pi = 0; pi < active_plugins.size(); pi++) {
+                  int score =
+                      ProbeClsPlugin(active_plugins[pi], pbuf, (int)got);
+                  if (score >= 80) {
+                    matched = (int)pi;
+                    break;
+                  }
+                }
+              }
+            }
+          }
+          if (matched >= 0)
+            cls_buckets[(size_t)matched].push_back(fr);
+          else
+            remaining.push_back(fr);
+        }
+        for (size_t pi = 0; pi < active_plugins.size(); pi++) {
+          if (cls_buckets[pi].empty())
+            continue;
+          const char *pname = active_plugins[pi];
+          int smode = GetClsStreamMode(pname);
+          // Prepend precompressor before backend (even if backend is 4x4:...)
+          // so the plugin sees intact containers rather than blind slices.
+          std::string chained = std::string(pname) + "+" + cls_base;
+          msg("Auto-CLS: routing %zu file(s) via %s (mode=%d)\n",
+              cls_buckets[pi].size(), pname, smode);
+          legacy_split_one_type(chained, cls_buckets[pi], solid_crits,
+                                new_files, tasks);
+        }
+        normal.swap(remaining);
+      }
+    }
+
     if (use_auto && !normal.empty()) {
       int detect_level = (g_opt_autodetect >= 0) ? g_opt_autodetect
                                                  : auto_method_level(method);
@@ -10320,6 +10394,12 @@ int main(int argc, char **argv) {
         g_opt_nobitexact = true;
       } else if (strequ(a, "-nobitexact-") || strequ(a, "--nobitexact-")) {
         g_opt_nobitexact = false;
+      } else if (strcasecmp(a, "--auto-cls") == 0 ||
+                 strcasecmp(a, "--auto-cls+") == 0) {
+        g_opt_auto_cls = true;
+      } else if (strcasecmp(a, "--auto-cls-") == 0 ||
+                 strcasecmp(a, "--no-auto-cls") == 0) {
+        g_opt_auto_cls = false;
       } else if (strcasecmp(a, "--external-srep") == 0) {
         SetSrepExternalMode(1);
       } else if (strcasecmp(a, "--sha256") == 0 ||

@@ -525,6 +525,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 ├── build.sh             # Fast multi-mode Linux build script
 ├── build_deb.sh         # Complete Linux build + test + Debian .deb packager
 ├── arc.ini.example      # Annotated sample configuration file
+├── arc.groups.example   # Optional file-type groups mapping formats to 64-bit CLS plugins
 ├── Makefile             # Root Makefile (CLI, lib/dll, riscv64, cls, test*, deb, install, clean targets)
 ├── README.md            # Project documentation
 ├── CLS_64BITS.md        # 64-bit CLS v0.10/v0.11 guide (Windows DLL & Linux .so plugins, dev examples)

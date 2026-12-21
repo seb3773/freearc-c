@@ -1472,8 +1472,35 @@ done:
 }
 
 /* ------------------------------------------------------------------------- */
-/* CLS v0.10 entry                                                           */
+/* CLS v0.10/v0.11 entry                                                     */
 /* ------------------------------------------------------------------------- */
+
+static int do_probe(CLS_CALLBACK callback, void *instance) {
+  uint8_t buf[160];
+  int got = 0;
+  while (got < (int)sizeof(buf)) {
+    int n = callback(instance, CLS_PARTIAL_READ, buf + got, (int)sizeof(buf) - got);
+    if (n == CLS_ERROR_NOT_IMPLEMENTED && got == 0)
+      n = callback(instance, CLS_FULL_READ, buf, (int)sizeof(buf));
+    if (n < 0)
+      return n;
+    if (n == 0)
+      break;
+    got += n;
+  }
+  if (got < 128)
+    return 0;
+  DdsOpts opts;
+  DdsInfo info;
+  memset(&opts, 0, sizeof(opts));
+  opts.mode = MODE_DELTA;
+  opts.min_bytes = 0;
+  for (int i = 0; i < 5; i++)
+    opts.allow[i] = 1;
+  opts.blk_size = DDSP_DEF_BLK;
+  int kind = inspect_dds(buf, (size_t)got, &opts, &info);
+  return (kind == DDS_XFORM || kind == DDS_NEED) ? 95 : 0;
+}
 
 CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   DdsOpts opts;
@@ -1484,7 +1511,13 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     callback(instance, CLS_ID, (void *)"dds.bc1-bc5", 0);
     callback(instance, CLS_VERSION, (void *)"1.0.0", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
+    rc = callback(instance, CLS_STREAM_MODE, NULL,
+                  CLS_MODE_STREAMING | CLS_MODE_BLOCK_SAFE | CLS_MODE_DETERMINISTIC);
+    if (rc < 0 && rc != CLS_ERROR_NOT_IMPLEMENTED)
+      return rc;
     return CLS_OK;
+  case CLS_PROBE:
+    return do_probe(callback, instance);
   case CLS_DONE:
   case CLS_FLUSH:
     return CLS_OK;

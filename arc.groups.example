@@ -1,0 +1,105 @@
+; =============================================================================
+; arc.groups.example — Optional FreeArc-c file-type groups for 64-bit CLS plugins
+; =============================================================================
+;
+; FreeArc-c keeps the built-in FreeArc 0.67 group rules unchanged by default so
+; archive parity with legacy FreeArc 0.67 is preserved.
+;
+; Copy this file to `arc.groups` (beside `arc` or pass `--groups=arc.groups`)
+; ONLY when you want explicit extension-based routing to installed CLS plugins.
+;
+; Usage example (with matching cls-*.so / cls-*.dll beside arc/unarc):
+;   arc a --groups=arc.groups \
+;     -m'$dds=dds+srep+lzma:max/$mca=minecraftw+lzma:max/$cso=cso+srep+lzma:max/$rinex=hatanaka+lzma:max/$npy=pco/$raw16=raw16:b=32m/$pnm=packpnm/$png=ppa+lzma/$anim=paia+lzma/$pcap=pcap+lzma/$cdimage=ecm+srep+lzma/$mp2=mp12/$jpg_b=brunsli/lzma' \
+;     archive.arc folder/
+;
+; Tip: for content-based detection without relying on extensions (and without
+; maintaining group lists), you can also use the opt-in `--auto-cls` flag
+; (queries CLS_PROBE on installed v0.11 plugins).
+;
+; Note: formats without a dedicated FreeArc-c CLS plugin yet (e.g. .ktx2, .pck,
+; .bnk, .flac) are intentionally omitted here.
+; =============================================================================
+
+; Game / GPU textures (cls-dds: BC1-BC5 / DXT1-DXT5 / ATI1-ATI2)
+*.dds           $dds
+
+; Minecraft world region files (cls-minecraftw: Hilbert 32x32 + preflate/LZ4)
+*.mca           $mca
+*.mcr           $mca
+
+; Compressed PSP/PS2 disc images (cls-cso: CSO v1/v2 & ZSO v1)
+*.cso           $cso
+*.zso           $cso
+
+; GNSS Compact RINEX observation files (cls-hatanaka: RNXCMP 4.1.0)
+*.??o           $rinex
+*.rnx           $rinex
+*.crx           $rinex
+
+; Scientific numeric / NumPy arrays (optional Rust cls-pco)
+*.npy           $npy
+
+; 8/16-bit lossless scientific / DEM rasters (cls-raw16: JPEG-LS)
+*.tif           $raw16
+*.tiff          $raw16
+*.fit           $raw16
+*.fits          $raw16
+*.fts           $raw16
+
+; Uncompressed bitmaps / Netpbm (cls-packpnm)
+*.bmp           $pnm
+*.ppm           $pnm
+*.pgm           $pnm
+*.pbm           $pnm
+
+; PNG / APNG / MNG / JNG (optional Free Pascal cls-ppa)
+*.png           $png
+*.apng          $png
+*.mng           $png
+*.jng           $png
+
+; Animated / lossless image containers (optional Free Pascal cls-paia)
+*.gif           $anim
+*.webp          $anim
+*.fli           $anim
+*.flc           $anim
+*.ani           $anim
+*.flif          $anim
+
+; Packet captures (cls-pcap: Classic PCAP & PCAPNG)
+*.pcap          $pcap
+*.pcapng        $pcap
+*.cap           $pcap
+
+; CD-ROM raw sector images (cls-ecm: Mode 1 / Mode 2 Form 1 & 2)
+*.bin           $cdimage
+*.img           $cdimage
+
+; MPEG-1/2 Layer I/II audio (cls-mp12 / cls-unpackmp2)
+*.mp1           $mp2
+*.mp2           $mp2
+*.mpa           $mp2
+
+; Lossless JPEG recompression (cls-brunsli)
+*.jpg           $jpg_b
+*.jpeg          $jpg_b
+
+; Nested containers (cls-nest: ZIP/DOCX/APK/EPUB/TAR.GZ)
+*.docx          $nested
+*.xlsx          $nested
+*.pptx          $nested
+*.epub          $nested
+*.apk           $nested
+*.jar           $nested
+*.whl           $nested
+
+; Uncompressed / float WAV & AIFF audio (cls-wavpack)
+*.wav           $wav_lossless
+*.wave          $wav_lossless
+*.rf64          $wav_lossless
+*.bw64          $wav_lossless
+*.aif           $wav_lossless
+*.aiff          $wav_lossless
+*.aifc          $wav_lossless
+

@@ -636,15 +636,41 @@ static int handle_decompress(CLS_CALLBACK* cb, void* inst) {
   }
 }
 
+static int do_probe(CLS_CALLBACK callback, void* instance) {
+  uint8_t buf[64];
+  int got = 0;
+  while (got < (int)sizeof(buf)) {
+    int n = callback(instance, CLS_PARTIAL_READ, buf + got, (int)sizeof(buf) - got);
+    if (n == CLS_ERROR_NOT_IMPLEMENTED && got == 0)
+      n = callback(instance, CLS_FULL_READ, buf, (int)sizeof(buf));
+    if (n < 0) return n;
+    if (n == 0) break;
+    got += n;
+  }
+  if (got >= 4 && buf[0] == 0xFFu && buf[1] == 0xD8u && buf[2] == 0xFFu &&
+      (buf[3] == 0xE0u || buf[3] == 0xE1u || buf[3] == 0xE2u || buf[3] == 0xE3u ||
+       buf[3] == 0xE8u || buf[3] == 0xDBu || buf[3] == 0xC0u || buf[3] == 0xC1u ||
+       buf[3] == 0xC2u || buf[3] == 0xFEu || (buf[3] >= 0xE0u && buf[3] <= 0xEFu))) {
+    return 95;
+  }
+  return 0;
+}
+
 } // namespace
 
 CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
   switch (op) {
-    case CLS_INIT:
+    case CLS_INIT: {
       callback(instance, CLS_ID, (void*)"cls.brunsli.10", 0);
       callback(instance, CLS_VERSION, (void*)"1.0.0", 0);
       callback(instance, CLS_THREAD_SAFE, nullptr, 1);
+      int sm_rc = callback(instance, CLS_STREAM_MODE, nullptr,
+                           CLS_MODE_STREAMING | CLS_MODE_BLOCK_SAFE | CLS_MODE_DETERMINISTIC);
+      if (sm_rc < 0 && sm_rc != CLS_ERROR_NOT_IMPLEMENTED) return sm_rc;
       return CLS_OK;
+    }
+    case CLS_PROBE:
+      return do_probe(callback, instance);
     case CLS_DONE:
     case CLS_FLUSH:
       return CLS_OK;

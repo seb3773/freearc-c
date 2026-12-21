@@ -2684,8 +2684,36 @@ static int cls_decompress(CLS_CALLBACK callback, void *instance,
 }
 
 /* ------------------------------------------------------------------------- */
-/* CLS v0.10 entry                                                           */
+/* CLS v0.10/v0.11 entry                                                     */
 /* ------------------------------------------------------------------------- */
+
+static int do_probe(CLS_CALLBACK callback, void *instance) {
+  uint8_t buf[32];
+  int got = 0;
+  while (got < (int)sizeof(buf)) {
+    int n = callback(instance, CLS_PARTIAL_READ, buf + got, (int)sizeof(buf) - got);
+    if (n == CLS_ERROR_NOT_IMPLEMENTED && got == 0)
+      n = callback(instance, CLS_FULL_READ, buf, (int)sizeof(buf));
+    if (n < 0)
+      return n;
+    if (n == 0)
+      break;
+    got += n;
+  }
+  if (got >= 24) {
+    int be = 0;
+    if (pcap_magic_kind(buf, &be))
+      return 95;
+  }
+  if (got >= 12 && is_shb_magic(buf)) {
+    const uint8_t *bom = buf + 8;
+    if ((bom[0] == 0x4Du && bom[1] == 0x3Cu && bom[2] == 0x2Bu && bom[3] == 0x1Au) ||
+        (bom[0] == 0x1Au && bom[1] == 0x2Bu && bom[2] == 0x3Cu && bom[3] == 0x4Du)) {
+      return 95;
+    }
+  }
+  return 0;
+}
 
 CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   PcapOpts opts;
@@ -2696,7 +2724,13 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     callback(instance, CLS_ID, (void *)"pcap.stream", 0);
     callback(instance, CLS_VERSION, (void *)"1.0.0", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
+    rc = callback(instance, CLS_STREAM_MODE, NULL,
+                  CLS_MODE_STREAMING | CLS_MODE_DETERMINISTIC);
+    if (rc < 0 && rc != CLS_ERROR_NOT_IMPLEMENTED)
+      return rc;
     return CLS_OK;
+  case CLS_PROBE:
+    return do_probe(callback, instance);
   case CLS_DONE:
   case CLS_FLUSH:
     return CLS_OK;

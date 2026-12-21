@@ -7281,6 +7281,73 @@ PY
   pass_case "Rust freearc_cls.rs / cls-xor.so (0x55+lzma, 4x4 MT, solid -9, pipe p, invalid reject)"
 fi
 
+# Test opt-in --auto-cls content-based CLS_PROBE routing (and verify default stays untouched)
+mkdir -p "$TMP/autocls_in" "$TMP/autocls_out" "$TMP/autocls_def_out"
+python3 - "$TMP/autocls_in" <<'PY'
+import pathlib, struct, sys
+root = pathlib.Path(sys.argv[1])
+# Minimal valid DDS DXT1 64x64 renamed to .bin (extension does NOT hint DDS)
+dds = bytearray(128)
+dds[0:4] = b"DDS "
+struct.pack_into("<I", dds, 4, 124)       # dwSize
+struct.pack_into("<I", dds, 8, 0x1007)    # dwFlags
+struct.pack_into("<II", dds, 12, 64, 64)  # height, width
+struct.pack_into("<I", dds, 76, 32)       # ddspf.dwSize
+struct.pack_into("<I", dds, 80, 0x4)      # DDPF_FOURCC
+dds[84:88] = b"DXT1"
+dds.extend((b"\xFF\xFF\x00\x00\x55\x55\xAA\xAA") * 256)
+(root / "tex.bin").write_bytes(dds)
+# Minimal valid Classic PCAP LE renamed to .xyz
+pcap = struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+for i in range(8):
+    pkt = (b"PKT" + bytes([i]) * 61)
+    pcap += struct.pack("<IIII", 1700000000 + i, 100, len(pkt), len(pkt)) + pkt
+(root / "cap.xyz").write_bytes(pcap)
+# Minimal JPEG header renamed to .dat
+(root / "img.dat").write_bytes(b"\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" + b"\x00" * 128 + b"\xFF\xD9")
+# Minimal WAV header renamed to .snd
+wav = b"RIFF" + struct.pack("<I", 36 + 512) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, 44100, 88200, 2, 16) + b"data" + struct.pack("<I", 512) + b"\x00" * 512
+(root / "aud.snd").write_bytes(wav)
+# Minimal CD-ROM Mode 1 sync sector renamed to .raw
+sec = b"\x00" + b"\xFF" * 10 + b"\x00\x00\x02\x00\x01" + b"\xAA" * 2336
+(root / "cd.raw").write_bytes(sec)
+# Plain text control file (must NOT match any CLS precompressor)
+(root / "note.txt").write_bytes(b"Plain ASCII text file for --auto-cls control check.\n" * 64)
+PY
+
+# 1. Without --auto-cls: zero CLS plugin routing even with cls-*.so beside arc
+"$TMP/lin_bin/arc" a -cfg- -m6 "$TMP/autocls_off.arc" -dp"$TMP/autocls_in" -r . >/dev/null
+AUTO_OFF_LT=$("$TMP/lin_bin/arc" lt "$TMP/autocls_off.arc")
+if printf '%s\n' "$AUTO_OFF_LT" | grep -qE '\[(dds|pcap|brunsli|wavpack|ecm)\+'; then
+  echo "ERROR: default mode routed to CLS without --auto-cls:" >&2
+  printf '%s\n' "$AUTO_OFF_LT" >&2
+  exit 1
+fi
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/autocls_def_out" "$TMP/autocls_off.arc" >/dev/null
+diff -qr "$TMP/autocls_in" "$TMP/autocls_def_out"
+
+# 2. With --auto-cls: content-based routing detects DDS/PCAP/JPEG/WAV/ECM despite renamed extensions
+"$TMP/lin_bin/arc" a -cfg- --auto-cls -m6 "$TMP/autocls_on.arc" -dp"$TMP/autocls_in" -r . >/dev/null
+AUTO_ON_LT=$("$TMP/lin_bin/arc" lt "$TMP/autocls_on.arc")
+for expected_p in "dds+" "pcap+" "brunsli+" "wavpack+" "ecm+"; do
+  if ! printf '%s\n' "$AUTO_ON_LT" | grep -qF "[$expected_p"; then
+    echo "ERROR: --auto-cls failed to route via ${expected_p}:" >&2
+    printf '%s\n' "$AUTO_ON_LT" >&2
+    exit 1
+  fi
+done
+if printf '%s\n' "$AUTO_ON_LT" | grep -E 'note\.txt \[(dds|pcap|brunsli|wavpack|ecm)\+'; then
+  echo "ERROR: --auto-cls falsely routed plain text note.txt to CLS:" >&2
+  printf '%s\n' "$AUTO_ON_LT" >&2
+  exit 1
+fi
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/autocls_out" "$TMP/autocls_on.arc" >/dev/null
+diff -qr "$TMP/autocls_in" "$TMP/autocls_out"
+# 3. Also verify arc.groups.example loads cleanly with --groups
+"$TMP/lin_bin/arc" a -cfg- --groups="$ROOT_DIR/arc.groups.example" -m'$dds=dds+lzma/lzma' "$TMP/groups_ex.arc" -dp"$TMP/autocls_in" note.txt >/dev/null
+"$TMP/lin_bin/unarc" t -cfg- "$TMP/groups_ex.arc" >/dev/null
+pass_case "Opt-in --auto-cls CLS_PROBE routing (dds/pcap/brunsli/wavpack/ecm by magic, default untouched, arc.groups.example)"
+
 echo "=================================================================="
 echo " CLS Host Integration Tests Summary: $PASS passed, 0 failed"
 echo "=================================================================="
