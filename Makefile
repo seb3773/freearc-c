@@ -153,7 +153,7 @@ help:
 	@echo "  make arm64       - Build Linux ARM64 production binaries (./build/linux-arm64/arc, unarc, arc.sfx)"
 	@echo "  make riscv64     - Build Linux RISC-V 64 binaries (./build/linux-riscv64/arc, unarc, arc.sfx)"
 	@echo "  make cls         - Build 64-bit C/C++ CLS v0.10/v0.11 plugins (Linux, Win64, ARM64)"
-	@echo "  make cls-rust    - Build optional Rust CLS plugins (precomp2, pco, ...)"
+	@echo "  make cls-rust    - Build optional Rust CLS plugins (precomp2, pco, orz, ...)"
 	@echo "  make cls-pascal  - Build optional Free Pascal CLS plugins (paia, ppa, ...)"
 	@echo "  make cls-all     - Build all CLS plugins (C/C++, Rust, Free Pascal)"
 	@echo "  make lib         - Build Linux x86_64 decoder libraries (libunarc.so, libunarc.a, unarc.h)"

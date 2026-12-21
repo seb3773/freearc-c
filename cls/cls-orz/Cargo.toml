@@ -1,0 +1,24 @@
+[package]
+name = "cls-orz"
+version = "1.6.1"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "FreeArc-c CLS v0.11 64-bit plugin wrapping richox/orz v1.6.1 (stable Rust port, ROLZ + MTF + Huffman)"
+publish = false
+
+[lib]
+name = "cls_orz"
+crate-type = ["cdylib"]
+
+[dependencies]
+bitfield-struct = "0.12.1"
+unchecked-index = "0.2.2"
+crc32fast = "1.5"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+codegen-units = 1
+panic = "unwind"
+

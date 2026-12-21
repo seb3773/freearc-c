@@ -5335,6 +5335,151 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-minecraftw.so" ] && command -v qemu
   pass_case "Bundled Linux ARM64 cls-minecraftw.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13ae. cls-balz (Ilya Muravyov BALZ v1.20 ROLZ + CM + E8/E9, Public Domain)
+cp "$ROOT_DIR/cls/build/linux/cls-balz.so" "$TMP/lin_bin/cls-balz.so"
+mkdir -p "$TMP/balz_in" "$TMP/balz_out" "$TMP/balz_out_x" "$TMP/balz_out_4x4" "$TMP/balz_out_sub"
+TMP="$TMP" python3 - <<'PY'
+import os, pathlib, random
+out = pathlib.Path(os.environ["TMP"]) / "balz_in"
+rng = random.Random(0xBA12)
+words = ["archive", "compression", "context", "mixing", "model", "match", "offset",
+         "reduced", "binary", "stream", "block", "header", "format", "memory",
+         "buffer", "table", "counter", "filter", "length", "symbol", "entropy",
+         "the", "and", "for", "with", "from", "that", "this", "into", "over"]
+text = "".join(rng.choice(words) + ("\n" if i % 12 == 11 else " ") for i in range(40000)).encode("ascii")
+(out / "english.txt").write_bytes(text)
+(out / "pe_stub.bin").write_bytes(b"MZ" + b"\x00" * 62 + b"PE\x00\x00" + (b"\xE8\x10\x00\x00\x00\x90\xE9\x04\x00\x00\x00\xC3" * 2000))
+(out / "empty.bin").write_bytes(b"")
+(out / "rand.bin").write_bytes(rng.randbytes(4096))
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -mbalz "$TMP/balz_n.arc" -dp"$TMP/balz_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/balz_out" "$TMP/balz_n.arc" >/dev/null
+diff -qr "$TMP/balz_in" "$TMP/balz_out"
+
+"$TMP/lin_bin/arc" a -cfg- -mbalz:x:b=128k "$TMP/balz_x.arc" -dp"$TMP/balz_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/balz_out_x" "$TMP/balz_x.arc" >/dev/null
+diff -qr "$TMP/balz_in" "$TMP/balz_out_x"
+
+BALZ_TXT_RAW=$(stat -c%s "$TMP/balz_in/english.txt")
+"$TMP/lin_bin/arc" a -cfg- -mbalz:x "$TMP/balz_txt.arc" -dp"$TMP/balz_in" english.txt >/dev/null
+BALZ_TXT_SZ=$(stat -c%s "$TMP/balz_txt.arc")
+test "$BALZ_TXT_SZ" -lt "$((BALZ_TXT_RAW / 2))"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b256k:balz:l=0:e8e9=0 "$TMP/balz_4x4.arc" -dp"$TMP/balz_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/balz_out_4x4" "$TMP/balz_4x4.arc" >/dev/null
+diff -qr "$TMP/balz_in" "$TMP/balz_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mbalz:x "$TMP/balz_solid.arc" -dp"$TMP/balz_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/balz_out_sub" "$TMP/balz_solid.arc" english.txt >/dev/null
+cmp -s "$TMP/balz_in/english.txt" "$TMP/balz_out_sub/english.txt"
+
+"$TMP/lin_bin/unarc" p -cfg- "$TMP/balz_solid.arc" english.txt > "$TMP/balz_pipe.txt"
+cmp -s "$TMP/balz_in/english.txt" "$TMP/balz_pipe.txt"
+
+for bad_balz in "balz:l=2" "balz:b=1k" "balz:e8e9=2" "balz:bogus" "balz:maxout=100"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_balz}" "$TMP/bad_balz.arc" -dp"$TMP/balz_in" english.txt >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_balz} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-balz.so (BALZ v1.20 english.txt $BALZ_TXT_RAW->$BALZ_TXT_SZ B, x/e8e9/4x4 MT/solid -9/unarc p/invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-balz.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-balz.dll" "$TMP/win_bin/cls-balz.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-balz.dll" "$TMP/win_dll_only/cls-balz.dll"
+  mkdir -p "$TMP/win_balz_out" "$TMP/win_from_lin_balz" "$TMP/lin_from_win_balz" "$TMP/win_dll_balz_out"
+  WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mbalz:x "$(winepath -w "$TMP/win_balz.arc")" -dp"$(winepath -w "$TMP/balz_in")" -r . >/dev/null
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_balz_out")" "$(winepath -w "$TMP/win_balz.arc")" >/dev/null
+  diff -qr "$TMP/balz_in" "$TMP/win_balz_out"
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_balz_out")" "$(winepath -w "$TMP/win_balz.arc")" >/dev/null
+  diff -qr "$TMP/balz_in" "$TMP/win_dll_balz_out"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_balz" "$TMP/win_balz.arc" >/dev/null
+  diff -qr "$TMP/balz_in" "$TMP/lin_from_win_balz"
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_balz")" "$TMP/balz_solid.arc" >/dev/null
+  diff -qr "$TMP/balz_in" "$TMP/win_from_lin_balz"
+  pass_case "Bundled Win64 cls-balz.dll (Wine roundtrip, unarc.dll unarc_run, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-balz.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-balz.so" "$TMP/arm_bin/cls-balz.so"
+  mkdir -p "$TMP/arm_balz_out" "$TMP/arm_from_lin_balz" "$TMP/lin_from_arm_balz"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mbalz:x "$TMP/arm_balz.arc" -dp"$TMP/balz_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_balz_out" "$TMP/arm_balz.arc" >/dev/null
+  diff -qr "$TMP/balz_in" "$TMP/arm_balz_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_balz" "$TMP/balz_solid.arc" >/dev/null
+  diff -qr "$TMP/balz_in" "$TMP/arm_from_lin_balz"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_arm_balz" "$TMP/arm_balz.arc" >/dev/null
+  diff -qr "$TMP/balz_in" "$TMP/lin_from_arm_balz"
+  pass_case "Bundled Linux ARM64 cls-balz.so (QEMU roundtrip + x86_64<->ARM64 bidirectional cross-compat)"
+fi
+
+# 13af. cls-orz (optional Rust CLS v0.11 plugin wrapping richox/orz v1.6.1, MIT OR Apache-2.0)
+if [ -f "$ROOT_DIR/cls/build/linux/cls-orz.so" ]; then
+  cp "$ROOT_DIR/cls/build/linux/cls-orz.so" "$TMP/lin_bin/cls-orz.so"
+  mkdir -p "$TMP/orz_out" "$TMP/orz_out_4x4" "$TMP/orz_out_sub"
+  ORZ_RAW=$(stat -c%s "$TMP/balz_in/english.txt")
+  "$TMP/lin_bin/arc" a -cfg- -morz:l=2 "$TMP/orz_l2.arc" -dp"$TMP/balz_in" english.txt >/dev/null
+  ORZ_SZ=$(stat -c%s "$TMP/orz_l2.arc")
+  test "$ORZ_SZ" -lt "$((ORZ_RAW / 2))"
+
+  "$TMP/lin_bin/arc" a -cfg- -morz:l=1:b=128k "$TMP/orz_all.arc" -dp"$TMP/balz_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/orz_out" "$TMP/orz_all.arc" >/dev/null
+  diff -qr "$TMP/balz_in" "$TMP/orz_out"
+
+  "$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b256k:orz:l=0 "$TMP/orz_4x4.arc" -dp"$TMP/balz_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/orz_out_4x4" "$TMP/orz_4x4.arc" >/dev/null
+  diff -qr "$TMP/balz_in" "$TMP/orz_out_4x4"
+
+  "$TMP/lin_bin/arc" a -cfg- -s100m -morz:l=2 "$TMP/orz_solid.arc" -dp"$TMP/balz_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/orz_out_sub" "$TMP/orz_solid.arc" english.txt >/dev/null
+  cmp -s "$TMP/balz_in/english.txt" "$TMP/orz_out_sub/english.txt"
+
+  "$TMP/lin_bin/unarc" p -cfg- "$TMP/orz_solid.arc" english.txt > "$TMP/orz_pipe.txt"
+  cmp -s "$TMP/balz_in/english.txt" "$TMP/orz_pipe.txt"
+
+  for bad_orz in "orz:l=3" "orz:b=1k" "orz:verify=2" "orz:bogus=1" "orz:maxout=100"; do
+    if "$TMP/lin_bin/arc" a -cfg- "-m${bad_orz}" "$TMP/bad_orz.arc" -dp"$TMP/balz_in" english.txt >/dev/null 2>&1; then
+      echo "ERROR: -m${bad_orz} should have failed" >&2
+      exit 1
+    fi
+  done
+  pass_case "Optional Rust cls-orz.so (english.txt $ORZ_RAW->orz:l=2 $ORZ_SZ B, l=0/1/2, 4x4 MT, solid -9, unarc p, invalid reject)"
+
+  if [ -f "$ROOT_DIR/cls/build/win64/cls-orz.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+    cp "$ROOT_DIR/cls/build/win64/cls-orz.dll" "$TMP/win_bin/cls-orz.dll"
+    cp "$ROOT_DIR/cls/build/win64/cls-orz.dll" "$TMP/win_dll_only/cls-orz.dll"
+    mkdir -p "$TMP/win_orz_out" "$TMP/win_from_lin_orz" "$TMP/lin_from_win_orz" "$TMP/win_dll_orz_out"
+    WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -morz:l=1 "$(winepath -w "$TMP/win_orz.arc")" -dp"$(winepath -w "$TMP/balz_in")" -r . >/dev/null
+    WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_orz_out")" "$(winepath -w "$TMP/win_orz.arc")" >/dev/null
+    diff -qr "$TMP/balz_in" "$TMP/win_orz_out"
+    WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+      "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+      "-dp$(winepath -w "$TMP/win_dll_orz_out")" "$(winepath -w "$TMP/win_orz.arc")" >/dev/null
+    diff -qr "$TMP/balz_in" "$TMP/win_dll_orz_out"
+    "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_orz" "$TMP/win_orz.arc" >/dev/null
+    diff -qr "$TMP/balz_in" "$TMP/lin_from_win_orz"
+    WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_orz")" "$TMP/orz_solid.arc" >/dev/null
+    diff -qr "$TMP/balz_in" "$TMP/win_from_lin_orz"
+    pass_case "Optional Win64 cls-orz.dll (Wine roundtrip, unarc.dll unarc_run, Linux<->Win64 cross-compat)"
+  fi
+
+  if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-orz.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+    cp "$ROOT_DIR/cls/build/linux-arm64/cls-orz.so" "$TMP/arm_bin/cls-orz.so"
+    mkdir -p "$TMP/arm_orz_out" "$TMP/arm_from_lin_orz" "$TMP/lin_from_arm_orz"
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -morz:l=1 "$TMP/arm_orz.arc" -dp"$TMP/balz_in" -r . >/dev/null
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_orz_out" "$TMP/arm_orz.arc" >/dev/null
+    diff -qr "$TMP/balz_in" "$TMP/arm_orz_out"
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_orz" "$TMP/orz_solid.arc" >/dev/null
+    diff -qr "$TMP/balz_in" "$TMP/arm_from_lin_orz"
+    "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_arm_orz" "$TMP/arm_orz.arc" >/dev/null
+    diff -qr "$TMP/balz_in" "$TMP/lin_from_arm_orz"
+    pass_case "Optional Linux ARM64 cls-orz.so (QEMU roundtrip + x86_64<->ARM64 bidirectional cross-compat)"
+  fi
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"

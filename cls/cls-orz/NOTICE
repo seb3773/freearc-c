@@ -1,0 +1,11 @@
+cls-orz vendors the core ROLZ engine of richox/orz v1.6.1:
+  Repository: https://github.com/richox/orz.git
+  Pinned commit: 29414c69566529b1d87c2347889f36280c20b962
+  Author: Zhang Li <richox@qq.com>
+  License: MIT OR Apache-2.0 (see LICENSE-MIT and LICENSE-APACHE)
+
+Modifications from upstream (for stable Rust cross-platform builds):
+- src/orz/mem.rs: replaced nightly std::simd::u8x16 with stable u128::from_le_bytes XOR + trailing_zeros()
+- src/orz/matcher.rs: replaced nightly u32x4/u8x4 hash_dword and std::hint::unlikely with stable Rust equivalents
+- src/orz/symrank.rs: replaced nightly std::hint::unlikely with an inline helper
+
