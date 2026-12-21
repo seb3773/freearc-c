@@ -1,6 +1,6 @@
 # FreeArc-c Self-Extracting Executables (SFX) Guide
 
-Every **FreeArc-c** SFX stub is compiled directly from the modern C/C++ decoder engine ([`src/unarc.cpp`](src/unarc.cpp) with `-DFREEARC_SFX`), supporting multi-threaded `4x4`, built-in `SREP`, CLS v0.10 dynamic plugins (`cls-*.so` / `cls-*.dll`), and cross-platform builds for **Linux x86_64**, **Windows x64**, **Linux ARM64**, and **Linux RISC-V 64**.
+Every **FreeArc-c** SFX stub is compiled directly from the modern C/C++ decoder engine ([`src/unarc.cpp`](src/unarc.cpp) with `-DFREEARC_SFX`), supporting multi-threaded `4x4`, built-in `SREP`, CLS v0.10/v0.11 dynamic plugins (`cls-*.so` / `cls-*.dll`), and cross-platform builds for **Linux x86_64**, **Windows x64**, **Linux ARM64**, and **Linux RISC-V 64**.
 
 ---
 
@@ -10,10 +10,10 @@ Four variants are built per platform into `build/<platform>/`:
 
 | Variant | Alias | Linux x64 / ARM64 / RV64 | Windows x64 | Included Capabilities |
 |---|---|---|---|---|
-| **Standard CLI** | `default` (`-sfx`) | `arc.sfx` (473 / 648 / 436 KiB) | `arc.sfx.exe` (789 KiB) | Full built-in codecs (`lzma`, `ppmd`, `grzip`, `tornado`, `tta`, `srep`, `rep`, `delta`, `dict`, `lzp`, `mm`, `bcj`, `4x4`), `AES`/`Serpent`/`Blowfish`/`Twofish`, external `arc.ini`, CLS v0.10 (external & `--embed-cls`), `--verify-checksum` |
-| **Lightweight Mini** | `mini` | `arc-mini.sfx` (228 / 323 / 179 KiB) | `arc-mini.sfx.exe` (463 KiB) | Compact core decoders (`storing`, `lzma`, `bcj`, `rep`, `delta`, `srep`, `4x4`, CLS v0.10 external & `--embed-cls`). Omits encryption, legacy extras (`ppmd`/`grzip`/`tornado`/`tta`/`mm`/`lzp`/`dict`), `External` CLI, and checksums for ~41–58% smaller footprint |
-| **Minimalist GUI** | `gui` | `arc-gui.sfx` (497 / 648 / 456 KiB) | `arc-gui.sfx.exe` (804 KiB) | Zip-SFX style extraction dialog (destination input, `Browse...`, overwrite toggle, password & overwrite prompts, progress bar). **Win64**: native Win32 (`-mwindows`, zero external DLLs). **Linux**: runtime `dlopen("libX11.so.6")` with zero link deps (`zenity`/`kdialog` browse if present); automatically falls back to CLI console when `$DISPLAY` is unset or `-s`/`-l`/`-v`/`-lt`/`-t`/`-p` is given |
-| **Installer** | `inst` | `arc-inst.sfx` (481 / 648 / 448 KiB) | `arc-inst.sfx.exe` (804 KiB) | Extracts payload into a unique temporary directory, runs the configured setup script/binary (`Run=` comment directive or auto-detected installer), forwards child exit status, and recursively wipes the temp directory |
+| **Standard CLI** | `default` (`-sfx`) | `arc.sfx` | `arc.sfx.exe` | Full built-in codecs (`lzma`, `ppmd`, `grzip`, `tornado`, `tta`, `srep`, `rep`, `delta`, `dict`, `lzp`, `mm`, `bcj`, `4x4`), `AES`/`Serpent`/`Blowfish`/`Twofish`, external `arc.ini`, CLS v0.10/v0.11 (external & `--embed-cls`), `--verify-checksum` |
+| **Lightweight Mini** | `mini` | `arc-mini.sfx` | `arc-mini.sfx.exe` | Compact core decoders (`storing`, `lzma`, `bcj`, `rep`, `delta`, `srep`, `4x4`, CLS v0.10/v0.11 external & `--embed-cls`). Omits encryption, legacy extras (`ppmd`/`grzip`/`tornado`/`tta`/`mm`/`lzp`/`dict`), `External` CLI, and checksums for ~41–58% smaller footprint |
+| **Minimalist GUI** | `gui` | `arc-gui.sfx` | `arc-gui.sfx.exe` | Zip-SFX style extraction dialog (destination input, `Browse...`, overwrite toggle, password & overwrite prompts, progress bar). **Win64**: native Win32 (`-mwindows`, zero external DLLs). **Linux**: runtime `dlopen("libX11.so.6")` with zero link deps (`zenity`/`kdialog` browse if present); automatically falls back to CLI console when `$DISPLAY` is unset or `-s`/`-l`/`-v`/`-lt`/`-t`/`-p` is given |
+| **Installer** | `inst` | `arc-inst.sfx` | `arc-inst.sfx.exe` | Extracts payload into a unique temporary directory, runs the configured setup script/binary (`Run=` comment directive or auto-detected installer), forwards child exit status, and recursively wipes the temp directory |
 
 ---
 

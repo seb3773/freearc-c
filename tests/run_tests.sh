@@ -486,17 +486,17 @@ test_srep_decoder_group() {
 check "Built-in SREP decoder (v1..v4, priority rule, -ld, libunarc & legacy 0.67 parity)" test_srep_decoder_group
 
 # ------------------------------------------------------------------
-# Test Group 15: Native 64-Bit CLS v0.10 Host & Bundled Plugins
+# Test Group 15: Native 64-Bit CLS v0.10/v0.11 Host & Bundled Plugins
 # ------------------------------------------------------------------
 echo ""
-echo "=== Test Group 15: Native 64-Bit CLS v0.10 Host & Bundled Plugins ==="
+echo "=== Test Group 15: Native 64-Bit CLS v0.10/v0.11 Host & Bundled Plugins ==="
 
 test_cls_group() {
     "$SCRIPT_DIR/test_cls.sh" || return 1
     return 0
 }
 
-check "Native 64-bit CLS v0.10 host & all 11 bundled plugins (Linux, Win64 & ARM64)" test_cls_group
+check "Native 64-bit CLS v0.10/v0.11 host & plugins (Linux, Win64 & ARM64)" test_cls_group
 
 # ------------------------------------------------------------------
 # Test Group 16: Overwrite Flags (-y/-n in unarc) & -ae=ALG Syntax

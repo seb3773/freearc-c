@@ -414,6 +414,7 @@ int lzp_compress (MemSize BlockSize, int MinCompression, int MinMatchLen, int Ha
     int errcode = FREEARC_OK;   // Error code returned by last operation or FREEARC_OK
     BYTE* In = NULL;  // ��������� �� ������� ������
     BYTE* Out= NULL;  // ��������� �� �������� ������
+    if (BlockSize == 0) return FREEARC_ERRCODE_INVALID_COMPRESSOR;
     while (1)
     {
         int InSize, OutSize;     // ���������� ���� �� ������� � �������� ������, ��������������
@@ -590,7 +591,7 @@ COMPRESSION_METHOD* parse_LZP (char** parameters)
       if (!error) p->MinMatchLen = n;
       else        error=0, p->BlockSize = parseMem (param, &error);
     }
-    if (error)  {delete p; return NULL;}  // ������ ��� �������� ���������� ������
+    if (error || p->BlockSize == 0)  {delete p; return NULL;}  // ������ ��� �������� ���������� ������
     return p;
   } else
     return NULL;   // ��� �� ����� lzp

@@ -103,7 +103,7 @@ COMPRESSION_METHOD* parse_TORNADO (char** parameters)
       else         error=0, p->m.buffer = parseMem (param, &error);
     }
 
-    if (error)  {delete p; return NULL;}  // Ошибка при парсинге параметров метода
+    if (error || p->m.buffer == 0)  {delete p; return NULL;}  // Ошибка при парсинге параметров метода
     return p;
   } else
     return NULL;   // Это не метод TORNADO

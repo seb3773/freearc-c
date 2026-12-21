@@ -39,7 +39,7 @@ FreeArc-c automatically scans and loads `cls-<method>.dll` (Windows x64) or `cls
 
 ## 3. Building & Using Bundled Plugins (`cls/`)
 
-The [`cls/`](cls/) directory provides portable, self-contained native CLS v0.10 plugins built directly from vendored upstream sources in [`cls/third_party/`](cls/third_party/):
+The [`cls/`](cls/) directory provides portable, self-contained native CLS v0.10/v0.11 plugins built directly from vendored upstream sources in [`cls/third_party/`](cls/third_party/):
 
 | Plugin | Upstream / Engine | Typical Use | Strength |
 |---|---|---|---|
@@ -170,7 +170,7 @@ arc a -nobitexact --groups=custom.groups \
 
 ## 4. Writing & Compiling Your Own 64-Bit CLS Plugin
 
-> **CRITICAL ABI WARNING:** Always `#include` the official FreeArc header [`src/Compression/_CLS/cls.h`](src/Compression/_CLS/cls.h) (`CLS_API_VERSION 10`). Do **not** hardcode numeric opcode constants from third-party blog posts or AI-generated snippets (some circulating notes mistakenly list `CLS_COMPRESS = 4` or `CLS_FULL_READ = 1`, whereas the real ABI defines `CLS_COMPRESS = 3`, `CLS_DECOMPRESS = 4`, `CLS_FULL_READ = 4096`, `CLS_PARTIAL_READ = 5120`, `CLS_FULL_WRITE = 6144`, `CLS_GET_PARAMSTR = 3`).
+> **CRITICAL ABI WARNING:** Always `#include` the official FreeArc header [`src/Compression/_CLS/cls.h`](src/Compression/_CLS/cls.h) (`CLS_API_VERSION 11`). Do **not** hardcode numeric opcode constants from third-party blog posts or AI-generated snippets (some circulating notes mistakenly list `CLS_COMPRESS = 4` or `CLS_FULL_READ = 1`, whereas the real ABI defines `CLS_COMPRESS = 3`, `CLS_DECOMPRESS = 4`, `CLS_FULL_READ = 4096`, `CLS_PARTIAL_READ = 5120`, `CLS_FULL_WRITE = 6144`, `CLS_GET_PARAMSTR = 3`).
 
 ### Minimal Cross-Platform C Plugin (`cls-xor.c`)
 
@@ -275,7 +275,7 @@ unarc x -cfg- -y -dpout/ test.arc
 
 Many Windows compression filters in the community are written in Delphi or Free Pascal. To port or write a **64-bit** Free Pascal CLS plugin compatible with **FreeArc-c** (Linux `.so` and Windows `.dll`):
 
-1. **Use the canonical Pascal ABI unit [`src/Compression/_CLS/cls.pas`](src/Compression/_CLS/cls.pas)** (`CLS_API_VERSION = 10`, `-Fu...`): never copy legacy 32-bit opcode constants or `Integer`-sized pointer casts. Use `ctypes.cint`, `PtrUInt`/`PtrInt`, and explicit `cdecl` calling conventions on `TClsCallback` and `ClsMain`.
+1. **Use the canonical Pascal ABI unit [`src/Compression/_CLS/cls.pas`](src/Compression/_CLS/cls.pas)** (`CLS_API_VERSION = 11`, `-Fu...`): never copy legacy 32-bit opcode constants or `Integer`-sized pointer casts. Use `ctypes.cint`, `PtrUInt`/`PtrInt`, and explicit `cdecl` calling conventions on `TClsCallback` and `ClsMain`.
 2. **Initialize `cthreads` for Linux multithreading**: When advertising `CLS_THREAD_SAFE = 1` (needed for `-m4x4` or parallel block extraction), put `{$IFDEF UNIX} cthreads, {$ENDIF}` as the **very first unit** in your `library` `uses` clause so C++-spawned threads have valid FPC runtime/TLS state. If your codec keeps mutable global state, pass `False` (`0`) to `ClsSetThreadSafe` instead so FreeArc-c serializes calls safely.
 3. **Trap all Pascal exceptions inside `ClsMain`**: Wrap the entire `ClsMain` body in `try ... except` (`EOutOfMemory` -> `CLS_ERROR_NOT_ENOUGH_MEMORY`, other `Exception` -> `CLS_ERROR_GENERAL`) so no Delphi/FPC exception crosses the C ABI boundary.
 4. **Propagate negative `CLS_FULL_WRITE` codes**: Preserve `CLS_ERROR_NO_MORE_DATA_REQUIRED` (`-9`) during partial/solid subset extraction instead of returning `CLS_ERROR_WRITE` (`-5`).

@@ -379,6 +379,14 @@ mkdir -p "$T/case_suid"
 SUID_MODE=$(stat -c %a "$T/case_suid/suid_bin")
 run_case "Strip setuid/setgid bits by default (got mode $SUID_MODE)" test "$SUID_MODE" = "755"
 
+# 13. Reject parseMem() 32-bit overflow, shift UB, and zero block/dict sizes
+mkdir -p "$T/pm_src"
+dd if=/dev/zero of="$T/pm_src/z.bin" bs=4096 count=16 >/dev/null 2>&1
+for BAD_M in grzip:4g lzp:4g dict:4g lzma:d4g tor:4g grzip:4096m grzip:8g grzip:32^ grzip:0b dict:0b lzp:0b lzma:d0b tor:0b; do
+  run_case "Reject invalid method '-m$BAD_M'" bash -c "! '$ARC' a -cfg- -ep -m'$BAD_M' '$T/pm_bad.arc' '$T/pm_src/z.bin' >/dev/null 2>&1"
+  rm -f "$T/pm_bad.arc"
+done
+
 echo "=================================================================="
 echo " Security Tests Summary: $PASS passed, $FAIL failed"
 echo "=================================================================="

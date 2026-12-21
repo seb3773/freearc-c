@@ -159,7 +159,7 @@ static int nbx_lzma_num_threads (int algorithm)
 }
 
 static void FillLzmaEncProps (CLzmaEncProps *props,
-                              int dictionarySize, int hashSize, int algorithm, int numFastBytes,
+                              unsigned dictionarySize, int hashSize, int algorithm, int numFastBytes,
                               int matchFinder, int matchFinderCycles,
                               int posStateBits, int litContextBits, int litPosBits)
 {
@@ -230,7 +230,7 @@ struct LzmaCodecState
   CLzmaEncHandle enc;    // 2009 encoder, or NULL
 };
 
-int lzma_compress  ( int dictionarySize,
+int lzma_compress  ( unsigned dictionarySize,
                      int hashSize,
                      int algorithm,
                      int numFastBytes,
@@ -276,7 +276,7 @@ int lzma_compress  ( int dictionarySize,
   return SRes_to_FreeArc(res);
 }
 
-int lzma_compress2  (int dictionarySize,
+int lzma_compress2  (unsigned dictionarySize,
                      int hashSize,
                      int algorithm,
                      int numFastBytes,
@@ -369,7 +369,7 @@ int lzma_compress2  (int dictionarySize,
 
 #include "sdk25/lzma_fastdec.h"
 
-int lzma_decompress( int dictionarySize,
+int lzma_decompress( unsigned dictionarySize,
                      int hashSize,
                      int algorithm,
                      int numFastBytes,
@@ -606,7 +606,7 @@ void LZMA_METHOD::CalcCompressionMemories (MemSize *pmem, MemSize *phashSize, ui
   if (phashSize)  *phashSize = props.hashSize;
 }
 
-MemSize calcDictSize (LZMA_METHOD *p, MemSize oldDictionarySize, MemSize mem)
+static MemSize calcDictSize64 (LZMA_METHOD *p, MemSize oldDictionarySize, uint64 mem)
 {
   double mem4 = mymax (double(mem) - p->hashSize - (compress_all_at_once? 0:1*mb) - mtbuf(p->algorithm,GetCompressionThreads()) - 1*mb, 0);
   double buf_k = compress_all_at_once? 0 : (p->matchFinder==kHT4? 1.25:1.5);
@@ -617,17 +617,34 @@ MemSize calcDictSize (LZMA_METHOD *p, MemSize oldDictionarySize, MemSize mem)
     case kHC4:    buf_k += (p->hashSize? 4:6);   break;
     case kHT4:    buf_k += (p->hashSize? 0:1);   break;
   }
-  return  (buf_k?  (MemSize)floor(mem4/buf_k)  :  oldDictionarySize);
+  if (!buf_k) return oldDictionarySize;
+  double raw = floor(mem4/buf_k);
+  const double max_dict = (double)((uint64)15 << 28); // LZMA1 3.75 GiB ceiling
+  if (raw > max_dict) raw = max_dict;
+  return (MemSize)raw;
+}
+
+MemSize calcDictSize (LZMA_METHOD *p, MemSize oldDictionarySize, MemSize mem)
+{
+  return calcDictSize64 (p, oldDictionarySize, (uint64)mem);
 }
 
 void LZMA_METHOD::SetCompressionMem (MemSize mem)
 {
-  if (mem<=0)  return;
+  SetCompressionMem64 ((uint64)mem);
+}
+
+void LZMA_METHOD::SetCompressionMem64 (uint64 mem)
+{
+  if (mem==0)  return;
   if (compress_all_at_once && matchFinder==kHT4) {
-    hashSize = MemSize(floor(mymax(double(mem/mb)-mtbuf(algorithm,GetCompressionThreads())/mb-1,1)))*mb;
+    double hs = floor(mymax(double(mem/mb)-mtbuf(algorithm,GetCompressionThreads())/mb-1,1));
+    const double max_hs_mb = (double)(((uint64)(MemSize)-1) / mb);
+    if (hs > max_hs_mb) hs = max_hs_mb;
+    hashSize = MemSize(hs)*mb;
   } else {
     hashSize = 0;
-    SetDictionary(calcDictSize(this,dictionarySize,mem));
+    SetDictionary(calcDictSize64(this,dictionarySize,mem));
   }
 }
 
@@ -701,6 +718,7 @@ unnamed:// ���� �� ��������, ���� � ��
       if (!optional)
         if (error || p->matchFinder<0)  {delete p; return NULL;}  // ������ ��� �������� ���������� ������
     }
+    if (p->dictionarySize == 0)  {delete p; return NULL;}
     if (p->matchFinder == INT_MAX)
       p->matchFinder = kHT4;   // default match finder
     return p;

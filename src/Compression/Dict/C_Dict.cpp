@@ -109,6 +109,7 @@ int dict_compress (MemSize BlockSize, int MinCompression, int MinWeakChars, int 
     BYTE* In = NULL;  // ��������� �� ������� ������
     BYTE* Out= NULL;  // ��������� �� �������� ������
     int x;            // ��� ������������ ������
+    if (BlockSize == 0) return FREEARC_ERRCODE_INVALID_COMPRESSOR;
     while ( (x = callback ("read", (In = (BYTE*) BigAlloc(BlockSize)), BlockSize, auxdata)) > 0 )
     {
         unsigned InSize, OutSize;     // ���������� ���� �� ������� � �������� ������, ��������������
@@ -272,7 +273,7 @@ COMPRESSION_METHOD* parse_DICT (char** parameters)
       if (!error) p->MinWeakChars = n;
       else        error=0, p->BlockSize = parseMem (param, &error);
     }
-    if (error)  {delete p; return NULL;}  // ������ ��� �������� ���������� ������
+    if (error || p->BlockSize == 0)  {delete p; return NULL;}  // ������ ��� �������� ���������� ������
     return p;
   } else
     return NULL;   // ��� �� ����� DICT

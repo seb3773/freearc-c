@@ -9,7 +9,7 @@ arc \- FreeArc high-compression archive manager
 is a modern native C/C++ implementation of the FreeArc archiver. It provides
 high compression ratios through advanced algorithms (LZMA, PPMD, GRZip, Tornado,
 TTA, built-in SREP) combined with intelligent preprocessors (REP, DICT, DELTA,
-BCJ/EXE, MM, LZP, 4x4) and native 64-bit CLS v0.10 plugins.
+BCJ/EXE, MM, LZP, 4x4) and native 64-bit CLS v0.10/v0.11 plugins.
 .SH COMMANDS
 .TP
 .B a, add, c, create
@@ -51,6 +51,12 @@ Extract files to standard output (pipe).
 .TP
 .B s
 Convert an existing archive to a standalone self-extracting executable (SFX).
+.TP
+.B r, recover
+Repair a damaged archive using its embedded Reed–Solomon \fBRECOVERY_BLOCK\fR.
+.TP
+.B rr
+Add, update, or remove (\fB-rr-\fR) a Reed–Solomon recovery record on an existing archive.
 .SH OPTIONS
 .TP
 .BI \-m \ METHOD
@@ -80,6 +86,12 @@ to \fBarc.ini\fR via \fB\-\-external-srep\fR).
 .TP
 .B \-sfx\fR[\fB=\fISTUB\fR]
 Create a standalone self-extracting executable (\fB.sfx\fR on Unix, \fB.exe\fR on Windows).
+.TP
+.B \-\-embed\-cls\fR[\fB=\fILIST\fR], \fB\-ec\fR[\fB=\fILIST\fR], \fB\-\-embed\-cls\-
+Embed target-platform CLS plugins (and optional comma-separated satellite files) inside an SFX (\fBACLS\fR container), or disable embedding (\fB--embed-cls-\fR / \fB-ec-\fR).
+.TP
+.B \-rr\fR[\fISPEC\fR], \fB\-rr\-
+Embed an interleaved GF(2^8) Reed–Solomon recovery record in a standard \fBRECOVERY_BLOCK\fR (default bare \fB-rr\fR = \fB3%\fR; accepts \fBN%\fR, \fBN[b|k|m|g]\fR, \fBN[s]\fR, \fBamount;sector\fR, \fBcount*sector\fR), or disable/strip it (\fB-rr-\fR).
 .TP
 .B \-s\fR, \fB\-s-
 Create solid archive (default) or non-solid archive (one data block per file).

@@ -120,15 +120,18 @@ The `DIR_BLOCK` contains the complete catalog of files stored in the archive:
    - `total_files`: Total file entries.
    - `name[]`: Relative filenames within their directory.
    - `size[]`: Uncompressed file sizes.
-   - `time[]`: Unix timestamps (`time_t`).
+   - `time[]`: 32-bit Unix timestamps (`uint32`, Y2038 limit).
    - `isdir[]`: Directory flags (boolean).
    - `crc[]`: CRC32 checksums of uncompressed files.
-4. **Extended POSIX Attributes**:
-   - `mode[]`: Unix file modes (permissions, executable bits, e.g. `0755`, `0644`).
-   - `issymlink[]`: Symbolic link indicators.
-   - `symlink_target[]`: Symlink target path string.
+4. **Extended POSIX Attributes (TLV Tag Stream)**:
+   Following the base arrays, optional tagged entries are encoded as `[tag: variable-int]` until `tag == 0` or end of buffer:
+   - `TAG_POSIX_MODE = 1`: `count` (variable-int, `<= total_files`), followed by `count` × `uint32` Unix file modes (`mode[]`, e.g. `0755`, `0644`).
+   - `TAG_SYMLINK = 2`: `count` (variable-int, `<= total_files`), followed by `count` × null-terminated symlink target strings (`symlink_target[]`; non-empty targets mark `issymlink[] = TRUE` and set `S_IFLNK`).
+   - Unknown tags terminate tag parsing cleanly for forward compatibility.
 
 The `DIR_BLOCK` and `FOOTER_BLOCK` control payloads are compressed with LZMA (`lzma:mfbt4:d1m` — 1 MB dictionary, `bt4` match finder), minimizing metadata overhead across large file sets while maintaining fast directory retrieval.
+
+> **Additional FreeArc-c extensions:** Built-in `srep` deduplication streams (`v1`–`v4`), native 64-bit `CLS` v0.10/v0.11 filters (`cls-*.so`/`cls-*.dll`), split multi-volume archives (`.001`, `.002`, … via `-v`), and SFX embedded plugin containers (`ACLS`, see [`SFX_REFERENCE.md`](SFX_REFERENCE.md)) are carried inside standard `DATA_BLOCK`s or SFX trailers while keeping the core `.arc` container layout backwards compatible.
 
 ---
 

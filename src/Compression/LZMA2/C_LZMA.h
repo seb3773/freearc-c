@@ -1,6 +1,6 @@
 #include "../Compression.h"
 
-int lzma_compress   (int dictionarySize,
+int lzma_compress   (unsigned dictionarySize,
                      int hashSize,
                      int algorithm,
                      int numFastBytes,
@@ -12,7 +12,7 @@ int lzma_compress   (int dictionarySize,
                      CALLBACK_FUNC *callback,
                      void *auxdata);
 
-int lzma_decompress (int dictionarySize,
+int lzma_decompress (unsigned dictionarySize,
                      int hashSize,
                      int algorithm,
                      int numFastBytes,
@@ -61,6 +61,7 @@ public:
   virtual MemSize GetDictionary         (void)         {return dictionarySize;}
   virtual MemSize GetBlockSize          (void)         {return 0;}
   virtual void    SetCompressionMem     (MemSize mem);
+  virtual void    SetCompressionMem64   (uint64 mem);
   virtual void    SetDecompressionMem   (MemSize mem);
   virtual void    SetDictionary         (MemSize dict);
   virtual void    SetBlockSize          (MemSize)      {}

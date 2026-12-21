@@ -236,7 +236,7 @@ struct Buffer
     byte*  end;
     byte*  bufend;
 
-    Buffer (uint size=64*kb) { buf=p=end= (byte*) malloc(size);  bufend=buf+size; }
+    Buffer (uint size=64*kb) { buf=p=end= (byte*) malloc(size);  if (!buf) abort();  bufend=buf+size; }
     ~Buffer()                { free(); }
     void   free()            { ::free(buf);  buf=p=end=NULL; }
     void   empty()           { p=end=buf; }
@@ -254,6 +254,7 @@ struct Buffer
                                {
                                  uint newsize = mymax(p+n-buf, (bufend-buf)*2);
                                  byte* newbuf = (byte*) realloc (buf, newsize);
+                                 if (!newbuf) abort();
                                  bufend = newbuf + newsize;
                                  p   += newbuf-buf;
                                  end += newbuf-buf;

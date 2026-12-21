@@ -39,6 +39,7 @@ public:
   virtual MemSize GetDictionary(void) { return clamp_mem32(DictSize); }
   virtual MemSize GetBlockSize(void) { return 0; }
   virtual void SetCompressionMem(MemSize mem);
+  virtual void SetCompressionMem64(uint64 mem);
   virtual void SetDecompressionMem(MemSize mem) { DecompMemLimit = mem; }
   virtual void SetDictionary(MemSize dict) { DictSize = dict; }
   virtual void SetBlockSize(MemSize bs) { (void)bs; }

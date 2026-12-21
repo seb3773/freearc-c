@@ -466,9 +466,10 @@ int docrypt (enum TEncrypt DoEncryption, int cipher, int mode, BYTE *key, int ke
     {
         if ((InSize+=RemainderSize)==0)     break;
 
-        DoEncryption==ENCRYPT
+        int crypt_err = (DoEncryption==ENCRYPT)
           ? encryptor.encrypt(Buf, Buf, InSize)
           : encryptor.decrypt(Buf, Buf, InSize);
+        if (crypt_err != CRYPT_OK) { InSize = FREEARC_ERRCODE_GENERAL; break; }
 
         int OutSize = InSize, x;
         if( (x=callback("write",Buf,OutSize,auxdata))<0 )   {InSize=x; break;}

@@ -355,6 +355,8 @@ int _4x4MTCompressor::main_cycle()
     int need_in  = (int) in_size;
     int need_out = ((int32) out_size == -1) ? (int) in_size : (int) out_size;
     if (need_in < 0 || need_out < 0) return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+    uint64 max_chunk = (BlockSize > 0) ? mymin((uint64)INT_MAX, mymax((uint64)BlockSize * 2, (uint64)(64 * mb))) : (uint64)INT_MAX;
+    if ((uint64)need_in > max_chunk || (uint64)need_out > max_chunk) return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
 
     _4x4Job *job = FreeJobs.Get();
     if (job == NULL || errcode < 0) return errcode < 0 ? errcode : 0;
@@ -475,9 +477,14 @@ MemSize _4x4_METHOD::GetDictionary (void)
 
 void _4x4_METHOD::SetCompressionMem (MemSize mem)
 {
+  SetCompressionMem64 ((uint64)mem);
+}
+
+void _4x4_METHOD::SetCompressionMem64 (uint64 mem)
+{
   if (mem == 0) return;
   uint64 need = GetCompressionMem64();
-  if ((uint64)mem >= need) return;
+  if (mem >= need) return;
   int t = mymax (1, GetNumThreads());
   uint64 bs = (uint64) _4x4_effective_block (this);
   int save_once = compress_all_at_once;
@@ -490,8 +497,8 @@ void _4x4_METHOD::SetCompressionMem (MemSize mem)
   uint64 imem = 2ull * (_4x4_HEADER_SIZE + _4x4_max_out ((MemSize)bs));
   per += imem;
   if (per == 0) per = 1;
-  int max_nt = (int) ((uint64)mem / per);
-  int nt = mymin (t, mymax (1, max_nt));
+  uint64 max_nt64 = mem / per;
+  int nt = (max_nt64 >= (uint64)t) ? t : mymax (1, (int)max_nt64);
   NumThreads = nt;
   NumExtraBuffers = 0;
 }

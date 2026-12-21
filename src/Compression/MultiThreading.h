@@ -45,6 +45,7 @@ public:
         head = tail = 0;
         size = max_elements+1;   // +1 simplifies distinguishing between full and empty queues
         a = (T*) malloc(size * sizeof(T));
+        if (!a) abort();
     }
 
     // Add object to the queue

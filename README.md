@@ -31,7 +31,7 @@ This project fills this 15-year gap with a **100% native C/C++ suite** built dir
 * **Zero Haskell, Zero GHC, Zero Wine**: Compiles natively on Linux (`x86_64`, `aarch64`, `riscv64`) and Windows x64 (`MinGW-w64`) with zero external runtime dependencies.
 * **100% Bit-Exact Format Parity**: Generates compliant `HEADER_BLOCK` / `DATA_BLOCK` / `DIR_BLOCK` / `FOOTER_BLOCK` streams with bit-exact parity against legacy FreeArc 0.67 (`Arc.exe`) across `-m0`..`-m9x`, while lifting the legacy 32-bit 2 GiB virtual address ceiling.
 * **True 64-bit Architecture & Intra-Stream `4x4` MT**: Scales cleanly to multi-gigabyte dictionaries and multi-core `4x4` chunked solid compression without breaking stream continuity.
-* **Hardened 64-bit Codecs & Integrated Ecosystem**: Fixes legacy LP64 pointer/struct/allocator bugs across LZMA, PPMD, GRZip, LZP, and MM, adds integrated PBKDF2/AES/Blowfish/Twofish/Serpent cryptography, standalone `arc.sfx` / `arc.sfx.exe` stubs, built-in SREP `v1`–`v4`, and 64-bit CLS v0.10 plugins.
+* **Hardened 64-bit Codecs & Integrated Ecosystem**: Fixes legacy LP64 pointer/struct/allocator bugs across LZMA, PPMD, GRZip, LZP, and MM, adds integrated PBKDF2/AES/Blowfish/Twofish/Serpent cryptography, standalone `arc.sfx` / `arc.sfx.exe` stubs, built-in SREP `v1`–`v4`, and 64-bit CLS v0.10/v0.11 plugins.
 
 ---
 
@@ -39,7 +39,7 @@ This project fills this 15-year gap with a **100% native C/C++ suite** built dir
 
 * **100% Native C/C++**: Zero Haskell, zero GHC, zero Wine, zero external library dependencies across Linux and Windows x64.
 * **100% Bit-Exact Legacy Parity**: Full bit-for-bit parity on `DATA` and `DIR` blocks against original Windows FreeArc 0.67 (`Arc.exe`) across all codecs, filters, and auto-profiles (`-m0` through `-m9x` / `-mx`).
-* **True 64-bit Memory Freedom (No 2 GB Barrier)**: Runs in a flat 64-bit address space, supporting multi-gigabyte dictionaries (e.g. `-ld3600m`, `-lc8g`) and high concurrency (`-mt14`, `-mt32`).
+* **True 64-bit Memory Freedom (No 2 GB Barrier)**: Runs in a flat 64-bit address space with 64-bit `-lc` compression memory budgets (e.g. `-lc8g` for `SREP`, `4x4`, and `LZMA` workspace), multi-gigabyte dictionaries up to the LZMA1 format ceiling of `3.75 GiB` (e.g. `-ld3600m`), and high concurrency (`-mt14`, `-mt32`).
 * **Intra-Stream Multithreading (`4x4`)**: Multi-core parallel compression inside single solid streams (`4x4:lzma`, `4x4:tor`) without creating extra solid block boundaries.
 * **Intelligent Auto-Profiles & File Grouping**: Built-in `arc.groups` classification (`$text`, `$code`, `$compressed`, `$exe`, `$iso`, `$precomp`, `$obj`, `$bmp`, `$wav`, plus `$dna` and `$compressed_img` in `-nobitexact`) with content-based detection and PE/ELF verification.
 * **Full Archive Management**: Complete command set — add (`a`), update (`u`), freshen (`f`), delete (`d`), move (`m`), list (`l`/`v`/`lt`), test (`t`), extract (`x`/`e`), and pipe (`p`/`-so`).
@@ -83,53 +83,48 @@ Binaries are stripped production builds organized cleanly by target platform (`v
 ### Linux (x86_64) — `./build/linux/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/linux/arc` | 1.42 MiB (`1,489,848 B`) | Full archiver and archive manager (create, update, freshen, delete, move, lt, SFX conversion) |
-| `build/linux/unarc` | 465 KiB (`475,832 B`) | Standalone unpacker, lister, and integrity tester |
-| `build/linux/arc.sfx` | 473 KiB (`484,024 B`) | Full Linux ELF SFX stub (CLI, all codecs + encryption + CLS/`--embed-cls` + `--verify-checksum`) |
-| `build/linux/arc-mini.sfx` | 228 KiB (`233,492 B`) | Lightweight Linux ELF SFX stub (`LZMA`/`SREP`/`REP`/`BCJ`/`Delta`/`4x4`/CLS/`--embed-cls`) |
-| `build/linux/arc-gui.sfx` | 497 KiB (`508,600 B`) | Minimalist Linux X11 GUI SFX stub (zero X11 link deps; console fallback headless) |
-| `build/linux/arc-inst.sfx` | 481 KiB (`492,216 B`) | Linux Installer SFX stub (temp extract, `-z` `Run=` execution, auto-cleanup) |
-| `build/linux/libunarc.so` | 527 KiB (`539,968 B`) | Shared C/C++ decoder library (`dlopen` / `-lunarc`) |
-| `build/linux/libunarc.a` | 1.15 MiB (`1,207,400 B`) | Static C/C++ decoder archive (link with `-lstdc++ -lpthread -lm`) |
+| `build/linux/arc` | 1.12 MiB (`1,174,456 B`) | Full archiver and archive manager (create, update, freshen, delete, move, lt, SFX conversion) |
+| `build/linux/unarc` | 385 KiB (`393,912 B`) | Standalone unpacker, lister, and integrity tester |
+| `build/linux/arc.sfx` | 389 KiB (`398,008 B`) | Full Linux ELF SFX stub (CLI, all codecs + encryption + CLS/`--embed-cls` + `--verify-checksum`) |
+| `build/linux/arc-mini.sfx` | 172 KiB (`176,148 B`) | Lightweight Linux ELF SFX stub (`LZMA`/`SREP`/`REP`/`BCJ`/`Delta`/`4x4`/CLS/`--embed-cls`) |
+| `build/linux/arc-gui.sfx` | 405 KiB (`414,392 B`) | Minimalist Linux X11 GUI SFX stub (zero X11 link deps; console fallback headless) |
+| `build/linux/arc-inst.sfx` | 397 KiB (`406,200 B`) | Linux Installer SFX stub (temp extract, `-z` `Run=` execution, auto-cleanup) |
+| `build/linux/libunarc.so` | 439 KiB (`449,856 B`) | Shared C/C++ decoder library (`dlopen` / `-lunarc`) |
+| `build/linux/libunarc.a` | 1.05 MiB (`1,100,148 B`) | Static C/C++ decoder archive (link with `-lstdc++ -lpthread -lm`) |
 | `build/linux/unarc.h` | 6.1 KiB (`6,227 B`) | Public C header (legacy `FreeArcExtract` + modern `unarc_run` API) |
 
 ### Linux ARM64 (aarch64) — `./build/linux-arm64/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/linux-arm64/arc` | 1.51 MiB (`1,586,664 B`) | Full archiver and archive manager compiled natively for Linux ARM64 (AArch64) |
-| `build/linux-arm64/unarc` | 648 KiB (`663,160 B`) | Standalone unpacker, lister, and integrity tester for Linux ARM64 |
-| `build/linux-arm64/arc.sfx` | 648 KiB (`663,176 B`) | Full Linux ARM64 ELF SFX stub |
-| `build/linux-arm64/arc-mini.sfx` | 323 KiB (`330,936 B`) | Lightweight Linux ARM64 ELF SFX stub |
-| `build/linux-arm64/arc-gui.sfx` | 648 KiB (`663,224 B`) | Minimalist Linux ARM64 X11 GUI SFX stub |
-| `build/linux-arm64/arc-inst.sfx` | 648 KiB (`663,208 B`) | Linux ARM64 Installer SFX stub |
-| `build/linux-arm64/libunarc.so` | 707 KiB (`724,320 B`) | Shared C/C++ decoder library for Linux ARM64 |
-| `build/linux-arm64/libunarc.a` | 1.15 MiB (`1,207,556 B`) | Static C/C++ decoder archive for Linux ARM64 |
+| `build/linux-arm64/arc` | 1.26 MiB (`1,324,472 B`) | Full archiver and archive manager compiled natively for Linux ARM64 (AArch64) |
+| `build/linux-arm64/unarc` | 584 KiB (`597,640 B`) | Standalone unpacker, lister, and integrity tester for Linux ARM64 |
+| `build/linux-arm64/arc.sfx` | 584 KiB (`597,656 B`) | Full Linux ARM64 ELF SFX stub |
+| `build/linux-arm64/arc-mini.sfx` | 323 KiB (`330,952 B`) | Lightweight Linux ARM64 ELF SFX stub |
+| `build/linux-arm64/arc-gui.sfx` | 584 KiB (`597,704 B`) | Minimalist Linux ARM64 X11 GUI SFX stub |
+| `build/linux-arm64/arc-inst.sfx` | 584 KiB (`597,688 B`) | Linux ARM64 Installer SFX stub |
+| `build/linux-arm64/libunarc.so` | 643 KiB (`658,784 B`) | Shared C/C++ decoder library for Linux ARM64 |
+| `build/linux-arm64/libunarc.a` | 1.09 MiB (`1,142,008 B`) | Static C/C++ decoder archive for Linux ARM64 |
 | `build/linux-arm64/unarc.h` | 6.1 KiB (`6,227 B`) | Public C header |
 
 ### Windows (x86_64) — `./build/win64/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/win64/arc.exe` | 1.71 MiB (`1,794,048 B`) | Standalone Windows 64-bit archiver (static MinGW-w64, zero runtime DLL dependencies) |
-| `build/win64/unarc.exe` | 778 KiB (`796,672 B`) | Standalone Windows 64-bit unpacker and integrity tester |
-| `build/win64/arc.sfx.exe` | 789 KiB (`807,424 B`) | Full Windows 64-bit CLI SFX stub |
-| `build/win64/arc-mini.sfx.exe` | 463 KiB (`474,112 B`) | Lightweight Windows 64-bit SFX stub (`LZMA`/`SREP`/`REP`/`BCJ`/`Delta`/`4x4`/CLS/`--embed-cls`) |
-| `build/win64/arc-gui.sfx.exe` | 804 KiB (`822,784 B`) | Native Win32 GUI SFX stub (`-mwindows`, destination picker, progress bar, password prompt) |
-| `build/win64/arc-inst.sfx.exe` | 804 KiB (`822,784 B`) | Windows 64-bit Installer SFX stub (`-z` `Run=` execution + tempdir cleanup) |
-| `build/win64/unarc.dll` | 772 KiB (`790,016 B`) | Windows 64-bit decoder DLL (static C/C++ runtime, OS DLLs only) |
+| `build/win64/arc.exe` | 1.40 MiB (`1,464,832 B`) | Standalone Windows 64-bit archiver (static MinGW-w64, zero runtime DLL dependencies) |
+| `build/win64/unarc.exe` | 648 KiB (`663,552 B`) | Standalone Windows 64-bit unpacker and integrity tester |
+| `build/win64/arc.sfx.exe` | 653 KiB (`668,672 B`) | Full Windows 64-bit CLI SFX stub |
+| `build/win64/arc-mini.sfx.exe` | 396 KiB (`405,504 B`) | Lightweight Windows 64-bit SFX stub (`LZMA`/`SREP`/`REP`/`BCJ`/`Delta`/`4x4`/CLS/`--embed-cls`) |
+| `build/win64/arc-gui.sfx.exe` | 664 KiB (`679,424 B`) | Native Win32 GUI SFX stub (`-mwindows`, destination picker, progress bar, password prompt) |
+| `build/win64/arc-inst.sfx.exe` | 660 KiB (`675,328 B`) | Windows 64-bit Installer SFX stub (`-z` `Run=` execution + tempdir cleanup) |
+| `build/win64/unarc.dll` | 642 KiB (`657,408 B`) | Windows 64-bit decoder DLL (static C/C++ runtime, OS DLLs only) |
 | `build/win64/libunarc.dll.a` | 5.2 KiB (`5,298 B`) | MinGW-w64 import library for `unarc.dll` |
 | `build/win64/unarc.h` | 6.1 KiB (`6,227 B`) | Public C header |
 
 ### Linux RISC-V 64 (`riscv64`) — `./build/linux-riscv64/`
+Built via `make riscv64` / `make lib-riscv64` (requires `g++-riscv64-linux-gnu`; current local tree ships the decoder libraries):
 | Binary | Size | Description |
 |---|---|---|
-| `build/linux-riscv64/arc` | 1.11 MiB (`1,164,952 B`) | Full archiver and archive manager cross-compiled for Linux RISC-V 64 |
-| `build/linux-riscv64/unarc` | 440 KiB (`450,408 B`) | Standalone unpacker, lister, and integrity tester for Linux RISC-V 64 |
-| `build/linux-riscv64/arc.sfx` | 436 KiB (`446,312 B`) | Full Linux RISC-V 64 ELF SFX stub |
-| `build/linux-riscv64/arc-mini.sfx` | 179 KiB (`183,680 B`) | Lightweight Linux RISC-V 64 ELF SFX stub |
-| `build/linux-riscv64/arc-gui.sfx` | 456 KiB (`466,832 B`) | Minimalist Linux RISC-V 64 X11 GUI SFX stub |
-| `build/linux-riscv64/arc-inst.sfx` | 448 KiB (`458,632 B`) | Linux RISC-V 64 Installer SFX stub |
-| `build/linux-riscv64/libunarc.so` | 405 KiB (`414,768 B`) | Shared C/C++ decoder library for Linux RISC-V 64 |
-| `build/linux-riscv64/libunarc.a` | 2.01 MiB (`2,106,638 B`) | Static C/C++ decoder archive for Linux RISC-V 64 |
+| `build/linux-riscv64/libunarc.so` | 341 KiB (`349,400 B`) | Shared C/C++ decoder library for Linux RISC-V 64 |
+| `build/linux-riscv64/libunarc.a` | 1.73 MiB (`1,809,424 B`) | Static C/C++ decoder archive for Linux RISC-V 64 |
 | `build/linux-riscv64/unarc.h` | 6.1 KiB (`6,227 B`) | Public C header |
 
 ---
@@ -165,8 +160,10 @@ make lib-arm64    # ./build/linux-arm64/{libunarc.so,libunarc.a,unarc.h}
 make lib-riscv64  # ./build/linux-riscv64/{libunarc.so,libunarc.a,unarc.h}
 make lib-all      # all of the above (plus riscv64 if cross-compiler is installed)
 
-# Compile 64-bit CLS v0.10 plugins across all available platforms
-make -C cls all-platforms
+# Compile 64-bit CLS v0.10/v0.11 plugins across all available platforms
+make -C cls all-platforms   # or: make cls (38 default C/C++ plugins)
+make cls-rust               # optional Rust plugins (precomp2, pco, orz)
+make cls-pascal             # optional Free Pascal plugins (paia, ppa)
 
 # Run the automated CLI validation suites
 make test         # Linux x86_64 CLI suite
@@ -176,7 +173,8 @@ make test-riscv64 # Linux RISC-V 64 CLI suite (via QEMU)
 make test-all     # Standard CLI suites (Linux, Win64, ARM64)
 
 # Run dedicated subsystem & sanitizer suites
-make test-cls      # 64-bit CLS v0.10 host & all 11 plugins (Linux, Win64, ARM64)
+make test-cls      # 64-bit CLS v0.10/v0.11 host & all 43 plugins (Linux, Win64, ARM64)
+make test-sfx      # Self-extracting executable (SFX) & --embed-cls suite
 make test-checksum # SHA-256 / MD5 sidecar generation & verification
 make test-security # Hostile archive & path/symlink hardening suite
 make test-asan     # Core + security suites under ASan+UBSan (restores release binaries)
@@ -326,7 +324,7 @@ Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit serv
   * `[Default options]`: Global or per-command default switches automatically injected (e.g. `arc = -mx -nobitexact`, `unarc = -o+`). Supports key-value syntax (`nobitexact = true`), bare options (`-nobitexact`), and command-specific rules (`arc = ...`, `a create = ...`). All default options can be overridden or cancelled via the command line (e.g. `-nobitexact-`).
   * `[Compression methods]`: Custom compression method aliases, multi-group pipelines with `/` (e.g. `$text:ppmd / $wav:tta / lzma`), and numeric wildcard `#` (e.g. `lzma# = lzma:#m`).
   * `[External compressor:NAME]`: Registration and piping rules for external tools (`lolz`, `xtool`, etc.) across `arc`, `unarc`, and `unarc.dll` (including Inno Setup wrappers: `unarc.dll` auto-discovers `arc.ini` in its own directory and resolves relative tool binaries next to `arc.ini` or `unarc.dll` before falling back to `PATH`). For `srep`, both compression (`arc`) and decompression (`unarc` / `unarc.dll`) use the built-in engine automatically by default; pass `--external-srep` to force `[External compressor:srep]` explicitly.
-  * **Native 64-Bit CLS Plugins (`cls-*.dll` / `cls-*.so`)**: FreeArc-c includes a modernized cross-platform CLS v0.10 host (`C_CLS.cpp`) supporting **64-bit `cls-*.dll`** on Windows x64 (`LoadLibraryW`, searched alongside `unarc.dll`, the executable, and `arc.ini`) and **`cls-*.so`** on Linux x86_64/ARM64 (`dlopen`).
+  * **Native 64-Bit CLS Plugins (`cls-*.dll` / `cls-*.so`)**: FreeArc-c includes a modernized cross-platform CLS v0.10/v0.11 host (`C_CLS.cpp`) supporting **64-bit `cls-*.dll`** on Windows x64 (`LoadLibraryW`, searched alongside `unarc.dll`, the executable, and `arc.ini`) and **`cls-*.so`** on Linux x86_64/ARM64 (`dlopen`).
     * *Why dedicated 64-bit CLS builds?* Legacy FreeArc `0.67` binaries were 32-bit, so older community `cls-*.dll` files (including 32-bit bridge DLLs like `cls-lolz.dll`) are 32-bit (`i386`) and cannot be loaded in-process by 64-bit `arc.exe` / `unarc.dll`. FreeArc-c ships open-source portable **64-bit Win64 + Linux** plugins in [`cls/`](cls/) (`cls-zstd`, `cls-lz4`, `cls-zlib`, `cls-bsc`, `cls-zpaq`, `cls-brotli`, `cls-bzip3`, `cls-lizard`, `cls-lzav`, `cls-bcm`, `cls-bitshuffle`, `cls-reflate`, `cls-base64`, `cls-uharc`, `cls-wavpack`, `cls-kanzi`, `cls-nanozip`, `cls-precomp`, `cls-xtool`, plus [`cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp)) that build natively for both OSes and stream in-memory without temporary files:
       ```bash
       make -C cls all-platforms
@@ -529,7 +527,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 ├── arc.ini.example      # Annotated sample configuration file
 ├── Makefile             # Root Makefile (CLI, lib/dll, riscv64, cls, test*, deb, install, clean targets)
 ├── README.md            # Project documentation
-├── CLS_64BITS.md        # 64-bit CLS v0.10 guide (Windows DLL & Linux .so plugins, dev examples)
+├── CLS_64BITS.md        # 64-bit CLS v0.10/v0.11 guide (Windows DLL & Linux .so plugins, dev examples)
 ├── CLI_REFERENCE.md     # Complete CLI reference, profiles, methods & option matrix
 ├── FORMAT.md            # FreeArc .arc container technical specification
 ├── LICENSE              # GPL-2.0 License
@@ -549,7 +547,6 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── nbx_feat.h/.cpp  # Fast -nobitexact content feature & multimedia/incompressibility analyzer
 │   ├── WinCompat.h      # Windows 64-bit POSIX compatibility shims
 │   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, SREP enc/dec, CLS, Filters, asm/)
-├── cls/                 # Native 64-bit CLS v0.10 plugins (zstd, lz4, zpaq, brotli, bzip3, lizard, lzav, bcm, bitshuffle, reflate, base64, uharc, wavpack, kanzi, nanozip, precomp, xtool, zlib, bsc, lzma2, webp, unpackmp2, dds, pcap, lzham, ecm, brunsli, balrogg, lzo), common/cls_stdio_bridge.hpp & presets/ (lolz, pja)
 ├── cls/                 # Native 64-bit CLS v0.10/v0.11 plugins (38 default + 5 optional Rust/FPC — see CLS_64BITS.md), common/cls_stdio_bridge.hpp, templates/ & presets/ (lolz, pja)
 ├── gui/                 # Optional lightweight Rust (eframe) CLI wrapper GUI for quick testing
 ├── bench/               # Decoder & encoder A/B benchmark harnesses and fuzzers
@@ -564,7 +561,6 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── test_parity_067.sh  # Direct 0.67 Wine parity across -m1..-m9x, multi-chunk dict, MT 4x4:lzma & sort orders
 │   ├── test_arc_ini.sh     # arc.ini configuration parity & external compressor safety suite
 │   ├── test_checksum.sh    # MD5 / SHA-256 sidecar generation & pre-extraction verification suite
-│   ├── test_cls.sh         # CLS v0.10 cross-platform host & all 26 bundled plugins test suite
 │   ├── test_cls.sh         # CLS v0.10/v0.11 cross-platform host & all 43 plugins test suite
 │   ├── test_srep_decoder.sh # Built-in SREP v1..v4 decoder conformance & fuzz suite
 │   ├── test_srep_encoder.sh # Built-in SREP encoder, -lc spill & 0.67 interop suite
@@ -631,7 +627,6 @@ sudo dpkg -i freearc_1.5.0_amd64.deb
   * `cls-balrogg`: [iczelia/balrogg](https://github.com/iczelia/balrogg) (in-process pure C99 lossless Ogg Vorbis / Opus / MP3 / MOD / IT / S3M / XM recompressor, GPL-3.0)
   * `cls-lzo`: Oberhumer [LZO 2.10](http://www.oberhumer.com/opensource/lzo/) (streaming 64-bit port of `lzo1`/`1a`/`1b`/`1c`/`1f`/`1x`/`1y`/`1z`/`2a` with hardened `LZOC` v1 framing, GPL-2.0-or-later)
   * `cls-mp12`: [PMPA](https://github.com/YadeWira/PMPA) by Yade Bravo / YadeWira (pure C99 lossless MPEG-1/2 Audio Layer I & II recompressor with context-mixed arithmetic coding, MIT)
-* **Licensing**: The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed under **GPL-2.0**. Bundled `cls-*.so` / `cls-*.dll` plugins are optional, independently compiled dynamic libraries loaded via the CLS v0.10 ABI (`ClsMain`), each remaining under its upstream codec license above.
   * `cls-packpnm`: [packjpg/packPNM](https://github.com/packjpg/packPNM) (lossless BMP/PPM/PGM/PBM recompressor, LGPL-3.0)
   * `cls-glza`: [kidq330/GLZA](https://github.com/kidq330/GLZA) by Kennon Conrad (pure-C grammar compressor, Apache-2.0)
   * `cls-raw16`: [team-charls/charls](https://github.com/team-charls/charls) (stateless lossless JPEG-LS for 8/16-bit TIFF/FITS/PNM/raw DEMs, BSD-3-Clause)

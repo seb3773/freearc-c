@@ -226,6 +226,17 @@ uint64 GetCompressionMem64 (char *method)
 // ���������� � out_method ����� ����� ������, ����������� �� �������������
 // ���������������� ���������� ������ ��� ��������/���������� ��� �������/������� �����
 Generate_Setter(SetCompressionMem)
+int SetCompressionMem64 (char *in_method, uint64 mem, char *out_method)
+{
+  COMPRESSION_METHOD *compressor = ParseCompressionMethodEx (in_method, !GetSrepExternalMode(), true);
+  if (compressor){
+    compressor->SetCompressionMem64 (mem);
+    compressor->ShowCompressionMethod (out_method);
+    delete compressor;
+    return FREEARC_OK;}
+  else
+    return FREEARC_ERRCODE_INVALID_COMPRESSOR;
+}
 Generate_Setter(SetDecompressionMem)
 Generate_Setter(SetDictionary)
 Generate_Setter(SetBlockSize)
@@ -233,6 +244,17 @@ Generate_Setter(SetBlockSize)
 // ���������� � out_method ����� ����� ������, ��������, ���� ����������,
 // ������������ ���������� ������ / ��� ������� / ������ �����
 Generate_Setter(LimitCompressionMem)
+int LimitCompressionMem64 (char *in_method, uint64 mem, char *out_method)
+{
+  COMPRESSION_METHOD *compressor = ParseCompressionMethodEx (in_method, !GetSrepExternalMode(), true);
+  if (compressor){
+    compressor->LimitCompressionMem64 (mem);
+    compressor->ShowCompressionMethod (out_method);
+    delete compressor;
+    return FREEARC_OK;}
+  else
+    return FREEARC_ERRCODE_INVALID_COMPRESSOR;
+}
 Generate_Setter(LimitDecompressionMem)
 Generate_Setter(LimitDictionary)
 Generate_Setter(LimitBlockSize)

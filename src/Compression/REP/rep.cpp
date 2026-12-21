@@ -418,7 +418,7 @@ struct Buffer
     byte*  bufend;              // ����� ����������� ������
     byte   smallbuf[16];        // ��������� �����, ������������ ��� ������ ��������� ��������
     int    len()                { return mymax(p,end)-buf; }
-    Buffer (int size)           { buf=p=end= (byte*) malloc(size);  bufend=buf+size;}
+    Buffer (int size)           { buf=p=end= (byte*) malloc(size);  if (!buf) { bufend=NULL; return; } bufend=buf+size;}
     ~Buffer()                   { free(); }
     void   free ()              { if (buf) { ::free(buf); }  buf=p=end=NULL; }
     int    remainingSpace()     { return bufend-p; }
@@ -429,6 +429,7 @@ struct Buffer
                                     int endoff  = end-buf;
                                     int newsize = mymax(used+n, (bufend-buf)*2);
                                     byte* newbuf = (byte*) realloc(buf, newsize);
+                                    if (!newbuf) abort();
                                     buf = newbuf;
                                     bufend = buf+newsize;
                                     p = buf+used;

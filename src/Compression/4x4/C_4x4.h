@@ -25,6 +25,7 @@ public:
   virtual MemSize GetDictionary         (void);
   virtual MemSize GetBlockSize          (void)         {return BlockSize;}
   virtual void    SetCompressionMem     (MemSize mem);
+  virtual void    SetCompressionMem64   (uint64 mem);
   virtual void    SetDecompressionMem   (MemSize mem);
   virtual void    SetDictionary         (MemSize dict);
   virtual void    SetBlockSize          (MemSize bs)   {if (bs>0) BlockSize=bs;}

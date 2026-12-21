@@ -81,9 +81,13 @@ uint64 SREP_METHOD::GetCompressionMem64(void) {
 }
 
 void SREP_METHOD::SetCompressionMem(MemSize mem) {
+  SetCompressionMem64((uint64)mem);
+}
+
+void SREP_METHOD::SetCompressionMem64(uint64 mem) {
   CompMemLimit = mem;
-  if (DictSize > 0 && (uint64)mem < DictSize) {
-    DictSize = (uint64)mem > (uint64)(2 * mb) ? ((uint64)mem / 2) : (uint64)mem;
+  if (DictSize > 0 && mem < DictSize) {
+    DictSize = mem > (uint64)(2 * mb) ? (mem / 2) : mem;
   }
 }
 

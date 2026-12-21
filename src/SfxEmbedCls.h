@@ -393,7 +393,8 @@ static inline bool sfx_embed_cls_prepare(MYFILE &arcfile, FILESIZE sfx_size,
     return false;
   }
   const uint64_t max_payload = 256ULL * 1024ULL * 1024ULL;
-  if (comp_size == 0 || comp_size > (uint64_t)(sfx_size - SFX_EMBED_CLS_TRAILER_SIZE) ||
+  if (comp_size == 0 || comp_size > max_payload ||
+      comp_size > (uint64_t)(sfx_size - SFX_EMBED_CLS_TRAILER_SIZE) ||
       orig_size < 4 || orig_size > max_payload) {
     err_msg = "ERROR: embedded CLS container header corrupted";
     return false;

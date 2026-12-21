@@ -740,9 +740,7 @@ static std::string apply_mem_limits(const std::string &method_str,
     }
     if (limit_comp > 0) {
       char limited[MAX_METHOD_STRLEN];
-      MemSize lc = (limit_comp > (uint64)(MemSize)-1) ? (MemSize)-1
-                                                      : (MemSize)limit_comp;
-      int rc = LimitCompressionMem(buf, lc, limited);
+      int rc = LimitCompressionMem64(buf, limit_comp, limited);
       if (rc == FREEARC_OK) {
         strncopy(buf, limited, sizeof(buf));
       }

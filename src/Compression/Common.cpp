@@ -232,28 +232,36 @@ MemSize parseInt (char *param, int *error)
 // Similar to parseInt, but the string param can contain a suffix b/k/m/g/^, representing units of memory, or in the case of '^' (default), the relevant power of 2
 MemSize parseMem (char *param, int *error)
 {
-  MemSize n=0;
+  uint64 n=0;
   char c = *param=='='? *++param : *param;
-  if (c=='\0') *error=1;
-  while (c>='0' && c<='9')  n=n*10+c-'0', c=*++param;
+  if (c<'0' || c>'9') {*error=1; return 0;}
+  while (c>='0' && c<='9') {
+    uint64 digit = (uint64)(c - '0');
+    if (n > (UINT64_MAX - digit) / 10) {*error=1; return 0;}
+    n = n*10 + digit;
+    c = *++param;
+  }
+  uint64 val = 0;
   switch (c)
   {
-    case 'b':  return n;
-    case 'k':  return n*kb;
-    case 'm':  return n*mb;
-    case 'g':  return n*gb;
+    case 'b':  val = n; break;
+    case 'k':  if (n > (uint64)(MemSize)-1 / kb) {*error=1; return 0;} val = n*kb; break;
+    case 'm':  if (n > (uint64)(MemSize)-1 / mb) {*error=1; return 0;} val = n*mb; break;
+    case 'g':  if (n > (uint64)(MemSize)-1 / gb) {*error=1; return 0;} val = n*gb; break;
     case '^':
-    case '\0': return 1<<n;
+    case '\0': if (n >= 32) {*error=1; return 0;} val = (uint64)1u << n; break;
+    default:   *error=1; return 0;
   }
-  *error=1; return 0;
+  if (val > (uint64)(MemSize)-1) {*error=1; return 0;}
+  return (MemSize)val;
 }
 
 // Returns a string with the amount of memory
 void showMem (MemSize mem, char *result)
 {
-       if (mem%gb==0) sprintf (result, "%dgb", mem/gb);
-  else if (mem%mb==0) sprintf (result, "%dmb", mem/mb);
-  else if (mem%kb==0) sprintf (result, "%dkb", mem/kb);
+       if (mem%gb==0) sprintf (result, "%ugb", mem/gb);
+  else if (mem%mb==0) sprintf (result, "%umb", mem/mb);
+  else if (mem%kb==0) sprintf (result, "%ukb", mem/kb);
   else                sprintf (result, "%ub",  mem);
 }
 

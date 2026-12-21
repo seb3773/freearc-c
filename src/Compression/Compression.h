@@ -289,12 +289,14 @@ MemSize GetBlockSize        (char *method);
 // ���������� � out_method ����� ����� ������, ����������� �� �������������
 // ���������������� ���������� ������/�������/������� �����
 int SetCompressionMem   (char *in_method, MemSize mem,  char *out_method);
+int SetCompressionMem64 (char *in_method, uint64 mem,   char *out_method);
 int SetDecompressionMem (char *in_method, MemSize mem,  char *out_method);
 int SetDictionary       (char *in_method, MemSize dict, char *out_method);
 int SetBlockSize        (char *in_method, MemSize bs,   char *out_method);
 // ���������� � out_method ����� ����� ������, ��������, ���� ����������,
 // ������������ ���������� ������ / ��� ������� / ������ �����
 int LimitCompressionMem   (char *in_method, MemSize mem,  char *out_method);
+int LimitCompressionMem64 (char *in_method, uint64 mem,   char *out_method);
 int LimitDecompressionMem (char *in_method, MemSize mem,  char *out_method);
 int LimitDictionary       (char *in_method, MemSize dict, char *out_method);
 int LimitBlockSize        (char *in_method, MemSize bs,   char *out_method);
@@ -357,11 +359,13 @@ public:
   virtual MemSize GetBlockSize        (void)         = 0;
   // ��������� ����� ������ �� ������������� ��������� ���-�� ������, ������� ��� ������� �����
   virtual void    SetCompressionMem   (MemSize mem)  = 0;
+  virtual void    SetCompressionMem64 (uint64 mem)   {SetCompressionMem(clamp_mem32(mem));}
   virtual void    SetDecompressionMem (MemSize mem)  = 0;
   virtual void    SetDictionary       (MemSize dict) = 0;
   virtual void    SetBlockSize        (MemSize bs)   = 0;
   // ���������� ������������ ��� ��������/���������� ������, ��� ������� / ������ �����
   void LimitCompressionMem   (MemSize mem)  {if (GetCompressionMem64()   > (uint64)mem)   SetCompressionMem(mem);}
+  void LimitCompressionMem64 (uint64 mem)   {if (GetCompressionMem64()   > mem)           SetCompressionMem64(mem);}
   void LimitDecompressionMem (MemSize mem)  {if (GetDecompressionMem64() > (uint64)mem)   SetDecompressionMem(mem);}
   void LimitDictionary       (MemSize dict) {if (GetDictionary()       > dict)  SetDictionary(dict);}
   void LimitBlockSize        (MemSize bs)   {if (GetBlockSize()        > bs)    SetBlockSize(bs);}

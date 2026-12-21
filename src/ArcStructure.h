@@ -10,6 +10,7 @@
 #include <string.h>
 #include <ctype.h>
 #include <string>
+#include <new>
 
 #include "Environment.h"
 #include "Compression/Compression.h"
@@ -228,7 +229,7 @@ public:
   T  *data;                         // ������, ���������� � �������
   bool autodelete;                  // ������������� ������� data ��� �������� ������ �������
 
-  void setsize (int _size)          {size = _size; data = size? new T[size] : NULL; autodelete=TRUE;}
+  void setsize (int _size)          {CHECK(_size >= 0, (s,"ERROR: archive structure corrupted (negative array size)")); size = _size; data = size? new (std::nothrow) T[size] : NULL; CHECK(size==0 || data!=NULL, (s,"ERROR: not enough memory")); autodelete=TRUE;}
   void resize (int _size)           {if(autodelete) delete[] data; setsize(_size);}   // �������� ����� ��� ������������� �������
   void set (int _size, void* ptr)   {resize(0); size=_size, data=(T*)ptr, autodelete=FALSE;}  // ������������ � �������� ����������� ������� ��������� ����� � ������
   ARRAY (int _size=0)               {setsize (_size);}       // ������� ������ � ������ _size
@@ -356,23 +357,23 @@ public:
     // ��������� ����� ����� � ������� � ���������� ������
     uint64 readInteger()
     {
-      uint32 x = *(uint32*)p;
-           if ((x&  1)==  0)  {skip(1); return (x & ((1u<< 8)-1))>>1;}
-      else if ((x&  3)==  1)  {skip(2); return (x & ((1u<<16)-1))>>2;}
-      else if ((x&  7)==  3)  {skip(3); return (x & ((1u<<24)-1))>>3;}
-      else if ((x& 15)==  7)  {skip(4); return (x               )>>4;}
-      uint64 y = *(uint64*)p;
-           if ((x& 31)== 15)  {skip(5); return (y & ((uint64(1)<<40)-1))>>5;}
-      else if ((x& 63)== 31)  {skip(6); return (y & ((uint64(1)<<48)-1))>>6;}
-      else if ((x&127)== 63)  {skip(7); return (y & ((uint64(1)<<56)-1))>>7;}
-      else if ((x&255)==127)  {skip(8); return (y                      )>>8;}
-      else                    {skip(1); uint64 y = *(uint64*)p; skip(8); return y;}
+      CHECK (p < bufend, (s,"ERROR: archive structure corrupted (bad data)"));
+      uint8 b0 = *p;
+           if ((b0&  1)==  0)  {uint8  v; memcpy(&v, p, 1); skip(1); return (uint64)(v >> 1);}
+      else if ((b0&  3)==  1)  {CHECK(2 <= (size_t)(bufend - p), (s,"ERROR: archive structure corrupted (bad data)")); uint16 v; memcpy(&v, p, 2); skip(2); return (uint64)(v >> 2);}
+      else if ((b0&  7)==  3)  {CHECK(3 <= (size_t)(bufend - p), (s,"ERROR: archive structure corrupted (bad data)")); uint32 v=0; memcpy(&v, p, 3); skip(3); return (uint64)(v >> 3);}
+      else if ((b0& 15)==  7)  {CHECK(4 <= (size_t)(bufend - p), (s,"ERROR: archive structure corrupted (bad data)")); uint32 v; memcpy(&v, p, 4); skip(4); return (uint64)(v >> 4);}
+      else if ((b0& 31)== 15)  {CHECK(5 <= (size_t)(bufend - p), (s,"ERROR: archive structure corrupted (bad data)")); uint64 v=0; memcpy(&v, p, 5); skip(5); return v >> 5;}
+      else if ((b0& 63)== 31)  {CHECK(6 <= (size_t)(bufend - p), (s,"ERROR: archive structure corrupted (bad data)")); uint64 v=0; memcpy(&v, p, 6); skip(6); return v >> 6;}
+      else if ((b0&127)== 63)  {CHECK(7 <= (size_t)(bufend - p), (s,"ERROR: archive structure corrupted (bad data)")); uint64 v=0; memcpy(&v, p, 7); skip(7); return v >> 7;}
+      else if ((b0&255)==127)  {CHECK(8 <= (size_t)(bufend - p), (s,"ERROR: archive structure corrupted (bad data)")); uint64 v; memcpy(&v, p, 8); skip(8); return v >> 8;}
+      else                     {skip(1); CHECK(8 <= (size_t)(bufend - p), (s,"ERROR: archive structure corrupted (bad data)")); uint64 v; memcpy(&v, p, 8); skip(8); return v;}
     }
 
-    template <typename T> MEMORY_BUFFER &read (T *x)   {*x = readInteger();                       return *this;}
-    template <typename T> MEMORY_BUFFER &read1(T *x)   {*x = *(uint8 *)p & ((1u<< 8)-1); skip(1); return *this;}
-    template <typename T> MEMORY_BUFFER &read2(T *x)   {*x = *(uint16*)p & ((1u<<16)-1); skip(2); return *this;}
-    template <typename T> MEMORY_BUFFER &read4(T *x)   {*x = *(uint32*)p               ; skip(4); return *this;}
+    template <typename T> MEMORY_BUFFER &read (T *x)   {*x = readInteger(); return *this;}
+    template <typename T> MEMORY_BUFFER &read1(T *x)   {CHECK(1 <= (size_t)(bufend - p), (s,"ERROR: archive structure corrupted (bad data)")); uint8  v; memcpy(&v, p, 1); skip(1); *x = v; return *this;}
+    template <typename T> MEMORY_BUFFER &read2(T *x)   {CHECK(2 <= (size_t)(bufend - p), (s,"ERROR: archive structure corrupted (bad data)")); uint16 v; memcpy(&v, p, 2); skip(2); *x = v; return *this;}
+    template <typename T> MEMORY_BUFFER &read4(T *x)   {CHECK(4 <= (size_t)(bufend - p), (s,"ERROR: archive structure corrupted (bad data)")); uint32 v; memcpy(&v, p, 4); skip(4); *x = v; return *this;}
 
     // ��������� `n` �������� � ������� �� ��� ����������������� ������
     template <typename T> MEMORY_BUFFER &read (int n, ARRAY<T> *array)
@@ -639,14 +640,16 @@ DIRECTORY_BLOCK::DIRECTORY_BLOCK (ARCHIVE &arc, BLOCK &block_info) : arcfile (ar
     if (tag == 0) break;
     if (tag == 1) { // TAG_POSIX_MODE = 1
       uint64 count = buffer.readInteger();
-      for (int i = 0; i < (int)count; i++) {
+      CHECK (count <= (uint64)total_files, (s,"ERROR: archive structure corrupted (bad POSIX mode count)"));
+      for (uint64 i = 0; i < count; i++) {
         uint32 m = 0;
         buffer.read4(&m);
-        if (i < total_files) mode[i] = m;
+        mode[(int)i] = m;
       }
     } else if (tag == 2) { // TAG_SYMLINK = 2
       uint64 count = buffer.readInteger();
-      for (int i = 0; i < (int)count; i++) {
+      CHECK (count <= (uint64)total_files, (s,"ERROR: archive structure corrupted (bad symlink count)"));
+      for (uint64 i = 0; i < count; i++) {
         char *target = NULL;
         buffer.read(&target);
         if (i < total_files) {

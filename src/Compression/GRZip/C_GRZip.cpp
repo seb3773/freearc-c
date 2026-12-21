@@ -626,6 +626,7 @@ int __cdecl grzip_compress (int Method,
                     CALLBACK_FUNC *callback,
                     void *auxdata)
 {
+  if (BlockSize <= 0) return FREEARC_ERRCODE_INVALID_COMPRESSOR;
   GRZipMTCompressor grz (Method,
                          BlockSize,
                          EnableLZP,
@@ -893,7 +894,7 @@ COMPRESSION_METHOD* parse_GRZIP (char** parameters)
       if (!error) p->MinMatchLen = n;
       else        error=0, p->BlockSize = parseMem (param, &error);
     }
-    if (error)  {delete p; return NULL;}  // Ошибка при парсинге параметров метода
+    if (error || p->BlockSize == 0)  {delete p; return NULL;}  // Ошибка при парсинге параметров метода
     return p;
   } else
     return NULL;   // Это не метод grzip
