@@ -1,14 +1,15 @@
 # cls-dds
 
-Pure C99 CLS v0.10 precompressor for DDS textures that use BC1, BC2, BC3, BC4, or BC5. It is a filter, not a compressor: chain it with `lzma`, `zstd`, `lzma2`, or `lolz`.
+Pure C99 CLS v0.11 precompressor for DDS textures that use **BC1–BC7** (BC1, BC2, BC3, BC4, BC5, **BC6H** DXGI 94–96, and **BC7** DXGI 97–99). It is a filter, not a compressor: chain it with `lzma`, `zstd`, `lzma2`, or `lolz`.
 
-The plugin scans a solid byte stream for `DDS ` containers, copies every header byte unchanged (legacy 128-byte header or 148-byte DX10 header, including reserved fields), and reorders the block payload so the next stage sees long runs of endpoints and indices. Anything that is not a supported surface is copied byte for byte: non-DDS bytes, truncated headers, BC6H, BC7, uncompressed RGB, unknown FourCC values, and trailing bytes.
+The plugin scans a solid byte stream for `DDS ` containers, copies every header byte unchanged (legacy 128-byte header or 148-byte DX10 header, including reserved fields), and reorders the block payload so the next stage sees long runs of endpoints and indices. Mode **`auto`** (default) selects per surface between `delta`, `split`, `bytesplit`, and raw passthrough so archives never bloat. Uncompressed RGB, unknown FourCC values, truncated headers, non-DDS bytes, and trailing bytes are copied verbatim.
 
-- Container: `DDSP` version 1
+- Container: `DDSP` version 2 (decoder remains backwards-compatible with v1)
+- CLS v0.11: `CLS_ID = "dds.bc1-bc7"`, `CLS_VERSION = "1.3.0"`, `CLS_PROBE` (score `95`), `CLS_STREAM_MODE = 13`
 - Thread-safe: `CLS_THREAD_SAFE = 1` (no mutable globals; safe under `4x4:dds`)
 - Bit-exact: each `REC_DDS` record stores an IEEE CRC-32 of the original block bytes
 - Linux x86_64 and ARM64: `cls-dds.so` exports only `ClsMain`, `GNU_STACK` is `RW`
-- Windows x64: `cls-dds.dll` imports only `KERNEL32.dll` and `msvcrt.dll`
+- Windows x64: `cls-dds.dll` imports only system DLLs (`KERNEL32.dll`, `msvcrt.dll`)
 
 ## Supported layouts
 

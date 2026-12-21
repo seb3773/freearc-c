@@ -620,7 +620,7 @@ sudo dpkg -i freearc_1.5.0_amd64.deb
   * `cls-lzma2`: [conor42/fast-lzma2](https://github.com/conor42/fast-lzma2) (v1.0.1, parallel radix match-finder LZMA2 + XXH32, BSD-3-Clause)
   * `cls-webp`: [webmproject/libwebp](https://github.com/webmproject/libwebp) (v1.6.0, lossless VP8L image compression for BMP/TGA/raw textures, BSD-3-Clause)
   * `cls-unpackmp2`: C99 port by [seb3773](https://github.com/seb3773) (reconstructed from [Shegorat/cls-unpackmp2](https://github.com/Shegorat/cls-unpackmp2), MPEG Layer II `.um2` stream precompressor, BSD-3-Clause)
-  * `cls-dds`: Self-contained pure C99 DDS (`DXT1`–`DXT5`, `ATI1`/`ATI2`, DX10 BC1–BC5) endpoint-delta & plane precompressor (`DDSP` v1 CRC-32, GPL-2.0)
+  * `cls-dds`: Self-contained pure C99 DDS (`DXT1`–`DXT5`, `ATI1`/`ATI2`, DX10 BC1–BC5, BC6H DXGI 94–96, BC7 DXGI 97–99) precompressor (`auto` default, `DDSP` v2 reading v1, `CLS_PROBE`, GPL-2.0)
   * `cls-pcap`: Self-contained pure C99 Classic PCAP (`LE`/`BE`, `µs`/`ns`) & PCAPNG (`LE`/`BE`, `SHB`/`IDB`/`EPB`/`SPB`) precompressor (`PCPP` v1 CRC-32, GPL-2.0)
   * `cls-lzham`: [richgel999/lzham_codec_devel](https://github.com/richgel999/lzham_codec_devel) (v1.1, streaming LZ+Huffman+Arithmetic, Public Domain / MIT)
   * `cls-ecm`: Pure C99 port of Neill Corlett's ECM ([RDCH106/ECM](https://github.com/RDCH106/ECM), CD-ROM Mode 1/2 sector EDC/ECC precompressor, GPL-3.0-or-later)

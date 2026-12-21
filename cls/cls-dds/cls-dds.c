@@ -1,10 +1,12 @@
 /*
- * cls-dds.c - Pure C99 CLS v0.10 bit-exact DDS BC1-BC5 precompressor.
+ * cls-dds.c - Pure C99 CLS v0.10 bit-exact DDS BC1-BC7 precompressor.
  *
  * Scans a byte stream for DDS containers (legacy FourCC and DX10), splits
  * BC1..BC5 blocks into homogeneous planes so a following LZMA/Zstd stage
  * sees long endpoint and index runs, and wraps the result in a DDSP v1
- * container. Headers, unsupported DDS (BC6H, BC7, uncompressed), non-DDS
+ * container. BC6H and BC7 keep the same 16-byte block size: mode prefixes
+ * are stored first, then remaining bits are regrouped by mode (bit-planes
+ * or field streams with endpoint delta). Headers, uncompressed DDS, non-DDS
  * bytes, and trailing bytes are copied verbatim.
  *
  * Thread-safe: CLS_THREAD_SAFE = 1, no mutable globals.
@@ -31,7 +33,8 @@
 #define DDSP_MAGIC_1 'D'
 #define DDSP_MAGIC_2 'S'
 #define DDSP_MAGIC_3 'P'
-#define DDSP_VERSION 1u
+#define DDSP_VERSION 2u
+#define DDSP_VERSION_MIN 1u
 
 #define REC_LITERAL 0x00u
 #define REC_DDS     0x01u
@@ -42,10 +45,14 @@
 #define BC_BC3 2
 #define BC_BC4 3
 #define BC_BC5 4
+#define BC_BC6 5
+#define BC_BC7 6
+#define BC_COUNT 7
 
 #define MODE_SPLIT    0 /* structured planes, endpoints stored as-is */
 #define MODE_DELTA    1 /* structured planes + reversible endpoint delta */
 #define MODE_BYTES    2 /* full byte-plane transpose of each block */
+#define MODE_AUTO     3 /* pick raw / split / delta / bytesplit per plane */
 
 /*
  * Endpoint delta is the default. Measured against plain split and byte-plane
@@ -54,7 +61,7 @@
  * decode cost stays negligible next to LZMA or Zstd. Override with nodelta
  * or bytesplit.
  */
-#define DDSP_DEFAULT_MODE MODE_DELTA
+#define DDSP_DEFAULT_MODE MODE_AUTO
 
 #define DDSP_MIN_BLK (256u * 1024u)
 #define DDSP_MAX_BLK (128u * 1024u * 1024u)
@@ -113,7 +120,7 @@ typedef struct DdsOpts {
   int mode;
   uint32_t blk_size;
   uint32_t min_bytes;
-  int allow[5];
+  int allow[BC_COUNT];
   int has_raw;
   int raw_bc;
 } DdsOpts;
@@ -126,6 +133,11 @@ typedef struct DdsInfo {
   uint32_t num_blocks;
   int bc;
   int block_bytes;
+  uint32_t width;
+  uint32_t height;
+  uint32_t depth;
+  uint32_t mips;
+  uint32_t slices;
 } DdsInfo;
 
 static uint32_t read_le32(const uint8_t *p) {
@@ -157,7 +169,7 @@ static int bitcount32(uint32_t x) {
 static int block_bytes_of(int bc) {
   if (bc == BC_BC1 || bc == BC_BC4)
     return 8;
-  if (bc == BC_BC2 || bc == BC_BC3 || bc == BC_BC5)
+  if (bc == BC_BC2 || bc == BC_BC3 || bc == BC_BC5 || bc == BC_BC6 || bc == BC_BC7)
     return 16;
   return 0;
 }
@@ -224,6 +236,10 @@ static int parse_raw_bc(const char *s) {
     return BC_BC4;
   if (strcmp(s, "bc5") == 0)
     return BC_BC5;
+  if (strcmp(s, "bc6") == 0 || strcmp(s, "bc6h") == 0)
+    return BC_BC6;
+  if (strcmp(s, "bc7") == 0)
+    return BC_BC7;
   return -1;
 }
 
@@ -232,7 +248,7 @@ static int parse_opts(const char *param_str, DdsOpts *opts) {
   opts->mode = DDSP_DEFAULT_MODE;
   opts->blk_size = DDSP_DEF_BLK;
   opts->min_bytes = DDSP_DEF_MIN;
-  for (i = 0; i < 5; i++)
+  for (i = 0; i < BC_COUNT; i++)
     opts->allow[i] = 1;
   opts->has_raw = 0;
   opts->raw_bc = BC_BC1;
@@ -273,6 +289,8 @@ static int parse_opts(const char *param_str, DdsOpts *opts) {
         opts->mode = MODE_SPLIT;
       } else if (strcmp(tok, "bytesplit") == 0 || strcmp(tok, "byte") == 0) {
         opts->mode = MODE_BYTES;
+      } else if (strcmp(tok, "auto") == 0) {
+        opts->mode = MODE_AUTO;
       } else if (strncmp(tok, "b=", 2) == 0) {
         if (!parse_size_u32(tok + 2, DDSP_MIN_BLK, DDSP_MAX_BLK, &opts->blk_size, 1))
           return 0;
@@ -305,6 +323,14 @@ static int parse_opts(const char *param_str, DdsOpts *opts) {
         opts->allow[BC_BC5] = 1;
       } else if (strcmp(tok, "nobc5") == 0) {
         opts->allow[BC_BC5] = 0;
+      } else if (strcmp(tok, "bc6") == 0 || strcmp(tok, "bc6h") == 0) {
+        opts->allow[BC_BC6] = 1;
+      } else if (strcmp(tok, "nobc6") == 0 || strcmp(tok, "nobc6h") == 0) {
+        opts->allow[BC_BC6] = 0;
+      } else if (strcmp(tok, "bc7") == 0) {
+        opts->allow[BC_BC7] = 1;
+      } else if (strcmp(tok, "nobc7") == 0) {
+        opts->allow[BC_BC7] = 0;
       } else {
         return 0;
       }
@@ -366,6 +392,8 @@ static void join_byte_planes(const uint8_t *src, uint8_t *dst, uint32_t n,
       dst[(size_t)i * bsz + b] = plane[i];
   }
 }
+
+#include "cls-dds-bc67.inc"
 
 static void rgb565_delta_forward(uint8_t *plane, uint32_t n) {
   int pr = 0, pg = 0, pb = 0;
@@ -540,6 +568,10 @@ static void delta_planes(int bc, uint8_t *buf, uint32_t n, int inverse) {
 static void xform_blocks(int bc, int mode, int inverse, const uint8_t *src,
                          uint8_t *dst, uint32_t n) {
   int bsz = block_bytes_of(bc);
+  if (bc == BC_BC6 || bc == BC_BC7) {
+    (void)xform_bc67(bc, mode, inverse, src, dst, n, 0);
+    return;
+  }
   if (mode == MODE_BYTES) {
     if (inverse)
       join_byte_planes(src, dst, n, (uint32_t)bsz);
@@ -563,13 +595,15 @@ static void xform_blocks(int bc, int mode, int inverse, const uint8_t *src,
  * into dst. join_structured() does not tolerate full overlap: each scatter
  * reads planes while writing interleaved blocks. Use a side buffer.
  */
-static int xform_blocks_safe(int bc, int mode, int inverse, const uint8_t *src,
-                             uint8_t *dst, uint32_t n) {
+static int xform_blocks_safe_w(int bc, int mode, int inverse, const uint8_t *src,
+                               uint8_t *dst, uint32_t n, uint32_t blocks_wide) {
   int bsz = block_bytes_of(bc);
   size_t nbytes;
   if (bsz <= 0 || n == 0)
     return -1;
   nbytes = (size_t)n * (size_t)bsz;
+  if (bc == BC_BC6 || bc == BC_BC7)
+    return xform_bc67(bc, mode, inverse, src, dst, n, blocks_wide);
   if (mode == MODE_DELTA && inverse) {
     uint8_t *tmp = (uint8_t *)malloc(nbytes);
     if (!tmp)
@@ -729,12 +763,16 @@ static int map_dxgi(uint32_t fmt, int *bc_out, int *unsupported_16) {
     *bc_out = BC_BC5;
     return 1;
   }
-  /* BC6H (95..96) and BC7 (97..99): known 16-byte blocks, never transformed. */
-  if ((fmt >= 95u && fmt <= 99u)) {
-    *unsupported_16 = 1;
-    *bc_out = -1;
+  /* DXGI_FORMAT_BC6H_* = 94..96, DXGI_FORMAT_BC7_* = 97..99. */
+  if (fmt >= 94u && fmt <= 96u) {
+    *bc_out = BC_BC6;
     return 1;
   }
+  if (fmt >= 97u && fmt <= 99u) {
+    *bc_out = BC_BC7;
+    return 1;
+  }
+  (void)unsupported_16;
   return 0;
 }
 
@@ -893,7 +931,7 @@ static int inspect_dds(const uint8_t *p, size_t avail, const DdsOpts *opts, DdsI
     return info->kind;
   }
 
-  if (!have_format || bc < 0 || bc > BC_BC5)
+  if (!have_format || bc < 0 || bc >= BC_COUNT)
     return DDS_REJECT;
 
   {
@@ -906,6 +944,11 @@ static int inspect_dds(const uint8_t *p, size_t avail, const DdsOpts *opts, DdsI
     info->num_blocks = blocks;
     info->bc = bc;
     info->block_bytes = bsz;
+    info->width = width;
+    info->height = height;
+    info->depth = depth;
+    info->mips = mips;
+    info->slices = slices;
     if (avail < info->total) {
       info->kind = DDS_NEED;
       return DDS_NEED;
@@ -1005,8 +1048,87 @@ static int emit_literal(CLS_CALLBACK callback, void *instance, const uint8_t *da
   return CLS_OK;
 }
 
+/* Cheap stand-in for the following LZ stage: emit a greedy LZ77 stream and
+ * return its byte size. Lower is better. */
+static uint32_t lz77_score(const uint8_t *p, size_t n) {
+  uint32_t *prev;
+  uint32_t score = 0;
+  size_t i = 0;
+  prev = (uint32_t *)malloc(65536u * sizeof(uint32_t));
+  if (!prev)
+    return 0xFFFFFFFFu;
+  memset(prev, 0xFF, 65536u * sizeof(uint32_t));
+  while (i < n) {
+    uint32_t best = 1;
+    if (i + 2u < n) {
+      uint32_t h = (uint32_t)p[i] | ((uint32_t)p[i + 1u] << 8) |
+                   ((uint32_t)p[i + 2u] << 16);
+      uint32_t pos;
+      uint32_t steps = 0;
+      h = (h * 2654435761u) >> 16;
+      pos = prev[h];
+      prev[h] = (uint32_t)i;
+      while (pos != 0xFFFFFFFFu && i - (size_t)pos <= 65535u && steps < 4u) {
+        uint32_t m = 0;
+        while (i + (size_t)m < n && m < 258u && p[(size_t)pos + m] == p[i + m])
+          m++;
+        if (m > best)
+          best = m;
+        if (pos == 0u)
+          break;
+        pos = prev[h]; /* overwritten; fall back to a single probe */
+        break;
+      }
+    }
+    if (best >= 3u) {
+      score += 3u; /* flag + dist16 + len */
+      i += best;
+    } else {
+      score += 2u; /* flag + literal */
+      i++;
+    }
+  }
+  free(prev);
+  return score;
+}
+
+static uint32_t ilog2_u32(uint32_t x) {
+  uint32_t n = 0;
+  while (x > 1u) {
+    x >>= 1;
+    n++;
+  }
+  return n;
+}
+
+static uint32_t entropy_score(const uint8_t *p, size_t n) {
+  uint32_t hist[256];
+  uint32_t i, bits = 0;
+  uint32_t ln;
+  if (n == 0)
+    return 0;
+  memset(hist, 0, sizeof(hist));
+  for (i = 0; i < (uint32_t)n; i++)
+    hist[p[i]]++;
+  ln = ilog2_u32((uint32_t)n) + 1u;
+  for (i = 0; i < 256u; i++) {
+    if (hist[i])
+      bits += hist[i] * (ln - ilog2_u32(hist[i]));
+  }
+  return (bits + 7u) / 8u;
+}
+
+static uint32_t plane_score(const uint8_t *p, size_t n) {
+  uint32_t a = lz77_score(p, n);
+  uint32_t b = entropy_score(p, n);
+  if (a == 0xFFFFFFFFu || b == 0xFFFFFFFFu)
+    return 0xFFFFFFFFu;
+  return a + b;
+}
+
 static int emit_dds_record(CLS_CALLBACK callback, void *instance, int bc, int mode,
-                           const uint8_t *raw, uint32_t num_blocks) {
+                           const uint8_t *raw, uint32_t num_blocks,
+                           uint32_t blocks_wide) {
   int bsz = block_bytes_of(bc);
   size_t nbytes;
   uint8_t *dst;
@@ -1015,19 +1137,52 @@ static int emit_dds_record(CLS_CALLBACK callback, void *instance, int bc, int mo
   int rc;
   if (bsz <= 0 || num_blocks == 0 || mode < MODE_SPLIT || mode > MODE_BYTES)
     return CLS_ERROR_GENERAL;
+  if (blocks_wide > 0xFFFFu)
+    blocks_wide = 0;
   nbytes = (size_t)num_blocks * (size_t)bsz;
   if (nbytes > (size_t)DDSP_MAX_PAYLOAD)
     return CLS_ERROR_BAD_COMPRESSED_DATA;
+  if ((bc == BC_BC6 || bc == BC_BC7) && mode == MODE_DELTA) {
+    size_t cap = (size_t)num_blocks * (size_t)BC67_BYTE_CAP_PER_BLOCK;
+    size_t out_len = 0;
+    if (cap > (size_t)DDSP_MAX_PAYLOAD * 2u)
+      return CLS_ERROR_BAD_COMPRESSED_DATA;
+    dst = (uint8_t *)malloc(cap);
+    if (!dst)
+      return CLS_ERROR_NOT_ENOUGH_MEMORY;
+    if (xform_bc67_delta_bytes(bc, 0, raw, nbytes, dst, cap, &out_len, num_blocks,
+                               blocks_wide) != 0) {
+      free(dst);
+      return CLS_ERROR_NOT_ENOUGH_MEMORY;
+    }
+    crc = crc32_ieee(raw, nbytes);
+    hdr[0] = REC_DDS;
+    hdr[1] = (uint8_t)bc;
+    hdr[2] = (uint8_t)mode;
+    hdr[3] = (uint8_t)(blocks_wide & 0xFFu);
+    hdr[4] = (uint8_t)((blocks_wide >> 8) & 0xFFu);
+    write_le32(hdr + 5, num_blocks);
+    write_le32(hdr + 9, (uint32_t)out_len);
+    write_le32(hdr + 13, crc);
+    rc = write_exact(callback, instance, hdr, sizeof(hdr));
+    if (rc == CLS_OK)
+      rc = write_exact(callback, instance, dst, out_len);
+    free(dst);
+    return rc;
+  }
   dst = (uint8_t *)malloc(nbytes);
   if (!dst)
     return CLS_ERROR_NOT_ENOUGH_MEMORY;
-  xform_blocks(bc, mode, 0, raw, dst, num_blocks);
+  if (xform_blocks_safe_w(bc, mode, 0, raw, dst, num_blocks, blocks_wide) != 0) {
+    free(dst);
+    return CLS_ERROR_NOT_ENOUGH_MEMORY;
+  }
   crc = crc32_ieee(raw, nbytes);
   hdr[0] = REC_DDS;
   hdr[1] = (uint8_t)bc;
   hdr[2] = (uint8_t)mode;
-  hdr[3] = 0;
-  hdr[4] = 0;
+  hdr[3] = (uint8_t)(blocks_wide & 0xFFu);
+  hdr[4] = (uint8_t)((blocks_wide >> 8) & 0xFFu);
   write_le32(hdr + 5, num_blocks);
   write_le32(hdr + 9, (uint32_t)nbytes);
   write_le32(hdr + 13, crc);
@@ -1036,6 +1191,205 @@ static int emit_dds_record(CLS_CALLBACK callback, void *instance, int bc, int mo
     rc = write_exact(callback, instance, dst, nbytes);
   free(dst);
   return rc;
+}
+
+/* Returns MODE_SPLIT/DELTA/BYTES, or -1 to keep the raw plane. */
+static int choose_plane_mode(int bc, int requested, const uint8_t *raw,
+                             uint32_t num_blocks, uint32_t blocks_wide) {
+  int bsz = block_bytes_of(bc);
+  size_t nbytes;
+  uint8_t *tmp;
+  uint32_t best_score, raw_score;
+  size_t cand_len;
+  int best_mode = -1;
+  int cand[3];
+  int nc = 0, i;
+
+  if (requested != MODE_AUTO)
+    return requested;
+  if (bsz <= 0 || num_blocks == 0)
+    return -1;
+  nbytes = (size_t)num_blocks * (size_t)bsz;
+  raw_score = plane_score(raw, nbytes);
+  best_score = raw_score;
+  tmp = (uint8_t *)malloc(nbytes);
+  if (!tmp)
+    return MODE_DELTA;
+  cand[nc++] = MODE_DELTA;
+  cand[nc++] = MODE_SPLIT;
+  cand[nc++] = MODE_BYTES;
+  for (i = 0; i < nc; i++) {
+    uint32_t score;
+    cand_len = nbytes;
+    if ((bc == BC_BC6 || bc == BC_BC7) && cand[i] == MODE_DELTA) {
+      size_t cap = (size_t)num_blocks * (size_t)BC67_BYTE_CAP_PER_BLOCK;
+      size_t out_len = 0;
+      uint8_t *big = (uint8_t *)malloc(cap);
+      if (!big)
+        continue;
+      if (xform_bc67_delta_bytes(bc, 0, raw, nbytes, big, cap, &out_len, num_blocks,
+                                 blocks_wide) != 0) {
+        free(big);
+        continue;
+      }
+      score = plane_score(big, out_len);
+      free(big);
+      cand_len = out_len;
+    } else {
+      if (xform_blocks_safe_w(bc, cand[i], 0, raw, tmp, num_blocks, blocks_wide) != 0)
+        continue;
+      score = plane_score(tmp, nbytes);
+      cand_len = nbytes;
+    }
+    /* Expanded streams must beat the current best by a wider margin. */
+    {
+      uint32_t need = (cand_len > nbytes) ? 88u : 99u;
+      if (score < best_score &&
+          (uint64_t)score * 100ull < (uint64_t)best_score * (uint64_t)need) {
+        best_score = score;
+        best_mode = cand[i];
+      }
+    }
+  }
+  free(tmp);
+  return best_mode;
+}
+
+static int emit_plane(CLS_CALLBACK callback, void *instance, int bc, int requested,
+                      const uint8_t *raw, uint32_t num_blocks, uint32_t blocks_wide) {
+  int mode = choose_plane_mode(bc, requested, raw, num_blocks, blocks_wide);
+  int bsz = block_bytes_of(bc);
+  if (mode < 0)
+    return emit_literal(callback, instance, raw, (size_t)num_blocks * (size_t)bsz);
+  return emit_dds_record(callback, instance, bc, mode, raw, num_blocks, blocks_wide);
+}
+
+static int choose_surface_mode(const DdsInfo *info, int requested, const uint8_t *payload) {
+  int cand[3] = {MODE_DELTA, MODE_SPLIT, MODE_BYTES};
+  uint8_t *tmp;
+  uint32_t best_score, raw_score;
+  int best_mode = -1;
+  int i;
+  if (requested != MODE_AUTO)
+    return requested;
+  if (!payload || info->payload == 0)
+    return -1;
+  raw_score = plane_score(payload, info->payload);
+  best_score = raw_score;
+  tmp = (uint8_t *)malloc(info->payload);
+  if (!tmp)
+    return MODE_DELTA;
+  for (i = 0; i < 3; i++) {
+    uint32_t mw = info->width, mh = info->height, md = info->depth;
+    uint32_t mip, slice, z;
+    size_t off = 0, tout = 0;
+    int ok = 1;
+    int delta_bytes = (info->bc == BC_BC6 || info->bc == BC_BC7) && cand[i] == MODE_DELTA;
+    size_t tcap = delta_bytes ? (size_t)info->num_blocks * (size_t)BC67_BYTE_CAP_PER_BLOCK
+                              : info->payload;
+    uint8_t *out = delta_bytes ? (uint8_t *)malloc(tcap) : tmp;
+    if (!out) {
+      ok = 0;
+    }
+    for (slice = 0; slice < info->slices && ok; slice++) {
+      mw = info->width;
+      mh = info->height;
+      md = info->depth;
+      for (mip = 0; mip < info->mips && ok; mip++) {
+        uint32_t bw = (mw + 3u) / 4u;
+        uint32_t bh = (mh + 3u) / 4u;
+        if (bw == 0)
+          bw = 1;
+        if (bh == 0)
+          bh = 1;
+        for (z = 0; z < md; z++) {
+          uint32_t nblk = bw * bh;
+          size_t nbytes = (size_t)nblk * (size_t)info->block_bytes;
+          if (off + nbytes > info->payload) {
+            ok = 0;
+            break;
+          }
+          if (delta_bytes) {
+            size_t got = 0;
+            if (tout >= tcap ||
+                xform_bc67_delta_bytes(info->bc, 0, payload + off, nbytes, out + tout,
+                                       tcap - tout, &got, nblk, bw) != 0) {
+              ok = 0;
+              break;
+            }
+            tout += got;
+          } else if (xform_blocks_safe_w(info->bc, cand[i], 0, payload + off, out + off,
+                                         nblk, bw) != 0) {
+            ok = 0;
+            break;
+          }
+          off += nbytes;
+        }
+        mw = (mw > 1u) ? (mw >> 1) : 1u;
+        mh = (mh > 1u) ? (mh >> 1) : 1u;
+        md = (md > 1u) ? (md >> 1) : 1u;
+      }
+    }
+    if (ok && off == info->payload) {
+      size_t cand_len = delta_bytes ? tout : info->payload;
+      uint32_t score = plane_score(out, cand_len);
+      uint32_t need = (cand_len > info->payload) ? 88u : 99u;
+      if (score < best_score &&
+          (uint64_t)score * 100ull < (uint64_t)best_score * (uint64_t)need) {
+        best_score = score;
+        best_mode = cand[i];
+      }
+    }
+    if (delta_bytes)
+      free(out);
+  }
+  free(tmp);
+  return best_mode;
+}
+
+static int emit_dds_planes(CLS_CALLBACK callback, void *instance, const DdsInfo *info,
+                           int requested, const uint8_t *payload) {
+  uint32_t mw = info->width, mh = info->height, md = info->depth;
+  uint32_t mip, slice, z;
+  size_t off = 0;
+  int bsz = info->block_bytes;
+  int surface_mode = choose_surface_mode(info, requested, payload);
+  if (info->width == 0 || info->mips == 0 || info->slices == 0 || bsz <= 0)
+    return emit_plane(callback, instance, info->bc, requested, payload,
+                      info->num_blocks, 0);
+  if (surface_mode < 0)
+    return emit_literal(callback, instance, payload, info->payload);
+  for (slice = 0; slice < info->slices; slice++) {
+    mw = info->width;
+    mh = info->height;
+    md = info->depth;
+    for (mip = 0; mip < info->mips; mip++) {
+      uint32_t bw = (mw + 3u) / 4u;
+      uint32_t bh = (mh + 3u) / 4u;
+      if (bw == 0)
+        bw = 1;
+      if (bh == 0)
+        bh = 1;
+      for (z = 0; z < md; z++) {
+        uint32_t nblk = bw * bh;
+        size_t nbytes = (size_t)nblk * (size_t)bsz;
+        int rc;
+        if (off + nbytes > info->payload)
+          return CLS_ERROR_GENERAL;
+        rc = emit_plane(callback, instance, info->bc, surface_mode, payload + off, nblk,
+                        bw);
+        if (rc != CLS_OK)
+          return rc;
+        off += nbytes;
+      }
+      mw = (mw > 1u) ? (mw >> 1) : 1u;
+      mh = (mh > 1u) ? (mh >> 1) : 1u;
+      md = (md > 1u) ? (md >> 1) : 1u;
+    }
+  }
+  if (off != info->payload)
+    return CLS_ERROR_GENERAL;
+  return CLS_OK;
 }
 
 static int consume_window(uint8_t *win, size_t *avail, size_t consumed) {
@@ -1142,8 +1496,8 @@ static int compress_raw(CLS_CALLBACK callback, void *instance, const DdsOpts *op
       size_t rem = fill - whole;
       if (whole > 0) {
         if (whole >= (size_t)opts->min_bytes) {
-          rc = emit_dds_record(callback, instance, opts->raw_bc, opts->mode, buf,
-                               (uint32_t)(whole / (size_t)bsz));
+          rc = emit_plane(callback, instance, opts->raw_bc, opts->mode, buf,
+                          (uint32_t)(whole / (size_t)bsz), 0);
         } else {
           rc = emit_literal(callback, instance, buf, whole);
         }
@@ -1254,8 +1608,8 @@ static int compress_scan(CLS_CALLBACK callback, void *instance, const DdsOpts *o
       if (kind == DDS_XFORM) {
         rc = emit_literal(callback, instance, win, pos + info.hdr_len);
         if (rc == CLS_OK) {
-          rc = emit_dds_record(callback, instance, info.bc, opts->mode,
-                               win + pos + info.hdr_len, info.num_blocks);
+          rc = emit_dds_planes(callback, instance, &info, opts->mode,
+                               win + pos + info.hdr_len);
         }
       } else {
         rc = emit_literal(callback, instance, win, pos + info.total);
@@ -1336,8 +1690,8 @@ static int cls_decompress(CLS_CALLBACK callback, void *instance) {
   if (eof_clean)
     return CLS_ERROR_BAD_COMPRESSED_DATA;
   if (hdr[0] != DDSP_MAGIC_0 || hdr[1] != DDSP_MAGIC_1 || hdr[2] != DDSP_MAGIC_2 ||
-      hdr[3] != DDSP_MAGIC_3 || hdr[4] != DDSP_VERSION || hdr[5] != 0 || hdr[6] != 0 ||
-      hdr[7] != 0)
+      hdr[3] != DDSP_MAGIC_3 || hdr[4] < DDSP_VERSION_MIN || hdr[4] > DDSP_VERSION ||
+      hdr[5] != 0 || hdr[6] != 0 || hdr[7] != 0)
     return CLS_ERROR_BAD_COMPRESSED_DATA;
 
   scratch = (uint8_t *)malloc(65536u);
@@ -1413,19 +1767,29 @@ static int cls_decompress(CLS_CALLBACK callback, void *instance) {
       payload_len = read_le32(rh + 8);
       expect_crc = read_le32(rh + 12);
       bsz = block_bytes_of(bc);
-      if (reserved != 0u || mode < MODE_SPLIT || mode > MODE_BYTES || bsz <= 0 ||
-          num_blocks == 0u) {
+      if (mode < MODE_SPLIT || mode > MODE_BYTES || bsz <= 0 || num_blocks == 0u ||
+          (reserved != 0u && (num_blocks % reserved) != 0u)) {
         rc = CLS_ERROR_BAD_COMPRESSED_DATA;
         goto done;
       }
       expect = (uint64_t)num_blocks * (uint64_t)bsz;
-      if (expect != (uint64_t)payload_len || payload_len == 0u ||
-          payload_len > DDSP_MAX_PAYLOAD) {
+      if (expect == 0u || expect > DDSP_MAX_PAYLOAD || payload_len == 0u ||
+          payload_len > DDSP_MAX_PAYLOAD * 2u) {
+        rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+        goto done;
+      }
+      if (!((bc == BC_BC6 || bc == BC_BC7) && mode == MODE_DELTA) &&
+          expect != (uint64_t)payload_len) {
+        rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+        goto done;
+      }
+      if ((bc == BC_BC6 || bc == BC_BC7) && mode == MODE_DELTA &&
+          payload_len > (uint32_t)num_blocks * BC67_BYTE_CAP_PER_BLOCK) {
         rc = CLS_ERROR_BAD_COMPRESSED_DATA;
         goto done;
       }
       comp = (uint8_t *)malloc(payload_len);
-      raw = (uint8_t *)malloc(payload_len);
+      raw = (uint8_t *)malloc((size_t)expect);
       if (!comp || !raw) {
         free(comp);
         free(raw);
@@ -1438,21 +1802,32 @@ static int cls_decompress(CLS_CALLBACK callback, void *instance) {
         free(raw);
         goto done;
       }
-      if (xform_blocks_safe(bc, mode, 1, comp, raw, num_blocks) != 0) {
-        free(comp);
-        free(raw);
-        rc = CLS_ERROR_NOT_ENOUGH_MEMORY;
-        goto done;
+      {
+        int xr;
+        if ((bc == BC_BC6 || bc == BC_BC7) && mode == MODE_DELTA) {
+          size_t got = 0;
+          xr = xform_bc67_delta_bytes(bc, 1, comp, payload_len, raw, (size_t)expect, &got,
+                                      num_blocks, reserved);
+        } else {
+          xr = xform_blocks_safe_w(bc, mode, 1, comp, raw, num_blocks, reserved);
+        }
+        if (xr != 0) {
+          free(comp);
+          free(raw);
+          rc = (xr == -1) ? CLS_ERROR_NOT_ENOUGH_MEMORY
+                        : CLS_ERROR_BAD_COMPRESSED_DATA;
+          goto done;
+        }
       }
       free(comp);
       comp = NULL;
-      got_crc = crc32_ieee(raw, payload_len);
+      got_crc = crc32_ieee(raw, (size_t)expect);
       if (got_crc != expect_crc) {
         free(raw);
         rc = CLS_ERROR_BAD_COMPRESSED_DATA;
         goto done;
       }
-      rc = write_exact(callback, instance, raw, payload_len);
+      rc = write_exact(callback, instance, raw, (size_t)expect);
       free(raw);
       if (rc != CLS_OK)
         goto done;
@@ -1495,7 +1870,7 @@ static int do_probe(CLS_CALLBACK callback, void *instance) {
   memset(&opts, 0, sizeof(opts));
   opts.mode = MODE_DELTA;
   opts.min_bytes = 0;
-  for (int i = 0; i < 5; i++)
+  for (int i = 0; i < BC_COUNT; i++)
     opts.allow[i] = 1;
   opts.blk_size = DDSP_DEF_BLK;
   int kind = inspect_dds(buf, (size_t)got, &opts, &info);
@@ -1508,8 +1883,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
 
   switch (op) {
   case CLS_INIT:
-    callback(instance, CLS_ID, (void *)"dds.bc1-bc5", 0);
-    callback(instance, CLS_VERSION, (void *)"1.0.0", 0);
+    callback(instance, CLS_ID, (void *)"dds.bc1-bc7", 0);
+    callback(instance, CLS_VERSION, (void *)"1.3.0", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     rc = callback(instance, CLS_STREAM_MODE, NULL,
                   CLS_MODE_STREAMING | CLS_MODE_BLOCK_SAFE | CLS_MODE_DETERMINISTIC);
