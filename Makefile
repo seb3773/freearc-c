@@ -4,7 +4,7 @@
 PREFIX ?= /usr/local
 DESTDIR ?=
 
-.PHONY: all win64 arm64 riscv64 both all-platforms cls debug clean test test-win64 test-arm64 test-riscv64 test-sfx test-security test-srep test-cls test-asan test-all lib dll lib-win64 lib-arm64 lib-riscv64 lib-all test-lib test-lib-win64 test-lib-arm64 test-lib-riscv64 win-bench-kit linux-bench-kit install uninstall deb help
+.PHONY: all win64 arm64 riscv64 both all-platforms cls cls-rust cls-pascal cls-all debug clean test test-win64 test-arm64 test-riscv64 test-sfx test-security test-srep test-cls test-asan test-all lib dll lib-win64 lib-arm64 lib-riscv64 lib-all test-lib test-lib-win64 test-lib-arm64 test-lib-riscv64 win-bench-kit linux-bench-kit install uninstall deb help
 
 all:
 	$(MAKE) -C src all
@@ -44,6 +44,14 @@ all-platforms:
 
 cls:
 	$(MAKE) -C cls all-platforms
+
+cls-rust:
+	$(MAKE) -C cls rust
+
+cls-pascal:
+	$(MAKE) -C cls pascal
+
+cls-all: cls cls-rust cls-pascal
 
 debug:
 	$(MAKE) -C src debug
@@ -144,7 +152,10 @@ help:
 	@echo "  make win64       - Build Windows 64-bit production binaries (./build/win64/arc.exe, unarc.exe, arc.sfx.exe)"
 	@echo "  make arm64       - Build Linux ARM64 production binaries (./build/linux-arm64/arc, unarc, arc.sfx)"
 	@echo "  make riscv64     - Build Linux RISC-V 64 binaries (./build/linux-riscv64/arc, unarc, arc.sfx)"
-	@echo "  make cls         - Build 64-bit CLS v0.10 plugins for Linux (cls/build/linux/)"
+	@echo "  make cls         - Build 64-bit C/C++ CLS v0.10/v0.11 plugins (Linux, Win64, ARM64)"
+	@echo "  make cls-rust    - Build optional Rust CLS plugins (precomp2, pco, ...)"
+	@echo "  make cls-pascal  - Build optional Free Pascal CLS plugins (paia, ppa, ...)"
+	@echo "  make cls-all     - Build all CLS plugins (C/C++, Rust, Free Pascal)"
 	@echo "  make lib         - Build Linux x86_64 decoder libraries (libunarc.so, libunarc.a, unarc.h)"
 	@echo "  make dll         - Build Windows 64-bit decoder DLL (unarc.dll, libunarc.dll.a, unarc.h)"
 	@echo "  make lib-arm64   - Build Linux ARM64 decoder libraries (libunarc.so, libunarc.a, unarc.h)"

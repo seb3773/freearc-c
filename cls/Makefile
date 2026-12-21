@@ -1,14 +1,15 @@
-# Build 35 native C/C++ 64-bit CLS v0.10/v0.11 plugins (+ optional Rust cls-precomp2/cls-pco via 'make precomp2' / 'make pco' and optional Free Pascal cls-paia/cls-ppa via 'make paia' / 'make ppa') for Linux, Windows x64, and Linux ARM64
+# Build 35 native C/C++ 64-bit CLS v0.10/v0.11 plugins (+ optional Rust & Free Pascal groups) for Linux, Windows x64, and Linux ARM64
 #
 # Targets:
 #   make               - Build Linux x86_64 (.so) plugins into cls/build/linux/
 #   make win64         - Build Windows x64 (.dll) plugins into cls/build/win64/
 #   make arm64         - Build Linux ARM64 (.so) plugins into cls/build/linux-arm64/
-#   make all-platforms - Build all available platforms (Linux, Win64, ARM64)
-#   make precomp2      - Build optional Rust cls-precomp2 (requires cargo + git access)
-#   make pco           - Build optional Rust cls-pco (requires cargo + crates.io pco 1.1.0)
-#   make paia          - Build optional Free Pascal cls-paia (requires fpc 3.2.2 + cross-RTL in ~/.local/fpc)
-#   make ppa           - Build optional Free Pascal cls-ppa (requires fpc 3.2.2 + cross-RTL in ~/.local/fpc)
+#   make all-platforms - Build all available C/C++ platforms (Linux, Win64, ARM64)
+#   make rust          - Build all optional Rust CLS plugins ($(RUST_CLS_PLUGINS))
+#   make pascal        - Build all optional Free Pascal CLS plugins ($(PASCAL_CLS_PLUGINS))
+#   make optional      - Build all optional Rust + Free Pascal CLS plugins
+#   make precomp2|pco  - Build an individual optional Rust CLS plugin
+#   make paia|ppa      - Build an individual optional Free Pascal CLS plugin
 #   make clean         - Remove build outputs
 
 CC_LIN    ?= gcc
@@ -426,7 +427,10 @@ ARM64_CXXFLAGS = -O3 -std=c++11 -fno-rtti -fPIC -fvisibility=hidden -fvisibility
 LIB_FLAGS_O3_C   = -O3 -w
 LIB_FLAGS_O3_CPP = -O3 -std=c++11 -fno-rtti -w
 
-.PHONY: all linux win64 arm64 all-platforms precomp2 precomp2-linux precomp2-win64 precomp2-arm64 paia paia-linux paia-win64 paia-arm64 ppa ppa-linux ppa-win64 ppa-arm64 clean
+RUST_CLS_PLUGINS   ?= precomp2 pco
+PASCAL_CLS_PLUGINS ?= paia ppa
+
+.PHONY: all linux win64 arm64 all-platforms rust rust-linux rust-win64 rust-arm64 pascal pascal-linux pascal-win64 pascal-arm64 optional precomp2 precomp2-linux precomp2-win64 precomp2-arm64 pco pco-linux pco-win64 pco-arm64 paia paia-linux paia-win64 paia-arm64 ppa ppa-linux ppa-win64 ppa-arm64 clean
 
 all: linux
 
@@ -1572,6 +1576,33 @@ ppa-arm64:
 ppa: ppa-linux
 	@if [ -d "$(HOME)/.local/fpc/units/x86_64-win64/rtl" ] && command -v $(CC_WIN64) >/dev/null 2>&1; then $(MAKE) ppa-win64; else echo "Note: FPC Win64 cross-RTL not found; skipping Win64 cls-ppa"; fi
 	@if [ -x "$(HOME)/.local/fpc/bin/ppcrossa64" ] && [ -d "$(HOME)/.local/fpc/units/aarch64-linux/rtl" ]; then $(MAKE) ppa-arm64; else echo "Note: FPC ARM64 cross-compiler/RTL not found; skipping ARM64 cls-ppa"; fi
+
+# Grouped optional targets (add future Rust / Free Pascal plugins to RUST_CLS_PLUGINS / PASCAL_CLS_PLUGINS)
+rust-linux:
+	@for p in $(RUST_CLS_PLUGINS); do $(MAKE) $$p-linux || exit 1; done
+
+rust-win64:
+	@for p in $(RUST_CLS_PLUGINS); do $(MAKE) $$p-win64 || exit 1; done
+
+rust-arm64:
+	@for p in $(RUST_CLS_PLUGINS); do $(MAKE) $$p-arm64 || exit 1; done
+
+rust:
+	@for p in $(RUST_CLS_PLUGINS); do $(MAKE) $$p || exit 1; done
+
+pascal-linux:
+	@for p in $(PASCAL_CLS_PLUGINS); do $(MAKE) $$p-linux || exit 1; done
+
+pascal-win64:
+	@for p in $(PASCAL_CLS_PLUGINS); do $(MAKE) $$p-win64 || exit 1; done
+
+pascal-arm64:
+	@for p in $(PASCAL_CLS_PLUGINS); do $(MAKE) $$p-arm64 || exit 1; done
+
+pascal:
+	@for p in $(PASCAL_CLS_PLUGINS); do $(MAKE) $$p || exit 1; done
+
+optional: rust pascal
 
 clean:
 	rm -rf build

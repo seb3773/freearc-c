@@ -50,14 +50,18 @@ See [**`CLS_64BITS.md`**](../CLS_64BITS.md) for the full 64-bit CLS architecture
 | [`cls-ppa/`](cls-ppa/) *(optional)* | Native Free Pascal CLS v0.11 (`cls.pas`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Wraps vendored [`YadeWira/PPA`](https://github.com/YadeWira/PPA) v0.9.0 (`0d5412a`, MIT) — **PNG, APNG, MNG, JNG, Apple CgBI** (`PPA1` v1 dual CRC-32, `l=1..5`, `CLS_PROBE`, `CLS_STREAM_MODE`, `CLS_THREAD_SAFE = 1`, `ppaheap` Win64 fix, `zlib-ng`/`libdeflate`/`zopfli`/`pja`; build via `make -C cls ppa`) + `arc.ini` |
 | [`cls-pco/`](cls-pco/) *(optional)* | Native Rust CLS v0.11 (`freearc_cls.rs`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Wraps [`pcodec/pcodec`](https://github.com/pcodec/pcodec) (`pco` v1.1.0, Apache-2.0) — lossless **`.npy` (v1–v3)** & raw typed numeric/telemetry sequences (`f16`/`f32`/`f64`/`i*`/`u*`, `be=`, `hdr=`, `cols=`, `PCO1` v1 dual CRC-32, `CLS_PROBE`, `CLS_STREAM_MODE`, `CLS_THREAD_SAFE = 1`; build via `make -C cls pco`) + `arc.ini` |
 | [`presets/lolz/`](presets/lolz/) | `arc.ini` preset (`header = 0`) | Win64 CLI (+ future Linux CLI) | Drop-in `[External compressor:lolz]` config for `lolz_x64.exe` / `cls-lolz_x64.exe` |
-| [`third_party/`](third_party/) | Vendored upstream codec sources | — | Self-contained sources for bundled plugins (`lz4` BSD-2-Clause, `zstd` BSD-3-Clause, `zpaq` Public Domain, `brotli` MIT, `bzip3` LGPL-3.0-or-later, `lizard` BSD-2-Clause, `lzav` MIT, `bcm`/`libsais` Apache-2.0, `bitshuffle` MIT, `zlib` v1.4 zlib License, `libdeflate` MIT, `base64` BSD-2-Clause, `uharc` MIT, `wavpack` BSD-3-Clause, `kanzi` Apache-2.0, `nanozip` MIT, `precomp` Apache-2.0 + codecs, `xtool` Apache-2.0/MIT + `lzo` GPL-2.0 + `gdeflate` Apache-2.0, `libbsc` Apache-2.0, `fast-lzma2` BSD-3-Clause, `libwebp` BSD-3-Clause, `unpackmp2` BSD-3-Clause, `lzham` Public Domain / MIT, `brunsli` MIT, `balrogg` GPL-3.0 + `libopus` parser BSD-3-Clause, `packpnm` LGPL-3.0; `glza` Apache-2.0, `charls` BSD-3-Clause; `cls-dds`, `cls-pcap`, and `cls-ecm` are self-contained) |
 | [`third_party/`](third_party/) | Vendored upstream codec sources | — | Self-contained sources for bundled & optional plugins (`lz4`, `zstd`, `zpaq`, `brotli`, `bzip3`, `lizard`, `lzav`, `bcm`/`libsais`, `bitshuffle`, `zlib`, `libdeflate`, `base64`, `uharc`, `wavpack`, `kanzi`, `nanozip`, `precomp`, `xtool`, `libbsc`, `fast-lzma2`, `libwebp`, `unpackmp2`, `lzham`, `brunsli`, `balrogg`, `packpnm`, `glza`, `charls`, `paia` MIT, `ppa` MIT + `pja`/`libdeflate`/`zlib-ng`/`zopfli`; `cls-dds`, `cls-pcap`, and `cls-ecm` are self-contained — full URLs & licenses in [`CLS_64BITS.md`](../CLS_64BITS.md#5-third-party-credits--licenses-cls)) |
 
 ## Quick Build
 
 ```bash
-# Build native .so (Linux x86_64), .dll (Win64), and .so (Linux ARM64 if cross-compiler present)
-make -C cls all-platforms
+# Build native C/C++ .so (Linux x86_64), .dll (Win64), and .so (Linux ARM64 if cross-compiler present)
+make -C cls all-platforms   # or: make cls
+
+# Build optional grouped plugins (kept outside all-platforms for offline C/C++ builds)
+make -C cls rust            # or: make cls-rust   (all Rust CLS plugins: precomp2, pco)
+make -C cls pascal          # or: make cls-pascal (all Free Pascal CLS plugins: paia, ppa)
+make -C cls optional        # or: make cls-all    (cls + cls-rust + cls-pascal from root)
 ```
 
 Outputs are written to `cls/build/linux/`, `cls/build/win64/`, and `cls/build/linux-arm64/`. Copy the desired `cls-*.so` or `cls-*.dll` beside `arc` / `unarc` / `unarc.dll` (or into your `arc.ini` directory) and use e.g. `arc a -mzstd:l=15 archive.arc folder/`.
