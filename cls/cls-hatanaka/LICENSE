@@ -1,0 +1,39 @@
+RNXCMP SOFTWARE
+Copyright (c) 2007 Geospatial Information Authority of Japan  All rights reserved.
+
+This is the license document of the RNXCMP software (Technical 
+Reports of the Geospatial Information Authority of Japan H1-No.6 "The 
+RNXCMP software for compression/restoration of RINEX observation files").
+The RNXCMP software package consists of the source codes, the executable 
+binaries, the scripts and batch files of the frontend tools, and the 
+related documents.
+
+Geospatial Information Authority of Japan Website Terms of Use:
+https://www.gsi.go.jp/ENGLISH/page_e30286.html
+is applied to use, modification, or redistribution of the RNXCMP 
+software package, except for the provision 1)-a.
+The user must cite the reference when the user modifies the RNXCMP 
+software or combines it with other software and distributes it.
+
+Appropriate reference to the RNXCMP software is 
+Hatanaka, Y. (2008), A Compression Format and Tools for GNSS Observation
+          Data, Bulletin of the Geospatioal Information Authority of Japan, 55, 21-30.
+(available at https://www.gsi.go.jp/ENGLISH/Bulletin55.html)
+
+==============================================================================
+Wrapper notice for cls-hatanaka (FreeArc-c CLS v0.11 plugin)
+==============================================================================
+
+The files rnx2crx_lib.c and crx2rnx_lib.c in this directory are MODIFIED
+versions of the official RNXCMP source files rnx2crx.c and crx2rnx.c. They
+were adapted for the cls-hatanaka FreeArc-c CLS plugin: reentrant per-call
+state (no mutable globals), in-memory I/O, no stdio streams, no exit().
+
+Copyright (c) 2007 Geospatial Information Authority of Japan. All rights reserved.
+
+Based on RNXCMP ver.4.1.0 from https://github.com/valgur/hatanaka.git,
+commit 1a206997dd049fc14c0a3b105aa2f2e765257249.
+
+Reference: Hatanaka, Y. (2008), A Compression Format and Tools for GNSS
+Observation Data, Bulletin of the Geospatial Information Authority of Japan,
+55, 21-30. https://www.gsi.go.jp/ENGLISH/Bulletin55.html

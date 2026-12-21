@@ -5480,6 +5480,104 @@ if [ -f "$ROOT_DIR/cls/build/linux/cls-orz.so" ]; then
   fi
 fi
 
+# 13ag. cls-hatanaka (GSI RNXCMP ver.4.1.0 Compact RINEX, C99 reentrant)
+cp "$ROOT_DIR/cls/build/linux/cls-hatanaka.so" "$TMP/lin_bin/cls-hatanaka.so"
+mkdir -p "$TMP/rnx_in" "$TMP/rnx_out" "$TMP/rnx_out_4x4" "$TMP/rnx_out_sub"
+TMP="$TMP" python3 - <<'PY'
+import math, os, pathlib
+
+out = pathlib.Path(os.environ["TMP"]) / "rnx_in"
+
+def make_rinex301(epochs=320, nsats=12, crlf=False):
+    nl = "\r\n" if crlf else "\n"
+    lines = [
+        f"     3.01           OBSERVATION DATA    M (MIXED)           RINEX VERSION / TYPE",
+        f"G    7 L1C L2P C1P C2P C1C S1P S2P                          SYS / # / OBS TYPES ",
+        f"  2024     1     1     0     0     0.0000000     GPS        TIME OF FIRST OBS   ",
+        f"                                                            END OF HEADER       ",
+    ]
+    for e in range(epochs):
+        hh, mm, ss = e // 3600, (e % 3600) // 60, e % 60
+        lines.append(f"> 2024 01 01 {hh:02d} {mm:02d} {ss:02d}.0000000  0 {nsats:2d}")
+        for s in range(1, nsats + 1):
+            t = e * 1.0 + s * 0.3
+            c1 = 21500000.0 + s * 50000.0 + 100.0 * t + 12.0 * math.sin(t * 0.03)
+            c2 = c1 + 4.5 + 0.1 * math.cos(t * 0.02)
+            l1 = c1 / 0.19029367279836487
+            l2 = c2 / 0.24421021342456825
+            s1 = 44.0 + 2.0 * math.sin(t * 0.05)
+            s2 = 41.0 + 1.5 * math.cos(t * 0.04)
+            lines.append(f"G{s:02d}{l1:14.3f}  {l2:14.3f}  {c2:14.3f}  {c2:14.3f}  {c1:14.3f}  {s1:14.3f}  {s2:14.3f}  ")
+    return (nl.join(lines) + nl).encode("ascii")
+
+(out / "obs301.rnx").write_bytes(make_rinex301(320, 12, crlf=False))
+(out / "obs301_crlf.rnx").write_bytes(make_rinex301(200, 8, crlf=True))
+(out / "empty.bin").write_bytes(b"")
+(out / "plain.txt").write_bytes(b"NOT_RINEX_OBS_TEXT_" * 100)
+(out / "nul_rnx.rnx").write_bytes(make_rinex301(10, 4, crlf=False) + b"\x00TAIL")
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -m9 "$TMP/rnx_m9.arc" -dp"$TMP/rnx_in" obs301.rnx >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -mhatanaka+lzma "$TMP/rnx_crx.arc" -dp"$TMP/rnx_in" obs301.rnx >/dev/null
+RNX_M9=$(stat -c%s "$TMP/rnx_m9.arc")
+RNX_SZ=$(stat -c%s "$TMP/rnx_crx.arc")
+test "$RNX_SZ" -lt "$RNX_M9"
+
+"$TMP/lin_bin/arc" a -cfg- -mhatanaka+lzma "$TMP/rnx_all.arc" -dp"$TMP/rnx_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/rnx_out" "$TMP/rnx_all.arc" >/dev/null
+diff -qr "$TMP/rnx_in" "$TMP/rnx_out"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b256k:hatanaka:ep=50 "$TMP/rnx_4x4.arc" -dp"$TMP/rnx_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/rnx_out_4x4" "$TMP/rnx_4x4.arc" >/dev/null
+diff -qr "$TMP/rnx_in" "$TMP/rnx_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mhatanaka+lzma "$TMP/rnx_solid.arc" -dp"$TMP/rnx_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/rnx_out_sub" "$TMP/rnx_solid.arc" obs301.rnx >/dev/null
+cmp -s "$TMP/rnx_in/obs301.rnx" "$TMP/rnx_out_sub/obs301.rnx"
+
+"$TMP/lin_bin/unarc" p -cfg- "$TMP/rnx_solid.arc" obs301.rnx > "$TMP/rnx_pipe.rnx" 2> "$TMP/rnx_pipe.err"
+cmp -s "$TMP/rnx_in/obs301.rnx" "$TMP/rnx_pipe.rnx"
+test ! -s "$TMP/rnx_pipe.err"
+
+for bad_rnx in "hatanaka:b=1k" "hatanaka:ep=5" "hatanaka:crlf=2" "hatanaka:skip=9" "hatanaka:bogus=1"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_rnx}" "$TMP/bad_rnx.arc" -dp"$TMP/rnx_in" obs301.rnx >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_rnx} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-hatanaka.so (obs301.rnx m9=$RNX_M9->hatanaka+lzma $RNX_SZ B, CRLF/NUL fallback, 4x4 MT, solid -9, unarc p)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-hatanaka.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-hatanaka.dll" "$TMP/win_bin/cls-hatanaka.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-hatanaka.dll" "$TMP/win_dll_only/cls-hatanaka.dll"
+  mkdir -p "$TMP/win_rnx_out" "$TMP/win_from_lin_rnx" "$TMP/lin_from_win_rnx" "$TMP/win_dll_rnx_out"
+  WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mhatanaka+lzma "$(winepath -w "$TMP/win_rnx.arc")" -dp"$(winepath -w "$TMP/rnx_in")" -r . >/dev/null
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_rnx_out")" "$(winepath -w "$TMP/win_rnx.arc")" >/dev/null
+  diff -qr "$TMP/rnx_in" "$TMP/win_rnx_out"
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_rnx_out")" "$(winepath -w "$TMP/win_rnx.arc")" >/dev/null
+  diff -qr "$TMP/rnx_in" "$TMP/win_dll_rnx_out"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_rnx" "$TMP/win_rnx.arc" >/dev/null
+  diff -qr "$TMP/rnx_in" "$TMP/lin_from_win_rnx"
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_rnx")" "$TMP/rnx_solid.arc" >/dev/null
+  diff -qr "$TMP/rnx_in" "$TMP/win_from_lin_rnx"
+  pass_case "Bundled Win64 cls-hatanaka.dll (Wine roundtrip, unarc.dll unarc_run, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-hatanaka.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-hatanaka.so" "$TMP/arm_bin/cls-hatanaka.so"
+  mkdir -p "$TMP/arm_rnx_out" "$TMP/arm_from_lin_rnx" "$TMP/lin_from_arm_rnx"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mhatanaka+lzma "$TMP/arm_rnx.arc" -dp"$TMP/rnx_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_rnx_out" "$TMP/arm_rnx.arc" >/dev/null
+  diff -qr "$TMP/rnx_in" "$TMP/arm_rnx_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_rnx" "$TMP/rnx_solid.arc" >/dev/null
+  diff -qr "$TMP/rnx_in" "$TMP/arm_from_lin_rnx"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_arm_rnx" "$TMP/arm_rnx.arc" >/dev/null
+  diff -qr "$TMP/rnx_in" "$TMP/lin_from_arm_rnx"
+  pass_case "Bundled Linux ARM64 cls-hatanaka.so (QEMU roundtrip + x86_64<->ARM64 bidirectional cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"

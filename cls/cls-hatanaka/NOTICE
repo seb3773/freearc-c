@@ -1,0 +1,30 @@
+cls-hatanaka - FreeArc-c CLS v0.11 plugin (Compact RINEX / RNXCMP)
+==================================================================
+
+This plugin embeds adapted versions of the official RNXCMP tools
+rnx2crx and crx2rnx.
+
+Original software
+-----------------
+RNXCMP software, Copyright (c) 2007 Geospatial Information Authority of Japan. All rights reserved.
+Upstream clone used: https://github.com/valgur/hatanaka.git
+Upstream commit: 1a206997dd049fc14c0a3b105aa2f2e765257249
+RNXCMP version in rnx2crx.c: ver.4.1.0
+License: see LICENSE (exact copy of rnxcmp/docs/LICENSE.txt) and
+https://www.gsi.go.jp/ENGLISH/page_e30286.html (GSI Website Terms of Use).
+
+Modified versions
+-----------------
+rnx2crx_lib.c and crx2rnx_lib.c are MODIFIED versions of the official
+RNXCMP sources rnx2crx.c and crx2rnx.c.
+Changes: reentrant per-call state instead of global variables, bounded
+in-memory input/output instead of stdio, error returns instead of exit(),
+fixed deterministic CRINEX date, and extra bounds/overflow checks.
+The files cls-hatanaka.c, rnx_ctx.h, Makefile, arc.ini, README.md,
+verify_harness.c and verify.sh are original wrapper work for FreeArc-c CLS.
+
+Required citation
+-----------------
+Hatanaka, Y. (2008), A Compression Format and Tools for GNSS Observation
+Data, Bulletin of the Geospatial Information Authority of Japan, 55, 21-30.
+https://www.gsi.go.jp/ENGLISH/Bulletin55.html

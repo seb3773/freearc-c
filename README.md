@@ -550,7 +550,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── WinCompat.h      # Windows 64-bit POSIX compatibility shims
 │   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, SREP enc/dec, CLS, Filters, asm/)
 ├── cls/                 # Native 64-bit CLS v0.10 plugins (zstd, lz4, zpaq, brotli, bzip3, lizard, lzav, bcm, bitshuffle, reflate, base64, uharc, wavpack, kanzi, nanozip, precomp, xtool, zlib, bsc, lzma2, webp, unpackmp2, dds, pcap, lzham, ecm, brunsli, balrogg, lzo), common/cls_stdio_bridge.hpp & presets/ (lolz, pja)
-├── cls/                 # Native 64-bit CLS v0.10/v0.11 plugins (37 default + 5 optional Rust/FPC — see CLS_64BITS.md), common/cls_stdio_bridge.hpp, templates/ & presets/ (lolz, pja)
+├── cls/                 # Native 64-bit CLS v0.10/v0.11 plugins (38 default + 5 optional Rust/FPC — see CLS_64BITS.md), common/cls_stdio_bridge.hpp, templates/ & presets/ (lolz, pja)
 ├── gui/                 # Optional lightweight Rust (eframe) CLI wrapper GUI for quick testing
 ├── bench/               # Decoder & encoder A/B benchmark harnesses and fuzzers
 ├── tests/
@@ -565,7 +565,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── test_arc_ini.sh     # arc.ini configuration parity & external compressor safety suite
 │   ├── test_checksum.sh    # MD5 / SHA-256 sidecar generation & pre-extraction verification suite
 │   ├── test_cls.sh         # CLS v0.10 cross-platform host & all 26 bundled plugins test suite
-│   ├── test_cls.sh         # CLS v0.10/v0.11 cross-platform host & all 42 plugins test suite
+│   ├── test_cls.sh         # CLS v0.10/v0.11 cross-platform host & all 43 plugins test suite
 │   ├── test_srep_decoder.sh # Built-in SREP v1..v4 decoder conformance & fuzz suite
 │   ├── test_srep_encoder.sh # Built-in SREP encoder, -lc spill & 0.67 interop suite
 │   ├── test_security.sh    # Adversarial archive, path traversal & bounds-hardening suite
@@ -644,6 +644,7 @@ sudo dpkg -i freearc_1.5.0_amd64.deb
   * `cls-pco` *(optional Rust)*: [pcodec/pcodec](https://github.com/pcodec/pcodec) (`pco` v1.1.0, Apache-2.0)
   * `cls-balz`: BALZ v1.20 by Ilya Muravyov (ROLZ + CM + E8/E9, Public Domain; wrapper GPL-2.0)
   * `cls-orz` *(optional Rust)*: [richox/orz](https://github.com/richox/orz) (v1.6.1, `29414c6`, stable Rust port, MIT OR Apache-2.0)
+  * `cls-hatanaka`: RNXCMP ver.4.1.0 by Yuki Hatanaka, GSI Japan (via [valgur/hatanaka](https://github.com/valgur/hatanaka) `1a20699`, GSI Terms; ref. *Hatanaka 2008, Bull. GSI 55, 21–30*)
   * *Full credit & license table:* see [**`CLS_64BITS.md#5-third-party-credits--licenses-cls`**](CLS_64BITS.md#5-third-party-credits--licenses-cls).
 * **Licensing**: The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed under **GPL-2.0**. Bundled `cls-*.so` / `cls-*.dll` plugins are optional, independently compiled dynamic libraries loaded via the CLS v0.10/v0.11 ABI (`ClsMain`), each remaining under its upstream codec license above.
 
