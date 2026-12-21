@@ -1049,6 +1049,96 @@ extern "C" int GetClsStreamMode(const char *method_name) {
   return mode;
 }
 
+extern "C" int GetClsPluginPath(const char *method_name, char *buf, int cap) {
+  if (!buf || cap <= 0)
+    return 0;
+  buf[0] = '\0';
+  ClsPluginInfo *plug = acquire_plugin_by_name(method_name);
+  if (!plug)
+    return 0;
+  size_t len = plug->path.size();
+  int copied = 0;
+  if (len + 1 <= (size_t)cap) {
+    memcpy(buf, plug->path.c_str(), len + 1);
+    copied = (int)len;
+  }
+  release_plugin_ref(plug, true);
+  return copied;
+}
+
+static std::string format_cls_stream_mode(int mode) {
+  if (mode == 0)
+    return "0";
+  std::string flags;
+  if (mode & CLS_MODE_STREAMING)
+    flags += (flags.empty() ? "" : ",") + std::string("stream");
+  if (mode & CLS_MODE_WHOLE_FILE)
+    flags += (flags.empty() ? "" : ",") + std::string("whole");
+  if (mode & CLS_MODE_BLOCK_SAFE)
+    flags += (flags.empty() ? "" : ",") + std::string("blk");
+  if (mode & CLS_MODE_DETERMINISTIC)
+    flags += (flags.empty() ? "" : ",") + std::string("det");
+  char num[64];
+  if (flags.empty())
+    snprintf(num, sizeof(num), "%d", mode);
+  else
+    snprintf(num, sizeof(num), "%d (%s)", mode, flags.c_str());
+  return num;
+}
+
+extern "C" int ListClsPlugins(void) {
+  struct Entry {
+    std::string name, lib, id, version, mode_str, path;
+    bool ts;
+  };
+  std::vector<Entry> entries;
+  {
+    ClsLock lock;
+    if (!g_cls_initialized)
+      refresh_cls_locked();
+    entries.reserve(g_cls_plugins.size());
+    for (size_t i = 0; i < g_cls_plugins.size(); i++) {
+      const ClsPluginInfo *p = g_cls_plugins[i];
+      Entry e;
+      e.name = p->name;
+      e.id = p->id[0] ? p->id : "-";
+      e.version = p->version[0] ? p->version : "-";
+      e.ts = p->thread_safe;
+      e.mode_str = format_cls_stream_mode(p->stream_mode);
+      e.path = p->path;
+      size_t sl = p->path.find_last_of("/\\");
+      e.lib = (sl == std::string::npos) ? p->path : p->path.substr(sl + 1);
+      entries.push_back(e);
+    }
+  }
+  for (size_t i = 0; i < entries.size(); i++) {
+    for (size_t j = i + 1; j < entries.size(); j++) {
+      if (entries[j].name < entries[i].name)
+        std::swap(entries[i], entries[j]);
+    }
+  }
+  if (entries.empty()) {
+    puts("No CLS plugins detected.");
+    return 0;
+  }
+  printf("%-14s %-20s %-18s %-10s %-3s %-5s %-24s %s\n", "Name", "Library",
+         "ID", "Version", "TS", "Probe", "Mode", "Path");
+  puts("---------------------------------------------------------------------"
+       "-----------------------------------------------");
+  unsigned char dummy[16] = {0};
+  for (size_t i = 0; i < entries.size(); i++) {
+    int pr = ProbeClsPlugin(entries[i].name.c_str(), dummy, (int)sizeof(dummy));
+    printf("%-14s %-20s %-18s %-10s %-3d %-5s %-24s %s\n",
+           entries[i].name.c_str(), entries[i].lib.c_str(),
+           entries[i].id.c_str(), entries[i].version.c_str(),
+           entries[i].ts ? 1 : 0, (pr >= 0) ? "yes" : "no",
+           entries[i].mode_str.c_str(), entries[i].path.c_str());
+  }
+  printf("\n%zu CLS plugin(s) detected.\n", entries.size());
+  fflush(stdout);
+  return (int)entries.size();
+}
+
 extern "C" int ProbeClsPlugin(const char *method_name, const void *buf,
                               int len) {
   if (!buf || len < 0)

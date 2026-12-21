@@ -230,6 +230,9 @@ static const char *g_usage =
     "legacy unarc\n"
     "  --auto-cls                 opt-in content-based CLS_PROBE routing via "
     "installed plugins\n"
+    "  --copy-cls, --auto-cls-copy  copy used CLS plugins beside the output "
+    "archive (skipped with --embed-cls)\n"
+    "  --list-cls                 list all detected CLS plugins and exit\n"
     "  -mc=N                      set LZMA match finder search cycles "
     "(16..1000)\n"
     "  -fb=N                      set LZMA fast bytes / nice match length "
@@ -239,6 +242,7 @@ static const char *g_usage =
 static int g_quiet = 0;
 bool g_opt_nobitexact = false;
 static bool g_opt_auto_cls = false;
+static bool g_opt_copy_cls = false;
 static bool g_opt_solid_continuous = false;
 static std::string g_sort_order = "gerpn";
 static bool g_sort_explicit = false;
@@ -8389,6 +8393,137 @@ static void nbx_arbitrate_mm_raw(std::string &mth,
     mth = lz_fallback;
 }
 
+static bool cls_files_identical(const std::string &a, const std::string &b) {
+  FILE *fa = fopen(a.c_str(), "rb");
+  if (!fa)
+    return false;
+  FILE *fb = fopen(b.c_str(), "rb");
+  if (!fb) {
+    fclose(fa);
+    return false;
+  }
+  unsigned char ba[65536], bb[65536];
+  bool eq = true;
+  for (;;) {
+    size_t na = fread(ba, 1, sizeof(ba), fa);
+    size_t nb = fread(bb, 1, sizeof(bb), fb);
+    if (na != nb || (na > 0 && memcmp(ba, bb, na) != 0)) {
+      eq = false;
+      break;
+    }
+    if (na == 0)
+      break;
+  }
+  fclose(fa);
+  fclose(fb);
+  return eq;
+}
+
+static void copy_used_cls_beside_archive(const std::string &arcname,
+                                         const std::vector<std::string> &methods,
+                                         const char *argv0,
+                                         const std::string &sfx_stub,
+                                         const std::string &sfx_spec) {
+  std::vector<std::string> codec_names;
+  for (size_t i = 0; i < methods.size(); i++)
+    sfx_collect_cls_from_chain(methods[i], codec_names);
+  if (codec_names.empty())
+    return;
+
+  std::string plat_dir;
+  bool target_is_exe = false, foreign_plat = false, use_bcj_x86 = false;
+  std::vector<std::string> foreign_cls_dirs;
+  const char *foreign_ext = "";
+  if (!sfx_stub.empty()) {
+    sfx_infer_target_info(sfx_stub, sfx_spec, plat_dir, target_is_exe,
+                          foreign_plat, use_bcj_x86);
+    if (foreign_plat) {
+      foreign_cls_dirs = sfx_build_target_cls_dirs(
+          argv0, sfx_stub, plat_dir, target_is_exe, true);
+      foreign_ext = target_is_exe ? ".dll" : ".so";
+    }
+  }
+
+  size_t sl = arcname.find_last_of("/\\");
+  std::string dst_dir = (sl == std::string::npos) ? "." : arcname.substr(0, sl);
+  if (dst_dir.empty())
+    dst_dir = "/";
+  for (size_t i = 0; i < codec_names.size(); i++) {
+    std::string src;
+    if (foreign_plat) {
+      std::string fname = "cls-" + codec_names[i] + foreign_ext;
+      src = sfx_find_file_in_dirs(foreign_cls_dirs, fname, target_is_exe);
+      if (src.empty()) {
+        err_msg("WARNING: --copy-cls cannot find '%s' for target '%s'\n",
+                fname.c_str(), plat_dir.c_str());
+        continue;
+      }
+    } else {
+      char spath[4096];
+      if (GetClsPluginPath(codec_names[i].c_str(), spath, (int)sizeof(spath)) <=
+          0)
+        continue;
+      src = spath;
+    }
+    size_t bpos = src.find_last_of("/\\");
+    std::string base = (bpos == std::string::npos) ? src : src.substr(bpos + 1);
+#ifdef _WIN32
+    std::string dst =
+        (dst_dir.size() == 1 && (dst_dir[0] == '\\' || dst_dir[0] == '/'))
+            ? (dst_dir + base)
+            : (dst_dir + "\\" + base);
+    if (strcasecmp(src.c_str(), dst.c_str()) == 0)
+      continue;
+#else
+    std::string dst = (dst_dir == "/") ? ("/" + base) : (dst_dir + "/" + base);
+    char rsrc[PATH_MAX], rdst[PATH_MAX];
+    if (realpath(src.c_str(), rsrc) && realpath(dst.c_str(), rdst) &&
+        strcmp(rsrc, rdst) == 0)
+      continue;
+#endif
+    if (cls_files_identical(src, dst))
+      continue;
+    FILE *fi = fopen(src.c_str(), "rb");
+    if (!fi) {
+      err_msg("WARNING: --copy-cls cannot read '%s'\n", src.c_str());
+      continue;
+    }
+    FILE *fo = fopen(dst.c_str(), "wb");
+    if (!fo) {
+      fclose(fi);
+      err_msg("WARNING: --copy-cls cannot write '%s' (%s)\n", dst.c_str(),
+              strerror(errno));
+      continue;
+    }
+    unsigned char buf[65536];
+    size_t nr;
+    bool ok = true;
+    while ((nr = fread(buf, 1, sizeof(buf), fi)) > 0) {
+      if (fwrite(buf, 1, nr, fo) != nr) {
+        ok = false;
+        break;
+      }
+    }
+    if (ferror(fi) || ferror(fo))
+      ok = false;
+    fclose(fi);
+    if (fclose(fo) != 0)
+      ok = false;
+    if (!ok) {
+      remove(dst.c_str());
+      err_msg("WARNING: --copy-cls failed copying '%s' -> '%s'\n", base.c_str(),
+              dst.c_str());
+      continue;
+    }
+#ifndef _WIN32
+    struct stat st;
+    if (stat(src.c_str(), &st) == 0)
+      chmod(dst.c_str(), st.st_mode & 0777);
+#endif
+    msg("CLS: copied %s -> %s\n", base.c_str(), dst.c_str());
+  }
+}
+
 static bool write_archive(
     const std::string &arcname, uint64 vol_size, std::vector<FileRec> &files,
     int solid, const char *method, const char *password,
@@ -8878,8 +9013,16 @@ static bool write_archive(
           // Prepend precompressor before backend (even if backend is 4x4:...)
           // so the plugin sees intact containers rather than blind slices.
           std::string chained = std::string(pname) + "+" + cls_base;
-          msg("Auto-CLS: routing %zu file(s) via %s (mode=%d)\n",
-              cls_buckets[pi].size(), pname, smode);
+          char ppath[4096] = "";
+          std::string lib_name = std::string("cls-") + pname;
+          if (GetClsPluginPath(pname, ppath, (int)sizeof(ppath)) > 0) {
+            const char *sl = strrchr(ppath, '/');
+            const char *bsl = strrchr(ppath, '\\');
+            const char *sep = sl > bsl ? sl : bsl;
+            lib_name = sep ? (sep + 1) : ppath;
+          }
+          msg("Auto-CLS: %zu file(s) -> %s (lib: %s, mode=%d)\n",
+              cls_buckets[pi].size(), chained.c_str(), lib_name.c_str(), smode);
           legacy_split_one_type(chained, cls_buckets[pi], solid_crits,
                                 new_files, tasks);
         }
@@ -9464,6 +9607,15 @@ static bool write_archive(
 #ifndef _WIN32
     chmod(arcname.c_str(), 0755);
 #endif
+  }
+  if (g_opt_copy_cls && (sfx_stub.empty() || !g_opt_embed_cls)) {
+    std::vector<std::string> used_methods;
+    for (size_t i = 0; i < tasks.size(); i++) {
+      used_methods.push_back(tasks[i].method.empty() ? default_method
+                                                     : tasks[i].method);
+    }
+    copy_used_cls_beside_archive(arcname, used_methods, g_self_argv0, sfx_stub,
+                                 g_opt_sfx_spec);
   }
   return true;
 }
@@ -10111,6 +10263,23 @@ int main(int argc, char **argv) {
     g_ini.register_external_compressors();
   }
 
+  for (int i = 1; i < argc; i++) {
+    if (strequ(argv[i], "--"))
+      break;
+    if (strcasecmp(argv[i], "--list-cls") == 0) {
+      std::string ini_dir;
+      if (!ini_path.empty()) {
+        size_t sl = ini_path.find_last_of("/\\");
+        if (sl != std::string::npos)
+          ini_dir = ini_path.substr(0, sl);
+      }
+      SetClsSearchDirs(ini_dir.empty() ? NULL : ini_dir.c_str(), NULL);
+      RefreshClsCompressors();
+      ListClsPlugins();
+      return 0;
+    }
+  }
+
   // Check if this is an unpacker command (l, v, t, e, x, p, list, test,
   // extract) or pipe flag (-so)
   for (int i = 1; i < argc; i++) {
@@ -10400,6 +10569,15 @@ int main(int argc, char **argv) {
       } else if (strcasecmp(a, "--auto-cls-") == 0 ||
                  strcasecmp(a, "--no-auto-cls") == 0) {
         g_opt_auto_cls = false;
+      } else if (strcasecmp(a, "--copy-cls") == 0 ||
+                 strcasecmp(a, "--copy-cls+") == 0 ||
+                 strcasecmp(a, "--auto-cls-copy") == 0 ||
+                 strcasecmp(a, "--auto-cls-copy+") == 0) {
+        g_opt_copy_cls = true;
+      } else if (strcasecmp(a, "--copy-cls-") == 0 ||
+                 strcasecmp(a, "--no-copy-cls") == 0 ||
+                 strcasecmp(a, "--auto-cls-copy-") == 0) {
+        g_opt_copy_cls = false;
       } else if (strcasecmp(a, "--external-srep") == 0) {
         SetSrepExternalMode(1);
       } else if (strcasecmp(a, "--sha256") == 0 ||
@@ -10904,6 +11082,10 @@ int main(int argc, char **argv) {
     arc_rename(tmp_dest.c_str(), sfx_dest.c_str());
     chmod(sfx_dest.c_str(), 0755);
     emit_archive_checksums(sfx_dest, 1, gen_md5, gen_sha256, checksum_stem);
+    if (g_opt_copy_cls && !g_opt_embed_cls) {
+      copy_used_cls_beside_archive(sfx_dest, existing_info.block_compressors,
+                                   argv[0], stub, sfx_stub_path);
+    }
     msg("Converted %s -> %s (%llu bytes)\nAll OK\n", arcname.c_str(),
         sfx_dest.c_str(), (unsigned long long)total_written);
     return 0;

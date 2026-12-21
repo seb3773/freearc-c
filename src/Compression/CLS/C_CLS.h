@@ -12,7 +12,9 @@ int  RefreshClsCompressors(void);
 void CleanupClsCompressors(void);
 void UnwindClsThreadState(void);
 int  GetClsStreamMode(const char *method_name);
+int  GetClsPluginPath(const char *method_name, char *buf, int cap);
 int  ProbeClsPlugin(const char *method_name, const void *buf, int len);
+int  ListClsPlugins(void);
 
 #ifdef __cplusplus
 }

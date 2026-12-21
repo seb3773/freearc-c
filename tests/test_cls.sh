@@ -7413,9 +7413,30 @@ fi
 "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/autocls_def_out" "$TMP/autocls_off.arc" >/dev/null
 diff -qr "$TMP/autocls_in" "$TMP/autocls_def_out"
 
-# 2. With --auto-cls: content-based routing detects DDS/PCAP/JPEG/WAV/ECM despite renamed extensions
-"$TMP/lin_bin/arc" a -cfg- --auto-cls -m6 "$TMP/autocls_on.arc" -dp"$TMP/autocls_in" -r . >/dev/null
-AUTO_ON_LT=$("$TMP/lin_bin/arc" lt "$TMP/autocls_on.arc")
+# 2. With --auto-cls: content-based routing detects DDS/PCAP/JPEG/WAV/ECM despite renamed extensions,
+#    logs ONLY routed plugins (lib basename, full chain, mode; no full path, no unused plugins),
+#    and --auto-cls-copy / --copy-cls copies only used libs (skipped with --embed-cls).
+mkdir -p "$TMP/autocls_dst" "$TMP/mancopy_dst" "$TMP/embedskip_dst"
+LIST_OUT=$("$TMP/lin_bin/arc" --list-cls -cfg-)
+for hdr_tok in "Name" "Library" "ID" "Version" "TS" "Probe" "Mode" "Path" "cls-dds.so" "cls-zstd.so"; do
+  if ! printf '%s\n' "$LIST_OUT" | grep -qF "$hdr_tok"; then
+    echo "ERROR: --list-cls missing expected token '$hdr_tok':" >&2
+    printf '%s\n' "$LIST_OUT" >&2
+    exit 1
+  fi
+done
+# Verify --list-cls picks up custom -cfg= directory
+mkdir -p "$TMP/list_ini_dir"
+printf "[Default options]\n" > "$TMP/list_ini_dir/arc.ini"
+cp "$TMP/lin_bin/cls-dds.so" "$TMP/list_ini_dir/cls-dds.so"
+LIST_CFG_OUT=$("$TMP/lin_bin/arc" --list-cls -cfg="$TMP/list_ini_dir/arc.ini")
+if ! printf '%s\n' "$LIST_CFG_OUT" | grep -qF "cls-dds.so"; then
+  echo "ERROR: --list-cls -cfg= did not detect cls-dds.so" >&2
+  exit 1
+fi
+
+AUTO_ON_MSG=$("$TMP/lin_bin/arc" a -cfg- --auto-cls --auto-cls-copy -m6 "$TMP/autocls_dst/autocls_on.arc" -dp"$TMP/autocls_in" -r .)
+AUTO_ON_LT=$("$TMP/lin_bin/arc" lt "$TMP/autocls_dst/autocls_on.arc")
 for expected_p in "dds+" "pcap+" "brunsli+" "wavpack+" "ecm+"; do
   if ! printf '%s\n' "$AUTO_ON_LT" | grep -qF "[$expected_p"; then
     echo "ERROR: --auto-cls failed to route via ${expected_p}:" >&2
@@ -7423,17 +7444,50 @@ for expected_p in "dds+" "pcap+" "brunsli+" "wavpack+" "ecm+"; do
     exit 1
   fi
 done
+for expected_lib in "cls-dds.so" "cls-pcap.so" "cls-brunsli.so" "cls-wavpack.so" "cls-ecm.so"; do
+  if ! printf '%s\n' "$AUTO_ON_MSG" | grep -qF "(lib: ${expected_lib}, mode="; then
+    echo "ERROR: --auto-cls log missing '(lib: ${expected_lib}, mode=':" >&2
+    printf '%s\n' "$AUTO_ON_MSG" >&2
+    exit 1
+  fi
+  if [ ! -f "$TMP/autocls_dst/${expected_lib}" ]; then
+    echo "ERROR: --auto-cls-copy did not copy ${expected_lib} to destination dir" >&2
+    exit 1
+  fi
+done
+# Routing log must NOT dump full source path of plugin or unused plugins
+if printf '%s\n' "$AUTO_ON_MSG" | grep -qF "(lib: $TMP/lin_bin/"; then
+  echo "ERROR: --auto-cls log printed full plugin path instead of library name" >&2
+  exit 1
+fi
+if printf '%s\n' "$AUTO_ON_MSG" | grep -qE "Auto-CLS:.*cls-zstd\.so"; then
+  echo "ERROR: --auto-cls log listed unused plugin cls-zstd.so" >&2
+  exit 1
+fi
+if [ -e "$TMP/autocls_dst/cls-zstd.so" ] || [ -e "$TMP/autocls_dst/cls-lz4.so" ]; then
+  echo "ERROR: --auto-cls-copy copied unused plugin to destination dir" >&2
+  exit 1
+fi
 if printf '%s\n' "$AUTO_ON_LT" | grep -E 'note\.txt \[(dds|pcap|brunsli|wavpack|ecm)\+'; then
   echo "ERROR: --auto-cls falsely routed plain text note.txt to CLS:" >&2
   printf '%s\n' "$AUTO_ON_LT" >&2
   exit 1
 fi
-"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/autocls_out" "$TMP/autocls_on.arc" >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/autocls_out" "$TMP/autocls_dst/autocls_on.arc" >/dev/null
 diff -qr "$TMP/autocls_in" "$TMP/autocls_out"
+
+# Manual --copy-cls copies only used plugin; re-running skips cleanly
+"$TMP/lin_bin/arc" a -cfg- --copy-cls -mdds+lzma "$TMP/mancopy_dst/man.arc" -dp"$TMP/autocls_in" tex.bin >/dev/null
+test -f "$TMP/mancopy_dst/cls-dds.so" && test ! -e "$TMP/mancopy_dst/cls-zstd.so"
+# --copy-cls with --embed-cls skips copying beside SFX
+if [ -x "$ROOT_DIR/build/linux/arc.sfx" ]; then
+  "$TMP/lin_bin/arc" a -cfg- -sfx="$ROOT_DIR/build/linux/arc.sfx" --embed-cls --copy-cls -mdds+lzma "$TMP/embedskip_dst/pkg.sfx" -dp"$TMP/autocls_in" tex.bin >/dev/null
+  test ! -e "$TMP/embedskip_dst/cls-dds.so"
+fi
 # 3. Also verify arc.groups.example loads cleanly with --groups
 "$TMP/lin_bin/arc" a -cfg- --groups="$ROOT_DIR/arc.groups.example" -m'$dds=dds+lzma/lzma' "$TMP/groups_ex.arc" -dp"$TMP/autocls_in" note.txt >/dev/null
 "$TMP/lin_bin/unarc" t -cfg- "$TMP/groups_ex.arc" >/dev/null
-pass_case "Opt-in --auto-cls CLS_PROBE routing (dds/pcap/brunsli/wavpack/ecm by magic, default untouched, arc.groups.example)"
+pass_case "Opt-in --auto-cls, --auto-cls-copy / --copy-cls, --list-cls (magic routing, concise log, embed skip, arc.groups.example)"
 
 echo "=================================================================="
 echo " CLS Host Integration Tests Summary: $PASS passed, 0 failed"
