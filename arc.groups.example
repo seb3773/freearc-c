@@ -10,19 +10,22 @@
 ;
 ; Usage example (with matching cls-*.so / cls-*.dll beside arc/unarc):
 ;   arc a --groups=arc.groups \
-;     -m'$dds=dds+srep+lzma:max/$mca=minecraftw+lzma:max/$cso=cso+srep+lzma:max/$rinex=hatanaka+lzma:max/$npy=pco/$raw16=raw16:b=32m/$pnm=packpnm/$png=ppa+lzma/$anim=paia+lzma/$pcap=pcap+lzma/$cdimage=ecm+srep+lzma/$mp2=mp12/$jpg_b=brunsli/lzma' \
+;     -m'$dds=dds+srep+lzma:max/$ktx2=ktx2+lzma:max/$mca=minecraftw+lzma:max/$cso=cso+srep+lzma:max/$rinex=hatanaka+lzma:max/$npy=pco/$raw16=raw16:b=32m/$pnm=packpnm/$png=ppa+lzma/$anim=paia+lzma/$pcap=pcap+lzma/$cdimage=ecm+srep+lzma/$mp2=mp12/$jpg_b=brunsli/lzma' \
 ;     archive.arc folder/
 ;
 ; Tip: for content-based detection without relying on extensions (and without
 ; maintaining group lists), you can also use the opt-in `--auto-cls` flag
 ; (queries CLS_PROBE on installed v0.11 plugins).
 ;
-; Note: formats without a dedicated FreeArc-c CLS plugin yet (e.g. .ktx2, .pck,
-; .bnk, .flac) are intentionally omitted here.
+; Note: formats without a dedicated FreeArc-c CLS plugin yet (e.g. .pck, .bnk,
+; .flac) are intentionally omitted here.
 ; =============================================================================
 
 ; Game / GPU textures (cls-dds: BC1-BC5 / DXT1-DXT5 / ATI1-ATI2)
 *.dds           $dds
+
+; Khronos / glTF GPU textures (cls-ktx2: Zstd / ZLIB supercompression)
+*.ktx2          $ktx2
 
 ; Minecraft world region files (cls-minecraftw: Hilbert 32x32 + preflate/LZ4)
 *.mca           $mca

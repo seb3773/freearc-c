@@ -434,15 +434,15 @@ PASCAL_CLS_PLUGINS ?= paia ppa tovyct
 
 all: linux
 
-linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so build/linux/cls-precomp.so build/linux/cls-xtool.so build/linux/xtool-dbgen build/linux/cls-zlib.so build/linux/cls-bsc.so build/linux/cls-lzma2.so build/linux/cls-webp.so build/linux/cls-unpackmp2.so build/linux/cls-dds.so build/linux/cls-pcap.so build/linux/cls-lzham.so build/linux/cls-ecm.so build/linux/cls-brunsli.so build/linux/cls-balrogg.so build/linux/cls-lzo.so build/linux/cls-mp12.so build/linux/cls-packpnm.so build/linux/cls-glza.so build/linux/cls-raw16.so build/linux/cls-cso.so build/linux/cls-nest.so build/linux/cls-minecraftw.so build/linux/cls-balz.so build/linux/cls-hatanaka.so build/linux/cls-mcm.so build/linux/cls-lz6.so
+linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so build/linux/cls-precomp.so build/linux/cls-xtool.so build/linux/xtool-dbgen build/linux/cls-zlib.so build/linux/cls-bsc.so build/linux/cls-lzma2.so build/linux/cls-webp.so build/linux/cls-unpackmp2.so build/linux/cls-dds.so build/linux/cls-pcap.so build/linux/cls-lzham.so build/linux/cls-ecm.so build/linux/cls-brunsli.so build/linux/cls-balrogg.so build/linux/cls-lzo.so build/linux/cls-mp12.so build/linux/cls-packpnm.so build/linux/cls-glza.so build/linux/cls-raw16.so build/linux/cls-cso.so build/linux/cls-ktx2.so build/linux/cls-nest.so build/linux/cls-minecraftw.so build/linux/cls-balz.so build/linux/cls-hatanaka.so build/linux/cls-mcm.so build/linux/cls-lz6.so
 	@echo "=== Linux x86_64 CLS plugins updated in cls/build/linux/ ==="
 	@ls -lh build/linux/
 
-win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll build/win64/cls-precomp.dll build/win64/cls-xtool.dll build/win64/xtool-dbgen.exe build/win64/cls-zlib.dll build/win64/cls-bsc.dll build/win64/cls-lzma2.dll build/win64/cls-webp.dll build/win64/cls-unpackmp2.dll build/win64/cls-dds.dll build/win64/cls-pcap.dll build/win64/cls-lzham.dll build/win64/cls-ecm.dll build/win64/cls-brunsli.dll build/win64/cls-balrogg.dll build/win64/cls-lzo.dll build/win64/cls-mp12.dll build/win64/cls-packpnm.dll build/win64/cls-glza.dll build/win64/cls-raw16.dll build/win64/cls-cso.dll build/win64/cls-nest.dll build/win64/cls-minecraftw.dll build/win64/cls-balz.dll build/win64/cls-hatanaka.dll build/win64/cls-mcm.dll build/win64/cls-lz6.dll
+win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll build/win64/cls-precomp.dll build/win64/cls-xtool.dll build/win64/xtool-dbgen.exe build/win64/cls-zlib.dll build/win64/cls-bsc.dll build/win64/cls-lzma2.dll build/win64/cls-webp.dll build/win64/cls-unpackmp2.dll build/win64/cls-dds.dll build/win64/cls-pcap.dll build/win64/cls-lzham.dll build/win64/cls-ecm.dll build/win64/cls-brunsli.dll build/win64/cls-balrogg.dll build/win64/cls-lzo.dll build/win64/cls-mp12.dll build/win64/cls-packpnm.dll build/win64/cls-glza.dll build/win64/cls-raw16.dll build/win64/cls-cso.dll build/win64/cls-ktx2.dll build/win64/cls-nest.dll build/win64/cls-minecraftw.dll build/win64/cls-balz.dll build/win64/cls-hatanaka.dll build/win64/cls-mcm.dll build/win64/cls-lz6.dll
 	@echo "=== Windows x64 CLS plugins updated in cls/build/win64/ ==="
 	@ls -lh build/win64/
 
-arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so build/linux-arm64/cls-precomp.so build/linux-arm64/cls-xtool.so build/linux-arm64/xtool-dbgen build/linux-arm64/cls-zlib.so build/linux-arm64/cls-bsc.so build/linux-arm64/cls-lzma2.so build/linux-arm64/cls-webp.so build/linux-arm64/cls-unpackmp2.so build/linux-arm64/cls-dds.so build/linux-arm64/cls-pcap.so build/linux-arm64/cls-lzham.so build/linux-arm64/cls-ecm.so build/linux-arm64/cls-brunsli.so build/linux-arm64/cls-balrogg.so build/linux-arm64/cls-lzo.so build/linux-arm64/cls-mp12.so build/linux-arm64/cls-packpnm.so build/linux-arm64/cls-glza.so build/linux-arm64/cls-raw16.so build/linux-arm64/cls-cso.so build/linux-arm64/cls-nest.so build/linux-arm64/cls-minecraftw.so build/linux-arm64/cls-balz.so build/linux-arm64/cls-hatanaka.so build/linux-arm64/cls-mcm.so build/linux-arm64/cls-lz6.so
+arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so build/linux-arm64/cls-precomp.so build/linux-arm64/cls-xtool.so build/linux-arm64/xtool-dbgen build/linux-arm64/cls-zlib.so build/linux-arm64/cls-bsc.so build/linux-arm64/cls-lzma2.so build/linux-arm64/cls-webp.so build/linux-arm64/cls-unpackmp2.so build/linux-arm64/cls-dds.so build/linux-arm64/cls-pcap.so build/linux-arm64/cls-lzham.so build/linux-arm64/cls-ecm.so build/linux-arm64/cls-brunsli.so build/linux-arm64/cls-balrogg.so build/linux-arm64/cls-lzo.so build/linux-arm64/cls-mp12.so build/linux-arm64/cls-packpnm.so build/linux-arm64/cls-glza.so build/linux-arm64/cls-raw16.so build/linux-arm64/cls-cso.so build/linux-arm64/cls-ktx2.so build/linux-arm64/cls-nest.so build/linux-arm64/cls-minecraftw.so build/linux-arm64/cls-balz.so build/linux-arm64/cls-hatanaka.so build/linux-arm64/cls-mcm.so build/linux-arm64/cls-lz6.so
 	@echo "=== Linux ARM64 CLS plugins updated in cls/build/linux-arm64/ ==="
 	@ls -lh build/linux-arm64/
 
@@ -837,6 +837,35 @@ CSO_PF_ARM_OBJS  = $(patsubst third_party/xtool/preflate/%.cpp,build/linux-arm64
 build/linux/cls-cso.so: cls-cso/cls-cso.cpp $(CSO_PF_LIN_OBJS) build/linux/cls-lz4.so ../src/Compression/_CLS/cls.h
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(XTOOL_PCH) $(CLS_INC) $(CSO_INC) cls-cso/cls-cso.cpp \
 	  $(CSO_PF_LIN_OBJS) build/linux/obj_lz4/lz4.o build/linux/obj_lz4/lz4hc.o -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -o $@
+
+KTX2_ZLIB_SRCS = third_party/zlib/adler32.c third_party/zlib/crc32.c third_party/zlib/deflate.c \
+                 third_party/zlib/trees.c third_party/zlib/zutil.c third_party/zlib/inflate.c \
+                 third_party/zlib/inftrees.c third_party/zlib/inffast.c third_party/zlib/compress.c \
+                 third_party/zlib/uncompr.c
+KTX2_MINIZ_SRCS = cls-ktx2/miniz/miniz.c cls-ktx2/miniz/miniz_tdef.c cls-ktx2/miniz/miniz_tinfl.c
+KTX2_LIN_OBJS = build/linux/obj_xtool/zstd/zstd.o \
+                $(patsubst third_party/zlib/%.c,build/linux/obj_ktx2/zlib/%.o,$(KTX2_ZLIB_SRCS)) \
+                $(patsubst cls-ktx2/miniz/%.c,build/linux/obj_ktx2/miniz/%.o,$(KTX2_MINIZ_SRCS))
+KTX2_WIN_OBJS = build/win64/obj_xtool/zstd/zstd.o \
+                $(patsubst third_party/zlib/%.c,build/win64/obj_ktx2/zlib/%.o,$(KTX2_ZLIB_SRCS)) \
+                $(patsubst cls-ktx2/miniz/%.c,build/win64/obj_ktx2/miniz/%.o,$(KTX2_MINIZ_SRCS))
+KTX2_ARM_OBJS = build/linux-arm64/obj_xtool/zstd/zstd.o \
+                $(patsubst third_party/zlib/%.c,build/linux-arm64/obj_ktx2/zlib/%.o,$(KTX2_ZLIB_SRCS)) \
+                $(patsubst cls-ktx2/miniz/%.c,build/linux-arm64/obj_ktx2/miniz/%.o,$(KTX2_MINIZ_SRCS))
+KTX2_INC = $(CLS_INC) $(ZSTD_INC) -Ithird_party/zlib -Icls-ktx2 -Icls-ktx2/miniz
+KTX2_MINIZ_FLAGS = -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_STDIO -DMINIZ_USE_UNALIGNED_LOADS_AND_STORES=0
+
+build/linux/obj_ktx2/zlib/%.o: third_party/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -Icls-ktx2 $(ZLIB_INC) $< -o $@
+
+build/linux/obj_ktx2/miniz/%.o: cls-ktx2/miniz/%.c
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(KTX2_MINIZ_FLAGS) -Icls-ktx2/miniz $< -o $@
+
+build/linux/cls-ktx2.so: cls-ktx2/cls-ktx2.cpp cls-ktx2/ktx2.map $(KTX2_LIN_OBJS) ../src/Compression/_CLS/cls.h
+	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(KTX2_INC) cls-ktx2/cls-ktx2.cpp \
+	  $(KTX2_LIN_OBJS) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,--version-script=cls-ktx2/ktx2.map -o $@
 
 build/linux/cls-minecraftw.so: cls-minecraftw/cls-minecraftw.cpp cls-minecraftw/minecraftw.map $(CSO_PF_LIN_OBJS) build/linux/cls-lz4.so ../src/Compression/_CLS/cls.h
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(XTOOL_PCH) $(CLS_INC) $(CSO_INC) cls-minecraftw/cls-minecraftw.cpp \
@@ -1267,6 +1296,18 @@ build/win64/cls-cso.dll: cls-cso/cls-cso.cpp $(CSO_PF_WIN_OBJS) build/win64/cls-
 	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections $(XTOOL_PCH) $(CLS_INC) $(CSO_INC) cls-cso/cls-cso.cpp \
 	  $(CSO_PF_WIN_OBJS) build/win64/obj_lz4/lz4.o build/win64/obj_lz4/lz4hc.o -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
+build/win64/obj_ktx2/zlib/%.o: third_party/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c -O3 -DNDEBUG -fvisibility=hidden -Icls-ktx2 $(ZLIB_INC) $< -o $@
+
+build/win64/obj_ktx2/miniz/%.o: cls-ktx2/miniz/%.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c -O3 -DNDEBUG -fvisibility=hidden $(KTX2_MINIZ_FLAGS) -Icls-ktx2/miniz $< -o $@
+
+build/win64/cls-ktx2.dll: cls-ktx2/cls-ktx2.cpp $(KTX2_WIN_OBJS) ../src/Compression/_CLS/cls.h
+	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections $(KTX2_INC) cls-ktx2/cls-ktx2.cpp \
+	  $(KTX2_WIN_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
+
 build/win64/cls-minecraftw.dll: cls-minecraftw/cls-minecraftw.cpp $(CSO_PF_WIN_OBJS) build/win64/cls-lz4.dll ../src/Compression/_CLS/cls.h
 	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(XTOOL_PCH) $(CLS_INC) $(CSO_INC) cls-minecraftw/cls-minecraftw.cpp \
 	  $(CSO_PF_WIN_OBJS) build/win64/obj_lz4/lz4.o -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
@@ -1597,6 +1638,18 @@ build/linux-arm64/cls-raw16.so: $(CHARLS_DEPS)
 build/linux-arm64/cls-cso.so: cls-cso/cls-cso.cpp $(CSO_PF_ARM_OBJS) build/linux-arm64/cls-lz4.so ../src/Compression/_CLS/cls.h
 	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(XTOOL_PCH) $(CLS_INC) $(CSO_INC) cls-cso/cls-cso.cpp \
 	  $(CSO_PF_ARM_OBJS) build/linux-arm64/obj_lz4/lz4.o build/linux-arm64/obj_lz4/lz4hc.o $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -o $@
+
+build/linux-arm64/obj_ktx2/zlib/%.o: third_party/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -Icls-ktx2 $(ZLIB_INC) $< -o $@
+
+build/linux-arm64/obj_ktx2/miniz/%.o: cls-ktx2/miniz/%.c
+	@mkdir -p $(dir $@)
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(KTX2_MINIZ_FLAGS) -Icls-ktx2/miniz $< -o $@
+
+build/linux-arm64/cls-ktx2.so: cls-ktx2/cls-ktx2.cpp cls-ktx2/ktx2.map $(KTX2_ARM_OBJS) ../src/Compression/_CLS/cls.h
+	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(KTX2_INC) cls-ktx2/cls-ktx2.cpp \
+	  $(KTX2_ARM_OBJS) $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,--version-script=cls-ktx2/ktx2.map -o $@
 
 build/linux-arm64/cls-minecraftw.so: cls-minecraftw/cls-minecraftw.cpp cls-minecraftw/minecraftw.map $(CSO_PF_ARM_OBJS) build/linux-arm64/cls-lz4.so ../src/Compression/_CLS/cls.h
 	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(XTOOL_PCH) $(CLS_INC) $(CSO_INC) cls-minecraftw/cls-minecraftw.cpp \

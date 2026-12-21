@@ -4710,6 +4710,124 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-cso.so" ] && command -v qemu-aarch6
   pass_case "Bundled Linux ARM64 cls-cso.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
+# 13x2. cls-ktx2 (KTX2 Zstd/ZLIB mip unfolder, bit-exact rebuild, CLS v0.11 probe)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-ktx2.so" ]; then
+  echo "ERROR: $ROOT_DIR/cls/build/linux/cls-ktx2.so missing. Run 'make -C cls all-platforms'." >&2
+  exit 1
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-ktx2.so" "$TMP/lin_bin/cls-ktx2.so"
+mkdir -p "$TMP/ktx2_in" "$TMP/ktx2_out" "$TMP/ktx2_out_64k" "$TMP/ktx2_out_4x4" "$TMP/ktx2_out_sub" "$TMP/ktx2_out_auto"
+TMP="$TMP" python3 - <<'PY'
+import os, struct, subprocess, zlib
+from pathlib import Path
+out = Path(os.environ["TMP"]) / "ktx2_in"
+
+def st32(n): return struct.pack("<I", n)
+def st64(n): return struct.pack("<Q", n)
+
+def write_ktx2(path, scheme, levels):
+    n = len(levels)
+    dfd_off = 80 + 24 * n
+    dfd_len = 44
+    kvd_off = dfd_off + dfd_len
+    kvd = b"KTXwriter\0test"
+    kvd_len = 4 + len(kvd)
+    cursor = kvd_off + kvd_len
+    placed = [None] * n
+    for i in range(n - 1, -1, -1):
+        placed[i] = (cursor, levels[i][0], levels[i][1])
+        cursor += len(levels[i][0])
+    buf = bytearray(cursor)
+    buf[0:12] = bytes([0xAB,0x4B,0x54,0x58,0x20,0x32,0x30,0xBB,0x0D,0x0A,0x1A,0x0A])
+    buf[12:48] = st32(37)+st32(1)+st32(512)+st32(512)+st32(0)+st32(0)+st32(1)+st32(n)+st32(scheme)
+    buf[48:80] = st32(dfd_off)+st32(dfd_len)+st32(kvd_off)+st32(kvd_len)+st64(0)+st64(0)
+    for i,(off,blob,ulen) in enumerate(placed):
+        buf[80+i*24:104+i*24] = st64(off)+st64(len(blob))+st64(ulen)
+        buf[off:off+len(blob)] = blob
+    buf[dfd_off:dfd_off+4] = st32(dfd_len)
+    buf[kvd_off:kvd_off+4] = st32(len(kvd))
+    buf[kvd_off+4:kvd_off+4+len(kvd)] = kvd
+    path.write_bytes(buf)
+
+plain = bytes(range(256)) * 4096
+zraw = subprocess.check_output(["zstd", "-5", "-q", "-c"], input=plain)
+write_ktx2(out / "synth_zstd.ktx2", 2, [(zraw, len(plain))])
+write_ktx2(out / "synth_zlib.ktx2", 3, [(zlib.compress(plain, 6), len(plain))])
+write_ktx2(out / "synth_none.ktx2", 0, [(b"\x01" * 128, 128)])
+(out / "note.txt").write_bytes(b"sidecar\n")
+PY
+"$TMP/lin_bin/arc" a -cfg- -mlzma "$TMP/ktx2_lzma.arc" -dp"$TMP/ktx2_in" synth_zstd.ktx2 synth_zlib.ktx2 >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -mktx2+lzma "$TMP/ktx2_ratio.arc" -dp"$TMP/ktx2_in" synth_zstd.ktx2 synth_zlib.ktx2 >/dev/null
+KTX2_LZMA_SZ=$(stat -c%s "$TMP/ktx2_lzma.arc")
+KTX2_CLS_SZ=$(stat -c%s "$TMP/ktx2_ratio.arc")
+test "$KTX2_CLS_SZ" -lt "$KTX2_LZMA_SZ"
+
+"$TMP/lin_bin/arc" a -cfg- -mktx2+lzma "$TMP/ktx2.arc" -dp"$TMP/ktx2_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/ktx2_out" "$TMP/ktx2.arc" >/dev/null
+diff -qr "$TMP/ktx2_in" "$TMP/ktx2_out"
+
+"$TMP/lin_bin/arc" a -cfg- -mktx2:b=64k+lzma "$TMP/ktx2_64k.arc" -dp"$TMP/ktx2_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/ktx2_out_64k" "$TMP/ktx2_64k.arc" >/dev/null
+diff -qr "$TMP/ktx2_in" "$TMP/ktx2_out_64k"
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b256k:ktx2 "$TMP/ktx2_4x4.arc" -dp"$TMP/ktx2_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/ktx2_out_4x4" "$TMP/ktx2_4x4.arc" >/dev/null
+diff -qr "$TMP/ktx2_in" "$TMP/ktx2_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mktx2+lzma "$TMP/ktx2_solid.arc" -dp"$TMP/ktx2_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/ktx2_out_sub" "$TMP/ktx2_solid.arc" note.txt >/dev/null
+cmp -s "$TMP/ktx2_in/note.txt" "$TMP/ktx2_out_sub/note.txt"
+
+"$TMP/lin_bin/unarc" p -cfg- "$TMP/ktx2_solid.arc" synth_zstd.ktx2 > "$TMP/ktx2_pipe.ktx2" 2> "$TMP/ktx2_pipe.err"
+cmp -s "$TMP/ktx2_in/synth_zstd.ktx2" "$TMP/ktx2_pipe.ktx2"
+test ! -s "$TMP/ktx2_pipe.err"
+
+# --auto-cls routes Zstd/ZLIB KTX2 (probe=100) and skips uncompressed/BasisLZ (probe=0)
+"$TMP/lin_bin/arc" a -cfg- --auto-cls -mlzma "$TMP/ktx2_auto.arc" -dp"$TMP/ktx2_in" -r . > "$TMP/ktx2_auto.log" 2>&1
+grep -q "ktx2+lzma" "$TMP/ktx2_auto.log"
+grep -q "2 file(s)" "$TMP/ktx2_auto.log"
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/ktx2_out_auto" "$TMP/ktx2_auto.arc" >/dev/null
+diff -qr "$TMP/ktx2_in" "$TMP/ktx2_out_auto"
+
+for bad_ktx2 in "ktx2:bogus=1" "ktx2:b=1k" "ktx2:zstd=2" "ktx2:zlib=maybe" "ktx2:verify=2"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_ktx2}" "$TMP/bad_ktx2.arc" -dp"$TMP/ktx2_in" note.txt >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_ktx2} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-ktx2.so (lzma=$KTX2_LZMA_SZ->ktx2+lzma=$KTX2_CLS_SZ B, b=64k, 4x4 MT, solid -9, unarc p, --auto-cls, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-ktx2.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-ktx2.dll" "$TMP/win_bin/cls-ktx2.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-ktx2.dll" "$TMP/win_dll_only/cls-ktx2.dll"
+  mkdir -p "$TMP/win_ktx2_out" "$TMP/win_dll_ktx2_out" "$TMP/lin_from_win_ktx2" "$TMP/win_from_lin_ktx2"
+  WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mktx2+lzma "$(winepath -w "$TMP/win_ktx2.arc")" -dp"$(winepath -w "$TMP/ktx2_in")" -r . >/dev/null
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_ktx2_out")" "$(winepath -w "$TMP/win_ktx2.arc")" >/dev/null
+  diff -qr "$TMP/ktx2_in" "$TMP/win_ktx2_out"
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_ktx2_out")" "$(winepath -w "$TMP/win_ktx2.arc")" >/dev/null
+  diff -qr "$TMP/ktx2_in" "$TMP/win_dll_ktx2_out"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_ktx2" "$TMP/win_ktx2.arc" >/dev/null
+  diff -qr "$TMP/ktx2_in" "$TMP/lin_from_win_ktx2"
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_ktx2")" "$TMP/ktx2_solid.arc" >/dev/null
+  diff -qr "$TMP/ktx2_in" "$TMP/win_from_lin_ktx2"
+  pass_case "Bundled Win64 cls-ktx2.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-ktx2.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-ktx2.so" "$TMP/arm_bin/cls-ktx2.so"
+  mkdir -p "$TMP/arm_ktx2_out" "$TMP/arm_from_lin_ktx2" "$TMP/lin_from_arm_ktx2"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mktx2+lzma "$TMP/arm_ktx2.arc" -dp"$TMP/ktx2_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_ktx2_out" "$TMP/arm_ktx2.arc" >/dev/null
+  diff -qr "$TMP/ktx2_in" "$TMP/arm_ktx2_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_ktx2" "$TMP/ktx2_solid.arc" >/dev/null
+  diff -qr "$TMP/ktx2_in" "$TMP/arm_from_lin_ktx2"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_arm_ktx2" "$TMP/arm_ktx2.arc" >/dev/null
+  diff -qr "$TMP/ktx2_in" "$TMP/lin_from_arm_ktx2"
+  pass_case "Bundled Linux ARM64 cls-ktx2.so (QEMU roundtrip + Linux<->ARM64 cross-compat)"
+fi
+
 # 13y. cls-nest (recursive bit-exact container precompressor with data/meta/coded split; no WOFF)
 if [ ! -f "$ROOT_DIR/cls/build/linux/cls-nest.so" ]; then
   echo "ERROR: $ROOT_DIR/cls/build/linux/cls-nest.so missing. Run 'make -C cls all-platforms'." >&2

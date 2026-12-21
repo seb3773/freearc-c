@@ -8956,7 +8956,7 @@ static bool write_archive(
       RefreshClsCompressors();
       static const char *const kAutoClsOrder[] = {
           "cso", "minecraftw", "hatanaka", "pco", "ecm", "pcap",
-          "dds", "wavpack", "brunsli", "ppa", "paia", "raw16",
+          "dds", "ktx2", "wavpack", "brunsli", "ppa", "paia", "raw16",
           "packpnm", "precomp2", "nest"
       };
       static const size_t kAutoClsCount =
