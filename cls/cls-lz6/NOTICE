@@ -1,0 +1,26 @@
+cls-lz6 — FreeArc-c CLS v0.11 plugin wrapping the YadeWira/lz6 lossless compressor.
+
+Upstream repository : https://github.com/YadeWira/lz6
+Pinned tag          : v2.5.0
+Pinned commit       : fff97bf8b48c59f82d95ea47ac6e4e59abfecf8d
+
+This deliverable vendors ONLY sources from upstream_lz6/lib/.
+No file from upstream_lz6/programs/ is copied, included, or linked.
+Those CLI/program files are GPL-2.0+ and are out of scope.
+
+Vendored licenses
+-----------------
+* lib/entropy/ (seq engine) and lib/hc2/ : MIT
+  Copyright (c) 2026 Yade Bravo
+  Full text: vendor/lz6/LICENSE_MIT (copy of upstream LICENSE)
+
+* lib/lz6.c, lib/lz6hc.c, lib/lz6frame.c, lib/xxhash.c and related headers :
+  BSD-2-Clause
+  Copyright (c) 2011-2015 Yann Collet
+  Copyright (c) 2015 Przemyslaw Skibinski
+  Full text: vendor/lz6/LICENSE_BSD (copy of upstream lib/LICENSE)
+
+The CLS wrapper (src/cls_lz6.c), LZ61 container, Makefile, tests and
+documentation were written for this deliverable.
+
+The plugin is provided WITHOUT ANY WARRANTY. See LICENSE.

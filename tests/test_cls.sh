@@ -5748,6 +5748,92 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-mcm.so" ] && command -v qemu-aarch6
   pass_case "Bundled Linux ARM64 cls-mcm.so (QEMU roundtrip + x86_64<->ARM64 bidirectional cross-compat)"
 fi
 
+# 13ai. cls-lz6 (YadeWira/lz6 v2.5.0 library only: MIT + BSD-2-Clause, LZ61 v1)
+cp "$ROOT_DIR/cls/build/linux/cls-lz6.so" "$TMP/lin_bin/cls-lz6.so"
+mkdir -p "$TMP/lz6_in" "$TMP/lz6_out" "$TMP/lz6_out_4x4" "$TMP/lz6_out_sub"
+python3 - "$TMP/lz6_in" <<'PY'
+import os, pathlib, random, sys
+root = pathlib.Path(sys.argv[1])
+rng = random.Random(42)
+sents = [
+    "FreeArc-c integrates YadeWira/lz6 v2.5.0 library-only MIT and BSD-2-Clause sources cleanly. ",
+    "The sequence engine combines LZ matches with FSE/rANS entropy coding and fast decoding speeds. ",
+    "Adaptive blocks at levels 14 and 15 approach LZMA2 compression ratios with full determinism. ",
+    "Hardened LZ61 v1 framing verifies IEEE CRC-32 checksums before invoking the LZ6 decoder. ",
+]
+text = "".join(f"[{i:04d}] " + sents[rng.randrange(len(sents))] + ("\n" if i % 2 == 0 else " ") for i in range(4000))
+(root / "text.txt").write_text(text, encoding="utf-8")
+(root / "rand.bin").write_bytes(os.urandom(32768))
+(root / "empty.bin").write_bytes(b"")
+PY
+
+"$TMP/lin_bin/arc" a -cfg- -mlz6:mode=seq:l=1 "$TMP/lz6_s1.arc" -dp"$TMP/lz6_in" text.txt >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -mlz6:mode=seq:l=15 "$TMP/lz6_s15.arc" -dp"$TMP/lz6_in" text.txt >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -mlz6:mode=hc2:l=9 "$TMP/lz6_hc9.arc" -dp"$TMP/lz6_in" text.txt >/dev/null
+LZ6_S1=$(stat -c%s "$TMP/lz6_s1.arc")
+LZ6_S15=$(stat -c%s "$TMP/lz6_s15.arc")
+LZ6_HC9=$(stat -c%s "$TMP/lz6_hc9.arc")
+if [ "$LZ6_S15" -ge "$LZ6_S1" ] || [ "$LZ6_S15" -ge "$LZ6_HC9" ]; then
+  echo "ERROR: cls-lz6 seq l=15 ($LZ6_S15 B) not smaller than seq l=1 ($LZ6_S1 B) and hc2 l=9 ($LZ6_HC9 B)" >&2
+  exit 1
+fi
+
+"$TMP/lin_bin/arc" a -cfg- -mlz6:mode=seq:l=13:b=64k:cksum=1 "$TMP/lz6_all.arc" -dp"$TMP/lz6_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lz6_out" "$TMP/lz6_all.arc" >/dev/null
+diff -qr "$TMP/lz6_in" "$TMP/lz6_out"
+
+"$TMP/lin_bin/arc" a -cfg- -mlz6:mode=lz:l=0 "$TMP/lz6_lz0.arc" -dp"$TMP/lz6_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" t -cfg- "$TMP/lz6_lz0.arc" >/dev/null
+
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b256k:lz6:mode=seq:l=6 "$TMP/lz6_4x4.arc" -dp"$TMP/lz6_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lz6_out_4x4" "$TMP/lz6_4x4.arc" >/dev/null
+diff -qr "$TMP/lz6_in" "$TMP/lz6_out_4x4"
+
+"$TMP/lin_bin/arc" a -cfg- -s100m -mlz6:mode=hc2:l=1 "$TMP/lz6_solid.arc" -dp"$TMP/lz6_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lz6_out_sub" "$TMP/lz6_solid.arc" rand.bin >/dev/null
+cmp -s "$TMP/lz6_in/rand.bin" "$TMP/lz6_out_sub/rand.bin"
+"$TMP/lin_bin/unarc" p -cfg- "$TMP/lz6_solid.arc" text.txt > "$TMP/lz6_pipe_text.txt"
+cmp -s "$TMP/lz6_in/text.txt" "$TMP/lz6_pipe_text.txt"
+
+for bad_lz6 in "lz6:mode=foo" "lz6:mode=seq:l=0" "lz6:mode=hc2:b=32m" "lz6:bogus=1"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_lz6}" "$TMP/bad_lz6.arc" -dp"$TMP/lz6_in" text.txt >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_lz6} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-lz6.so (seq l=15=$LZ6_S15 B < l=1=$LZ6_S1 B / hc2=$LZ6_HC9 B, lz/hc2/seq, 4x4 MT, solid -9, unarc p)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-lz6.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-lz6.dll" "$TMP/win_bin/cls-lz6.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-lz6.dll" "$TMP/win_dll_only/cls-lz6.dll"
+  mkdir -p "$TMP/win_lz6_out" "$TMP/win_from_lin_lz6" "$TMP/lin_from_win_lz6" "$TMP/win_dll_lz6_out"
+  WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mlz6:mode=seq:l=13 "$(winepath -w "$TMP/win_lz6.arc")" -dp"$(winepath -w "$TMP/lz6_in")" -r . >/dev/null
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_lz6_out")" "$(winepath -w "$TMP/win_lz6.arc")" >/dev/null
+  diff -qr "$TMP/lz6_in" "$TMP/win_lz6_out"
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_lz6_out")" "$(winepath -w "$TMP/win_lz6.arc")" >/dev/null
+  diff -qr "$TMP/lz6_in" "$TMP/win_dll_lz6_out"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_lz6" "$TMP/win_lz6.arc" >/dev/null
+  diff -qr "$TMP/lz6_in" "$TMP/lin_from_win_lz6"
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_lz6")" "$TMP/lz6_solid.arc" >/dev/null
+  diff -qr "$TMP/lz6_in" "$TMP/win_from_lin_lz6"
+  pass_case "Bundled Win64 cls-lz6.dll (Wine roundtrip, unarc.dll unarc_run, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-lz6.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-lz6.so" "$TMP/arm_bin/cls-lz6.so"
+  mkdir -p "$TMP/arm_lz6_out" "$TMP/arm_from_lin_lz6" "$TMP/lin_from_arm_lz6"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mlz6:mode=seq:l=13 "$TMP/arm_lz6.arc" -dp"$TMP/lz6_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_lz6_out" "$TMP/arm_lz6.arc" >/dev/null
+  diff -qr "$TMP/lz6_in" "$TMP/arm_lz6_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_lz6" "$TMP/lz6_solid.arc" >/dev/null
+  diff -qr "$TMP/lz6_in" "$TMP/arm_from_lin_lz6"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_arm_lz6" "$TMP/arm_lz6.arc" >/dev/null
+  diff -qr "$TMP/lz6_in" "$TMP/lin_from_arm_lz6"
+  pass_case "Bundled Linux ARM64 cls-lz6.so (QEMU roundtrip + x86_64<->ARM64 bidirectional cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"

@@ -1,0 +1,7 @@
+/* Export only ClsMain from cls-lz6.so. */
+{
+  global:
+    ClsMain;
+  local:
+    *;
+};
