@@ -5,7 +5,6 @@
 #   linux    build/linux/cls-tovyct.so
 #   win64    build/win64/cls-tovyct.dll
 #   arm64    build/linux-arm64/cls-tovyct.so
-#   verify   run ./verify.sh
 #   clean    remove build/
 
 SHELL := /bin/sh
@@ -189,7 +188,7 @@ $(LINUX_BIN): $(LINUX_OBJ)/libtvctkern.a $(LINUX_OBJ)/libbsc.a \
 	@mkdir -p $(dir $@) $(LINUX_UNIT)
 	$(FPC) $(COMMON_FPC_FLAGS) -Cg -Fu$(LINUX_RTL) \
 	  -FU$(LINUX_UNIT) -Fo$(LINUX_OBJ) -Fl$(LINUX_OBJ) \
-	  -k-z -knoexecstack -o$@ $(DELIV_DIR)/cls_tovyct.lpr
+	  -k-z -knoexecstack -k-z -krelro -k-z -know -o$@ $(DELIV_DIR)/cls_tovyct.lpr
 	$(STRIP) --strip-unneeded $@
 
 # ===========================================================================
@@ -201,6 +200,7 @@ $(WIN64_BIN): $(WIN64_OBJ)/libtvctkern.a $(WIN64_OBJ)/libbsc.a \
 	$(PPCX64) -Twin64 -XPx86_64-w64-mingw32- $(COMMON_FPC_FLAGS) \
 	  $(WIN_FL) -Fu$(WIN64_RTL) \
 	  -FU$(WIN64_UNIT) -Fo$(WIN64_OBJ) -Fl$(WIN64_OBJ) \
+	  -k--dynamicbase -k--nxcompat -k--high-entropy-va \
 	  -o$@ $(DELIV_DIR)/cls_tovyct.lpr
 	$(WIN_STRIP) --strip-unneeded $@
 
@@ -247,11 +247,8 @@ $(ARM64_BIN): $(ARM64_OBJ)/libtvctkern.a $(ARM64_OBJ)/libbsc.a \
 	  $(COMMON_FPC_FLAGS) -Cg -Fu$(ARM64_EXTRA) -Fu$(ARM64_RTL) \
 	  -XR/usr/aarch64-linux-gnu \
 	  -FU$(ARM64_UNIT) -Fo$(ARM64_OBJ) -Fl$(ARM64_OBJ) \
-	  -k-z -knoexecstack -o$@ $(DELIV_DIR)/cls_tovyct.lpr
+	  -k-z -knoexecstack -k-z -krelro -k-z -know -o$@ $(DELIV_DIR)/cls_tovyct.lpr
 	$(ARM_STRIP) --strip-unneeded $@
-
-verify:
-	$(DELIV_DIR)/verify.sh
 
 clean:
 	rm -rf $(BUILD)

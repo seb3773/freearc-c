@@ -11,7 +11,7 @@ Pass colon-separated options after `-mglza:`:
 | Option | Default | Description |
 | :--- | :--- | :--- |
 | `b=<size>` | `4m` | Block size (`4k`..`256m`) |
-| `r=<mb>` | `0` (auto) | Approximate compression RAM budget in MB (`0` = upstream `40 MB + 100×size`) |
+| `r=<mb>` | `0` (auto) | Compression RAM budget in MB (`0` = upstream `40 MB + 250×size`, capped at `2 GiB + 6×size`, ~`1.09 GiB` at default `b=4m`; explicit minimum ≈ `4.1×size`). Decoding uses ~`3×b + 16 MiB`. |
 | `x` / `x=0\|1` | `0` | Extreme compression mode (`fast_mode = 0`) |
 | `d=0\|1` | `1` | Delta transformation for strided binary data |
 | `l=0\|1` | `1` | Capital letter lock transform for text |

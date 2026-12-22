@@ -150,14 +150,13 @@ and checks that the compressed-stream fingerprint is identical.
 
 ```sh
 make            # all: linux, win64, arm64
-make linux      # build/linux/cls-ppa.so
-make win64      # build/win64/cls-ppa.dll
-make arm64      # build/linux-arm64/cls-ppa.so
-make verify     # ./verify.sh
+make linux      # ../build/linux/cls-ppa.so
+make win64      # ../build/win64/cls-ppa.dll
+make arm64      # ../build/linux-arm64/cls-ppa.so
 make clean
 ```
 
-The C layer is built directly with `upstream_ppa/pas/build_c.sh` (generic C
+The C layer is built with `cls/third_party/ppa/pas/build_c.sh` (generic C
 loops, libdeflate, zopfli, zlib-ng with its symbol prefix, PJA), with `-fPIC`
 for Linux x86_64 and ARM64 and without `-fPIC` for Win64. `build_c.sh` adds
 `-mcmodel=small` to zlib-ng on Win64 to avoid FPC linker internal error
@@ -173,9 +172,8 @@ base RTL lacks `classes.ppu`; upstream PPA sources are not modified.
 
 ## Performance and ratios
 
-Measured with the bundled FreeArc-c (`-cfg-`, single-file archive, bytes
-including archive overhead; synthetic fixtures generated deterministically by
-`verify.sh`):
+Measured with FreeArc-c (`-cfg-`, single-file archive, bytes including
+archive overhead; verified by [`tests/test_cls.sh`](../../tests/test_cls.sh)):
 
 | Fixture | Raw | `-m9` | `ppa:l=1+lzma` | `ppa:l=3+lzma` | `ppa:l=5+lzma` |
 |---|---:|---:|---:|---:|---:|
@@ -200,9 +198,6 @@ container adds a fixed 32–52 bytes and the following LZMA layer cannot always
 beat `-m9` on such small files. Larger images gain substantially: the
 synthetic 3-frame APNG drops from 141709 B (`-m9`) to 71507 B at `l=3` and
 64864 B at `l=5`; the synthetic 256×256 PNG drops from 178104 B to 80717 B.
-`./verify.sh` asserts `-mppa:l=3+lzma < -m9` on the representative PNG
-(`rgba8` and synthetic photo), APNG (synthetic 3-frame), MNG (`anim.mng`) and
-JNG (`color.jng`) cases.
 
 ## Credits and licenses
 

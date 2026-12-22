@@ -5,7 +5,6 @@
 #   linux    build/linux/cls-ppa.so
 #   win64    build/win64/cls-ppa.dll
 #   arm64    build/linux-arm64/cls-ppa.so
-#   verify   run ./verify.sh
 #   clean    remove build/
 
 SHELL := /bin/sh
@@ -92,7 +91,7 @@ $(LINUX_BIN): $(SRC) $(OPTS_UNIT) $(PROBE_UNIT) $(IO_UNIT) $(PP1_UNIT) $(CRC_UNI
 	@mkdir -p $(dir $@) $(LINUX_UNIT)
 	$(FPC) $(COMMON_FPC_FLAGS) -Cg -Fu$(LINUX_RTL) \
 	  -FU$(LINUX_UNIT) -Fo$(LINUX_OBJ) -Fl$(LINUX_OBJ) \
-	  -k-z -knoexecstack -o$@ $(SRC)
+	  -k-z -knoexecstack -k-z -krelro -k-z -know -o$@ $(SRC)
 	$(STRIP) --strip-unneeded $@
 
 # ---------- Windows x64 ----------
@@ -101,6 +100,7 @@ $(WIN64_BIN): $(SRC) $(OPTS_UNIT) $(PROBE_UNIT) $(IO_UNIT) $(PP1_UNIT) $(CRC_UNI
 	$(PPCX64) -Twin64 -XPx86_64-w64-mingw32- $(COMMON_FPC_FLAGS) \
 	  -Fu$(WIN64_RTL) \
 	  -FU$(WIN64_UNIT) -Fo$(WIN64_OBJ) -Fl$(WIN64_OBJ) \
+	  -k--dynamicbase -k--nxcompat -k--high-entropy-va \
 	  -o$@ $(SRC)
 	$(WIN_STRIP) --strip-unneeded $@
 
@@ -142,11 +142,8 @@ $(ARM64_BIN): $(SRC) $(OPTS_UNIT) $(PROBE_UNIT) $(IO_UNIT) $(PP1_UNIT) $(CRC_UNI
 	  $(COMMON_FPC_FLAGS) -Cg -Fu$(ARM64_EXTRA) -Fu$(ARM64_RTL) \
 	  -XR/usr/aarch64-linux-gnu \
 	  -FU$(ARM64_UNIT) -Fo$(ARM64_OBJ) -Fl$(ARM64_OBJ) \
-	  -k-z -knoexecstack -o$@ $(SRC)
+	  -k-z -knoexecstack -k-z -krelro -k-z -know -o$@ $(SRC)
 	$(ARM_STRIP) --strip-unneeded $@
-
-verify:
-	$(DELIV_DIR)/verify.sh
 
 clean:
 	rm -rf $(BUILD)

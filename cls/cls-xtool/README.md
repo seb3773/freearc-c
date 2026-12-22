@@ -1,8 +1,10 @@
 # cls-xtool — Native C++17 port of `xtool` + `xtool-plugins` for FreeArc-c (CLS v0.10)
 
 Native 64-bit CLS v0.10 precompression plugin, thread-safe (`CLS_THREAD_SAFE = 1`),
-with no mutable global state, no `stdout`/`stderr` writes, no temporary files,
-and no fatal `exit()`/`abort()`/`assert()` calls.
+with no mutable global state, no `stdout`/`stderr` writes, no fatal
+`exit()`/`abort()`/`assert()` calls, and no temporary files for built-in
+in-memory codecs (only the optional `.ini`/`PrecompEXE` external-CLI path stages
+`data.in`/`data.out` inside a private temp directory removed before return).
 
 - **Plugin ID**: `cls.xtool.10`
 - **Version**: `1.0.0`
@@ -33,7 +35,9 @@ Copy the compiled plugin (and optionally the standalone `xtool-dbgen` `.xtl` dat
 | Windows x64 | `cls/build/win64/cls-xtool.dll` | `cls/build/win64/xtool-dbgen.exe` | `arc.exe`, `unarc.exe`, `unarc.dll` |
 | Linux ARM64 | `cls/build/linux-arm64/cls-xtool.so` | `cls/build/linux-arm64/xtool-dbgen` | `arc`, `unarc` |
 
-The plugin has zero external dependencies for open-source codecs: `zlib`,
+Windows x64 imports only `KERNEL32.dll` and `msvcrt.dll`. Linux links standard
+system libraries (`libstdc++.so.6`, `libgcc_s.so.1`, `libm.so.6`, `libc.so.6`);
+no third-party codec shared libraries are required. Built-in codecs: `zlib`,
 `libdeflate`, `preflate`, `lz4`/`lz4hc`/`lz4f`, `zstd`, `liblzo2` 2.10 (`lzo1x`, `lzo1x_999`, `lzo2a`, `lzo1c`), CPU
 `GDeflate`, `CRILAYLA`, `LZ4Dunia`, crypto transforms, and C++ container parsers are all statically
 linked. The only optional runtime dependencies are Oodle (user/game-supplied),

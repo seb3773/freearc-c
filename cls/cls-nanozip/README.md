@@ -96,4 +96,4 @@ See [arc.ini](arc.ini) in this directory for optional `[Compression methods]` al
 ## Verification
 
 - Upstream engines are stripped of all debug/trace/stdio (`FILE*`/`fprintf`/`fwrite`/`NZ_ENV`/`NZO2_*`) while preserving bit-exact codecs and stream contracts.
-- Multi-platform integration checks (`f`/`d`/`o`/`O`/`c`, chunking, `-m4x4` serialization, invalid option rejection, Win64/Wine + `unarc.dll`, Linux ARM64 QEMU, and malformed `NZPK` header probing via `cls_probe`) are verified by [`tests/test_cls.sh`](../../tests/test_cls.sh).
+- Multi-platform integration checks (`f`/`d`/`o`/`O`/`c`, chunking, `-m4x4` serialization, invalid option rejection, Win64/Wine + `unarc.dll`, Linux ARM64 QEMU, and malformed `NZPK` header rejection tested by the `cls_probe` harness — note the plugin itself returns `CLS_ERROR_NOT_IMPLEMENTED = -2` on `CLS_PROBE`) are verified by [`tests/test_cls.sh`](../../tests/test_cls.sh).

@@ -41,7 +41,7 @@ Supported transforms (all bit-exact, verified before emission when
 | `nest_encode.hpp` | recursive encoder and container transforms |
 | `nest_decode.hpp` | recipe evaluator and strict decode validation |
 | `nest.map` | ELF export version script (exports only `ClsMain`) |
-| `arc.ini` | optional aliases: `nest = nest+srep+lzma:max`, `nestz = nest+zstd:19:ldm` |
+| `arc.ini` | optional aliases: `nest_max = nest+srep+lzma:max`, `nestz = nest+zstd:19:ldm` (no bare `nest` alias) |
 
 ## Build
 
@@ -68,7 +68,7 @@ unarc x -cfg- -o+ -dp outdir archive.arc
 ```
 
 Put `cls-nest.so` / `cls-nest.dll` next to `arc`/`unarc`/`unarc.dll`.
-`arc.ini` adds `nest` (`nest+srep+lzma:max`) and `nestz`
+`arc.ini` adds `nest_max` (`nest+srep+lzma:max`) and `nestz`
 (`nest+zstd:19:ldm`) aliases when loaded with `-cfg=arc.ini` (or merged into
 the global `arc.ini`).
 
@@ -88,6 +88,11 @@ the global `arc.ini`).
 | `verify` | `1` | `0`/`1` | Verify exact round-trip per container; fall back raw on mismatch |
 | `flat` | `0` | `0`/`1` | Debug: put all streams into `data` (no 3-stream grouping) |
 | `brotli` | `0` | `0`/`1` | Brotli-compress the Brunsli bitstream inside `coded` |
+| `base85` | `1` | `0`/`1` | Reversible Ascii85/Base85 pre-decoder |
+| `lzw` | `1` | `0`/`1` | Reversible LZW pre-decoder |
+| `rle` | `1` | `0`/`1` | Reversible RLE pre-decoder |
+| `eol` | `0` | `0`/`1` | Reversible CRLF/LF normalization |
+| `swap16` | `0` | `0`/`1` | Reversible 16-bit endianness swap |
 
 Sizes use `k` and `m` suffixes (case-insensitive, powers of 1024), or a
 bare byte count. Option parsing is strict: unknown keys, empty segments,
@@ -182,61 +187,14 @@ the exact frame header. Everything else follows the specified encoding.
 
 ## Verification
 
-```sh
-./verify.sh
-```
+Verified by [`tests/test_cls.sh`](../../tests/test_cls.sh) across Linux x86_64,
+Wine Win64 (including `unarc.dll` and cross-extraction), QEMU ARM64, and
+`cls_probe` hardening checks.
 
-`verify.sh` builds all three targets and the ASan harness, then checks:
+### Sample ratio table
 
-1. Binary sizes, ELF `GNU_STACK RW`, only `ClsMain` exported; Win64 imports
-   only `KERNEL32.dll` + `msvcrt.dll`, only `ClsMain` exported.
-2. Deterministic generated corpus: JPEG-in-ZIP-in-`.tar.gz`, multi-IDAT
-   PNG-in-ZIP, Zstd frame wrapping a tar with text +
-   JPEG (`zstd -q -3`), mixed tar/bin with random data, empty file, bogus and
-   truncated headers, fake `PK\x03\x04` / `FF D8` magics,
-   concatenated GZIP, custom GZIP header fields, stored-Deflate GZIP, stored
-   ZIP entries. Full byte-for-byte comparison after compress + extract.
-3. Option toggles: `zip=0`, `gz=0`, `jpeg=0`, `depth=1`, `verify=0`, `flat=1`.
-   Each archive must extract byte-exactly, and every toggle except
-   `verify=0` must visibly change the encoded stream.
-4. Ratio measurements: `raw`, `-m9`, `-mnest+lzma` (`flat=0`), and
-   `-mnest:flat=1+lzma` on seven files; asserts `nest < m9` on
-   `bundle.tar.gz`, `pngs.zip`, `zstd_inner.tar.zst` and
-   `stored.zip` (so JPEG-in-ZIP-in-tar.gz, PNG-in-ZIP, Zstd
-   recursion and stored-entry recursion are proven to engage), and verifies
-   a `flat=1` archive extracts byte-exactly.
-5. FreeArc-c integration: direct `-cfg- -mnest+lzma`, invalid option
-   rejection (`nest:bogus`, `b=1k`, `depth=0`, `depth=9`, `zip=2`),
-   multithreaded `-mt4 -m4x4:b256k:nest`, solid `-s100m -mnest+lzma` plus
-   single-file subset extraction.
-6. Cross-platform: Win64 `arc.exe` / `unarc.exe` under Wine; `unarc.dll`
-   (`unarc_run`) under Wine via a small C host; Linux <-> Win64
-   cross-extract; ARM64 `arc` / `unarc` under `qemu-aarch64`; x86_64 <->
-   ARM64 cross-extract.
-7. Adversarial ASan + UBSan + LSan harness (`test_nest.cpp`): 17-byte trickle
-   `PARTIAL_READ`/`FULL_READ`, header CRC corruption, trailing byte after
-   END, truncated records/streams, payload bitflips (rejected by `pay_crc`
-   before decoding), forged `data_len`/`meta_len`/`coded_len`/`recipe_len`
-   overflows, huge `pay_len`, crafted unknown/trailing recipe tags, invalid
-   PNG/ZSTD/BRUNSLI nodes, deeply nested CONCAT (100 levels accepted, 5000
-   levels rejected safely without stack overflow), zip/gzip bombs over
-   `maxexp=1m` falling back to a RAW record with exact round-trip, 0-byte
-   input, `brotli=1` Brunsli round-trip, strict option parsing (empty
-   segments, trailing `:`, undocumented keys/suffixes), and callback abort
-   code `-9` propagation on read and write.
-8. Main repository `git status --porcelain` is empty before and unchanged
-   after the run.
-
-Note on UBSan and third-party code: the vendored brunsli encoder contains
-pre-existing benign shift/alignment undefined behavior (`HuffExtend` negative
-left shift, unaligned `uint16_t` store). The ASan build keeps ASan on all
-code and full UBSan on plugin code and the harness, with only
-`-fno-sanitize=shift,alignment` on the brunsli units.
-
-### Sample ratio table (from `verify.sh`)
-
-Measured on the generated corpus with the system FreeArc-c binary
-(`arc a -cfg- -m...`, archive bytes, fresh archive per test):
+Measured on a synthetic corpus (`arc a -cfg- -m...`, archive bytes, fresh
+archive per test):
 
 | File | raw | `-m9` | `nest+lzma` flat=0 | `nest:flat=1+lzma` |
 | :--- | ---: | ---: | ---: | ---: |
@@ -247,10 +205,6 @@ Measured on the generated corpus with the system FreeArc-c binary
 | `mixed.tar` | 1,546,240 | 449,913 | 275,926 | 267,133 |
 | `mixed.bin` | 368,063 | 344,128 | 270,995 | 271,109 |
 | `photo.jpg` | 60,477 | 59,696 | 44,253 | 44,257 |
-
-(`-mprecomp+lzma` is not available in the test FreeArc-c binary, so no
-column is shown. Values depend on the generated corpus and system tool
-versions; `verify.sh` prints the current numbers on every run.)
 
 ## Limitations
 

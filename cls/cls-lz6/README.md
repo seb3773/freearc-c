@@ -10,23 +10,18 @@ container (little-endian, IEEE CRC-32). Empty input produces exactly 32 bytes.
 ## Build
 
 ```
-make          # linux + win64 + linux-arm64
-make linux
-make win64
-make arm64
-make clean
-./verify.sh   # full verification, exit 0 on success
+make -C cls all-platforms   # linux + win64 + linux-arm64
 ```
 
 Binaries:
 
 | File | Size (bytes) |
 |---|---|
-| `build/linux/cls-lz6.so` | 632928 |
-| `build/win64/cls-lz6.dll` | 635392 |
-| `build/linux-arm64/cls-lz6.so` | 591920 |
+| `cls/build/linux/cls-lz6.so` | 640920 |
+| `cls/build/win64/cls-lz6.dll` | 644096 |
+| `cls/build/linux-arm64/cls-lz6.so` | 591688 |
 
-`vendor/lz6/entropy/*.c` is compiled at **`-O2` on all three platforms**.
+`cls/third_party/lz6/entropy/*.c` is compiled at **`-O2` on all three platforms**.
 The seq codec miscompiles at `-O3` (rANS buffer writes). Core and hc2 sources
 use `-O3`. No `-march=native`. `-DXXH_NAMESPACE=LZ6_`. Linked with `-lm`.
 
@@ -130,20 +125,16 @@ decode; `lz l=0` ~41 MB/s encode and ~52 MB/s decode.
 ## Licenses
 
 - Plugin wrapper: MIT (see `LICENSE`)
-- `vendor/lz6/entropy` and `vendor/lz6/hc2`: MIT, Copyright (c) 2026 Yade Bravo
+- `cls/third_party/lz6/entropy` and `cls/third_party/lz6/hc2`: MIT, Copyright (c) 2026 Yade Bravo
 - classic `lz6.c` / `lz6hc.c` / `lz6frame.c` / `xxhash.c`: BSD-2-Clause
 
 No file from `upstream_lz6/programs/` (GPL-2.0+) is included.
 
 ## Tests
 
-`tests/verify_harness.c` drives `ClsMain` through INIT/PREPARE/PROBE, trickle
-I/O, corrupt LZ61 vectors, `-9` propagation, maxout, determinism and a 4-thread
-stress test. `tests/win_unarc_host.c` is the MinGW host that loads `unarc.dll`
-and calls `unarc_run` under Wine. `verify.sh` also builds all three targets,
-checks binary hygiene, runs FreeArc-c round-trips (Linux, Wine Win64 including
-`unarc.dll`, QEMU ARM64), cross-extracts archives, and re-runs the harness
-under ASan+UBSan+LSan.
+Verified by [`tests/test_cls.sh`](../../tests/test_cls.sh) across Linux x86_64,
+Wine Win64 (including `unarc.dll` and cross-extraction), QEMU ARM64, and
+hardening checks.
 
 On a 128 KiB text prefix, LZ61 streams for `seq l=13`, `seq l=15` and `hc2 l=9`
 were byte-identical across Linux x86_64, Win64 and Linux ARM64.

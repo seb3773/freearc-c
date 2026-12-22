@@ -2,9 +2,9 @@
 
 Native in-process **libbsc** (**v3.3.12**, Apache-2.0 License) block-sorting CLS plugin for **FreeArc-c** (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`).
 
-- **Windows x64**: `cls-bsc.dll` (zero external runtime DLLs; SSE2..AVX-512 runtime CPUID dispatch)
-- **Linux x86_64 / ARM64**: `cls-bsc.so` (zero external `.so` dependencies; SSE2..AVX-512 on x86_64, NEON on ARM64)
-- **Thread-safe**: `CLS_THREAD_SAFE = 1` (`bsc_init` guarded once via `std::call_once`, zero mutable globals on block paths; scales natively across `-m4x4` / `-mtN`)
+- **Windows x64**: `cls-bsc.dll` (imports `ADVAPI32.dll`, `KERNEL32.dll`, `msvcrt.dll`; SSE2..AVX-512 runtime CPUID dispatch)
+- **Linux x86_64 / ARM64**: `cls-bsc.so` (links system `libstdc++.so.6`, `libgcc_s.so.1`, `libc.so.6`; SSE2..AVX-512 on x86_64, NEON on ARM64)
+- **Thread-safe**: `CLS_THREAD_SAFE = 1` (one-time `bsc_init` guarded by a mutex/atomic flag, zero mutable globals on block paths; scales natively across `-m4x4` / `-mtN`)
 
 ## Build
 

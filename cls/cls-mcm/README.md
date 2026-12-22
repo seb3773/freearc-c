@@ -24,21 +24,14 @@ below. You cannot exchange archives between this plugin and the old DLL.
 | `mcm/` | Adapted mcm v0.84 engine (in-memory streams, no stdio) |
 | `cls.h` | Verbatim copy of the canonical CLS v0.11 header |
 | `mcm.map` | Linker version script: exports `ClsMain` only |
-| `Makefile` | Builds Linux x86_64, Windows x64 and Linux ARM64 targets |
 | `arc.ini` | Optional FreeArc-c aliases (never redefines bare `mcm`) |
 | `LICENSE` | Exact copy of `upstream_mcm/COPYING` (GPL-3.0) |
 | `NOTICE` | Upstream attribution and pinned commit |
-| `verify_harness.c` | Adversarial C harness (`dlopen`), ASan/UBSan/LSan ready |
-| `verify.sh` | Full verification script (build, hygiene, tests, ratios, cross) |
-| `build/linux/cls-mcm.so` | Stripped Linux x86_64 plugin |
-| `build/win64/cls-mcm.dll` | Stripped Windows x64 plugin (MinGW-w64) |
-| `build/linux-arm64/cls-mcm.so` | Stripped Linux ARM64 plugin |
 
 ## Build
 
 ```sh
-make clean all      # builds the three targets
-make verify         # runs ./verify.sh
+make -C cls all-platforms   # Linux x86_64, Windows x64, Linux ARM64
 ```
 
 Compile options: `-std=c++17 -O3 -DNDEBUG -fno-rtti -fvisibility=hidden
@@ -182,7 +175,7 @@ generated C source, 520,000 bytes. Binary fixture: real x86-64 ELF
 | x86-64 ELF | 393,912 | 173,817 | 167,268 | 153,064 | **150,892** |
 
 On the text fixture, `-mmcm:m:l=5` and `-mmcm:x:l=5` are strictly smaller
-than `-m9`. `verify.sh` asserts this on its regenerated text fixture.
+than `-m9`.
 
 ## Memory usage
 
@@ -227,9 +220,7 @@ stack or heap. The only shared static data are immutable tables: the CRC-32
 table is a function-local `static const` initialized once with thread-safe
 C++11 static initialization, and all other lookup tables are `const` or
 `constexpr` member tables. No mutable global or function-local static is
-modified after initialization. `verify.sh` runs a 4-thread concurrent
-compression + decompression test (text + binary), including byte-identity
-across threads, under ASan/UBSan/LSan.
+modified after initialization. Concurrency is verified via `tests/test_cls.sh`.
 
 ## ARM64 fallback (SSE2 bit-exact)
 
@@ -253,10 +244,8 @@ inline scalar functions that reproduce the exact semantics:
 - `mcm_cvtsi32_si128` / `mcm_cvtsi128_si32`: low 32 bits.
 - `mcm_slli_epi32` / `mcm_add_epi32`: 32-bit lane shift left / add.
 
-Both targets compile with `-fsigned-char`. `verify.sh` proves bit-exactness
-in both directions (`Linux x86_64 <-> Linux ARM64`) by comparing the
-reconstructed output and the raw MCM1 stream bytes produced on x86_64 SSE2
-and ARM64 scalar, for `m:l=2` (mixer) and `x:l=1` (extra SSE3 stage).
+Both targets compile with `-fsigned-char`. Bit-exactness across platforms
+(`Linux x86_64 <-> Linux ARM64`) is verified by `tests/test_cls.sh`.
 
 ## Binary hygiene
 
@@ -264,7 +253,7 @@ Required flags are used on all targets: `-O3 -DNDEBUG -fno-rtti
 -fvisibility=hidden -ffunction-sections -fdata-sections -Wl,--gc-sections
 -Wl,--exclude-libs,ALL`.
 
-- **Linux x86_64 (`build/linux/cls-mcm.so`, 403,824 bytes):** stripped;
+- **Linux x86_64 (`cls/build/linux/cls-mcm.so`, 403,472 bytes):** stripped;
   `nm -D --defined-only` shows only `ClsMain`; `NEEDED` =
   `libstdc++.so.6`, `libgcc_s.so.1`, `libc.so.6`; no `RPATH`/`RUNPATH`;
   `GNU_STACK` = `RW`; no stdout/console/`exit`/`abort` symbols imported by
@@ -276,11 +265,8 @@ Required flags are used on all targets: `-O3 -DNDEBUG -fno-rtti
   unavoidably pulls a fixed low-level CRT baseline (for example `abort`,
   `fputc`, `fputs`, `fwrite`, `vfprintf`, `__iob_func`, `_read`, `_close`,
   plus memory/string/locale/thread helpers). The plugin source calls none of
-  these APIs; `verify.sh` requires every imported symbol to be on that
-  documented allowlist and rejects high-level file, console and exit APIs
-  (`fopen`, `fread`, `fprintf`, `scanf`, `sprintf`, `puts`, `system`, `exit`,
-  etc.).
-- **Linux ARM64 (`build/linux-arm64/cls-mcm.so`, 395,584 bytes):** stripped;
+  these APIs directly.
+- **Linux ARM64 (`cls/build/linux-arm64/cls-mcm.so`, 395,208 bytes):** stripped;
   exports only `ClsMain`; `NEEDED` = `libstdc++.so.6`, `libgcc_s.so.1`,
   `libc.so.6`; no `RPATH`/`RUNPATH`; `GNU_STACK` = `RW`.
 - The engine performs no file I/O and no console output; all streams are in
@@ -292,7 +278,7 @@ Required flags are used on all targets: `-O3 -DNDEBUG -fno-rtti
   orchestration; container rules, options, bounded I/O, classification and
   codec dispatch live in `mcm1_rules.h`, `mcm_options.hpp`,
   `mcm_container.hpp`, `mcm_classify.hpp` and `mcm_codec.hpp`. The shared
-  rule header is also used by `verify_harness.c`. Dead scaffolding was
+  rule header is shared across the encoder and decoder. Dead scaffolding was
   removed from the adapted engine: frequency counters, the deduplicator and
   disabled dedupe path, unused stream/bitstream classes and LEB128/16-bit
   helpers, unused masks/options/dictionary typedefs, dead `Detector`
@@ -324,24 +310,9 @@ Required flags are used on all targets: `-O3 -DNDEBUG -fno-rtti
 
 ## Verification
 
-`./verify.sh` (exit 0 on success) performs: clean build of the 3 targets
-with 0 warnings and source checks (no runtime `assert()`, no stdio/console/
-exit call, no `-Wno-*` in the Makefile, README binary sizes match actual
-`stat` sizes); binary hygiene (exports, `NEEDED`, `GNU_STACK`, stripped, complete Win64 import
-allowlist); fixture generation (1.2 MB article-style English documentation,
-520 KB C source, real x86-64 ELF, mixed data, empty file, random noise);
-bit-exact round-trips for `t/f/m/h/x/s`, `l=1/4/6`, `b=64k`, `filt=0`,
-`verify=0`, `lzp=0/1`, `filt=1` (98 combinations); ratio assertions against
-`-m9`; MCM1 CLI checks (empty file, RAW fallback, 4x64 KiB chunks, 2x1 MiB
-maxout records; the 32-byte empty MCM1 stream is checked directly by the
-harness); `arc.ini` aliases; `-mt4 -m4x4:b256k:mcm:t:l=3`; solid `-s100m`
-with selective extraction (`-9`); `unarc p` stdout/stderr checks; rejection of
-15 invalid options; Wine Win64 (`arc.exe`, `unarc.exe`, `unarc.dll` through a
-MinGW host), QEMU ARM64 (`arc`, `unarc`) and bidirectional cross-compatibility
-with identical MCM1 streams; `verify_harness.c` (300 checks, including
-truncated `REC_MCM` range streams and `SET_PARAMSTR` NUL length) under
-ASan + UBSan + LSan; README harness count matches; and `git status` check
-(no changes outside `_work/mcm_ws/`).
+Verified by [`tests/test_cls.sh`](../../tests/test_cls.sh) across Linux x86_64,
+Wine Win64 (including `unarc.dll` and cross-extraction), QEMU ARM64, and
+hardening checks.
 
 ## License
 

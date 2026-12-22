@@ -151,23 +151,14 @@ container checks above, the pre-decoder CRC, `maxout`, and tovyCT's own bounds.
   DLL stays loaded (`unarc.dll`, 7-Zip).
 - Streams are deterministic: identical input and parameters give identical
   bytes, independent of read chunking, thread count and architecture.
-  `verify.sh` builds a small stream driver (`verify_tvc1_dump.c`) for all
-  three targets and asserts that the TVC1 streams it produces are
-  byte-identical across Linux x86_64, Linux ARM64 (QEMU) and Win64 (Wine),
-  for two vectors: `c=2:text=2:seg=4:digest=1:b=64k` (v5, text transform,
-  segments, digest, multi-record) and `c=3:text=2:t=2` (v6 fast QLFC, AVX
-  dispatch on x86-64, two internal threads).
-- `verify.sh` runs the adversarial harness with 4 concurrent
-  compress/decompress threads and checks no deadlock and bit-exact results.
 
 ## Build
 
 ```sh
 make            # all: linux, win64, arm64
-make linux      # build/linux/cls-tovyct.so
-make win64      # build/win64/cls-tovyct.dll
-make arm64      # build/linux-arm64/cls-tovyct.so
-make verify     # ./verify.sh
+make linux      # ../build/linux/cls-tovyct.so
+make win64      # ../build/win64/cls-tovyct.dll
+make arm64      # ../build/linux-arm64/cls-tovyct.so
 make clean
 ```
 
@@ -190,13 +181,13 @@ make clean
 - FPC flags: `-O3 -n -Mobjfpc -dTVCT_LIBSAIS`; Linux/ARM64 link with
   `-Cg -k-z -knoexecstack`; all binaries are stripped with `--strip-unneeded`.
 
-## Binary hygiene (measured by `./verify.sh`)
+## Binary hygiene
 
 | Artifact | Size | Exports | NEEDED / imports | GNU_STACK |
 |---|---:|---|---|---|
-| `build/linux/cls-tovyct.so` | 1 516 080 B | `ClsMain` | `libc.so.6`, `ld-linux-x86-64.so.2` | `RW` |
-| `build/win64/cls-tovyct.dll` | 3 119 744 B | `ClsMain` | `kernel32.dll`, `oleaut32.dll`, `user32.dll`, `msvcrt.dll` | n/a |
-| `build/linux-arm64/cls-tovyct.so` | 1 550 728 B | `ClsMain` | `libc.so.6` | `RW` |
+| `cls/build/linux/cls-tovyct.so` | 634 872 B | `ClsMain` | `libc.so.6`, `ld-linux-x86-64.so.2` | `RW` |
+| `cls/build/win64/cls-tovyct.dll` | 592 000 B | `ClsMain` | `kernel32.dll`, `oleaut32.dll`, `user32.dll`, `msvcrt.dll` | n/a |
+| `cls/build/linux-arm64/cls-tovyct.so` | 596 848 B | `ClsMain` | `libc.so.6` | `RW` |
 
 - No RPATH/RUNPATH; no `libstdc++`, `libm`, `libpthread`, `libdl`, `libgcc_s`,
   `libwinpthread` or `libstdc++-6.dll` dependency. `ld-linux-x86-64.so.2` is the
@@ -206,9 +197,8 @@ make clean
 
 ## Measured ratios
 
-Single-file archives made with the bundled FreeArc-c (`arc a -cfg-`, one file,
-archive bytes including FreeArc header overhead), fixtures generated
-deterministically by `verify.sh`:
+Single-file archives made with FreeArc-c (`arc a -cfg-`, one file, archive
+bytes including FreeArc header overhead):
 
 | Fixture | Raw | `-m9` | `c=3` | `c=1` | `c=2:text=2` | `seg=4` |
 |---|---:|---:|---:|---:|---:|---:|
@@ -228,25 +218,8 @@ are bit-identical (asserted across targets).
 
 ## Verification
 
-`./verify.sh` rebuilds all three targets, checks binary hygiene, generates the
-fixtures, runs bit-exact `arc`/`unarc` round-trips for `c=1`, `c=2`, `c=3`
-(v6), `seg=4` (v5), `seg=8:c=3`, `text=0|1|2`, `nosamp=1`, `digest=1`,
-`blog=20`, `blog=27`, `b=64k`, `verify=0`, `t=8`, `t=4:c=2:text=2` and
-`preset=max`, asserts the ratio against `-m9`, checks the `arc.ini` aliases,
-`-mt4 -m4x4:b256k:tovyct:c=3`, a solid `-s100m` archive with selective
-single-file extraction (`-9`), `unarc p` (stdout bit-exact, stderr empty),
-rejects 21 invalid options, runs Wine Win64 (`arc.exe`, `unarc.exe`, `unarc.dll` through
-`verify_host_dll.c`, which runs `unarc_run` in three successive short-lived
-worker threads that exit while the DLL stays loaded and checks all three
-extractions), QEMU ARM64 (`arc`, `unarc`), bidirectional
-cross-compatibility Linux x86_64 ↔ Win64 and Linux x86_64 ↔ Linux ARM64,
-compares TVC1 streams byte-for-byte across x86_64 / ARM64 / Win64 for the v5
-and v6 vectors, runs the
-adversarial C harness (`verify_harness.c`, 462 checks, including isolated
-per-read-call error propagation and 4 concurrent threads), and confirms the
-main repository gains no path from this plugin (the script snapshots
-`git status -s` before and after; any external concurrent modifications are
-reported but never reverted).
+Verified by [`tests/test_cls.sh`](../../tests/test_cls.sh) across Linux x86_64,
+Wine Win64 (including `unarc.dll` and cross-extraction), and QEMU ARM64.
 
 ## Known limits
 

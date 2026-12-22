@@ -33,7 +33,8 @@ DX10 `dxgiFormat`:
 | 76..78 | BC3 |
 | 79..81 | BC4 |
 | 82..84 | BC5 |
-| 95..99 (BC6H, BC7) and every other value | copied verbatim |
+| 94..96 (BC6H), 97..99 (BC7) | transformed (disable with `nobc6h`/`nobc7` or `raw=`) |
+| every other value | copied verbatim |
 
 Geometry follows the file:
 
@@ -51,8 +52,9 @@ Surfaces smaller than `min=` (default 256 payload bytes), larger than the scan w
 | Mode | Option | Layout |
 |---|---|---|
 | 0 split | `nodelta` | Structured planes. BC1 stores `c0[N]`, `c1[N]`, `idx[N]` as little-endian fields. BC2 prefixes the 8-byte explicit alpha. BC3/BC4/BC5 split the 8-bit endpoints and the 6-byte index blobs the same way. |
-| 1 delta | `delta` (default) | Same planes, then a reversible delta. RGB565 colors are differenced per channel (5/6/5, wrapping). BC3/BC4/BC5 8-bit endpoints use a wrapping byte delta. Indices are not differenced. |
+| 1 delta | `delta` | Same planes, then a reversible delta. RGB565 colors are differenced per channel (5/6/5, wrapping). BC3/BC4/BC5 8-bit endpoints use a wrapping byte delta. Indices are not differenced. |
 | 2 byte planes | `bytesplit` | One plane per byte offset inside the block: plane `b` holds byte `b` of every block. |
+| 3 auto | `auto` (default) | Samples `delta`, `split`, `bytesplit`, and raw passthrough per surface to avoid bloat (slower than forcing `delta`). |
 
 Mode 1 is the default because it was the smallest of the three on gradient and photo-like textures, and the inverse is a linear pass of wrapping adds. That cost is negligible next to LZMA or Zstd.
 
@@ -91,7 +93,8 @@ Reading the table:
 
 | Option | Values | Default | Meaning |
 |---|---|---|---|
-| `delta` | flag | on | Mode 1, endpoint delta |
+| `auto` | flag | on | Mode 3, per-surface best-of (`delta`/`nodelta`/`bytesplit`/raw) |
+| `delta` | flag | | Mode 1, endpoint delta (faster than `auto`) |
 | `nodelta` | flag | | Mode 0, structured split |
 | `bytesplit` | flag | | Mode 2, byte planes (`byte` is an alias) |
 | `b=` | `256k`..`128m` | `16m` | Scan window. A bare `1`..`128` means mebibytes (`b=16` is 16 MiB). `k`/`m` and `kb`/`mb` are accepted. |
@@ -117,7 +120,7 @@ arc a -mdds:raw=bc1+lzma blocks.arc blocks.bc1
 unarc x textures.arc -dpout/
 ```
 
-[`arc.ini`](arc.ini) in this directory adds `dds`, `dds_z`, `dds_z15`, `dds_delta`, `dds_plain`, `dds_bytes`, `dds_lzma2`, and `dds_lolz`.
+[`arc.ini`](arc.ini) in this directory adds `dds_lzma`, `dds_z`, `dds_z15`, `dds_delta`, `dds_plain`, `dds_bytes`, `dds_lzma2`, and `dds_lolz` (no bare `dds` alias).
 
 ## Build
 
@@ -138,7 +141,7 @@ Self-contained pure C99 source (`cls-dds.c`) with zero third-party runtime depen
 ## Caveats
 
 - Headers are not modeled. Only the block payload is reordered. A tiny DDS file can grow by a few dozen container bytes before the next stage; that is why `min=` exists.
-- BC6H, BC7, and uncompressed DDS are identified when their size is well-defined and then copied as one literal span, so a `DDS ` sequence inside those pixels is not treated as a new texture. Other unknown FourCC values are scanned byte by byte. A reversible transform of a nested real DDS would still restore the original bytes.
+- BC6H (DXGI 94..96) and BC7 (DXGI 97..99) are transformed reversible blocks in `DDSP` v2 (disable with `nobc6h`/`nobc7`). Uncompressed DDS and other unknown FourCC values are copied verbatim.
 - A surface bigger than `b=` is copied verbatim even if it is a supported format. Raise `b=` (up to `128m`) to transform it.
 - `raw=` does not look for headers. Do not point it at a `.dds` file unless you have stripped the header yourself.
 - The CRC detects a flipped payload bit or a flipped checksum. It does not authenticate the literal header bytes; those are stored unchanged and checked by the archive checksum.

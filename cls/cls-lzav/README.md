@@ -5,6 +5,7 @@ Native in-process **LZAV** (**avaneev/lzav v7.0**, MIT License) CLS plugin for F
 - **Windows x64**: `cls-lzav.dll` (self-contained, pure C, zero external runtime DLLs)
 - **Linux x86_64 / ARM64**: `cls-lzav.so`
 - **Thread-safe**: `CLS_THREAD_SAFE = 1` (compatible with `4x4:lzav`)
+- **Integrity**: Container format **v2** (`LZAV\x02`) embeds per-block IEEE CRC-32 (`raw_crc32` + `comp_crc32` for compressed blocks, `raw_crc32` for stored blocks), verified before decompression and output; legacy **v1** (`LZAV\x01`) streams remain supported on decompression.
 
 ## Build
 

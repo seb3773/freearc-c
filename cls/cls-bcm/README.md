@@ -24,7 +24,7 @@ Outputs:
 
 | Parameter | Values | Default | Description |
 |---|---|---|---|
-| `b=` / `<n>` | `64k`–`256m` (or `1`–`256` MiB) | `16m` | BWT block size (`b=16m`, `b=64k`, or bare `32` for 32 MiB) |
+| `b=` / `<n>` | `64k`–`64m` (or `1`–`64` MiB) | `16m` | BWT block size (`b=16m`, `b=64k`, or bare `32` for 32 MiB; capped at `64m` to bound decompression memory to `321 MiB`) |
 
 ## Usage Examples
 
