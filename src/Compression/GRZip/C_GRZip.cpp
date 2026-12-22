@@ -366,7 +366,7 @@ sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
       memcpy(Output,Input+28,Result);
       return (Result);
     }
-    Result=GRZip_LZP_Decode(Input+28,Result,Output,Get_LZP_MinMatchLen(Mode),Get_LZP_HT_Size(Mode));
+    Result=GRZip_LZP_Decode(Input+28,Result,Output,(uint32)OrigSize,Get_LZP_MinMatchLen(Mode),Get_LZP_HT_Size(Mode));
     return (Result);
   }
 
@@ -415,9 +415,9 @@ sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
   sint32 TSize;
 
   if (Mode&GRZ_Compression_MTF)
-    TSize=GRZip_MTF_Ari_Decode(Input+28,LZPBuffer);
+    TSize=GRZip_MTF_Ari_Decode(Input+28,(uint32)Result,(uint32)LZPAligned,LZPBuffer);
   else
-    TSize=GRZip_WFC_Ari_Decode(Input+28,(uint32)LZPAligned,LZPBuffer);
+    TSize=GRZip_WFC_Ari_Decode(Input+28,(uint32)Result,(uint32)LZPAligned,LZPBuffer);
 
   if (TSize < 0 || TSize > LZPAligned)
   {
@@ -442,7 +442,7 @@ sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
 
   if (LZP_Enabled(Mode))
   {
-    sint32 Result=GRZip_LZP_Decode(LZPBuffer,TSize,Output,Get_LZP_MinMatchLen(Mode),Get_LZP_HT_Size(Mode));
+    sint32 Result=GRZip_LZP_Decode(LZPBuffer,TSize,Output,(uint32)OrigSize,Get_LZP_MinMatchLen(Mode),Get_LZP_HT_Size(Mode));
     if (Result < 0)
     {
       grz_slot_release(lzp_slot, LZPBuffer, LZPBufferSize, false);
@@ -768,6 +768,7 @@ struct GRZipMTDecompressor : MTCompressor<GRZipDecompressionThread>
             if (job->OutBuf==NULL)                                   return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
             job->InSize = callback("read",job->InBuf+28,blk_comp,auxdata);
             if (job->InSize != blk_comp)                             return job->InSize<0? job->InSize : FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+            memset(job->InBuf+28+blk_comp, 0, 16);
             WriterJobs.Put(job);
             job->StartOperation.Signal();
         }

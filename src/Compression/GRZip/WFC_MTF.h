@@ -95,6 +95,7 @@ uint32 WFCMTF_Log2RLESize[GRZ_Log2MaxBlockSize+1]={1, 2,
 
 #define GRZ_ARI_RENORM()                                     \
   while (Range < ARI_RangeTOP) {                             \
+    if (__builtin_expect(Input >= InputEnd, 0)) goto bad_data; \
     ARICode = (ARICode << 8) | ARI_InTgtByte(); Range <<= 8; \
   }
 

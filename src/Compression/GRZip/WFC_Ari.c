@@ -628,9 +628,10 @@ sint32 GRZip_WFC_Ari_Encode(uint8* Input,sint32 Size,uint8* Output)
   }                                                       \
 }
 
-sint32 GRZip_WFC_Ari_Decode(uint8* Input,uint32 Size,uint8* Output)
+sint32 GRZip_WFC_Ari_Decode(uint8* Input,uint32 InSize,uint32 Size,uint8* Output)
 {
   if (Size == 0) return GRZ_CRC_ERROR;
+  uint8* InputEnd=Input+(size_t)InSize+8;
   uint8* SOutput=Output;
   uint8* OutputEnd=SOutput+Size;
 
@@ -662,6 +663,7 @@ sint32 GRZip_WFC_Ari_Decode(uint8* Input,uint32 Size,uint8* Output)
   ARI_Decode(Model_MaxFreq-FAFreq,FAFreq,Model_MaxFreq);   \
 }                                                          \
 
+  if (__builtin_expect((size_t)(InputEnd - Input) < 5, 0)) return GRZ_CRC_ERROR;
   ARICode|=ARI_InTgtByte();ARICode<<=8;
   ARICode|=ARI_InTgtByte();ARICode<<=8;
   ARICode|=ARI_InTgtByte();ARICode<<=8;
@@ -812,6 +814,7 @@ sint32 GRZip_WFC_Ari_Decode(uint8* Input,uint32 Size,uint8* Output)
   return (Output-SOutput);
 
 bad_data:
+  WFC_Finish();
   grz_slot_release(rle1_slot,Model_Log2RLE_1,rle1_bytes,false);
   return GRZ_CRC_ERROR;
 }

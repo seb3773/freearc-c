@@ -555,7 +555,7 @@ int tor_decompress0 (CALLBACK_FUNC *callback, void *auxdata, int _bufsize, int m
             // Check that it's a proper match
             } else if (len<IMPOSSIBLE_LEN) {
                 // Check that compressed data are not broken
-                if (dist>bufsize || len>2*_bufsize || (output-outbuf+tws.offset<dist && !tws.offset_overflow))  {errcode=FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished;}
+                if (len==0 || dist>bufsize || len>2*_bufsize || (output-outbuf+tws.offset<dist && !tws.offset_overflow))  {errcode=FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished;}
                 // Slow match copying route for cases when output-dist points before buffer beginning,
                 // or p may wrap at buffer end, or output pointer may run over write point
                 BYTE *p  =  output-outbuf>=dist? output-dist : output-dist+bufsize;
@@ -600,6 +600,10 @@ int tor_decompress (CALLBACK_FUNC *callback, void *auxdata)
     uint encoding_method; encoding_method = buf[0];
     uint minlen;          minlen          = buf[1];
     uint bufsize;         READ4 (bufsize);
+    if (minlen < 1 || bufsize == 0 || bufsize > (uint)INT_MAX - PAD_FOR_TABLES * 2) {
+        errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+        goto finished;
+    }
 
     switch (encoding_method) {
     case BYTECODER:

@@ -10626,8 +10626,61 @@ static bool check_archive_exists(const std::string &arcname) {
   return false;
 }
 
+static bool is_cipher_stage_name(const std::string &stage) {
+  size_t cut = stage.find_first_of(":/");
+  std::string raw_name = cut == std::string::npos ? stage : stage.substr(0, cut);
+  std::string name = str_lower_copy(raw_name.c_str());
+  return name == "aes" || name == "aes-128" || name == "aes-192" ||
+         name == "aes-256" || name == "blowfish" || name == "twofish" ||
+         name == "serpent";
+}
+
+static std::string strip_encryption_stages(const std::string &chain) {
+  std::string out;
+  size_t pos = 0;
+  while (pos < chain.size()) {
+    size_t plus = chain.find('+', pos);
+    std::string stage =
+        plus == std::string::npos ? chain.substr(pos) : chain.substr(pos, plus - pos);
+    if (!stage.empty() && !is_cipher_stage_name(stage)) {
+      if (!out.empty())
+        out += '+';
+      out += stage;
+    }
+    if (plus == std::string::npos)
+      break;
+    pos = plus + 1;
+  }
+  return out;
+}
+
+static std::string pick_preserved_archive_method(const ExistingArchiveInfo &info) {
+  std::string best;
+  uint64 best_size = 0;
+  std::string fallback;
+  size_t n = info.block_compressors.size();
+  for (size_t i = 0; i < n; i++) {
+    std::string m = strip_encryption_stages(info.block_compressors[i]);
+    if (m.empty())
+      continue;
+    if (fallback.empty())
+      fallback = m;
+    if (strcasecmp(m.c_str(), "storing") == 0 || m == "0")
+      continue;
+    uint64 sz = (i < info.data_blocks.size() && info.data_blocks[i].origsize > 0)
+                    ? (uint64)info.data_blocks[i].origsize
+                    : 0;
+    if (best.empty() || sz > best_size) {
+      best = m;
+      best_size = sz;
+    }
+  }
+  return !best.empty() ? best : fallback;
+}
+
 static bool inspect_archive(const std::string &arcname, const char *password,
-                            ExistingArchiveInfo &info) {
+                            ExistingArchiveInfo &info,
+                            const std::string *explicit_secret = NULL) {
   info.exists = false;
   info.is_multivol = false;
   info.is_sfx = false;
@@ -10645,7 +10698,9 @@ static bool inspect_archive(const std::string &arcname, const char *password,
   if (!check_archive_exists(arcname))
     return false;
 
-  if (g_has_decrypt_secret)
+  if (explicit_secret)
+    SetArchivePasswordBytes(explicit_secret->data(), explicit_secret->size());
+  else if (g_has_decrypt_secret)
     SetArchivePasswordBytes(g_decrypt_secret.data(), g_decrypt_secret.size());
   else
     SetArchivePassword((char *)password);
@@ -10901,12 +10956,15 @@ static bool extract_preserved_files(const std::string &arcname,
                                     const std::string &dest_dir,
                                     const ExistingArchiveInfo &info,
                                     const std::set<std::string> &needed_files,
-                                    const char *password) {
+                                    const char *password,
+                                    const std::string *explicit_secret = NULL) {
   (void)info;
   if (needed_files.empty())
     return true;
 
-  if (g_has_decrypt_secret)
+  if (explicit_secret)
+    SetArchivePasswordBytes(explicit_secret->data(), explicit_secret->size());
+  else if (g_has_decrypt_secret)
     SetArchivePasswordBytes(g_decrypt_secret.data(), g_decrypt_secret.size());
   else
     SetArchivePassword((char *)password);
@@ -12148,8 +12206,27 @@ int main(int argc, char **argv) {
   }
 
   ExistingArchiveInfo existing_info;
+  const std::string *dest_inspect_sec =
+      (cmd == 'j' && g_has_data_secret) ? &g_data_secret : NULL;
   bool archive_exists = inspect_archive(
-      arcname, password ? password : hp_password, existing_info);
+      arcname, password ? password : hp_password, existing_info,
+      dest_inspect_sec);
+
+  // P0-01: On modify commands (d/f/u/j/a/m/M) without an explicit -m or filter,
+  // preserve the existing archive's compression method instead of rewriting as storing.
+  if (archive_exists && !method_specified && filters.empty() &&
+      (cmd == 'd' || cmd == 'f' || cmd == 'u' || cmd == 'j' ||
+       cmd == 'a' || cmd == 'm' || cmd == 'M')) {
+    std::string preserved_m = pick_preserved_archive_method(existing_info);
+    if (!preserved_m.empty()) {
+      if (limit_decomp_mem > 0 || limit_comp_mem > 0) {
+        preserved_m =
+            apply_mem_limits(preserved_m, limit_decomp_mem, limit_comp_mem);
+      }
+      method_str = preserved_m;
+      method = method_str.c_str();
+    }
+  }
 
   if (cmd == 'w') {
     CHECK(archive_exists, (s, "ERROR: archive %s not found", arcname.c_str()));
@@ -12261,29 +12338,59 @@ int main(int argc, char **argv) {
     char buf[65536];
     size_t nr;
     uint64 total_written = 0;
+    bool write_ok = true;
     while ((nr = fread(buf, 1, sizeof(buf), fstub)) > 0) {
-      fwrite(buf, 1, nr, fout);
+      if (fwrite(buf, 1, nr, fout) != nr) {
+        write_ok = false;
+        break;
+      }
       total_written += nr;
     }
+    if (ferror(fstub))
+      write_ok = false;
     fclose(fstub);
 
-    if (!embed_cls_blob.empty()) {
-      fwrite(&embed_cls_blob[0], 1, embed_cls_blob.size(), fout);
-      total_written += embed_cls_blob.size();
+    if (write_ok && !embed_cls_blob.empty()) {
+      if (fwrite(&embed_cls_blob[0], 1, embed_cls_blob.size(), fout) !=
+          embed_cls_blob.size())
+        write_ok = false;
+      else
+        total_written += embed_cls_blob.size();
     }
 
-    FILE *farc = fopen(arcname.c_str(), "rb");
-    CHECK(farc, (s, "ERROR: cannot open source archive %s (%s)",
-                 arcname.c_str(), strerror(errno)));
-    while ((nr = fread(buf, 1, sizeof(buf), farc)) > 0) {
-      fwrite(buf, 1, nr, fout);
-      total_written += nr;
+    FILE *farc = NULL;
+    if (write_ok) {
+      farc = fopen(arcname.c_str(), "rb");
+      if (!farc) {
+        int saved_e = errno;
+        fclose(fout);
+        unlink(tmp_dest.c_str());
+        CHECK(0, (s, "ERROR: cannot open source archive %s (%s)",
+                  arcname.c_str(), strerror(saved_e)));
+      }
+      while ((nr = fread(buf, 1, sizeof(buf), farc)) > 0) {
+        if (fwrite(buf, 1, nr, fout) != nr) {
+          write_ok = false;
+          break;
+        }
+        total_written += nr;
+      }
+      if (ferror(farc))
+        write_ok = false;
+      fclose(farc);
     }
-    fclose(farc);
-    fclose(fout);
+    if (fflush(fout) != 0)
+      write_ok = false;
+    if (fclose(fout) != 0)
+      write_ok = false;
+    if (!write_ok) {
+      int saved_e = errno;
+      unlink(tmp_dest.c_str());
+      CHECK(0, (s, "ERROR: failed to write SFX %s (%s)", sfx_dest.c_str(),
+                strerror(saved_e)));
+    }
 
-    unlink(sfx_dest.c_str());
-    arc_rename(tmp_dest.c_str(), sfx_dest.c_str());
+    replace_archive_files(sfx_dest, tmp_dest, 0, false);
     chmod(sfx_dest.c_str(), 0755);
     emit_archive_checksums(sfx_dest, 1, gen_md5, gen_sha256, checksum_stem);
     if (g_opt_copy_cls && !g_opt_embed_cls) {
@@ -12351,25 +12458,15 @@ int main(int argc, char **argv) {
     std::vector<FileRec> combined_files;
     std::map<std::string, size_t> file_index;
     auto merge_one_arc = [&](const std::string &src_arc,
-                             const ExistingArchiveInfo &sinfo) -> bool {
+                             const ExistingArchiveInfo &sinfo,
+                             const std::string *sec) -> bool {
       std::set<std::string> need;
       for (size_t i = 0; i < sinfo.files.size(); i++)
         need.insert(sinfo.files[i].fullname);
       std::string tdir = make_temp_dir();
       temp_dirs.push_back(tdir);
-      // Try destination secret, then old secret (if distinct) for mixed-password joins
       bool ok = extract_preserved_files(src_arc, tdir, sinfo, need,
-                                        password ? password : hp_password);
-      if (!ok && g_has_data_secret && g_has_decrypt_secret &&
-          g_data_secret != g_decrypt_secret) {
-        tdir = make_temp_dir();
-        temp_dirs.push_back(tdir);
-        std::string saved = g_decrypt_secret;
-        g_decrypt_secret = g_data_secret;
-        ok = extract_preserved_files(src_arc, tdir, sinfo, need,
-                                     password ? password : hp_password);
-        g_decrypt_secret = saved;
-      }
+                                        password ? password : hp_password, sec);
       if (!ok)
         return false;
       std::vector<FileRec> recs;
@@ -12387,20 +12484,24 @@ int main(int argc, char **argv) {
       return true;
     };
     if (archive_exists) {
-      CHECK(merge_one_arc(arcname, existing_info),
+      CHECK(merge_one_arc(arcname, existing_info, dest_inspect_sec),
             (s, "ERROR: failed to read destination archive %s",
              arcname.c_str()));
     }
+    const std::string *src_sec =
+        g_has_decrypt_secret ? &g_decrypt_secret
+                             : (g_has_data_secret ? &g_data_secret : NULL);
     for (size_t i = 0; i < inputs.size(); i++) {
       std::string src = ensure_arc_ext(inputs[i].c_str(), noarcext, false, false);
       ExistingArchiveInfo sinfo;
-      if (!inspect_archive(src, password ? password : hp_password, sinfo)) {
+      if (!inspect_archive(src, password ? password : hp_password, sinfo,
+                           src_sec)) {
         for (size_t td = 0; td < temp_dirs.size(); td++)
           remove_dir_recursive(temp_dirs[td]);
         err_msg("ERROR: cannot open source archive '%s'\n", src.c_str());
         return FREEARC_EXIT_ERROR;
       }
-      if (!merge_one_arc(src, sinfo)) {
+      if (!merge_one_arc(src, sinfo, src_sec)) {
         for (size_t td = 0; td < temp_dirs.size(); td++)
           remove_dir_recursive(temp_dirs[td]);
         err_msg("ERROR: failed to extract source archive '%s'\n", src.c_str());
@@ -12494,7 +12595,8 @@ int main(int argc, char **argv) {
                   hp_password, algorithm,
                   comment.empty() ? existing_info.comment : comment, out_vols,
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
-                  extra_filters, true, 0, 0, vol_rest_size, rr_spec);
+                  extra_filters, true, limit_decomp_mem, limit_comp_mem,
+                  vol_rest_size, rr_spec);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
     if (g_opt_keeptime)
       preserve_archive_mtime(arcname, existing_info.orig_mtime,
@@ -12587,7 +12689,8 @@ int main(int argc, char **argv) {
                   hp_password, algorithm,
                   comment.empty() ? existing_info.comment : comment, out_vols,
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
-                  extra_filters, true, 0, 0, vol_rest_size, rr_spec);
+                  extra_filters, true, limit_decomp_mem, limit_comp_mem,
+                  vol_rest_size, rr_spec);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
     if (g_opt_keeptime)
       preserve_archive_mtime(arcname, existing_info.orig_mtime,
@@ -12684,7 +12787,8 @@ int main(int argc, char **argv) {
                   hp_password, algorithm,
                   comment.empty() ? existing_info.comment : comment, out_vols,
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
-                  extra_filters, true, 0, 0, vol_rest_size, rr_spec);
+                  extra_filters, true, limit_decomp_mem, limit_comp_mem,
+                  vol_rest_size, rr_spec);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
     if (g_opt_keeptime)
       preserve_archive_mtime(arcname, existing_info.orig_mtime,
@@ -12767,7 +12871,8 @@ int main(int argc, char **argv) {
                   hp_password, algorithm,
                   comment.empty() ? existing_info.comment : comment, out_vols,
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
-                  extra_filters, true, 0, 0, vol_rest_size, rr_spec);
+                  extra_filters, true, limit_decomp_mem, limit_comp_mem,
+                  vol_rest_size, rr_spec);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
     if (g_opt_keeptime)
       preserve_archive_mtime(arcname, existing_info.orig_mtime,

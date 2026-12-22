@@ -297,12 +297,24 @@ static void kdf_cache_store(const BYTE *pwd, int pwdSize, int m_kib, int t_cost,
 /* KDF & Streaming Cipher Routines                 */
 /*-------------------------------------------------*/
 
+int Pbkdf2HmacChecked (const BYTE *pwd, int pwdSize, const BYTE *salt, int saltSize,
+                       int numIterations, BYTE *key, int keySize)
+{
+    int hash = find_hash("sha512");
+    if (hash < 0) return FREEARC_ERRCODE_GENERAL;
+    unsigned long ulKeySize = (unsigned long)keySize;
+    int rc = pkcs_5_alg2 (pwd, pwdSize, salt, saltSize, numIterations, hash, key, &ulKeySize);
+    if (rc != CRYPT_OK || ulKeySize != (unsigned long)keySize) {
+        mc_secure_zero (key, (size_t)keySize);
+        return (rc == CRYPT_MEM) ? FREEARC_ERRCODE_NOT_ENOUGH_MEMORY : FREEARC_ERRCODE_GENERAL;
+    }
+    return FREEARC_OK;
+}
+
 void Pbkdf2Hmac (const BYTE *pwd, int pwdSize, const BYTE *salt, int saltSize,
                  int numIterations, BYTE *key, int keySize)
 {
-    int hash = find_hash("sha512");
-    unsigned long ulKeySize = keySize;
-    pkcs_5_alg2 (pwd, pwdSize, salt, saltSize, numIterations, hash, key, &ulKeySize);
+    (void)Pbkdf2HmacChecked (pwd, pwdSize, salt, saltSize, numIterations, key, keySize);
 }
 
 static void ltc_aes_ecb_encrypt_cb (const uint8_t in[16], uint8_t out[16], void *ctx)
@@ -625,8 +637,16 @@ extern "C" int GenerateEncryptionMethodEx (char *algorithm, const char *password
             delete cm;
             return FREEARC_ERRCODE_READ;
         }
-        Pbkdf2Hmac ((const BYTE*)(password ? password : ""), pwdSize,
-                    salt, saltSize, e->numIterations, material, keySize + 2);
+        int krc = Pbkdf2HmacChecked ((const BYTE*)(password ? password : ""), pwdSize,
+                                     salt, saltSize, e->numIterations, material, keySize + 2);
+        if (krc != FREEARC_OK)
+        {
+            mc_secure_zero (iv, sizeof(iv));
+            mc_secure_zero (salt, sizeof(salt));
+            mc_secure_zero (material, sizeof(material));
+            delete cm;
+            return krc;
+        }
     }
 
     encode16 (material, keySize, e->key);
@@ -884,8 +904,14 @@ extern "C" int InjectDecryptionKeyEx (char *method, const char *password, size_t
     }
     else
     {
-        Pbkdf2Hmac ((const BYTE*) password, pwdSize,
-                    salt, saltSize, e->numIterations, material, keySize + 2);
+        int krc = Pbkdf2HmacChecked ((const BYTE*) password, pwdSize,
+                                     salt, saltSize, e->numIterations, material, keySize + 2);
+        if (krc != FREEARC_OK)
+        {
+            mc_secure_zero (material, sizeof(material));
+            delete cm;
+            return krc;
+        }
     }
 
     if (e->code[0])

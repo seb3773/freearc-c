@@ -396,7 +396,7 @@ $(DEC_OBJDIR)/C_External.o: Compression/External/C_External.cpp Compression/Exte
 	$(CXX) -c $(call AS_COLD,$(CFLAGS)) -o $@ $<
 
 $(DEC_OBJDIR)/C_CLS.o: Compression/CLS/C_CLS.cpp Compression/CLS/C_CLS.h $(HEADERS) | $(DEC_OBJDIR)
-	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(CFLAGS))) -o $@ $<
+	$(CXX) -c $(call AS_OWNED,$(CFLAGS)) -o $@ $<
 
 $(DEC_OBJDIR)/C_BCJ.o: Compression/LZMA2/C_BCJ.cpp Compression/LZMA2/C_BCJ.h Compression/LZMA2/C/Bra86.c Compression/LZMA2/C/Bra.h $(HEADERS) | $(DEC_OBJDIR)
 	$(CXX) -c $(CFLAGS) -o $@ $<
@@ -581,7 +581,7 @@ $(DEC_WIN64_OBJDIR)/C_External.o: Compression/External/C_External.cpp Compressio
 	$(CXX_WIN64) -c $(call AS_COLD,$(WIN64_CFLAGS)) -o $@ $<
 
 $(DEC_WIN64_OBJDIR)/C_CLS.o: Compression/CLS/C_CLS.cpp Compression/CLS/C_CLS.h $(HEADERS) | $(DEC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(call AS_OWNED,$(call AS_COLD,$(WIN64_CFLAGS))) -o $@ $<
+	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_CFLAGS)) -o $@ $<
 
 $(DEC_WIN64_OBJDIR)/C_BCJ.o: Compression/LZMA2/C_BCJ.cpp Compression/LZMA2/C_BCJ.h Compression/LZMA2/C/Bra86.c Compression/LZMA2/C/Bra.h $(HEADERS) | $(DEC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(WIN64_CFLAGS) -o $@ $<
@@ -706,7 +706,7 @@ $(ENC_WIN64_OBJDIR)/C_4x4.o: Compression/4x4/C_4x4.cpp Compression/4x4/C_4x4.h $
 	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) -o $@ $<
 
 $(ENC_WIN64_OBJDIR)/C_Encryption.o: Compression/_Encryption/C_Encryption.cpp Compression/_Encryption/C_Encryption.h Compression/_Encryption/modern_crypto.h $(HEADERS) | $(ENC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(call AS_COLD,$(WIN64_ENC_CFLAGS)) -ICompression/_Encryption -ICompression/_Encryption/headers -o $@ $<
+	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) -ICompression/_Encryption -ICompression/_Encryption/headers -o $@ $<
 
 # --- Vendored LZMA SDK 25.01 decoder (compiled as C; LzmaDec.c is #included by the unity wrapper) ---
 $(DEC_OBJDIR)/lzma_fastdec.o: $(FASTDEC_DEPS) | $(DEC_OBJDIR)
@@ -805,7 +805,7 @@ $(DEC_ARM64_OBJDIR)/C_External.o: Compression/External/C_External.cpp Compressio
 	$(CXX_ARM64) -c $(call AS_COLD,$(ARM64_CFLAGS)) -o $@ $<
 
 $(DEC_ARM64_OBJDIR)/C_CLS.o: Compression/CLS/C_CLS.cpp Compression/CLS/C_CLS.h $(HEADERS) | $(DEC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(call AS_OWNED,$(call AS_COLD,$(ARM64_CFLAGS))) -o $@ $<
+	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_CFLAGS)) -o $@ $<
 
 $(DEC_ARM64_OBJDIR)/C_BCJ.o: Compression/LZMA2/C_BCJ.cpp Compression/LZMA2/C_BCJ.h Compression/LZMA2/C/Bra86.c Compression/LZMA2/C/Bra.h $(HEADERS) | $(DEC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(ARM64_CFLAGS) -o $@ $<
@@ -850,7 +850,7 @@ $(DEC_ARM64_OBJDIR)/C_4x4.o: Compression/4x4/C_4x4.cpp Compression/4x4/C_4x4.h $
 	$(CXX_ARM64) -c $(ARM64_CFLAGS) -o $@ $<
 
 $(DEC_ARM64_OBJDIR)/C_Encryption.o: Compression/_Encryption/C_Encryption.cpp Compression/_Encryption/C_Encryption.h Compression/_Encryption/modern_crypto.h $(HEADERS) | $(DEC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(call AS_COLD,$(ARM64_CFLAGS)) -ICompression -ICompression/_Encryption -ICompression/_Encryption/headers -o $@ $<
+	$(CXX_ARM64) -c $(ARM64_CFLAGS) -ICompression -ICompression/_Encryption -ICompression/_Encryption/headers -o $@ $<
 
 # --- ARM64 arc (encoder) objects ---
 
@@ -858,13 +858,13 @@ $(ENC_ARM64_OBJDIR):
 	mkdir -p $(ENC_ARM64_OBJDIR)
 
 $(ENC_ARM64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h SfxEmbedCls.h $(HEADERS) | $(ENC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(call AS_OWNED,$(call AS_COLD,$(ARM64_ENC_CFLAGS))) -o $@ $<
+	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_ENC_CFLAGS)) -o $@ $<
 
 $(ENC_ARM64_OBJDIR)/nbx_feat.o: nbx_feat.cpp nbx_feat.h | $(ENC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_ENC_CFLAGS)) -o $@ $<
 
 $(ENC_ARM64_OBJDIR)/Recovery.o: Recovery.cpp Recovery.h WinCompat.h Compression/Common.h | $(ENC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(call AS_OWNED,$(call AS_COLD,$(ARM64_ENC_CFLAGS))) -o $@ $<
+	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_ENC_CFLAGS)) -o $@ $<
 
 $(ENC_ARM64_OBJDIR)/Environment.o: Environment.cpp Environment.h $(HEADERS) | $(ENC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(call AS_OWNED,$(call AS_COLD,$(ARM64_ENC_CFLAGS))) -o $@ $<
@@ -930,7 +930,7 @@ $(ENC_ARM64_OBJDIR)/C_4x4.o: Compression/4x4/C_4x4.cpp Compression/4x4/C_4x4.h $
 	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS) -o $@ $<
 
 $(ENC_ARM64_OBJDIR)/C_Encryption.o: Compression/_Encryption/C_Encryption.cpp Compression/_Encryption/C_Encryption.h Compression/_Encryption/modern_crypto.h $(HEADERS) | $(ENC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(call AS_COLD,$(ARM64_ENC_CFLAGS)) -ICompression -ICompression/_Encryption -ICompression/_Encryption/headers -o $@ $<
+	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS) -ICompression -ICompression/_Encryption -ICompression/_Encryption/headers -o $@ $<
 
 $(DEC_ARM64_OBJDIR)/lzma_fastdec.o: $(FASTDEC_DEPS) | $(DEC_ARM64_OBJDIR)
 	$(CC_ARM64) -c -w -O3 $(FASTDEC_ARM64_DEFS) -o $@ $(FASTDEC_SRC)
@@ -979,7 +979,7 @@ RISCV64_ENC_CFLAGS   = $(CODE_FLAGS) -O3 $(RISCV64_DEFINES) -I. -ICompression
 RISCV64_ENC_CFLAGS_NO_SA = $(RISCV64_ENC_CFLAGS) -fno-strict-aliasing
 LIB_RISCV64_CFLAGS   = $(CODE_FLAGS) -O3 -fPIC -ffunction-sections -fdata-sections -fvisibility=hidden $(RISCV64_DEFINES) $(LIB_DEFS) -I. -ICompression
 LIB_RISCV64_CFLAGS_NO_SA = $(LIB_RISCV64_CFLAGS) -fno-strict-aliasing
-RISCV64_LINK_FLAGS   = -lstdc++ -lrt -lpthread -ldl -lm -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -s
+RISCV64_LINK_FLAGS   = -lstdc++ -lrt -lpthread -ldl -lm -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -Wl,-z,relro,-z,now -s
 
 LIB_UNIX_SO_FLAGS    = -shared -lstdc++ -lrt -lpthread -ldl -lm -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -Wl,-soname,libunarc.so $(LIB_MODE_SO_FLAGS)
 LIB_WIN64_DLL_FLAGS  = -shared -static -static-libgcc -static-libstdc++ -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--out-implib,libunarc.dll.a -Wl,--exclude-libs,ALL -lkernel32 -luser32 -lshell32 -ladvapi32 -lole32 -s
@@ -998,7 +998,7 @@ $(1)/Checksum.o: Checksum.cpp Checksum.h WinCompat.h | $(1)
 $(1)/C_External.o: Compression/External/C_External.cpp Compression/External/C_External.h $(HEADERS) | $(1)
 	$(2) -c $$(call AS_COLD,$(4)) -o $$@ $$<
 $(1)/C_CLS.o: Compression/CLS/C_CLS.cpp Compression/CLS/C_CLS.h $(HEADERS) | $(1)
-	$(2) -c $$(call AS_OWNED,$$(call AS_COLD,$(4))) -o $$@ $$<
+	$(2) -c $$(call AS_OWNED,$(4)) -o $$@ $$<
 $(1)/C_BCJ.o: Compression/LZMA2/C_BCJ.cpp Compression/LZMA2/C_BCJ.h Compression/LZMA2/C/Bra86.c Compression/LZMA2/C/Bra.h $(HEADERS) | $(1)
 	$(2) -c $(4) -o $$@ $$<
 $(1)/C_LZMA.o: Compression/LZMA2/C_LZMA.cpp Compression/LZMA2/C_LZMA.h $(HEADERS) | $(1)
@@ -1030,7 +1030,7 @@ $(1)/C_GRZip.o: Compression/GRZip/C_GRZip.cpp Compression/GRZip/C_GRZip.h $(GRZI
 $(1)/C_4x4.o: Compression/4x4/C_4x4.cpp Compression/4x4/C_4x4.h $(HEADERS) | $(1)
 	$(2) -c $(4) -o $$@ $$<
 $(1)/C_Encryption.o: Compression/_Encryption/C_Encryption.cpp Compression/_Encryption/C_Encryption.h Compression/_Encryption/modern_crypto.h $(HEADERS) | $(1)
-	$(2) -c $$(call AS_COLD,$(4)) -ICompression/_Encryption -ICompression/_Encryption/headers -o $$@ $$<
+	$(2) -c $(4) -ICompression/_Encryption -ICompression/_Encryption/headers -o $$@ $$<
 $(1)/lzma_fastdec.o: $(FASTDEC_DEPS) | $(1)
 	$(3) -c -w $(6) -o $$@ $(FASTDEC_SRC)
 endef
@@ -1142,12 +1142,12 @@ $(DEC_RISCV64_OBJDIR)/unarc_sfx_inst.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_RISCV
 
 $(eval $(call FREEARC_CODEC_RULES,$(ENC_RISCV64_OBJDIR),$(CXX_RISCV64),$(CC_RISCV64),$(RISCV64_ENC_CFLAGS),$(RISCV64_ENC_CFLAGS_NO_SA),-O3))
 $(ENC_RISCV64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h SfxEmbedCls.h $(HEADERS) | $(ENC_RISCV64_OBJDIR)
-	$(CXX_RISCV64) -c $(call AS_OWNED,$(call AS_COLD,$(RISCV64_ENC_CFLAGS))) -o $@ $<
+	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_ENC_CFLAGS)) -o $@ $<
 $(ENC_RISCV64_OBJDIR)/nbx_feat.o: nbx_feat.cpp nbx_feat.h | $(ENC_RISCV64_OBJDIR)
 	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_ENC_CFLAGS)) -o $@ $<
 
 $(ENC_RISCV64_OBJDIR)/Recovery.o: Recovery.cpp Recovery.h WinCompat.h Compression/Common.h | $(ENC_RISCV64_OBJDIR)
-	$(CXX_RISCV64) -c $(call AS_OWNED,$(call AS_COLD,$(RISCV64_ENC_CFLAGS))) -o $@ $<
+	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_ENC_CFLAGS)) -o $@ $<
 $(ENC_RISCV64_OBJDIR)/lzma_fastenc.o: $(FASTENC_DEPS) | $(ENC_RISCV64_OBJDIR)
 	$(CC_RISCV64) -c -w -O3 -o $@ $(FASTENC_SRC)
 

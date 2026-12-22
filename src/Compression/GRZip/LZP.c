@@ -117,8 +117,10 @@ sint32 GRZip_LZP_Encode(uint8 * Input,uint32 Size,uint8 * Output,uint32 LZP_MinM
 
 #endif  // !defined (FREEARC_DECOMPRESS_ONLY)
 
-sint32 GRZip_LZP_Decode(uint8 * Input,uint32 Size,uint8 * Output,uint32 LZP_MinMatchLen,uint32 LZP_HT_Size)
+sint32 GRZip_LZP_Decode(uint8 * Input,uint32 Size,uint8 * Output,uint32 OutCap,uint32 LZP_MinMatchLen,uint32 LZP_HT_Size)
 {
+  if (Size == 0 && OutCap == 0) return 0;
+  if (Size < 4 || OutCap < 4) return (GRZ_CRC_ERROR);
   size_t HTBytes=(size_t)(LZP_HT_Size+1)*sizeof(uint8*);
   GRZipWorkSlot *ht_slot=GRZ_SLOT_PTR(lzp_ht);
   uint8 ** Contexts=(uint8 **)grz_slot_acquire(ht_slot,HTBytes,false);
@@ -126,6 +128,7 @@ sint32 GRZip_LZP_Decode(uint8 * Input,uint32 Size,uint8 * Output,uint32 LZP_MinM
   memset(Contexts,0,HTBytes);
   uint8  * InputEnd=Input+Size;
   uint8  * OutputBeg=Output;
+  uint8  * OutputEnd=Output+OutCap;
 
   *((uint32 *)Output)=*((uint32 *)Input);
   uint32 Ctx=(Input[3]+(Input[2]<<8)+(Input[1]<<16)+(Input[0]<<24));
@@ -142,26 +145,43 @@ sint32 GRZip_LZP_Decode(uint8 * Input,uint32 Size,uint8 * Output,uint32 LZP_MinM
 
     if (Pointer)
      {
-       if ((*Input++)!=LZP_MatchFlag) Ctx=(Ctx<<8)|(*Output++=*(Input-1));
+       if ((*Input++)!=LZP_MatchFlag) {
+         if (__builtin_expect(Output >= OutputEnd, 0)) goto bad_data;
+         Ctx=(Ctx<<8)|(*Output++=*(Input-1));
+       }
        else
        {
          uint32 CommonLength=0;
-         while (CommonLength+=((*Input)^LZP_XorFlag),(*Input++)==LZP_RunFlag);
+         for (;;) {
+           if (__builtin_expect(Input >= InputEnd, 0)) goto bad_data;
+           uint8 b = *Input++;
+           CommonLength += (b ^ LZP_XorFlag);
+           if (b != LZP_RunFlag) break;
+         }
          if (CommonLength)
           {
-            CommonLength=CommonLength+LZP_MinMatchLen-1;
-            while (CommonLength--) *Output++=*Pointer++;
+            uint32 mlen = CommonLength + LZP_MinMatchLen - 1;
+            if (__builtin_expect(mlen < CommonLength || mlen > (uint32)(OutputEnd - Output), 0)) goto bad_data;
+            while (mlen--) *Output++=*Pointer++;
             Ctx=(Output[-1]+(Output[-2]<<8)+(Output[-3]<<16)+(Output[-4]<<24));
           }
-         else
+         else {
+          if (__builtin_expect(Output >= OutputEnd, 0)) goto bad_data;
           Ctx=(Ctx<<8)|(*Output++=LZP_MatchFlag);
+         }
        }
      }
-    else
+    else {
+      if (__builtin_expect(Output >= OutputEnd, 0)) goto bad_data;
       Ctx=(Ctx<<8)|((*Output++)=(*Input++));
+    }
   }
   grz_slot_release(ht_slot,Contexts,HTBytes,false);
   return (Output-OutputBeg);
+
+bad_data:
+  grz_slot_release(ht_slot,Contexts,HTBytes,false);
+  return (GRZ_CRC_ERROR);
 }
 
 #undef LZP_MatchFlag

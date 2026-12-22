@@ -256,12 +256,16 @@ int MTCompressor<Job>::run()
     CreateJobs();
     if (errcode == 0)
     {
-        CThread t;  t.Create(RunWriterThread, this);
-        // Perform (de)compression cycle
-        SetErrCode(main_cycle());
-        // Wait for Writer thread to finish
-        WriterJobs.Put(NULL);
-        Finished.Lock();
+        CThread t;
+        if (!t.Create(RunWriterThread, this)) {
+            SetErrCode(FREEARC_ERRCODE_NOT_ENOUGH_MEMORY);
+        } else {
+            // Perform (de)compression cycle
+            SetErrCode(main_cycle());
+            // Wait for Writer thread to finish
+            WriterJobs.Put(NULL);
+            Finished.Lock();
+        }
     }
     WaitJobsFinished();
     LimitThreads.Close();

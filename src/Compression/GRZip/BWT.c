@@ -495,6 +495,8 @@ static sint32 BWT_UnLF4(uint8 * Input,sint32 Size,const uint32 * T,const uint32 
 
 sint32 GRZip_StrongBWT_Decode(uint8 * Input,sint32 Size,sint32 FBP)
 {
+  if (Size <= 0 || FBP < 0 || FBP >= Size)
+    return (GRZ_CRC_ERROR);
   uint32 Count[BWT_MaxByte];
   sint32 i;
   uint32 Sum;
