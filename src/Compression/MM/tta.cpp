@@ -573,9 +573,12 @@ int tta_decompress (CALLBACK_FUNC *callback, void *auxdata)
 
     // Copy uncompressed header of original data
     READ4 (offset);
+    if (offset > 64u * 1024u * 1024u)
+        ReturnErrorCode (FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
     if (offset)
     {
         void *buf1 = malloc1d(1,offset);
+        if (!buf1) ReturnErrorCode (FREEARC_ERRCODE_NOT_ENOUGH_MEMORY);
         READ (buf1, offset);
         WRITE(buf1, offset);
         BigFreeAndNil (buf1);

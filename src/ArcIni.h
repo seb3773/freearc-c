@@ -477,22 +477,23 @@ public:
     std::string cw = to_lower(cmd_word);
     if (!cw.empty() && rc == cw) return true;
     char c = (char)tolower((unsigned char)cmd);
-    if (c != ' ' && rc.size() == 1 && rc[0] == c) return true;
+    if (cmd == 'C' && (rc == "ch" || rc == "modify")) return true;
+    if (cmd != 'C' && cmd != 'L' && c != ' ' && rc.size() == 1 && rc[0] == c) return true;
     if (rc == "arc") {
-      // Matches archiver commands in arc: a, c, u, f, m, d, s
+      // Matches archiver commands in arc: a, c, ch/modify, u, f, m, d, s
       return (c == 'a' || c == 'u' || c == 'f' || c == 'm' || c == 'd' || c == 's' || c == 'c');
     }
     if (rc == "unarc") {
       // Matches extractor commands in unarc: x, e, t, l, v, lt, p
-      return (c == 'x' || c == 'e' || c == 't' || c == 'l' || c == 'v' || c == 'L' || c == 'p');
+      return (c == 'x' || c == 'e' || c == 't' || c == 'l' || c == 'v' || cmd == 'L' || c == 'p');
     }
-    if (c == 'a' && (rc == "a" || rc == "add" || rc == "c" || rc == "create")) return true;
+    if (c == 'a' && (rc == "a" || rc == "add" || rc == "create")) return true;
     if (c == 'x' && (rc == "x" || rc == "extract")) return true;
     if (c == 'e' && rc == "e") return true;
     if (c == 't' && (rc == "t" || rc == "test")) return true;
     if (c == 'l' && (rc == "l" || rc == "list")) return true;
     if (c == 'v' && (rc == "v" || rc == "view")) return true;
-    if (c == 'L' && rc == "lt") return true;
+    if (cmd == 'L' && rc == "lt") return true;
     if (c == 'u' && (rc == "u" || rc == "update")) return true;
     if (c == 'f' && (rc == "f" || rc == "freshen")) return true;
     if (c == 'm' && (rc == "m" || rc == "move")) return true;

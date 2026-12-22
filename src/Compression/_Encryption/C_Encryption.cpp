@@ -228,19 +228,21 @@ static void clear_kdf_cache_atexit(void)
     g_kdf_cache_next = 0;
 }
 
-static void kdf_hash_password_locked(const BYTE *pwd, int pwdSize, uint8_t out_digest[32])
+static int kdf_hash_password_locked(const BYTE *pwd, int pwdSize, uint8_t out_digest[32])
 {
+    if (g_kdf_pepper_ready < 0)
+        return 0;
     if (!g_kdf_pepper_ready) {
         if (systemRandomData((char*)g_kdf_pepper, sizeof(g_kdf_pepper)) != (int)sizeof(g_kdf_pepper)) {
-            uintptr_t mix = (uintptr_t)&g_kdf_pepper;
-            for (size_t i = 0; i < sizeof(g_kdf_pepper); i++)
-                g_kdf_pepper[i] = (uint8_t)((mix >> ((i & 7) * 8)) ^ (i * 0x5Au));
+            g_kdf_pepper_ready = -1;
+            return 0;
         }
         g_kdf_pepper_ready = 1;
         atexit(clear_kdf_cache_atexit);
     }
     mc_blake2b(out_digest, 32, pwd ? pwd : (const uint8_t*)"", (size_t)(pwdSize > 0 ? pwdSize : 0),
                g_kdf_pepper, sizeof(g_kdf_pepper));
+    return 1;
 }
 
 static int kdf_cache_lookup(const BYTE *pwd, int pwdSize, int m_kib, int t_cost, int lanes,
@@ -249,7 +251,8 @@ static int kdf_cache_lookup(const BYTE *pwd, int pwdSize, int m_kib, int t_cost,
 {
     KdfCacheGuard guard;
     uint8_t digest[32];
-    kdf_hash_password_locked(pwd, pwdSize, digest);
+    if (!kdf_hash_password_locked(pwd, pwdSize, digest))
+        return 0;
     int found = 0;
     for (int i = 0; i < KDF_CACHE_SLOTS; i++) {
         const KdfCacheEntry *e = &g_kdf_cache[i];
@@ -591,7 +594,13 @@ extern "C" int GenerateEncryptionMethodEx (char *algorithm, const char *password
         return FREEARC_ERRCODE_READ;
     }
 
-    int pwdSize  = (password && pwd_len <= (size_t)INT_MAX) ? (int)pwd_len : 0;
+    if (pwd_len > (size_t)INT_MAX)
+    {
+        mc_secure_zero (iv, sizeof(iv));
+        delete cm;
+        return FREEARC_ERRCODE_GENERAL;
+    }
+    int pwdSize  = password ? (int)pwd_len : 0;
     int saltSize = (e->kdf == ENC_KDF_ARGON2ID) ? ENC_ARGON2_SALT_SIZE : keySize;
 
     if (e->kdf == ENC_KDF_ARGON2ID)
@@ -868,7 +877,12 @@ extern "C" int InjectDecryptionKeyEx (char *method, const char *password, size_t
 
     BYTE salt[MAXKEYSIZE], material[MAXKEYSIZE + 8], code[8];
     decode16 (e->salt, salt);
-    int pwdSize = (pwd_len <= (size_t)INT_MAX) ? (int)pwd_len : 0;
+    if (pwd_len > (size_t)INT_MAX)
+    {
+        delete cm;
+        return FREEARC_ERRCODE_GENERAL;
+    }
+    int pwdSize = (int)pwd_len;
 
     if (e->kdf == ENC_KDF_ARGON2ID)
     {

@@ -672,6 +672,9 @@ DIRECTORY_BLOCK::DIRECTORY_BLOCK (ARCHIVE &arc, BLOCK &block_info) : arcfile (ar
   data_block.setsize (num_of_blocks);
   iterate_array (i, data_block)
   {
+    CHECK (offsets[i] >= 0 && offsets[i] <= block_info.pos &&
+           compsizes[i] >= 0 && compsizes[i] <= offsets[i],
+           (s,"ERROR: archive structure corrupted (bad data block bounds)"));
     data_block[i].type       = DATA_BLOCK;
     data_block[i].compressor = compressors[i];
     data_block[i].pos        = block_info.pos - offsets[i];    // �������� ���������� ����� ����� � ������ ������ �� ��� �������� ������������ ����� ��������

@@ -376,7 +376,7 @@ The native C/C++ engine incorporates a multi-tier multithreading architecture an
   * Dual-buffering background reader with on-the-fly SIMD CRC-32 and background block writer/worker pool for multi-block modes (`-s-`, `-s<size>`, `-s<N>f`) with deterministic sequential flushing.
 * **Bit-Exact Auto-Profiles & File Routing**:
   * Faithful emulation of original FreeArc Haskell auto-presets (`-m0` to `-m9`, `-mx`, `-m1x` to `-m9x`) and built-in `arc.groups` classification (`$text`, `$code`, `$compressed`, `$exe`, `$iso`, `$precomp`, `$obj`, `$bmp`, `$wav`, plus `$dna` and `$compressed_img` in `-nobitexact`).
-  * Multi-threaded content-based datatype detection routing audio to `TTA`, bitmaps to `MM+GRZip/LZMA`, and object files to `DELTA+LZMA`, with standard EPN (*Extension, Path, Name*) ordering (`file_sort_epn`).
+  * Multi-threaded content-based datatype detection routing audio to `TTA`, bitmaps to `MM+GRZip/LZMA`, and object files to `DELTA+LZMA`, with standard `gerpn` ordering in Bit-Exact mode (`file_sort_smart` in `-nobitexact`).
 * **Hardware-Accelerated CRC-32 (PCLMULQDQ / ARMv8 CRC32x)**:
   * Carry-less multiplication (`_mm_clmulepi64_si128`) on x86-64 and hardware `__crc32d`/`__crc32b` on ARM64, with slicing-by-8 scalar fallback elsewhere.
 * **Vectorized TTA & `O(1)` GRZip MTF**:

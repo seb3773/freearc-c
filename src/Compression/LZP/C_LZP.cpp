@@ -475,7 +475,7 @@ int lzp_decompress (MemSize BlockSize, int MinCompression, int MinMatchLen, int 
             READ  (In, InSize);
             WRITE (In, InSize);
         } else {
-            if (BlockSize == 0) { errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished; }
+            if (BlockSize == 0 || HashSizeLog < 1 || HashSizeLog > 30) { errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished; }
             In  = lzp_tls.in.acquire((size_t)InSize);
             Out = lzp_tls.out.acquire((size_t)BlockSize);
             if ((InSize && !In) || (BlockSize && !Out)) {
@@ -604,7 +604,7 @@ COMPRESSION_METHOD* parse_LZP (char** parameters)
       if (!error) p->MinMatchLen = n;
       else        error=0, p->BlockSize = parseMem (param, &error);
     }
-    if (error || p->BlockSize == 0)  {delete p; return NULL;}  // ������ ��� �������� ���������� ������
+    if (error || p->BlockSize == 0 || p->HashSizeLog < 1 || p->HashSizeLog > 30)  {delete p; return NULL;}  // ������ ��� �������� ���������� ������
     return p;
   } else
     return NULL;   // ��� �� ����� lzp

@@ -29,6 +29,7 @@ static const ISzAlloc g_AllocF = { SzAllocF, SzFreeF };
 
 lzfd *lzfd_create (unsigned lc, unsigned lp, unsigned pb, unsigned dicSize)
 {
+  if (lc > 8 || lp > 4 || pb > 4) return NULL;
   Byte props[5];
   lzfd *d = (lzfd*) malloc (sizeof (lzfd));
   if (!d) return NULL;

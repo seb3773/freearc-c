@@ -1344,20 +1344,22 @@ static uint64 parse_mem_limit(const char *s) {
     return 0;
   while (*endp == ' ')
     endp++;
+  unsigned long long mult = 1ULL;
   if (*endp == 'k' || *endp == 'K') {
-    val *= 1024ULL;
+    mult = 1024ULL;
   } else if (*endp == 'm' || *endp == 'M') {
-    val *= 1024ULL * 1024ULL;
+    mult = 1024ULL * 1024ULL;
   } else if (*endp == 'g' || *endp == 'G') {
-    val *= 1024ULL * 1024ULL * 1024ULL;
+    mult = 1024ULL * 1024ULL * 1024ULL;
   } else if (*endp == 'b' || *endp == 'B') {
-    // bytes
+    mult = 1ULL;
   } else if (*endp == '\0') {
-    if (val <= 65536ULL) {
-      val *= 1024ULL * 1024ULL;
-    }
+    if (val <= 65536ULL)
+      mult = 1024ULL * 1024ULL;
   }
-  return (uint64)val;
+  if (mult > 1ULL && val > UINT64_MAX / mult)
+    return 0;
+  return (uint64)(val * mult);
 }
 
 static int parse_threads_val(const char *s) {
@@ -11686,9 +11688,12 @@ int main(int argc, char **argv) {
           return FREEARC_EXIT_ERROR;
         }
         method_specified = true;
-      } else if (start_with(a, "-md") && a[3] != '\0' &&
-                 parse_legacy_dict_spec(a[3] == '=' ? a + 4 : a + 3,
-                                        g_opt_dict_size)) {
+      } else if (start_with(a, "-md") && a[3] != '\0') {
+        const char *dspec = a[3] == '=' ? a + 4 : a + 3;
+        if (!parse_legacy_dict_spec(dspec, g_opt_dict_size)) {
+          err_msg("ERROR: invalid -md dictionary size '%s'\n", dspec);
+          return FREEARC_EXIT_ERROR;
+        }
         method_specified = true;
       } else if (start_with(a, "-ma") || start_with(a, "--autodetect")) {
         int ma_lvl = -1;
@@ -11927,8 +11932,8 @@ int main(int argc, char **argv) {
            old_keyfile_path.c_str(), strerror(errno)));
   }
 
-  g_data_secret.clear();
-  g_hdr_secret.clear();
+  secure_wipe_string(g_data_secret);
+  secure_wipe_string(g_hdr_secret);
   g_has_data_secret = false;
   g_has_hdr_secret = false;
   if (hp_password) {
@@ -11948,7 +11953,7 @@ int main(int argc, char **argv) {
   if (hp_password && !password)
     password = hp_password;
 
-  g_decrypt_secret.clear();
+  secure_wipe_string(g_decrypt_secret);
   g_has_decrypt_secret = false;
   if (old_password || has_old_keyfile) {
     if (old_password)
