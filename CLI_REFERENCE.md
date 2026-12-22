@@ -11,7 +11,7 @@ See also: [README.md](README.md) (overview, benchmarks, `arc.ini`, C library API
 1. [Quick Decision Guide](#quick-decision-guide)
 2. [Bit-Exact vs `-nobitexact` (Important!)](#bit-exact-vs--nobitexact-important)
 3. [Command Syntax & Commands](#command-syntax--commands)
-4. [Compression Methods (`-m`), Chains (`+`) & Group Routing (`/`)](#compression-methods--m-chains--group-routing)
+4. [Compression Methods (`-m`), Chains (`+`) & Group Routing (`/`)](#compression-methods--m-chains--group-routing-)
 5. [All CLI Options by Category](#all-cli-options-by-category)
 6. [Option Precedence, Combinations & Compatibility Matrix](#option-precedence-combinations--compatibility-matrix)
 
@@ -27,7 +27,7 @@ See also: [README.md](README.md) (overview, benchmarks, `arc.ini`, C library API
 | :--- | :--- | :--- |
 | **Fastest packaging (no compression)** | `arc a -m0 out.arc files/` | Uncompressed `storing` mode (`0`). Minimal CPU, I/O-bound speed. |
 | **Fast everyday backup** | `arc a -nobitexact -m1 out.arc files/`<br>or `arc a -nobitexact -m3 out.arc files/` | `-m1`/`-m2` use Tornado + `rep`; `-m3` switches to fast parallel `4x4:lzma:96m` (`fast` / `normal`). |
-| **Balanced speed & strong ratio** *(sweet spot)* | `arc a -nobitexact -m5 out.arc files/` | Strong general-purpose profile: `rep:256m`, `dict+lzp+4x4:ppmd:16`, `4x4:lzma`, `tta`, `mm+grzip`, smart sorting & MDL probing. |
+| **Balanced speed & strong ratio** *(sweet spot)* | `arc a -nobitexact -m5 out.arc files/` | Strong general-purpose profile: `rep:192m`, `dict+lzp+4x4:b32mb:ppmd:8:96mb:r`, `4x4:lzma:96mb` (`normal:bt4:48:mc32`), `tta`, `mm+grzip`, smart sorting & MDL probing. |
 | **High compression, good speed** | `arc a -nobitexact -m6 out.arc files/`<br>or `-m7` / `-m8` | High-ratio tier (`-m6`..`-m9`) with deeper `rep` windows (`384m`–`1024m`), `dict+ppmd:9..12`, code tuning, and MDL probes. |
 | **Maximum compression ratio** | `arc a -nobitexact -mx out.arc files/` | Equivalent to `-nobitexact -m9` (`rep:2040m`, deep LZMA `max` + `mc128`, `ppmd:12`, MDL probes, SimHash + content sorting). |
 | **Fast decompression priority** | `arc a -nobitexact -m4x out.arc files/`<br>or `-m6x` .. `-m9x` | `x` profiles emphasize fast unpacking (fewer pre-filters on non-x86 / text paths, tuned LZMA settings). |
@@ -128,7 +128,7 @@ Auto presets classify input files by extension and content (using built-in `arc.
 | **`-m1` / `-m2`** | `rep:96m` + `4x4:tor:3:8mb` / `tor:4` (`-m1`), or `4x4:tor:5` / `tor:6` & `grzip:m4` on `$text` (`-m2`). | Same base codecs on `-m1`/`-m2`, combined with smart sorting & content routing. |
 | **`-m3`** | `rep:96m+exe+delta+4x4:lzma:96mb:fast:32:mc4` (`grzip:m2` on `$text`). | Keeps `lzma:fast:32:mc4`, using RAM-budgeted `4x4:lzma` multi-dict (`96m`/`64m`/`32m`) when `threads >= 2` and `--solid` is off, plus smart sorting. |
 | **`-m4`** | `rep:96m+exe+delta+4x4:lzma:96mb:normal:16:mc8` (when `threads >= 3`), `grzip:m1` on `$text`, `4x4:tor:c3` on `$compressed`. | Upgrades `lzma` to `normal:32:mc16` (`mc`/`fb` overridable), `4x4` RAM-budgeted multi-dict LZMA (`96m`/`64m`/`32m` when `threads >= 3` and `--solid` is off), plus `$dna` `rep:96m:l128:s64+lzma:...:lc3:lp0:pb0`. |
-| **`-m5`** | `rep:96m+exe+delta+4x4:lzma:96mb:normal:32:mc32` (`threads >= 3`); `$text`: `dict+lzp+4x4:b7mb:ppmd:8:96m`. | `rep:192m`; `$text`: `dict:p:64m:80%+lzp:64m:65:d1m:s32:h22:90%+4x4:ppmd:8:96m:r`; `$code`: `lzma:...:lc4:lp0:pb0`; `$precomp`/`$bmp`/`$dna`; RAM-budgeted `4x4:lzma` (`normal:bt4`, default `fb48:mc32`, dicts `96m`/`64m`/`32m`); MDL 4 MiB probing + SimHash LSH. |
+| **`-m5`** | `rep:96m+exe+delta+4x4:lzma:96mb:normal:32:mc32` (`threads >= 3`); `$text`: `dict+lzp+4x4:b7mb:ppmd:8:96m`. | `rep:192m`; `$text`: `rep:192m+dict:p:64m:80%+lzp:64m:65:d1m:s32:h22:90%+4x4:b32mb:ppmd:8:96mb:r`; `$code`: `lzma:...:lc4:lp0:pb0`; `$precomp`/`$bmp`/`$dna`; RAM-budgeted `4x4:lzma` (`normal:bt4`, default `fb48:mc32`, dicts `96m`/`64m`/`32m`); MDL 4 MiB probing + SimHash LSH. |
 | **`-m6` .. `-m9` (`-mx`)** | **Continuous single-stream only** (no `4x4`): `rep:256m..2040m` + `lzma:32m..254m:max`; `$text`: `dict+lzp+ppmd:16:384m`. | Scales across `rep` (`384m`–`2040m`), multi-core RAM-budgeted `4x4:lzma` (`64m`–`128m` dicts; `normal:bt4` on `6..7`, `max` on `8..9`, or continuous `192m`/`254m` if `1` thread or `--solid`), `$text` `dict+4x4:b32m:ppmd:9..12:256m..384m`, `$code`, `$tar`, `$compressed_img`, `$precomp`, `$dna`, MDL probes, SimHash LSH. |
 
 ### Raw Codecs, Preprocessors & Family Aliases
@@ -178,7 +178,7 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
   ```
   * Built-in `arc.groups` file classes (Bit-Exact): `$wav`, `$bmp`, `$obj`, `$text`, `$compressed`, `$exe`, `$iso`, `$precomp`.
   * Additional groups recognized under `-nobitexact`: `$code` (C/C++/Python/Rust/JS/Go/Shell/Makefiles/etc.), `$compressed_img` (JPEG/PNG/GIF/WebP/etc. at `-m6`..`-m9`), `$dna` (`fa`/`fasta`/`fastq`/`sam`/`vcf`/`gff`/`gtf`), `$tar` (in auto `-m6`..`-m9`), plus `.pdf`/`.swf` isolated as `$precomp`.
-  * **Custom `arc.groups` / `--groups` precedence under `-nobitexact`**: Explicit `$group` routes (`-m$group=.../`, case-insensitive) and non-`$default` rules from an external `arc.groups` / `--groups=<FILE>` are tagged before `-nobitexact` content probing and preserved without small-group folding, while unmatched files still go through `-nobitexact` auto-detection.
+  * **Custom `arc.groups` / `--groups` precedence under `-nobitexact`**: Explicit `$group` routes (`-m$group=.../`, case-insensitive) and non-`$default` rules from an external `arc.groups` / `--groups=<FILE>` are tagged before `-nobitexact` content probing and preserved without small-group folding, while unmatched files still go through `-nobitexact` auto-detection. File syntax is **one token per line**: `$group` header on its own line, followed by one glob pattern per line (see [`arc.groups.example`](arc.groups.example)).
 
 ---
 
@@ -285,7 +285,7 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
 | `--sha256`, `--md5` | `arc` | Off | Opt-in generation of standard `sha256sum`/`md5sum` sidecar file (`<archive>.sha256` / `<archive>.md5`, or per-volume entries when `-v` is used) after archive creation or modification (`a`, `u`, `f`, `d`, `m`, `s`). Negate with `--sha256-` / `--md5-`. |
 | `--checksum=<ALG>` | `arc` | Off (`none`) | Sidecar checksum selection: `sha256`, `md5`, `both`/`all`, or `none`/`-` (also accepts `--checksum <ALG>` and `--checksum-`). |
 | `--checksum-stem` | `arc` | Off | Write `<stem>.sha256` / `<stem>.md5` (without trailing `.arc`/`.sfx`/`.run`/`.exe` extension) instead of `<archive>.sha256` / `<archive>.md5` (`--checksum-stem-` reverts). |
-| `--verify-checksum` | `unarc`, `libunarc`, `unarc.dll` *(and `arc t`/`x`/`e`/`p`)* | Off | Opt-in pre-decompression integrity check: verifies `.sha256` (`.md5` fallback; both if present) sidecar (`<archive>.*` or `<stem>.*`, including `-v` volumes) before unpacking or testing (`t`, `x`, `e`, `p`). Fails explicitly with a read error (`UNARC_ERR_READ`, `-6`) if no matching sidecar exists, or `UNARC_ERR_BAD_COMPRESSED_DATA` (`-7`) on mismatch. Aliases: `--verify-hash`, `--check-sidecar`. Negate with `--verify-checksum-` / `--no-verify-checksum`. |
+| `--verify-checksum` | `unarc`, `libunarc`, `unarc.dll` *(and `arc t`/`x`/`e`/`p`)* | Off | Opt-in pre-decompression integrity check: verifies `.sha256` (`.md5` fallback; both if present) sidecar (`<archive>.*` or `<stem>.*`, including `-v` volumes) before unpacking or testing (`t`, `x`, `e`, `p`). Fails explicitly (non-zero CLI exit; C API returns `UNARC_ERR_READ` `-6` if no matching sidecar exists, or `UNARC_ERR_BAD_COMPRESSED_DATA` `-7` on mismatch). Aliases: `--verify-hash`, `--check-sidecar`. Negate with `--verify-checksum-` / `--no-verify-checksum`. |
 | `--verify-sha256`, `--verify-md5` | `unarc`, `libunarc`, `unarc.dll` *(and `arc t`/`x`/`e`/`p`)* | Off | Same strict pre-decompression check, requiring a `.sha256` or `.md5` sidecar specifically. |
 | `--logfile=<FILE>`, `--logfile <FILE>`, `-lo<FILE>` | `arc`, `unarc` | Off | Mirror all console output, banners, progress, and errors to `<FILE>` (appends; still logs when `-q` is set). |
 | `-q` | `arc`, `unarc` | Off | Quiet output (suppresses console progress/banners). |
@@ -348,6 +348,7 @@ When migrating existing `.bat`/`.sh` scripts from FreeArc `0.67` to FreeArc-c:
 * **Use `r` / `repair`**, not `recover` (unknown command). Command `y` is not implemented.
 * **Attach values to `-s`, `-se` (no arg), and `unarc -w`:** `-s 64m` creates `64m.arc`, and `unarc -w /tmp` fails; use `-s64m` and `-w/tmp`.
 * **Non-interactive `unarc x`:** Always pass `-o+` (overwrite) or `-o-` (skip). On stdin EOF without either flag, `unarc` aborts with exit code `2` on the first filename collision.
-* **Include flag `-i`:** `-i` expects a filename pattern (e.g. `-i0` filters for files matching `0`, not a legacy numeric switch).
+* **Include/exclude collision (`-n<mask>` & `-i<num>`):** `-n<mask>` is **not** honored as an include filter in `arc` (legacy `-n` is treated as an overwrite compatibility no-op, so `-n*.txt` silently archives every file); use `-i<mask>` instead. Likewise `-i0`/`-i1`/`-i2` are filename include patterns, **not** legacy progress-display switches.
+* **Fatal attached forms (`-sfxMODULE`, `-scCHARSETS`):** Because `arc` parses `-s...` as solid-mode flags, attached `-sfxMODULE` and `-scCHARSETS` fail with `ERROR: invalid -s solid specification`; use `-sfx=STUB` for SFX creation.
 * **Unsupported legacy switches:** Unrecognized flags such as `-df`, `-t`, `-tp`, `-tl`, `--crconly`, `--nodata`, `-tb*`, `-ta*`, `-tn*`, `-to*`, `-ac`, `-ao`, `-ad`, `-ba`, `-env`, `-nocompat`, `--bitexact`, `--append`, `--archive-comment`, and `--create-in-workdir` emit `WARNING: unrecognized legacy option '...' ignored` and do **not** fail the command. Use `arc m` / `arc mf` instead of `-df`, `-nobitexact-` instead of `--bitexact`, and `-z` for comments.
 * **RISC-V 64 SFX stubs:** `-sfx=riscv64` requires building the stubs first with `make riscv64` (only `libunarc.{so,a}` + `unarc.h` are prebuilt in `build/linux-riscv64/`).

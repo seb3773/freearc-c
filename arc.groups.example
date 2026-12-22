@@ -5,6 +5,20 @@
 ; FreeArc-c keeps the built-in FreeArc 0.67 group rules unchanged by default so
 ; archive parity with legacy FreeArc 0.67 is preserved.
 ;
+; Format rules (parsed by LegacyArcGroups — ONE token per line):
+;   - Place each `$group` header on its own line.
+;   - Place each glob pattern on its own line below its `$group` header.
+;   - Do NOT put patterns and `$group` on the same line, and do NOT use inline
+;     `;` comments on rule lines.
+;   - Lines starting with `;` in column 1 and blank lines are ignored.
+;
+; Auto-load precedence:
+;   1. `--groups=<FILE>` (explicit path)
+;   2. `arc.groups` beside the `arc` executable
+;   3. `./arc.groups` in the current working directory
+;   4. Built-in FreeArc 0.67 group rules
+;   Pass `--groups-` to skip loading any external `arc.groups` file.
+;
 ; Copy this file to `arc.groups` (beside `arc` or pass `--groups=arc.groups`)
 ; ONLY when you want explicit extension-based routing to installed CLS plugins.
 ;
@@ -21,94 +35,113 @@
 ; are intentionally omitted here.
 ; =============================================================================
 
-; Game / GPU textures (cls-dds: BC1-BC5 / DXT1-DXT5 / ATI1-ATI2)
-*.dds           $dds
+; Game / GPU textures (cls-dds: BC1-BC7 / DXT1-DXT5 / ATI1-ATI2)
+$dds
+*.dds
 
 ; Khronos / glTF GPU textures (cls-ktx2: Zstd / ZLIB supercompression)
-*.ktx2          $ktx2
+$ktx2
+*.ktx2
 
 ; Minecraft world region files (cls-minecraftw: Hilbert 32x32 + preflate/LZ4)
-*.mca           $mca
-*.mcr           $mca
+$mca
+*.mca
+*.mcr
 
 ; Compressed PSP/PS2 disc images (cls-cso: CSO v1/v2 & ZSO v1)
-*.cso           $cso
-*.zso           $cso
+$cso
+*.cso
+*.zso
 
 ; GNSS Compact RINEX observation files (cls-hatanaka: RNXCMP 4.1.0)
-*.??o           $rinex
-*.rnx           $rinex
-*.crx           $rinex
+$rinex
+*.??o
+*.rnx
+*.crx
 
 ; Scientific numeric / NumPy arrays (optional Rust cls-pco)
-*.npy           $npy
+$npy
+*.npy
 
 ; 8/16-bit lossless scientific / DEM rasters (cls-raw16: JPEG-LS)
-*.tif           $raw16
-*.tiff          $raw16
-*.fit           $raw16
-*.fits          $raw16
-*.fts           $raw16
+$raw16
+*.tif
+*.tiff
+*.fit
+*.fits
+*.fts
 
 ; Uncompressed bitmaps / Netpbm (cls-packpnm)
-*.bmp           $pnm
-*.ppm           $pnm
-*.pgm           $pnm
-*.pbm           $pnm
+$pnm
+*.bmp
+*.ppm
+*.pgm
+*.pbm
 
 ; PNG / APNG / MNG / JNG (optional Free Pascal cls-ppa)
-*.png           $png
-*.apng          $png
-*.mng           $png
-*.jng           $png
+$png
+*.png
+*.apng
+*.mng
+*.jng
 
 ; Animated / lossless image containers (optional Free Pascal cls-paia)
-*.gif           $anim
-*.webp          $anim
-*.fli           $anim
-*.flc           $anim
-*.ani           $anim
-*.flif          $anim
+$anim
+*.gif
+*.webp
+*.fli
+*.flc
+*.ani
+*.flif
 
 ; Packet captures (cls-pcap: Classic PCAP & PCAPNG)
-*.pcap          $pcap
-*.pcapng        $pcap
-*.cap           $pcap
+$pcap
+*.pcap
+*.pcapng
+*.cap
 
 ; CD-ROM raw sector images (cls-ecm: Mode 1 / Mode 2 Form 1 & 2)
-*.bin           $cdimage
-*.img           $cdimage
+$cdimage
+*.bin
+*.img
 
 ; Wwise / FMOD audio containers (cls-wwise: .wem, .bnk, .pck, .fsb)
-*.wem           $wwise
-*.bnk           $wwise
-*.pck           $wwise
-*.fsb           $wwise
+$wwise
+*.wem
+*.bnk
+*.pck
+*.fsb
 
 ; MPEG-1/2 Layer I/II audio (cls-mp12 / cls-unpackmp2)
-*.mp1           $mp2
-*.mp2           $mp2
-*.mpa           $mp2
+$mp2
+*.mp1
+*.mp2
+*.mpa
 
 ; Lossless JPEG recompression (cls-brunsli)
-*.jpg           $jpg_b
-*.jpeg          $jpg_b
+$jpg_b
+*.jpg
+*.jpeg
 
 ; Nested containers (cls-nest: ZIP/DOCX/APK/EPUB/TAR.GZ)
-*.docx          $nested
-*.xlsx          $nested
-*.pptx          $nested
-*.epub          $nested
-*.apk           $nested
-*.jar           $nested
-*.whl           $nested
+$nested
+*.docx
+*.xlsx
+*.pptx
+*.epub
+*.apk
+*.jar
+*.whl
 
 ; Uncompressed / float WAV & AIFF audio (cls-wavpack)
-*.wav           $wav_lossless
-*.wave          $wav_lossless
-*.rf64          $wav_lossless
-*.bw64          $wav_lossless
-*.aif           $wav_lossless
-*.aiff          $wav_lossless
-*.aifc          $wav_lossless
+$wav_lossless
+*.wav
+*.wave
+*.rf64
+*.bw64
+*.aif
+*.aiff
+*.aifc
 
+$default
+*

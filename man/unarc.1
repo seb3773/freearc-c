@@ -45,8 +45,8 @@ Set archive path prefix.
 .BI \-w PATH
 Set temporary files directory (attached form, no space: e.g. \fB-w/tmp\fR).
 .TP
-.BI \-p PASS\fR,\ \fB\-kf FILE\fR,\ \fB\-\-keyfile= FILE
-Specify archive password (\fB-p\fR) or binary keyfile (\fB-kf\fR / \fB--keyfile=\fR) for decryption.
+.BI \-p PASS\fR,\ \fB\-kf FILE\fR,\ \fB\-\-keyfile= FILE\fR,\ \fB\-op PASS\fR,\ \fB\-okf FILE\fR,\ \fB\-\-oldkeyfile= FILE
+Specify archive password (\fB-p\fR) or binary keyfile (\fB-kf\fR / \fB--keyfile=\fR) for decryption, or old credentials (\fB-op\fR / \fB-okf\fR / \fB--oldkeyfile=\fR) when reading existing archives.
 .TP
 .B \-o+\fR, \fB\-y
 Overwrite existing files without prompting (recommended for non-interactive scripts).
@@ -60,11 +60,14 @@ Silent mode (suppress output except errors).
 .BI \-x PATTERN\fR,\ \fB\-i PATTERN
 Exclude (\fB-x\fR) or include only (\fB-i\fR) files matching pattern (\fB@listfile\fR supported).
 .TP
-.B \-so\fR, \fB\-\-noarcext
-Write extracted file contents to stdout (\fB-so\fR) or avoid appending \fB.arc\fR (\fB--noarcext\fR).
+.B \-so
+Write extracted file contents to standard output.
 .TP
-.BI \-ld \ MEM\fR,\ \fB\-lc \ MEM
-Clamp decompression memory (\fB-ld\fR) or acknowledge compression limit (\fB-lc\fR).
+.B \-\-noarcext
+Do not append \fB.arc\fR automatically to the archive filename.
+.TP
+.BI \-ld MEM\fR,\ \fB\-lc MEM
+Clamp decompression memory (\fB-ld\fR). \fB-lc\fR\fIMEM\fR (attached or \fB-lc=\fR\fIMEM\fR) accepts a compression-memory budget for shared command lines; space-separated \fB-lc 256m\fR is not accepted.
 .TP
 .BI \-mt \ NUM\fR,\ \fB\-\-multithreaded= NUM
 Set number of worker threads.
@@ -72,14 +75,17 @@ Set number of worker threads.
 .BI \-lo \ FILE\fR,\ \fB\-\-logfile= FILE
 Mirror console output, progress, and errors to \fIFILE\fR.
 .TP
-.B \-\-verify-checksum\fR,\ \fB\-\-verify-sha256\fR,\ \fB\-\-verify-md5
-Verify matching \fI.sha256\fR / \fI.md5\fR sidecar before unpacking or testing.
+.B \-\-verify\-checksum\fR,\ \fB\-\-verify\-sha256\fR,\ \fB\-\-verify\-md5\fR,\ \fB\-\-verify\-hash\fR,\ \fB\-\-check\-sidecar
+Verify matching \fI.sha256\fR / \fI.md5\fR sidecar before unpacking or testing. Negate with \fB\-\-verify\-checksum\-\fR or \fB\-\-no\-verify\-checksum\fR.
 .TP
 .B \-\-external-srep
 Delegate \fBsrep\fR decoding to \fBarc.ini\fR instead of built-in SREP decoder.
 .TP
-.BI \-cfg FILE\fR,\ \fB\-\-no-config\fR,\ \fB\-\-print-config
-Specify or disable \fBarc.ini\fR configuration, or print built-in \fB[Compression methods]\fR definitions (plus custom aliases and loaded external compressor count).
+.BI \-cfg FILE\fR,\ \fB\-cfg-\fR,\ \fB\-\-no-config\fR,\ \fB\-\-print-config
+Specify or disable (\fB-cfg-\fR / \fB--no-config\fR) \fBarc.ini\fR configuration, or print built-in \fB[Compression methods]\fR definitions (plus custom aliases and loaded external compressor count).
+.TP
+.B \-h\fR,\ \fB\-\-help\fR,\ \fB/?\fR,\ \fB/help
+Print usage summary and exit (running \fBunarc\fR with no arguments also prints help).
 .TP
 .B \-\-
 Stop option parsing.

@@ -208,8 +208,8 @@ sudo make install PREFIX=/usr
 ### Creating Archives
 
 ```bash
-# Create a standard solid archive with default compression (LZMA)
-arc a backup.arc documents/
+# Create a standard solid archive (omitting -m stores uncompressed unless arc.ini sets a default)
+arc a -m5 backup.arc documents/
 
 # Maximum compression with executable and dictionary filters
 arc a -m5 -bcj -dict project.arc src/
@@ -297,7 +297,7 @@ unarc p backup.arc README.txt | grep "version"
 
 ### Legacy CLI Compatibility & Drop-In Replacement
 
-Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit serve as seamless drop-in replacements for legacy 32-bit FreeArc scripts, CI pipelines, and automated repack installers:
+Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit are designed as drop-in replacements for the common FreeArc 0.67 CLI surface, CI pipelines, and automated repack installers (review the legacy caveats below before reusing older scripts):
 
 * **Command `create`**: Alias for `a` (creates archive if absent, updates/appends if existing; e.g. `arc create {options} newarchive.arc @list.lst`).
 * **Intermediate Directories**: Automatically creates missing parent directories for destination archives and extracted files.
@@ -308,6 +308,7 @@ Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit serv
   * *At extraction (`unarc`)*: Validates required block memory before unpacking and safely aborts with an informative error if the limit is exceeded, preventing out-of-memory crashes.
 * **Compression Memory Limiting (`-lc<mem>` / `--LimitCompMem=<mem>`)**: Constrains compressor RAM usage during archive creation.
 * **Multithreading Control (`-mt<num>` / `--MultiThreaded=<num>`)**: Configures worker thread concurrency for compression algorithms.
+* **Legacy script caveats**: `-n<mask>` is **not** honored as an include filter in `arc` (use `-i<mask>`; unrecognized `-n*.txt` archives every file); `-i0`/`-i1`/`-i2` are include patterns, not progress switches; attached `-sfxMODULE`/`-scCHARSETS` forms must be replaced by `-sfx=STUB`; commands `m`/`mf` replace `-df`/`-d`. See [`CLI_REFERENCE.md`](CLI_REFERENCE.md#legacy-freearc-067-script-migration-notes).
 
 ### Configuration File (`arc.ini`) Support
 
@@ -322,10 +323,10 @@ Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit serv
 * **Inspection**: `--print-config` displays the built-in `[Compression methods]` definitions, any custom `[Compression methods]` aliases from `arc.ini`, and the count of loaded `[External compressor:*]` sections.
 * **Supported INI Sections**:
   * `[Default options]`: Global or per-command default switches automatically injected (e.g. `arc = -mx -nobitexact`, `unarc = -o+`). Supports key-value syntax (`nobitexact = true`), bare options (`-nobitexact`), and command-specific rules (`arc = ...`, `a create = ...`). All default options can be overridden or cancelled via the command line (e.g. `-nobitexact-`).
-  * `[Compression methods]`: Custom compression method aliases, multi-group pipelines with `/` (e.g. `$text:ppmd / $wav:tta / lzma`), and numeric wildcard `#` (e.g. `lzma# = lzma:#m`).
+  * `[Compression methods]`: Custom compression method aliases, multi-group pipelines with `/` (e.g. `$text=ppmd / $wav=tta / lzma`), and numeric wildcard `#` (e.g. `lzma# = lzma:#m`).
   * `[External compressor:NAME]`: Registration and piping rules for external tools (`lolz`, `xtool`, etc.) across `arc`, `unarc`, and `unarc.dll` (including Inno Setup wrappers: `unarc.dll` auto-discovers `arc.ini` in its own directory and resolves relative tool binaries next to `arc.ini` or `unarc.dll` before falling back to `PATH`). For `srep`, both compression (`arc`) and decompression (`unarc` / `unarc.dll`) use the built-in engine automatically by default; pass `--external-srep` to force `[External compressor:srep]` explicitly.
   * **Native 64-Bit CLS Plugins (`cls-*.dll` / `cls-*.so`)**: FreeArc-c includes a modernized cross-platform CLS v0.10/v0.11 host (`C_CLS.cpp`) supporting **64-bit `cls-*.dll`** on Windows x64 (`LoadLibraryW`, searched alongside `unarc.dll`, the executable, and `arc.ini`) and **`cls-*.so`** on Linux x86_64/ARM64 (`dlopen`).
-    * *Why dedicated 64-bit CLS builds?* Legacy FreeArc `0.67` binaries were 32-bit, so older community `cls-*.dll` files (including 32-bit bridge DLLs like `cls-lolz.dll`) are 32-bit (`i386`) and cannot be loaded in-process by 64-bit `arc.exe` / `unarc.dll`. FreeArc-c ships open-source portable **64-bit Win64 + Linux** plugins in [`cls/`](cls/) (`cls-zstd`, `cls-lz4`, `cls-zlib`, `cls-bsc`, `cls-zpaq`, `cls-brotli`, `cls-bzip3`, `cls-lizard`, `cls-lzav`, `cls-bcm`, `cls-bitshuffle`, `cls-reflate`, `cls-base64`, `cls-uharc`, `cls-wavpack`, `cls-kanzi`, `cls-nanozip`, `cls-precomp`, `cls-xtool`, plus [`cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp)) that build natively for both OSes and stream in-memory without temporary files:
+    * *Why dedicated 64-bit CLS builds?* Legacy FreeArc `0.67` binaries were 32-bit, so older community `cls-*.dll` files (including 32-bit bridge DLLs like `cls-lolz.dll`) are 32-bit (`i386`) and cannot be loaded in-process by 64-bit `arc.exe` / `unarc.dll`. FreeArc-c ships open-source portable **64-bit Win64 + Linux** plugins in [`cls/`](cls/) (50 plugins in total: 44 default C/C++ plus 3 optional Rust and 3 optional Free Pascal — see [`CLS_64BITS.md`](CLS_64BITS.md) for the full table, plus [`cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp)) that build natively for both OSes and stream in-memory without temporary files:
       ```bash
       make -C cls all-platforms
       # Drop cls-zstd.dll (Win64) or cls-zstd.so (Linux) beside arc / unarc / unarc.dll:
@@ -457,11 +458,11 @@ Independent Windows 11 Pro run reported in [Issue #9](https://github.com/seb3773
 
 ### Architecture in `-nobitexact` Mode
 
-* **Two-Tier Preset Strategy (`-m1..-m5` Speed/Ratio, `-m6..-m9` High-Ratio)**: `-m1..-m5` target fast everyday archiving (`-m5`: `rep:256m`, `dict`, `lzp`, `ppmd:16`, `lzma:192m`), whereas `-m6..-m9` / `-m6x..-m9x` (`-mx`) each use distinct parameters across `rep` (`384m` to `2040m`), LZMA (`b64m` `mc32` to `t1:b192m` `max` `mc128`), AVX2/SSE2 vectorized optimal parsing, and `LzFind25_x86_64.S` assembly kernels.
+* **Two-Tier Preset Strategy (`-m1..-m4` fast, `-m5` balanced, `-m6..-m9` high-ratio)**: `-nobitexact -m5` uses `rep:192m`, `$text` `dict:p:64m:80%+lzp:64m:65:d1m:s32:h22:90%+4x4:b32mb:ppmd:8:96mb:r`, and `4x4:lzma` `96mb` workers with `normal:bt4:48:mc32`; `-m6..-m9` / `-m6x..-m9x` (`-mx`) scale `rep` from `384m` to `2040m`, LZMA worker dicts from `64m` up to `256m` caps (`128m` under the standard budget) with `fb` `64..273` and `mc` `32..128`, plus AVX2/SSE2 optimal parsing and `LzFind25_x86_64.S` kernels.
 * **Content-Aware Solid Sorting (`file_sort_smart` + SimHash LSH)**: Groups files by datatype/extension class, structural entropy & Morton-coded byte signature (or 4% GC bins for `$dna`), subpath stem clustering, file size, and locality-sensitive hashing (SimHash) across large text/default blocks.
 * **Specialized Group Pipelines & Isolation**:
   * `$code`: `rep+lzma:...:lc4:lp0:pb0` tuned for source code (or folded into `$text` below 64 MB).
-  * `$text`: `-m6..-m9` apply `rep:384m..2040m+dict:p:128m:80%+4x4:b32m:ppmd:9..12:384m:r` (content-routed `.tar` files deduplicate against unpacked trees without LZP overhead); `-m1..-m5` use `dict+lzp+4x4:b32m:ppmd:16:256m`.
+  * `$text`: `-m6..-m9` apply `rep:384m..2040m+dict:p:128m:80%+4x4:b32mb:ppmd:9..12:384mb:r` (PPMd memory falls back to `256m` under the standard RAM budget; content-routed `.tar` files deduplicate against unpacked trees without LZP overhead); `-m5` uses `rep:192m+dict:p:64m:80%+lzp:64m:65:d1m:s32:h22:90%+4x4:b32mb:ppmd:8:96mb:r`; `-m1..-m4` use their own Tornado/LZMA pipelines (`-m2` routes `$text` to `grzip:m4`).
   * `$dna`: `rep:...:l128:s64+` paired with `4x4:b64m:ppmd:7` (`-m5`/`-m6`), `4x4:t2:b128m:lzma:128m:normal:bt4:64:mc32..48:lc3:lp0:pb0` (`-m7`/`-m8`), and `lzma:254m:normal:bt4:64:mc64:lc3:lp0:pb0` (`-m9`).
   * `$bmp`: Solid `$bmp` blocks use `mm+rep:256m+4x4:b64m:grzip:m1:l2048:a` on `-m6..-m9`, selecting explicit `mm:3*8+` / `mm:1*8+` / `mm:4*8+` via MDL probing.
   * `$exe`: PE/ELF magic verification (`detect_x86_exec_magic`) isolates x86/x86_64 binaries while keeping non-x86 executables separate; on `-m6..-m9`, `$obj` forms its own solid block separate from `default`.

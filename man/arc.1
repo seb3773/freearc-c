@@ -51,7 +51,7 @@ Display archive file listing (delegates to \fBunarc\fR).
 .B lb
 Display bare list of filenames.
 .TP
-.B v
+.B v\fR, \fBview
 Display verbose archive file listing with Unix attributes and CRCs.
 .TP
 .B lt
@@ -78,13 +78,15 @@ Repair a damaged archive using its embedded Reed–Solomon \fBRECOVERY_BLOCK\fR.
 .TP
 .B rr\fR[\fISPEC\fR]
 Add, update, or remove (\fB-rr-\fR) a Reed–Solomon recovery record on an existing archive (e.g. \fBrr5%\fR).
+.PP
+Note: \fBl\fR, \fBlb\fR, \fBv\fR/\fBview\fR, \fBlt\fR, \fBt\fR, \fBe\fR, \fBx\fR, \fBp\fR (and \fB-so\fR) are delegated to sibling \fBunarc\fR; \fBunarc\fR switches (\fB-o+\fR, \fB-o-\fR, \fB-y\fR, \fB-n\fR, \fB-s\fR silent, \fB-so\fR, \fB--verify-checksum\fR, etc.) apply to those invocations. In \fBarc\fR creation commands, \fB-s\fR still means solid.
 .SH OPTIONS
 .TP
 .BI \-m \ METHOD
 Select compression method, level, or filter chain (e.g. \fBstoring\fR, \fBlzma\fR, \fBtor\fR, \fBppmd\fR, \fBgrzip\fR, \fBtta\fR, \fB-m0\fR..\fB-m9\fR, \fB-mx\fR/\fB-max\fR, \fB-m1x\fR..\fB-m9x\fR, \fB-m exe+lzma\fR).
 .TP
-.B \-ms\fR, \fB\-ms\-
-Store already-compressed files without recompression (\fB-ms\fR) or disable (\fB-ms-\fR).
+.B \-ms\fR, \fB\-ms\-\fR, \fB\-\-storecompressed\fR, \fB\-\-storecompressed\-
+Store already-compressed files without recompression (\fB-ms\fR) or disable (\fB-ms-\fR / \fB--storecompressed-\fR).
 .TP
 .BI \-md SIZE
 Override dictionary size (attached form, e.g. \fB-md64m\fR, \fB-mda\fR..\fB-mdz\fR; also \fB--dictionary=SIZE\fR).
@@ -118,7 +120,7 @@ Enable built-in SREP deduplication preprocessor (\fB\-srep\fR, or delegate
 to \fBarc.ini\fR via \fB\-\-external-srep\fR).
 .TP
 .B \-sfx\fR[\fB=\fISTUB\fR]
-Create a standalone self-extracting executable (\fB.sfx\fR on Unix, \fB.exe\fR on Windows). Aliases: \fBmini\fR, \fBgui\fR, \fBinst\fR, \fBwin64\fR[\fB-gui|-mini|-inst\fR], \fBlinux\fR, \fBarm64\fR, \fBriscv64\fR (build RISC-V 64 stubs first with \fBmake riscv64\fR).
+Create a standalone self-extracting executable (\fB.sfx\fR on Unix, \fB.exe\fR on Windows). Aliases: \fBmini\fR, \fBgui\fR, \fBinst\fR, \fBwin64\fR[\fB-gui|-mini|-inst\fR], \fBlinux\fR, \fBarm64\fR, \fBriscv64\fR (build RISC-V 64 stubs first with \fBmake riscv64\fR). Legacy attached \fB-sfxMODULE\fR (without \fB=\fR) is rejected; use \fB-sfx=MODULE\fR or \fB-sfx=/path/to/stub\fR.
 .TP
 .B \-\-embed\-cls\fR[\fB=\fILIST\fR], \fB\-ec\fR[\fB=\fILIST\fR], \fB\-\-embed\-cls\-
 Embed target-platform CLS plugins (and optional comma-separated satellite files) inside an SFX (\fBACLS\fR container), or disable embedding (\fB--embed-cls-\fR / \fB-ec-\fR).
@@ -156,8 +158,8 @@ Recurse subdirectories (default) or disable recursion.
 .B \-\-dirs\fR, \fB\-ed\fR, \fB\-\-nodirs
 Store directory entries (default, \fB\-\-dirs\fR / \fB-ed-\fR) or omit directory entries (\fB-ed\fR / \fB\-\-nodirs\fR).
 .TP
-.B \-p \fIPASS\fR, \fB\-hp \fIPASS\fR, \fB\-kf \fIFILE\fR, \fB\-op \fIPASS\fR, \fB\-okf \fIFILE
-Encrypt data blocks (\fB-p\fR) or headers and data (\fB-hp\fR) with password, or use a binary keyfile (\fB-kf\fR / \fB--keyfile=FILE\fR). Use \fB-op\fR / \fB-okf\fR to supply the old password/keyfile when reading existing archives.
+.B \-p \fIPASS\fR, \fB\-hp \fIPASS\fR, \fB\-kf \fIFILE\fR, \fB\-op \fIPASS\fR, \fB\-okf \fIFILE\fR, \fB\-\-oldkeyfile=\fIFILE
+Encrypt data blocks (\fB-p\fR) or headers and data (\fB-hp\fR) with password, or use a binary keyfile (\fB-kf\fR / \fB--keyfile=FILE\fR). Use \fB-op\fR / \fB-okf\fR / \fB--oldkeyfile=\fR to supply the old password/keyfile when reading existing archives.
 .TP
 .BI \-ae \ ALG
 Encryption algorithm: \fBaes\fR (default), \fBaes-128\fR, \fBaes-192\fR, \fBaes-256\fR, \fBaes-128-gcm\fR, \fBaes-192-gcm\fR, \fBaes-256-gcm\fR (AEAD + Argon2id v1.3), \fBblowfish\fR, \fBtwofish\fR, or \fBserpent\fR.
@@ -192,11 +194,11 @@ Set solid file sort order (default in \fB\-nobitexact\fR: smart sort; \fB\-ds-\f
 .BI \-ma \ N\fR,\ \fB\-\-groups= FILE\fR,\ \fB\-\-groups-
 Set auto-detection level (\fB\-ma0\fR..\fB\-ma9\fR / \fB\-ma-\fR), load custom \fBarc.groups\fR, or disable external \fBarc.groups\fR.
 .TP
-.B \-\-sha256\fR,\ \fB\-\-md5\fR,\ \fB\-\-checksum= ALG\fR,\ \fB\-\-checksum-stem
-Generate standard \fI<archive>.sha256\fR / \fI.md5\fR sidecar checksums (\fB\-\-checksum-stem\fR strips trailing archive extension).
+.B \-\-sha256\fR[\fB-\fR],\ \fB\-\-md5\fR[\fB-\fR],\ \fB\-\-checksum= ALG\fR,\ \fB\-\-checksum\-stem\fR[\fB-\fR]
+Generate standard \fI<archive>.sha256\fR / \fI.md5\fR sidecar checksums (\fB\-\-checksum\-stem\fR strips trailing archive extension).
 .TP
-.B \-\-verify-checksum\fR,\ \fB\-\-verify-sha256\fR,\ \fB\-\-verify-md5
-Verify matching \fI.sha256\fR / \fI.md5\fR sidecar before extracting or testing (\fBt\fR/\fBx\fR/\fBe\fR/\fBp\fR).
+.B \-\-verify\-checksum\fR,\ \fB\-\-verify\-sha256\fR,\ \fB\-\-verify\-md5\fR,\ \fB\-\-verify\-hash\fR,\ \fB\-\-check\-sidecar
+Verify matching \fI.sha256\fR / \fI.md5\fR sidecar before extracting or testing (\fBt\fR/\fBx\fR/\fBe\fR/\fBp\fR). Negate with \fB\-\-verify\-checksum\-\fR or \fB\-\-no\-verify\-checksum\fR.
 .TP
 .BI \-ld \ MEM
 Limit memory usage for decompression (e.g. \fB-ld64m\fR, \fB--LimitDecompMem=64m\fR).
@@ -216,14 +218,17 @@ Enable quiet mode (\fB-q\fR) or avoid appending \fB.arc\fR to the archive name (
 .BI \-cfg FILE\fR,\ \fB\-\-config= FILE\fR,\ \fB\-cfg-\fR,\ \fB\-\-no-config\fR,\ \fB\-\-print-config
 Specify or disable \fBarc.ini\fR configuration, or print built-in \fB[Compression methods]\fR definitions (plus custom aliases and loaded external compressor count).
 .TP
-.B \-\-auto-cls\fR,\ \fB\-\-copy-cls\fR,\ \fB\-\-auto-cls-copy\fR,\ \fB\-\-list-cls
+.B \-\-auto\-cls\fR[\fB-\fR],\ \fB\-\-no\-auto\-cls\fR,\ \fB\-\-copy\-cls\fR[\fB-\fR],\ \fB\-\-no\-copy\-cls\fR,\ \fB\-\-auto\-cls\-copy\fR[\fB-\fR],\ \fB\-\-list\-cls
 Opt-in content-based \fBCLS_PROBE\fR routing across installed plugins (\fB--auto-cls\fR), copy used CLS libraries beside the output archive (\fB--copy-cls\fR / \fB--auto-cls-copy\fR, skipped with \fB--embed-cls\fR), or list all detected CLS plugins and exit (\fB--list-cls\fR).
 .TP
-.B \-nobitexact\fR, \fB\-\-max-ratio
+.B \-nobitexact\fR[\fB-\fR],\ \fB\-\-nobitexact\fR[\fB-\fR],\ \fB\-\-max-ratio
 Maximize compression ratio while remaining format-compatible with legacy \fBunarc 0.67\fR.
 .TP
 .BI \-mc= N\fR,\ \fB\-fb= N
-Override LZMA match finder search cycles (\fB1..10000\fR; \fB16..1000\fR recommended) and fast bytes (\fB32..273\fR).
+Override LZMA match finder search cycles (\fB1..10000\fR; \fB16..1000\fR recommended) and fast bytes (\fB32..273\fR). \fB-mc\fR applies to \fB-nobitexact\fR presets, Bit-Exact presets, and explicit LZMA chains; \fB-fb\fR applies only to \fB-nobitexact\fR presets \fB-m4\fR..\fB-m9\fR and \fB-m lzma\fR.
+.TP
+.B \-y\fR,\ \fB\-o+\fR,\ \fB\-o-\fR,\ \fB\-n
+Overwrite/skip policy (active in \fBunarc\fR and delegated \fBarc l/t/e/x/p\fR; compatibility no-ops in \fBarc\fR creation commands). Note: \fB-n\fR\fIMASK\fR is not an include filter in \fBarc\fR; use \fB-i\fR\fIMASK\fR.
 .TP
 .BI @ LIST
 Read file paths from \fILIST\fR (one path per line).

@@ -1016,7 +1016,7 @@ unarc &lt;command&gt; [options] archive[.arc] [filenames | @listfile ...]</code>
           <tbody>
             <tr><td><code>a</code></td><td><code>add</code>, <code>create</code></td><td><code>arc</code></td><td>Create archive or add/append files.</td></tr>
             <tr><td><code>c</code></td><td>—</td><td><code>arc</code></td><td>Add an archive comment. Equivalent to <code>ch -z</code>. The comment text or file is given with <code>-z</code>.</td></tr>
-            <tr><td><code>ch</code></td><td>—</td><td><code>arc</code></td><td>Modify an existing archive: recompress, encrypt, add a comment, lock it, or convert it to SFX.</td></tr>
+            <tr><td><code>ch</code></td><td>—</td><td><code>arc</code></td><td>Modify an existing archive: recompress, encrypt, add a comment, or lock it (use <code>arc s</code> to convert to SFX).</td></tr>
             <tr><td><code>cw</code></td><td>—</td><td><code>arc</code></td><td>Write the archive comment to a file: <code>arc cw archive.arc comment.txt</code>.</td></tr>
             <tr><td><code>u</code></td><td><code>update</code></td><td><code>arc</code></td><td>Add new files and update archived files that are older than disk copies.</td></tr>
             <tr><td><code>f</code></td><td><code>freshen</code></td><td><code>arc</code></td><td>Update existing archived files only (never adds new files).</td></tr>
@@ -1328,7 +1328,12 @@ packcmd   = lolz_x64 {options} $$arcdatafile$$.tmp $$arcpackedfile$$.tmp
 unpackcmd = cls-lolz_x64 $$arcpackedfile$$.tmp $$arcdatafile$$.tmp</code></pre></div>
 
       <h3>Custom Extension Routing with <code>arc.groups</code></h3>
-      <p>Copy <code>arc.groups.example</code> to <code>arc.groups</code> (or pass <code>--groups=my.groups</code>) to route extensions like <code>*.dds</code>, <code>*.ktx2</code>, <code>*.mca</code>, <code>*.cso</code>, <code>*.wem</code>/<code>*.bnk</code>/<code>*.pck</code>, and <code>*.npy</code> explicitly — works cleanly even under <code>-nobitexact</code>.</p>
+      <p>Copy <code>arc.groups.example</code> to <code>arc.groups</code> (or pass <code>--groups=my.groups</code>) to route extensions like <code>*.dds</code>, <code>*.ktx2</code>, <code>*.mca</code>, <code>*.cso</code>, <code>*.wem</code>/<code>*.bnk</code>/<code>*.pck</code>, and <code>*.npy</code> explicitly — works cleanly even under <code>-nobitexact</code>. Each rule uses <strong>one token per line</strong> (the <code>$group</code> header alone on its line, followed by one glob pattern per line):</p>
+      <div class="code-wrap"><pre><code>$dds
+*.dds
+
+$default
+*</code></pre></div>
     </section>
 
     <!-- ============================================================ -->
@@ -1385,7 +1390,7 @@ unarc x --verify-checksum release.arc   # fails explicitly on missing or mismatc
 
       <div class="grid-2">
         <div class="card"><h4><code>arc.sfx</code> / <code>arc.sfx.exe</code></h4><p>Full CLI stub: all built-in codecs, encryption, CLS (external or embedded), checksum verification.</p></div>
-        <div class="card"><h4><code>arc-mini.sfx</code> / <code>arc-mini.sfx.exe</code></h4><p>Smaller stub: about 173 KiB vs 389 KiB for Linux <code>arc.sfx</code>, and about 400 KiB vs 656 KiB on Win64. Keeps <code>storing</code>, <code>lzma</code>, <code>bcj</code>, <code>rep</code>, <code>delta</code>, <code>srep</code>, <code>4x4</code>, and CLS.</p></div>
+        <div class="card"><h4><code>arc-mini.sfx</code> / <code>arc-mini.sfx.exe</code></h4><p>Smaller stub: about 180 KiB vs 425 KiB for Linux <code>arc.sfx</code>, and about 402 KiB vs 696 KiB on Win64. Keeps <code>storing</code>, <code>lzma</code>, <code>bcj</code>, <code>rep</code>, <code>delta</code>, <code>srep</code>, <code>4x4</code>, and CLS.</p></div>
         <div class="card"><h4><code>arc-gui.sfx</code> / <code>arc-gui.sfx.exe</code></h4><p>Minimalist extraction dialog (Win32 native on Windows; zero-link-dep <code>dlopen("libX11.so.6")</code> on Linux, auto-falls back to CLI without <code>$DISPLAY</code>).</p></div>
         <div class="card"><h4><code>arc-inst.sfx</code> / <code>arc-inst.sfx.exe</code></h4><p>Extracts to a private temp dir, runs your <code>Run=</code> installer (passed via <code>-z</code> comment file), forwards exit code, wipes temp dir.</p></div>
       </div>
@@ -1525,7 +1530,7 @@ arc a -mnest:swap16=1+delta+lzma:max be16.arc raw_be/</code></pre></div>
             <tr><td>Used <code>-mzlib+lzma</code> expecting zlib decompression</td><td><code>cls-zlib</code> is a <strong>compressor</strong>. Use <strong><code>cls-reflate</code></strong> (or <code>cls-nest</code> / <code>cls-xtool</code>) to unfold embedded zlib!</td></tr>
             <tr><td><code>-s</code> made <code>arc</code> solid instead of silent</td><td>In <code>arc</code>, <code>-s</code> = <strong>solid</strong>. In <code>unarc</code>, <code>-s</code> = <strong>silent</strong>. Use <strong><code>-q</code></strong> everywhere for quiet output.</td></tr>
             <tr><td><code>-d out/</code> failed or acted unexpectedly in <code>arc</code></td><td>Use <strong><code>-dpout/</code></strong> in <code>arc</code>; <code>-d out/</code> is only an extraction alias in <code>unarc</code> / SFX (and bare <code>d</code> is the <code>delete</code> command in <code>arc</code>).</td></tr>
-            <tr><td><code>-mc</code> / <code>-fb</code> had no effect</td><td>Ignored in Bit-Exact mode. Pass <strong><code>-nobitexact</code></strong> alongside <code>-mc</code> / <code>-fb</code>.</td></tr>
+            <tr><td><code>-mc</code> / <code>-fb</code> had no effect</td><td><code>-fb</code> is ignored in Bit-Exact mode; <code>-mc=N</code> applies with <strong><code>-nobitexact</code></strong> or on explicit LZMA chains, and <code>-mc-ALGO</code> / <code>+ALGO</code> also applies in Bit-Exact mode.</td></tr>
             <tr><td><code>--solid</code> ran slower than <code>-s</code></td><td><code>--solid</code> disables <code>4x4</code> intra-stream chunk splitting in <code>-nobitexact</code>. Use default <code>-s</code> for multi-core speed.</td></tr>
             <tr><td>Legacy 32-bit <code>cls-*.dll</code> ignored on Win64</td><td>64-bit processes cannot load 32-bit DLLs. Use native 64-bit plugins from <code>cls/</code> or call <code>*_x64.exe</code> via <code>arc.ini</code>.</td></tr>
             <tr><td><code>-mdds+lzma</code> broken after merging <code>arc.ini</code></td><td>Never redefine a bare plugin name (<code>dds = dds+lzma</code>). Name aliases distinctly (<code>dds_lzma = dds+lzma</code>).</td></tr>
@@ -1541,8 +1546,14 @@ arc a -mnest:swap16=1+delta+lzma:max be16.arc raw_be/</code></pre></div>
         <div class="arc-flow" role="img" aria-label="Layout of a FreeArc archive, from optional SFX stub through data blocks, directory, optional recovery record, footer, and local descriptor">
           <div class="arc-block optional">
             <span class="arc-kicker">Optional</span>
-            <strong>SFX stub</strong>
-            <span class="arc-note">Executable prepended to the archive</span>
+            <strong>SFX stub (+ <code>ACLS</code>)</strong>
+            <span class="arc-note">Executable stub + optional embedded CLS container</span>
+          </div>
+          <div class="arc-arrow" aria-hidden="true">→</div>
+          <div class="arc-block foot">
+            <span class="arc-kicker">Control</span>
+            <strong>HEADER_BLOCK</strong>
+            <span class="arc-note">Archive header / encryption salt</span>
           </div>
           <div class="arc-arrow" aria-hidden="true">→</div>
           <div class="arc-block data">

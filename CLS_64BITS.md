@@ -159,12 +159,18 @@ Custom `arc.groups` files (passed via `--groups=<FILE>` or placed beside `arc` /
 - Files matching a non-`$default` rule in your `arc.groups` (or an explicit `$group` in `-m$.../...`) skip `-nobitexact` content auto-detection and stay isolated in their custom group without small-group folding.
 - All remaining files still use `-nobitexact` content-based detection (`$text`, `$code`, `$exe`, etc.).
 
-Example `custom.groups` routing 32-bit float tensors to `cls-bitshuffle` and ZIP assets to `cls-reflate`, while keeping `-nobitexact` auto-detection for everything else:
+Example `custom.groups` routing 32-bit float tensors to `cls-bitshuffle` and ZIP assets to `cls-reflate`, while keeping `-nobitexact` auto-detection for everything else (one token per line: `$group` header on its own line, followed by one glob pattern per line):
 
 ```text
-$tensors *.f32 *.npy
-$assets  *.zip
-$default *
+$tensors
+*.f32
+*.npy
+
+$assets
+*.zip
+
+$default
+*
 ```
 
 ```bash

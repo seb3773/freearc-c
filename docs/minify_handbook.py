@@ -18,9 +18,7 @@ import tempfile
 
 
 def minify_css(css: str) -> str:
-    # Remove /* ... */ comments
-    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
-    # Protect quoted strings so punctuation tightening never mutates content:"a: b"
+    # Protect quoted strings FIRST so /* ... */ inside content:"a/*b*/" is never stripped
     strs = []
     nonce = f"CSSSTR{secrets.token_hex(6)}"
 
@@ -30,6 +28,8 @@ def minify_css(css: str) -> str:
         return f"\x00{nonce}_{idx}\x00"
 
     css = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', stash_str, css)
+    # Remove /* ... */ comments safely outside strings
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
     # Collapse whitespace
     css = re.sub(r"\s+", " ", css)
     # Tighten around punctuation (do not drop space before ':' so descendant `a :hover` stays intact)

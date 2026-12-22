@@ -52,6 +52,8 @@ arc a -sfx=win64-gui --embed-cls -msrep+zstd Setup app_files/
 | Linux RISC-V 64 *(build with `make riscv64`)* | `.sfx` | `-sfx=riscv64`, `-sfx=riscv64-mini`, `-sfx=riscv64-gui`, `-sfx=riscv64-inst` |
 | Custom file | Explicit path | `-sfx=/path/to/custom.sfx` |
 
+> **Legacy 0.67 note:** Attached `-sfx<MODULE>` (without `=`) is rejected as an invalid solid `-s` specification. Rewrite it as `-sfx=<MODULE>` or `-sfx=/path/to/stub`. Likewise, legacy `-sc<CHARSETS>` flags are not SFX options.
+
 You can also prepend any stub manually:
 
 ```bash
@@ -82,7 +84,7 @@ Usage: <sfx_binary> [options] [filenames...]
   -x{Pat} / -i{Pat}        exclude / include pattern (@listfile supported)
   --logfile={File}         write extraction log to file
   --verify-checksum        verify .sha256 / .md5 sidecar (standard/gui/inst)
-  --verify-sha256 / -md5   require specific sidecar algorithm
+  --verify-sha256 / --verify-md5   require specific sidecar algorithm
   --external-srep          force external SREP binary (standard/gui/inst)
   -cfg{File} / --no-config use or disable arc.ini configuration
 ```
@@ -121,7 +123,7 @@ Available keys (case-insensitive):
 | `KeepTemp` | `0` \| `1` | `0` | Keep temporary directory after the child process exits |
 | `Silent` | `0` \| `1` \| `2` | `0` | Default verbosity level during payload extraction |
 
-If no `Run*` directive or `--run=` flag is given, `arc-inst.sfx` automatically looks in the extracted directory for `setup.exe`, `install.exe`, `install.bat`, `install.cmd` on Windows, or `install.sh`, `setup.sh`, `setup`, `install` on Linux. Any non-zero exit code from the launched installer is returned to the caller, and temporary files are still removed unless `--keep-temp` / `KeepTemp=1` is active.
+If no `Run*` directive or `--run=` flag is given, `arc-inst.sfx` automatically looks in the extracted directory for `setup.exe`, `install.exe`, `install.bat`, `install.cmd` on Windows, or `install.sh`, `setup.sh`, `setup`, `install` on Linux. Any non-zero exit code from the launched installer is returned to the caller, and temporary files are still removed unless `--keep-temp` / `KeepTemp=1` is active. Note that `;!@FreeArc-Installer@!` is a human-readable marker only and is not required by the parser (`;` and `#` lines are ignored).
 
 ---
 

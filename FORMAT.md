@@ -24,6 +24,10 @@ A standard FreeArc archive contains:
 +-------------------------------------------------------------+
 | [Optional SFX Executable Stub]                              |
 +-------------------------------------------------------------+
+| [ACLS trailer + embedded CLS payload — --embed-cls SFX only]|
++-------------------------------------------------------------+
+| HEADER_BLOCK (type 1; uncompressed archive preamble)        |
++-------------------------------------------------------------+
 | DATA BLOCK #1 (Solid compressed file stream)                |
 +-------------------------------------------------------------+
 | DATA BLOCK #2 (Solid compressed file stream)                |
@@ -131,7 +135,7 @@ The `DIR_BLOCK` contains the complete catalog of files stored in the archive:
 
 The `DIR_BLOCK` and `FOOTER_BLOCK` control payloads are compressed with LZMA (`lzma:mfbt4:d1m` — 1 MB dictionary, `bt4` match finder), minimizing metadata overhead across large file sets while maintaining fast directory retrieval.
 
-> **Additional FreeArc-c extensions:** Built-in `srep` deduplication streams (`v1`–`v4`), native 64-bit `CLS` v0.10/v0.11 filters (`cls-*.so`/`cls-*.dll`), split multi-volume archives (`.001`, `.002`, … via `-v`), and SFX embedded plugin containers (`ACLS`, see [`SFX_REFERENCE.md`](SFX_REFERENCE.md)) are carried inside standard `DATA_BLOCK`s or SFX trailers while keeping the core `.arc` container layout backwards compatible.
+> **Additional FreeArc-c extensions:** Built-in `srep` deduplication streams (`v1`–`v4`), native 64-bit `CLS` v0.10/v0.11 filters (`cls-*.so`/`cls-*.dll`), split multi-volume archives (`.001`, `.002`, … via `-v`), and SFX embedded plugin containers (`ACLS`: 32-byte trailer plus compressed plugin payload placed between the SFX stub and `HEADER_BLOCK` at `SFXSize - 32`; see [`SFX_REFERENCE.md`](SFX_REFERENCE.md)) are carried inside standard `DATA_BLOCK`s or SFX trailers while keeping the core `.arc` container layout backwards compatible.
 
 ---
 
@@ -164,11 +168,11 @@ FreeArc combines preprocessors and compressors using string specifications. Filt
 
 ### Example Pipeline String
 ```
-rep:512m+bcj+lzma:max:64m:bt4:128
+rep:512m+bcj+lzma:64m:max
 ```
 * Pass 1: Deduplicates distant repeated sequences (`rep:512m`).
-* Pass 2: Converts relative 32-bit `call`/`jmp` addresses to absolute addresses (`bcj`).
-* Pass 3: Compresses using LZMA with 64 MB dictionary and match finder `bt4` (`lzma:max`).
+* Pass 2: Converts relative 32-bit `call`/`jmp` addresses to absolute addresses (`bcj`, stored canonically as `exe`).
+* Pass 3: Compresses using LZMA with 64 MB dictionary (`max` expands to `normal:bt4:128`).
 
 ---
 
