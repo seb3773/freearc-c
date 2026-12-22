@@ -337,10 +337,13 @@ static inline void lzpDecodeMatch(BYTE *&Out, const BYTE *OutStart, BYTE *&p, UI
     lzpApplyHashUpdates(base, OutStart, len, n1, HTable, HashMask);
 }
 
-int LZPDecode(BYTE* In,UINT Size,BYTE* Out,int MinLen,int HashSize,int Barrier,int SmallestLen)
+int LZPDecode(BYTE* In,UINT Size,BYTE* Out,UINT OutCap,int MinLen,int HashSize,int Barrier,int SmallestLen)
 {
     UINT i, n1=1, n=1, HashMask=(UINT)HashSize-1u;
-    BYTE *p, *InEnd=In+Size, *OutStart=Out;
+    if (Size < 12u || OutCap < 12u || HashSize <= 0 || (HashSize & (HashSize - 1)) != 0)
+        return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+    BYTE *p, *InEnd=In+Size, *OutStart=Out, *OutEnd=Out+OutCap;
+    BYTE *OutSafe = (OutCap > 32u) ? (OutEnd - 16u) : OutStart;
     UINT *HTable = (UINT*) lzp_tls.ht.acquire((size_t)HashSize * sizeof(UINT));
     if (HTable==NULL)  return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
     for (i=0;i < (UINT)HashSize;i++)        HTable[i]=5u;
@@ -349,7 +352,7 @@ int LZPDecode(BYTE* In,UINT Size,BYTE* Out,int MinLen,int HashSize,int Barrier,i
     In  += 12;
     while (In < InEnd) {
 #if defined(FREEARC_INTEL_BYTE_ORDER) && (defined(__GNUC__) || defined(__clang__))
-        if (n >= 2u && (size_t)(InEnd - In) >= 8u) {
+        if (n >= 2u && (size_t)(InEnd - In) >= 8u && Out < OutSafe) {
             uint64_t w;
             memcpy(&w, In, 8);
             uint64_t x = w ^ 0xB5B5B5B5B5B5B5B5ULL;
@@ -378,6 +381,7 @@ int LZPDecode(BYTE* In,UINT Size,BYTE* Out,int MinLen,int HashSize,int Barrier,i
             }
         }
 #endif
+        if (Out >= OutEnd) return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
         BYTE c = *In++;
         UINT hval = lzpDecLoad32(Out - 4);
         UINT kh = lzpDecHash(hval, Out, HashMask);
@@ -387,13 +391,20 @@ int LZPDecode(BYTE* In,UINT Size,BYTE* Out,int MinLen,int HashSize,int Barrier,i
         } else {
             p = OutStart + HTable[kh];
             if (!--n) { HTable[kh] = (UINT)(Out - OutStart); n = n1; }
+            if (InEnd <= In) return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
             if (hval != lzpDecLoad32(p - 4) || *--InEnd == 255) {
                 *Out++ = c;
             } else {
                 HTable[kh] = (UINT)(Out - OutStart);
                 n1 += ((size_t)(Out - p) > (size_t)(n1 + 1u) * (size_t)HashSize && n1 < 7u);
-                for (i = (UINT)((Out - p > Barrier ? SmallestLen : MinLen) - 1); *InEnd == 0; InEnd--)
+                for (i = (UINT)((Out - p > Barrier ? SmallestLen : MinLen) - 1); *InEnd == 0; ) {
+                    if (InEnd <= In) return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+                    InEnd--;
+                    if (i > UINT_MAX - 254u) return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
                     i += 254u;
+                }
+                if (i > (UINT)(OutEnd - Out) || *InEnd > (UINT)(OutEnd - Out) - i)
+                    return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
                 i += *InEnd;
                 lzpDecodeMatch(Out, OutStart, p, i, n1, HTable, HashMask);
             }
@@ -457,12 +468,14 @@ int lzp_decompress (MemSize BlockSize, int MinCompression, int MinMatchLen, int 
         BYTE *Out = NULL;
         READ4_OR_EOF (InSize);
         if (InSize<0) {
+            if (InSize == INT_MIN) { errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished; }
             InSize = -InSize;
             In = lzp_tls.in.acquire((size_t)InSize);
             if (InSize && !In) { errcode = FREEARC_ERRCODE_NOT_ENOUGH_MEMORY; goto finished; }
             READ  (In, InSize);
             WRITE (In, InSize);
         } else {
+            if (BlockSize == 0) { errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished; }
             In  = lzp_tls.in.acquire((size_t)InSize);
             Out = lzp_tls.out.acquire((size_t)BlockSize);
             if ((InSize && !In) || (BlockSize && !Out)) {
@@ -470,7 +483,7 @@ int lzp_decompress (MemSize BlockSize, int MinCompression, int MinMatchLen, int 
                 goto finished;
             }
             READ  (In, InSize);
-            OutSize = LZPDecode (In, InSize, Out, MinMatchLen, 1<<HashSizeLog, Barrier, SmallestLen);
+            OutSize = LZPDecode (In, (UINT)InSize, Out, (UINT)BlockSize, MinMatchLen, 1<<HashSizeLog, Barrier, SmallestLen);
             if (OutSize < 0) { errcode = OutSize; goto finished; }
             WRITE (Out, OutSize);
         }

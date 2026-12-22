@@ -119,8 +119,11 @@ static inline uint64 parse_mem_limit(const char *s) {
 static inline int parse_threads_val(const char *s) {
   if (!s || !*s) return 0;
   if (*s == '=') s++;
-  int v = atoi(s);
-  return v > 0 ? v : 0;
+  char *end = NULL;
+  long v = strtol(s, &end, 10);
+  if (end == s || v <= 0) return 0;
+  if (v > 256) v = 256;
+  return (int)v;
 }
 
 static inline void create_dir_recursive(const std::string &path) {
@@ -757,15 +760,11 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (start_with(argv[0],"-p") && argv[0][2]) password = argv[0]+2;
         else if (strequ(argv[0],"-hp") && argv[1]) password = *++argv;
         else if (start_with(argv[0],"-hp") && argv[0][3]) password = argv[0]+3;
-        else if ((strcasecmp(argv[0],"-kf")==0 || strcasecmp(argv[0],"--keyfile")==0 ||
-                  strcasecmp(argv[0],"-okf")==0 || strcasecmp(argv[0],"--oldkeyfile")==0) && argv[1]) {
+        else if ((strcasecmp(argv[0],"-kf")==0 || strcasecmp(argv[0],"--keyfile")==0) && argv[1]) {
           keyfile_path = clean_option_path(*++argv); has_keyfile = true;
         }
         else if (strncasecmp(argv[0],"--keyfile=",10)==0) {
           keyfile_path = clean_option_path(argv[0]+10); has_keyfile = true;
-        }
-        else if (strncasecmp(argv[0],"--oldkeyfile=",13)==0) {
-          keyfile_path = clean_option_path(argv[0]+13); has_keyfile = true;
         }
         else if (strncasecmp(argv[0],"-kf=",4)==0) {
           keyfile_path = clean_option_path(argv[0]+4); has_keyfile = true;
@@ -773,11 +772,17 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (strncasecmp(argv[0],"-kf",3)==0 && argv[0][3]) {
           keyfile_path = clean_option_path(argv[0]+3); has_keyfile = true;
         }
+        else if ((strcasecmp(argv[0],"-okf")==0 || strcasecmp(argv[0],"--oldkeyfile")==0) && argv[1]) {
+          if (!has_keyfile) { keyfile_path = clean_option_path(*++argv); has_keyfile = true; } else ++argv;
+        }
+        else if (strncasecmp(argv[0],"--oldkeyfile=",13)==0) {
+          if (!has_keyfile) { keyfile_path = clean_option_path(argv[0]+13); has_keyfile = true; }
+        }
         else if (strncasecmp(argv[0],"-okf=",5)==0) {
-          keyfile_path = clean_option_path(argv[0]+5); has_keyfile = true;
+          if (!has_keyfile) { keyfile_path = clean_option_path(argv[0]+5); has_keyfile = true; }
         }
         else if (strncasecmp(argv[0],"-okf",4)==0 && argv[0][4]) {
-          keyfile_path = clean_option_path(argv[0]+4); has_keyfile = true;
+          if (!has_keyfile) { keyfile_path = clean_option_path(argv[0]+4); has_keyfile = true; }
         }
         else if (strequ(argv[0],"-op") && argv[1]) { if (!password) password = *++argv; else ++argv; }
         else if (start_with(argv[0],"-op") && argv[0][3]) { if (!password) password = argv[0]+3; }

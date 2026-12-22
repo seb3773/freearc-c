@@ -110,9 +110,9 @@ else
                         -fno-threadsafe-statics
     MODE_LDFLAGS      = -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed \
                         -Wl,--build-id=none -Wl,-z,relro,-z,now -flto=auto -s
-    LIB_MODE_CFLAGS   = -O3 -fPIC -ffunction-sections -fdata-sections -fvisibility=hidden \
+    LIB_MODE_CFLAGS   = -O3 -flto=auto -fPIC -ffunction-sections -fdata-sections -fvisibility=hidden \
                         -fstack-protector-strong -fno-math-errno -DNDEBUG
-    LIB_MODE_SO_FLAGS = -Wl,-z,relro,-z,now
+    LIB_MODE_SO_FLAGS = -flto=auto -Wl,-z,relro,-z,now
     STRIP_CMD         = (command -v sstrip >/dev/null 2>&1 && sstrip $@) || strip --strip-all $@
     LIB_STRIP_CMD     = strip --strip-unneeded $@
 endif
@@ -142,11 +142,11 @@ WIN64_GUI_LINK_FLAGS   = $(WIN64_LINK_FLAGS) -mwindows -lcomctl32 -lgdi32
 
 # --- ARM64 configuration ---
 ARM64_DEFINES = -DFREEARC_UNIX -DFREEARC_INTEL_BYTE_ORDER -DFREEARC_64BIT
-ARM64_CFLAGS           = $(CODE_FLAGS) -O3 $(ARM64_DEFINES) $(Extractor_DEFINES) -I. -ICompression
-ARM64_CFLAGS_NO_SA     = $(CODE_FLAGS) -O3 $(ARM64_DEFINES) $(Extractor_DEFINES) -I. -ICompression -fno-strict-aliasing
-ARM64_ENC_CFLAGS       = $(CODE_FLAGS) -O3 $(ARM64_DEFINES) -I. -ICompression
-ARM64_ENC_CFLAGS_NO_SA = $(CODE_FLAGS) -O3 $(ARM64_DEFINES) -I. -ICompression -fno-strict-aliasing
-ARM64_LINK_FLAGS       = -lstdc++ -lrt -lpthread -ldl -lm -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -s
+ARM64_CFLAGS           = $(CODE_FLAGS) -O3 -fstack-protector-strong $(ARM64_DEFINES) $(Extractor_DEFINES) -I. -ICompression
+ARM64_CFLAGS_NO_SA     = $(CODE_FLAGS) -O3 -fstack-protector-strong $(ARM64_DEFINES) $(Extractor_DEFINES) -I. -ICompression -fno-strict-aliasing
+ARM64_ENC_CFLAGS       = $(CODE_FLAGS) -O3 -fstack-protector-strong $(ARM64_DEFINES) -I. -ICompression
+ARM64_ENC_CFLAGS_NO_SA = $(CODE_FLAGS) -O3 -fstack-protector-strong $(ARM64_DEFINES) -I. -ICompression -fno-strict-aliasing
+ARM64_LINK_FLAGS       = -lstdc++ -lrt -lpthread -ldl -lm -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -Wl,-z,relro,-z,now -s
 
 DEC_OBJDIR       = dec
 ENC_OBJDIR       = enc
@@ -441,7 +441,7 @@ $(DEC_OBJDIR)/C_4x4.o: Compression/4x4/C_4x4.cpp Compression/4x4/C_4x4.h $(HEADE
 	$(CXX) -c $(CFLAGS) -o $@ $<
 
 $(DEC_OBJDIR)/C_Encryption.o: Compression/_Encryption/C_Encryption.cpp Compression/_Encryption/C_Encryption.h Compression/_Encryption/modern_crypto.h $(HEADERS) | $(DEC_OBJDIR)
-	$(CXX) -c $(call AS_COLD,$(CFLAGS)) -ICompression -ICompression/_Encryption -ICompression/_Encryption/headers -o $@ $<
+	$(CXX) -c $(CFLAGS) -ICompression -ICompression/_Encryption -ICompression/_Encryption/headers -o $@ $<
 
 # --- Linux arc (encoder) objects ---
 
@@ -449,16 +449,16 @@ $(ENC_OBJDIR):
 	mkdir -p $(ENC_OBJDIR)
 
 $(ENC_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h SfxEmbedCls.h $(HEADERS) | $(ENC_OBJDIR)
-	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(ENC_CFLAGS))) -o $@ $<
+	$(CXX) -c $(call AS_OWNED,$(ENC_CFLAGS)) -o $@ $<
 
 $(ENC_OBJDIR)/nbx_feat.o: nbx_feat.cpp nbx_feat.h | $(ENC_OBJDIR)
 	$(CXX) -c $(call AS_OWNED,$(ENC_CFLAGS)) -o $@ $<
 
 $(ENC_OBJDIR)/Recovery.o: Recovery.cpp Recovery.h WinCompat.h Compression/Common.h | $(ENC_OBJDIR)
-	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(ENC_CFLAGS))) -o $@ $<
+	$(CXX) -c $(call AS_OWNED,$(ENC_CFLAGS)) -o $@ $<
 
 $(ENC_OBJDIR)/Environment.o: Environment.cpp Environment.h $(HEADERS) | $(ENC_OBJDIR)
-	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(ENC_CFLAGS))) -o $@ $<
+	$(CXX) -c $(call AS_OWNED,$(ENC_CFLAGS)) -o $@ $<
 
 $(ENC_OBJDIR)/CompressionLibrary.o: Compression/CompressionLibrary.cpp $(HEADERS) | $(ENC_OBJDIR)
 	$(CXX) -c $(ENC_CFLAGS) -o $@ $<
@@ -473,7 +473,7 @@ $(ENC_OBJDIR)/C_External.o: Compression/External/C_External.cpp Compression/Exte
 	$(CXX) -c $(call AS_COLD,$(ENC_CFLAGS)) -o $@ $<
 
 $(ENC_OBJDIR)/C_CLS.o: Compression/CLS/C_CLS.cpp Compression/CLS/C_CLS.h $(HEADERS) | $(ENC_OBJDIR)
-	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(ENC_CFLAGS))) -o $@ $<
+	$(CXX) -c $(call AS_OWNED,$(ENC_CFLAGS)) -o $@ $<
 
 $(ENC_OBJDIR)/C_BCJ.o: Compression/LZMA2/C_BCJ.cpp Compression/LZMA2/C_BCJ.h Compression/LZMA2/C/Bra86.c Compression/LZMA2/C/Bra.h $(HEADERS) | $(ENC_OBJDIR)
 	$(CXX) -c $(ENC_CFLAGS) -o $@ $<
@@ -521,7 +521,7 @@ $(ENC_OBJDIR)/C_4x4.o: Compression/4x4/C_4x4.cpp Compression/4x4/C_4x4.h $(HEADE
 	$(CXX) -c $(ENC_CFLAGS) -o $@ $<
 
 $(ENC_OBJDIR)/C_Encryption.o: Compression/_Encryption/C_Encryption.cpp Compression/_Encryption/C_Encryption.h Compression/_Encryption/modern_crypto.h $(HEADERS) | $(ENC_OBJDIR)
-	$(CXX) -c $(call AS_COLD,$(ENC_CFLAGS)) -ICompression/_Encryption -ICompression/_Encryption/headers -o $@ $<
+	$(CXX) -c $(ENC_CFLAGS) -ICompression/_Encryption -ICompression/_Encryption/headers -o $@ $<
 
 # ===================================================================
 # Windows 64-bit Binaries (MinGW-w64)
@@ -626,7 +626,7 @@ $(DEC_WIN64_OBJDIR)/C_4x4.o: Compression/4x4/C_4x4.cpp Compression/4x4/C_4x4.h $
 	$(CXX_WIN64) -c $(WIN64_CFLAGS) -o $@ $<
 
 $(DEC_WIN64_OBJDIR)/C_Encryption.o: Compression/_Encryption/C_Encryption.cpp Compression/_Encryption/C_Encryption.h Compression/_Encryption/modern_crypto.h $(HEADERS) | $(DEC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(call AS_COLD,$(WIN64_CFLAGS)) -ICompression -ICompression/_Encryption -ICompression/_Encryption/headers -o $@ $<
+	$(CXX_WIN64) -c $(WIN64_CFLAGS) -ICompression -ICompression/_Encryption -ICompression/_Encryption/headers -o $@ $<
 
 # --- Win64 arc (encoder) objects ---
 
@@ -634,16 +634,16 @@ $(ENC_WIN64_OBJDIR):
 	mkdir -p $(ENC_WIN64_OBJDIR)
 
 $(ENC_WIN64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h SfxEmbedCls.h $(HEADERS) | $(ENC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(call AS_OWNED,$(call AS_COLD,$(WIN64_ENC_CFLAGS))) -o $@ $<
+	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_ENC_CFLAGS)) -o $@ $<
 
 $(ENC_WIN64_OBJDIR)/nbx_feat.o: nbx_feat.cpp nbx_feat.h | $(ENC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_ENC_CFLAGS)) -o $@ $<
 
 $(ENC_WIN64_OBJDIR)/Recovery.o: Recovery.cpp Recovery.h WinCompat.h Compression/Common.h | $(ENC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(call AS_OWNED,$(call AS_COLD,$(WIN64_ENC_CFLAGS))) -o $@ $<
+	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_ENC_CFLAGS)) -o $@ $<
 
 $(ENC_WIN64_OBJDIR)/Environment.o: Environment.cpp Environment.h $(HEADERS) | $(ENC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(call AS_OWNED,$(call AS_COLD,$(WIN64_ENC_CFLAGS))) -o $@ $<
+	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_ENC_CFLAGS)) -o $@ $<
 
 $(ENC_WIN64_OBJDIR)/CompressionLibrary.o: Compression/CompressionLibrary.cpp $(HEADERS) | $(ENC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) -o $@ $<
@@ -658,7 +658,7 @@ $(ENC_WIN64_OBJDIR)/C_External.o: Compression/External/C_External.cpp Compressio
 	$(CXX_WIN64) -c $(call AS_COLD,$(WIN64_ENC_CFLAGS)) -o $@ $<
 
 $(ENC_WIN64_OBJDIR)/C_CLS.o: Compression/CLS/C_CLS.cpp Compression/CLS/C_CLS.h $(HEADERS) | $(ENC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(call AS_OWNED,$(call AS_COLD,$(WIN64_ENC_CFLAGS))) -o $@ $<
+	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_ENC_CFLAGS)) -o $@ $<
 
 $(ENC_WIN64_OBJDIR)/C_BCJ.o: Compression/LZMA2/C_BCJ.cpp Compression/LZMA2/C_BCJ.h Compression/LZMA2/C/Bra86.c Compression/LZMA2/C/Bra.h $(HEADERS) | $(ENC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) -o $@ $<

@@ -486,7 +486,9 @@ int mm_decompress (CALLBACK_FUNC *callback, void *auxdata)
         // Copy original file header
         int offset;
         { unsigned char h4[4]; MM_READ (h4, 4); offset = value32 (h4); }
+        if (offset < 0 || offset > 64*1024*1024) { errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished; }
         buf1 = malloc(offset);
+        if (offset && !buf1) { errcode = FREEARC_ERRCODE_NOT_ENOUGH_MEMORY; goto finished; }
         MM_READ (buf1, offset);
         WRITE (buf1, offset);
         FreeAndNil (buf1);
@@ -496,6 +498,10 @@ int mm_decompress (CALLBACK_FUNC *callback, void *auxdata)
         int word_size = header[2];                    // size of one sample in one channel, in bits
         int byte_size = (word_size+7)/8;              // bytes per word
         int N         = num_chan*byte_size;           // bytes per sample
+        if (num_chan <= 0 || word_size <= 0 || byte_size < 1 || byte_size > 4 || N <= 0 || N > BUFFER_SIZE) {
+            errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+            goto finished;
+        }
         int chunk     = roundDown (BUFFER_SIZE, N);   // size of data processing chunks
         base = calloc (num_chan, byte_size==3? 4:byte_size);  // room for previous values for all channels what will be substracted from next ones
         MM_READ (base, roundUp(3+4+offset,N) - (3+4+offset));  // skip alignment bytes

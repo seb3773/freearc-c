@@ -27,7 +27,7 @@ int external_program (bool IsCompressing, CALLBACK_FUNC *callback, void *auxdata
             if (!infile.tryOpen(WRITE_MODE))  {x=FREEARC_ERRCODE_WRITE; break;}
         }
         if (runCmd!=0 && runCmd!=1) {            // Для совместимости со старыми версиями FreeArc, которые не добавляли 1 перед сжатыми данными (убрать из FreeArc 1.0!)
-            outfile = "data7777";
+            outfile.setname("data7777");
             bytes += 1;
             if (write(infile.handle,&runCmd,1) != 1)   {x=FREEARC_ERRCODE_WRITE; break;}
             runCmd = 1;

@@ -184,8 +184,65 @@ static inline bool is_resolved_path_under_base(const char *base_dir, const char 
   wchar_t next = targ_full[base_full.size()];
   return next == L'\\' || next == L'/';
 #else
-  (void)base_dir; (void)fullpath; (void)allow_equal;
-  return true;
+  if (!fullpath || !*fullpath) return false;
+  auto resolve_path_lenient = [](const char *in_path, std::string &out_path) -> bool {
+    if (!in_path || !*in_path) return false;
+    char resolved[PATH_MAX];
+    if (realpath(in_path, resolved)) {
+      out_path = resolved;
+      while (out_path.size() > 1 && out_path.back() == '/') out_path.pop_back();
+      return true;
+    }
+    std::string cur(in_path);
+    while (cur.size() > 1 && cur.back() == '/') cur.pop_back();
+    std::string tail;
+    for (;;) {
+      size_t sl = cur.rfind('/');
+      if (sl == std::string::npos) {
+        if (!realpath(".", resolved)) return false;
+        out_path = resolved;
+        tail = tail.empty() ? cur : (cur + "/" + tail);
+        break;
+      }
+      std::string comp = cur.substr(sl + 1);
+      if (comp != "." && !comp.empty())
+        tail = tail.empty() ? comp : (comp + "/" + tail);
+      std::string parent = (sl == 0) ? "/" : cur.substr(0, sl);
+      if (realpath(parent.c_str(), resolved)) {
+        out_path = resolved;
+        break;
+      }
+      if (sl == 0) return false;
+      cur = parent;
+    }
+    while (out_path.size() > 1 && out_path.back() == '/') out_path.pop_back();
+    size_t pos = 0;
+    while (pos < tail.size()) {
+      size_t nx = tail.find('/', pos);
+      std::string seg = (nx == std::string::npos) ? tail.substr(pos) : tail.substr(pos, nx - pos);
+      pos = (nx == std::string::npos) ? tail.size() : nx + 1;
+      if (seg.empty() || seg == ".") continue;
+      if (seg == "..") {
+        size_t sl = out_path.rfind('/');
+        if (sl == std::string::npos || sl == 0) out_path = "/";
+        else out_path.resize(sl);
+        continue;
+      }
+      if (out_path != "/") out_path.push_back('/');
+      out_path.append(seg);
+    }
+    return true;
+  };
+  std::string base_real, targ_real;
+  const char *bp = (base_dir && *base_dir) ? base_dir : ".";
+  if (!resolve_path_lenient(bp, base_real)) return false;
+  if (!resolve_path_lenient(fullpath, targ_real)) return false;
+  size_t blen = base_real.size();
+  size_t tlen = targ_real.size();
+  if (tlen == blen) return allow_equal && targ_real == base_real;
+  if (tlen < blen) return false;
+  if (targ_real.compare(0, blen, base_real) != 0) return false;
+  return (blen == 1 && base_real[0] == '/') || targ_real[blen] == '/';
 #endif
 }
 
@@ -498,7 +555,9 @@ FILESIZE FindFooterDescriptor (MYFILE &arcfile)
   arcfile.seek (arcsize-size);
   arcfile.read (buf, size);
   for (char *ptr=buf+size-sizeof(uint32); ; ptr--) {
-    if (*(uint32*)ptr == aSIGNATURE)    return (arcsize-size)+(ptr-buf);
+    if ((unsigned char)ptr[0]==65 && (unsigned char)ptr[1]==114 &&
+        (unsigned char)ptr[2]==67 && (unsigned char)ptr[3]==1)
+      return (arcsize-size)+(ptr-buf);
     CHECK (ptr>buf, (s,"ERROR: this is not FreeArc archive or this archive is corrupt"));
   }
 }

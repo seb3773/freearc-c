@@ -557,6 +557,7 @@ int tta_decompress (CALLBACK_FUNC *callback, void *auxdata)
     // Return error if the header requests any (yet) unsupported features
     if (level    > 3                 ||
         raw_data > 1                 ||
+        (level != 0 && (num_chan == 0 || word_size == 0)) ||
         (is_float && byte_size != 4) ||
        (!is_float && byte_size >= 4))     return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
 

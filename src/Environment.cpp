@@ -281,10 +281,18 @@ int GetProcessorsCount (void)
 
 void FormatDateTime (char *buf, int bufsize, time_t t)
 {
-  struct tm *p;
-  if (t==-1)  t=0;  // Иначе получим вылет :(
-  p = localtime(&t);
-  strftime( buf, bufsize, "%Y-%m-%d %H:%M:%S", p);
+  if (!buf || bufsize <= 0) return;
+  if (t == -1) t = 0;
+  struct tm tm_buf;
+  struct tm *p = NULL;
+#ifdef FREEARC_WIN
+  if (localtime_s(&tm_buf, &t) == 0) p = &tm_buf;
+#else
+  p = localtime_r(&t, &tm_buf);
+#endif
+  if (!p || strftime(buf, bufsize, "%Y-%m-%d %H:%M:%S", p) == 0) {
+    snprintf(buf, (size_t)bufsize, "0000-00-00 00:00:00");
+  }
 }
 
 // Максимальная длина имени файла
@@ -663,131 +671,26 @@ FILENAME basename (FILENAME fullname)
 // and returns number of bytes filled
 int systemRandomData (char *rand_buf, int rand_size)
 {
+	if (!rand_buf || rand_size <= 0)
+		return 0;
+
 #ifdef FREEARC_WIN
-
-	FILETIME  creationTime, exitTime, kernelTime, userTime;
-#ifdef _WIN64
-	SIZE_T minimumWorkingSetSize, maximumWorkingSetSize;
-#else
-	DWORD minimumWorkingSetSize, maximumWorkingSetSize;
-#endif
-	LARGE_INTEGER performanceCount;
-	MEMORYSTATUS memoryStatus;
-	HANDLE handle;
-	POINT point;
-
-	initRandomData (rand_buf, rand_size);
-
-	/* Get various basic pieces of system information: Handle of active
-	   window, handle of window with mouse capture, handle of clipboard owner
-	   handle of start of clpboard viewer list, pseudohandle of current
-	   process, current process ID, pseudohandle of current thread, current
-	   thread ID, handle of desktop window, handle  of window with keyboard
-	   focus, whether system queue has any events, cursor position for last
-	   message, 1 ms time for last message, handle of window with clipboard
-	   open, handle of process heap, handle of procs window station, types of
-	   events in input queue, and milliseconds since Windows was started.
-	   Since a HWND/HANDLE can be a 64-bit value on a 64-bit platform, we
-	   have to use a mapping macro that discards the high 32 bits (which
-	   presumably won't be of much interest anyway) */
-	addRandomHandle( GetActiveWindow() );
-	addRandomHandle( GetCapture() );
-	addRandomHandle( GetClipboardOwner() );
-	addRandomHandle( GetClipboardViewer() );
-	addRandomHandle( GetCurrentProcess() );
-	addRandomValue( GetCurrentProcessId() );
-	addRandomHandle( GetCurrentThread() );
-	addRandomValue( GetCurrentThreadId() );
-	addRandomHandle( GetDesktopWindow() );
-	addRandomHandle( GetFocus() );
-	addRandomValue( GetInputState() );
-	addRandomValue( GetMessagePos() );
-	addRandomValue( GetMessageTime() );
-	addRandomHandle( GetOpenClipboardWindow() );
-	addRandomHandle( GetProcessHeap() );
-	addRandomHandle( GetProcessWindowStation() );
-	addRandomValue( GetTickCount() );
-
-	/* Get multiword system information: Current caret position, current
-	   mouse cursor position */
-	GetCaretPos( &point );
-	addRandomData( &point, sizeof( POINT ) );
-	GetCursorPos( &point );
-	addRandomData( &point, sizeof( POINT ) );
-
-	/* Get percent of memory in use, bytes of physical memory, bytes of free
-	   physical memory, bytes in paging file, free bytes in paging file, user
-	   bytes of address space, and free user bytes */
-	memoryStatus.dwLength = sizeof( MEMORYSTATUS );
-	GlobalMemoryStatus( &memoryStatus );
-	addRandomData( &memoryStatus, sizeof( MEMORYSTATUS ) );
-
-	/* Get thread and process creation time, exit time, time in kernel mode,
-	   and time in user mode in 100ns intervals */
-	handle = GetCurrentThread();
-	GetThreadTimes( handle, &creationTime, &exitTime, &kernelTime, &userTime );
-	addRandomData( &creationTime, sizeof( FILETIME ) );
-	addRandomData( &exitTime, sizeof( FILETIME ) );
-	addRandomData( &kernelTime, sizeof( FILETIME ) );
-	addRandomData( &userTime, sizeof( FILETIME ) );
-	handle = GetCurrentProcess();
-	GetProcessTimes( handle, &creationTime, &exitTime, &kernelTime, &userTime );
-	addRandomData( &creationTime, sizeof( FILETIME ) );
-	addRandomData( &exitTime, sizeof( FILETIME ) );
-	addRandomData( &kernelTime, sizeof( FILETIME ) );
-	addRandomData( &userTime, sizeof( FILETIME ) );
-
-	/* Get the minimum and maximum working set size for the current process */
-	GetProcessWorkingSetSize( handle, &minimumWorkingSetSize, &maximumWorkingSetSize );
-	addRandomValue( minimumWorkingSetSize );
-	addRandomValue( maximumWorkingSetSize );
-
-	/* The following are fixed for the lifetime of the process */
-       	/* Get name of desktop, console window title, new window position and
-       	   size, window flags, and handles for stdin, stdout, and stderr */
-       	STARTUPINFO startupInfo;
-       	startupInfo.cb = sizeof( STARTUPINFO );
-       	GetStartupInfo( &startupInfo );
-       	addRandomData( &startupInfo, sizeof( STARTUPINFO ) );
-
-	/* The performance of QPC varies depending on the architecture it's
-	   running on and on the OS, the MS documentation is vague about the
-	   details because it varies so much.  Under Win9x/ME it reads the
-	   1.193180 MHz PIC timer.  Under NT/Win2K/XP it may or may not read the
-	   64-bit TSC depending on the HAL and assorted other circumstances,
-	   generally on machines with a uniprocessor HAL
-	   KeQueryPerformanceCounter() uses a 3.579545MHz timer and on machines
-	   with a multiprocessor or APIC HAL it uses the TSC (the exact time
-	   source is controlled by the HalpUse8254 flag in the kernel).  That
-	   choice of time sources is somewhat peculiar because on a
-	   multiprocessor machine it's theoretically possible to get completely
-	   different TSC readings depending on which CPU you're currently
-	   running on, while for uniprocessor machines it's not a problem.
-	   However, the kernel appears to synchronise the TSCs across CPUs at
-	   boot time (it resets the TSC as part of its system init), so this
-	   shouldn't really be a problem.  Under WinCE it's completely platform-
-	   dependant, if there's no hardware performance counter available, it
-	   uses the 1ms system timer.
-
-	   Another feature of the TSC (although it doesn't really affect us here)
-	   is that mobile CPUs will turn off the TSC when they idle, Pentiums
-	   will change the rate of the counter when they clock-throttle (to
-	   match the current CPU speed), and hyperthreading Pentiums will turn
-	   it off when both threads are idle (this more or less makes sense,
-	   since the CPU will be in the halted state and not executing any
-	   instructions to count).
-
-	   To make things unambiguous, we detect a CPU new enough to call RDTSC
-	   directly by checking for CPUID capabilities, and fall back to QPC if
-	   this isn't present */
-       	if( QueryPerformanceCounter( &performanceCount ) )
-       		addRandomData( &performanceCount,
-       					   sizeof( LARGE_INTEGER ) );
-       	else
-       		/* Millisecond accuracy at best... */
-       		addRandomValue( GetTickCount() );
-
-        return rand_ptr-rand_buf;
+	/* Use Windows CSPRNG (BCryptGenRandom via bcrypt.dll, fail closed). */
+	typedef LONG (WINAPI *PFN_BCryptGenRandom)(HANDLE, PUCHAR, ULONG, ULONG);
+	static PFN_BCryptGenRandom pBCryptGenRandom = NULL;
+	static int bcrypt_loaded = 0;
+	if (!bcrypt_loaded) {
+		HMODULE h = LoadLibraryW(L"bcrypt.dll");
+		if (h)
+			pBCryptGenRandom = (PFN_BCryptGenRandom)GetProcAddress(h, "BCryptGenRandom");
+		bcrypt_loaded = 1;
+	}
+	if (!pBCryptGenRandom)
+		return 0;
+	/* BCRYPT_USE_SYSTEM_PREFERRED_RNG = 0x00000002 */
+	if (pBCryptGenRandom(NULL, (PUCHAR)rand_buf, (ULONG)rand_size, 0x00000002UL) != 0)
+		return 0;
+	return rand_size;
 
 #else // For Unix:
 

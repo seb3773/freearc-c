@@ -835,6 +835,7 @@ int rep_decompress (unsigned BlockSize, int MinCompression, int ChunkSize, int M
 
     // ����������� ������ ������� �������� �� ������� ������
     READ4(BlockSize);
+    if (BlockSize == 0)  ReturnErrorCode (FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
 
     // ����, ���������� ������ ��� ������� ���������� ������� ��� ����� �������� �������
     {
@@ -883,10 +884,26 @@ int rep_decompress (unsigned BlockSize, int MinCompression, int ChunkSize, int M
         READ(buf, ComprSize);
 
         // ��������� ����� �������� ������ ������ lens/offsets/datalens; ����� ���� ���� ��� ������� � ������� ����������� ������
-        int         num = *(int32*)buf;  buf += sizeof(int32);           // ���������� ���������� (= ���������� ������� � �������� lens/offsets/datalens)
-        int32*     lens =  (int32*)buf;  buf += num*sizeof(int32);
-        int32*  offsets =  (int32*)buf;  buf += num*sizeof(int32);
-        int32* datalens =  (int32*)buf;  buf += (num+1)*sizeof(int32);   // ������, datalens �������� num+1 �������
+        if (ComprSize < sizeof(int32))  ReturnErrorCode (FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
+        int         num = *(int32*)buf;  buf += sizeof(int32);
+        if (num < 0 || (uint64)num > ((uint64)ComprSize - 2u*sizeof(int32)) / (3u*sizeof(int32)))
+            ReturnErrorCode (FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
+        int32*     lens =  (int32*)buf;  buf += (size_t)num*sizeof(int32);
+        int32*  offsets =  (int32*)buf;  buf += (size_t)num*sizeof(int32);
+        int32* datalens =  (int32*)buf;  buf += (size_t)(num+1)*sizeof(int32);
+        {
+            uint64 lit_rem = (uint64)(buf0 + ComprSize - buf);
+            uint64 lit_sum = 0;
+            for (int vi = 0; vi <= num; vi++) {
+                if (datalens[vi] < 0) ReturnErrorCode (FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
+                lit_sum += (uint64)datalens[vi];
+                if (lit_sum > lit_rem) ReturnErrorCode (FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
+                if (vi < num) {
+                    if (lens[vi] < 0 || offsets[vi] <= 0 || (uint64)offsets[vi] > (uint64)BlockSize)
+                        ReturnErrorCode (FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
+                }
+            }
+        }
 
         // ������ �������� ����� ����� �������� ���� ������ �������� ������ � ���� match, ������� interleaved � ����� ���������� �������� ��������
         for (int i=0; ; i++) {

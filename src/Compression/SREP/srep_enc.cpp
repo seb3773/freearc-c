@@ -500,10 +500,23 @@ static void fill_random_bytes(void *dst, size_t n) {
   size_t filled = 0;
   uint64_t entropy = (uint64_t)time(NULL) ^ ((uint64_t)(uintptr_t)out << 17) ^ 0x9e3779b97f4a7c15ULL;
 #if defined(_WIN32)
-  LARGE_INTEGER qpc;
-  if (QueryPerformanceCounter(&qpc))
-    entropy ^= (uint64_t)qpc.QuadPart;
-  entropy ^= ((uint64_t)GetCurrentProcessId() << 32) ^ (uint64_t)GetTickCount64();
+  typedef LONG (WINAPI *PFN_BCryptGenRandom)(HANDLE, PUCHAR, ULONG, ULONG);
+  static PFN_BCryptGenRandom pBCryptGenRandom = NULL;
+  static int bcrypt_loaded = 0;
+  if (!bcrypt_loaded) {
+    HMODULE h = LoadLibraryW(L"bcrypt.dll");
+    if (h)
+      pBCryptGenRandom = (PFN_BCryptGenRandom)GetProcAddress(h, "BCryptGenRandom");
+    bcrypt_loaded = 1;
+  }
+  if (pBCryptGenRandom && pBCryptGenRandom(NULL, (PUCHAR)out, (ULONG)n, 0x00000002UL) == 0) {
+    filled = n;
+  } else {
+    LARGE_INTEGER qpc;
+    if (QueryPerformanceCounter(&qpc))
+      entropy ^= (uint64_t)qpc.QuadPart;
+    entropy ^= ((uint64_t)GetCurrentProcessId() << 32) ^ (uint64_t)GetTickCount64();
+  }
 #else
   FILE *ur = fopen("/dev/urandom", "rb");
   if (ur) {

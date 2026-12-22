@@ -820,7 +820,9 @@ static int CompressionThreads = 1;
 int  __cdecl GetCompressionThreads (void)         {return CompressionThreads;}
 void __cdecl SetCompressionThreads (int threads)
 {
-  CompressionThreads = threads==0? 1 : threads;
+  if (threads <= 0) threads = 1;
+  else if (threads > 256) threads = 256;
+  CompressionThreads = threads;
 #ifndef FREEARC_DLL
   static FARPROC f = LoadFromDLL ("SetCompressionThreads");
   if (f)  ((void (__cdecl *)(int)) f) (threads);

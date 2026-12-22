@@ -204,6 +204,7 @@ struct WorkerThread
     char*  OutBuf;                    // Buffer pointing to output (processed) data
     volatile int InSize;              // Amount of data in inbuf
     volatile int OutSize;             // Amount of data in outbuf
+    bool   Running;                   // True iff worker thread was started
 
     virtual int  init()        {return 0;}    // Initialize job
     virtual int  process()     {return 0;}    // Perform one operation
@@ -309,6 +310,7 @@ void MTCompressor<Job>::WaitJobsFinished()
 {
     for (int i=0; i < NumThreads; i++)
     {
+        if (!jobs[i].Running) continue;
         jobs[i].InSize = 0;
         jobs[i].StartOperation.Signal();
         jobs[i].Finished.Lock();
@@ -318,13 +320,17 @@ void MTCompressor<Job>::WaitJobsFinished()
 template <class Job>
 void MTCompressor<Job>::CreateJobs ()
 {
-    int CompressionThreads = mymax (1, GetWorkerThreads());
-    int ExtraBuffers       = mymax (0, GetNumExtraBuffers (CompressionThreads));
+    int CompressionThreads = mymax (1, mymin (256, GetWorkerThreads()));
+    int ExtraBuffers       = mymax (0, mymin (256, GetNumExtraBuffers (CompressionThreads)));
     // Semaphore limiting amount of threads doing (de)compression
     LimitThreads.Create (CompressionThreads, CompressionThreads);
 
     // Total amount of threads, including extra threads for I/O buffering
     NumThreads = CompressionThreads + ExtraBuffers;
+    if (NumThreads <= 0 || NumThreads > 512) {
+        SetErrCode (FREEARC_ERRCODE_NOT_ENOUGH_MEMORY);
+        return;
+    }
     WriterJobs.SetSize(NumThreads+1);      // +1 for NULL job at EOF
     FreeJobs.  SetSize(NumThreads+1);
     jobs = new Job[NumThreads];
@@ -334,11 +340,17 @@ void MTCompressor<Job>::CreateJobs ()
     {
         Job *job = &jobs[i];
         job->task = this;
+        job->Running = false;
         if (job->init() >= 0)
         {
-            threads++;
-            CThread t;  t.Create (RunWorkerThread, job);
-            FreeJobs.Put(job);
+            CThread t;
+            if (t.Create (RunWorkerThread, job)) {
+                job->Running = true;
+                threads++;
+                FreeJobs.Put(job);
+            } else {
+                SetErrCode (job->done());
+            }
         }
         else
         {   // Free memory because thread (that will free memory before exit) was not created

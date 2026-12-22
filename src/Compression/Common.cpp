@@ -177,15 +177,22 @@ int split (char *str, char splitter, char **result_base, int result_size)
 // возвращая вновь выделенную new строку и освобождая оригинал, если была хоть одна замена
 char *subst (char *original, char *from, char *to)
 {
+  bool owned = false;
   while(1) {
     char *p = strstr (original, from);
-    if (!p)  return original;
-    char *newstr = new char[strlen(original)+strlen(to)-strlen(from)+1];
+    if (!p) {
+      if (!owned) return original;
+      return original;
+    }
+    size_t nlen = strlen(original)+strlen(to)-strlen(from)+1;
+    char *newstr = (char*) malloc(nlen);
+    if (!newstr) return original;
     memcpy (newstr, original, p-original);
     strcpy (newstr+(p-original), to);
     strcat (newstr+(p-original), p+strlen(from));
-    delete (original);
+    free (original);
     original = newstr;
+    owned = true;
   }
 }
 
@@ -403,13 +410,11 @@ CFILENAME GetTempDir (void)
     char *shrunk = (char*) realloc (tmp, (strlen(tmp)+1));
     TempDir = shrunk ? shrunk : tmp;
 #else
-    char *tmp = tempnam(NULL,NULL);
-    if (tmp) {
-      CFILENAME basename = drop_dirname(tmp);
-      if (basename > tmp)
-        basename[-1] = '\0';
-    }
-    TempDir = tmp;
+    const char *env_tmp = getenv("TMPDIR");
+    if (!env_tmp || !*env_tmp) env_tmp = getenv("TEMP");
+    if (!env_tmp || !*env_tmp) env_tmp = getenv("TMP");
+    if (!env_tmp || !*env_tmp) env_tmp = "/tmp";
+    TempDir = strdup_msg((char*)env_tmp);
 #endif
   }
   return TempDir;

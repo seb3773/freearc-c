@@ -211,11 +211,78 @@ static void xor_row(const uint8_t *src, uint8_t *dst, size_t n) {
     dst[i] ^= src[i];
 }
 
+#if (defined(__x86_64__) || defined(_M_X64)) && (defined(__GNUC__) || defined(__clang__))
+#include <tmmintrin.h>
+__attribute__((target("ssse3"), optimize("O3")))
+static void mul_add_row_ssse3(const uint8_t *tab, const uint8_t *src,
+                              uint8_t *dst, size_t n) {
+  uint8_t lo[16], hi[16];
+  for (int k = 0; k < 16; k++) {
+    lo[k] = tab[k];
+    hi[k] = tab[k << 4];
+  }
+  const __m128i vlo = _mm_loadu_si128((const __m128i *)lo);
+  const __m128i vhi = _mm_loadu_si128((const __m128i *)hi);
+  const __m128i mask = _mm_set1_epi8(0x0F);
+  size_t i = 0;
+  for (; i + 16 <= n; i += 16) {
+    __m128i x = _mm_loadu_si128((const __m128i *)(src + i));
+    __m128i l = _mm_shuffle_epi8(vlo, _mm_and_si128(x, mask));
+    __m128i h = _mm_shuffle_epi8(vhi, _mm_and_si128(_mm_srli_epi16(x, 4), mask));
+    __m128i p = _mm_xor_si128(l, h);
+    __m128i d = _mm_loadu_si128((const __m128i *)(dst + i));
+    _mm_storeu_si128((__m128i *)(dst + i), _mm_xor_si128(d, p));
+  }
+  for (; i < n; i++)
+    dst[i] ^= tab[src[i]];
+}
+#endif
+
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+static void mul_add_row_neon(const uint8_t *tab, const uint8_t *src,
+                             uint8_t *dst, size_t n) {
+  uint8_t lo[16], hi[16];
+  for (int k = 0; k < 16; k++) {
+    lo[k] = tab[k];
+    hi[k] = tab[k << 4];
+  }
+  const uint8x16_t vlo = vld1q_u8(lo);
+  const uint8x16_t vhi = vld1q_u8(hi);
+  const uint8x16_t mask = vdupq_n_u8(0x0F);
+  size_t i = 0;
+  for (; i + 16 <= n; i += 16) {
+    uint8x16_t x = vld1q_u8(src + i);
+    uint8x16_t l = vqtbl1q_u8(vlo, vandq_u8(x, mask));
+    uint8x16_t h = vqtbl1q_u8(vhi, vshrq_n_u8(x, 4));
+    uint8x16_t p = veorq_u8(l, h);
+    uint8x16_t d = vld1q_u8(dst + i);
+    vst1q_u8(dst + i, veorq_u8(d, p));
+  }
+  for (; i < n; i++)
+    dst[i] ^= tab[src[i]];
+}
+#endif
+
 #if defined(__GNUC__) && !defined(__clang__)
 __attribute__((optimize("O3")))
 #endif
 static void mul_add_row(const uint8_t *tab, const uint8_t *src, uint8_t *dst,
                         size_t n) {
+#if (defined(__x86_64__) || defined(_M_X64)) && (defined(__GNUC__) || defined(__clang__))
+  static int has_ssse3 = -1;
+  if (has_ssse3 < 0)
+    has_ssse3 = __builtin_cpu_supports("ssse3") ? 1 : 0;
+  if (has_ssse3 && n >= 32) {
+    mul_add_row_ssse3(tab, src, dst, n);
+    return;
+  }
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+  if (n >= 32) {
+    mul_add_row_neon(tab, src, dst, n);
+    return;
+  }
+#endif
   size_t i = 0;
   for (; i + 8 <= n; i += 8) {
     dst[i + 0] ^= tab[src[i + 0]];
@@ -617,6 +684,8 @@ static bool decode_rec_desc(const uint8_t in[64], RecDesc &d) {
   if (prot_len == 0 || prot_len < d.prot_head_len)
     return false;
   uint64_t N = (prot_len + d.sector_size - 1) / d.sector_size;
+  if (N == 0 || N > kMaxAutoSectors)
+    return false;
   if (d.parity > 0 && d.stripes != rs_stripe_count(N, d.parity))
     return false;
   if (d.parity == 0 && d.stripes != 0)

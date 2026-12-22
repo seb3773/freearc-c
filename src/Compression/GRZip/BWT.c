@@ -1046,6 +1046,8 @@ sint32 GRZip_FastBWT_Encode(uint8 * Input,sint32 Size,uint8 * Output)
 
 sint32 GRZip_FastBWT_Decode(uint8 * Input,sint32 Size,sint32 FBP)
 {
+  if (Size <= 0 || FBP < 0 || FBP >= Size)
+    return (GRZ_CRC_ERROR);
   uint32 Count[BWT_MaxByte];
   sint32 i;
   uint32 Sum;

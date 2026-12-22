@@ -7,6 +7,7 @@
 #include <limits.h>
 #include <map>
 #include <set>
+#include <unordered_map>
 #include <stdarg.h>
 #include <stdint.h>
 #include <string>
@@ -725,8 +726,28 @@ static std::string apply_mc_and_dict_to_chain(const std::string &chain,
       if (!st.empty()) {
         std::string sh = stage_head_lower(st);
         if (sh == "lzma" || (sh == "4x4" && st.find(":lzma") != std::string::npos)) {
-          if (st.find(":mc") == std::string::npos)
-            st += std::string(":") + mcbuf;
+          // Override any existing :mc<digits> token or append if missing
+          std::vector<std::string> toks;
+          size_t tp = 0;
+          bool replaced = false;
+          while (tp < st.size()) {
+            size_t col = st.find(':', tp);
+            std::string tk = (col == std::string::npos) ? st.substr(tp) : st.substr(tp, col - tp);
+            if (!replaced && tk.size() >= 3 && tk[0] == 'm' && tk[1] == 'c' &&
+                isdigit((unsigned char)tk[2])) {
+              tk = mcbuf;
+              replaced = true;
+            }
+            toks.push_back(tk);
+            if (col == std::string::npos) break;
+            tp = col + 1;
+          }
+          if (!replaced) toks.push_back(mcbuf);
+          st.clear();
+          for (size_t ti = 0; ti < toks.size(); ti++) {
+            if (ti > 0) st += ":";
+            st += toks[ti];
+          }
         }
         stages.push_back(st);
       }
@@ -892,7 +913,9 @@ static void preserve_archive_mtime(const std::string &arcname, time_t mtime,
   ut.actime = atime > 0 ? atime : mtime;
   ut.modtime = mtime;
   if (!is_multivol) {
-    utime(arcname.c_str(), &ut);
+    if (utime(arcname.c_str(), &ut) != 0)
+      err_msg("WARNING: failed to preserve timestamp on %s: %s\n",
+              arcname.c_str(), strerror(errno));
   } else {
     for (int i = 1; i <= 9999; i++) {
       char vbuf[MY_FILENAME_MAX * 4];
@@ -2450,8 +2473,10 @@ static void wrap_encryption_bytes(const char *base, const char *password,
     strncopy(compress_m, enc, MAX_METHOD_STRLEN);
     strncopy(store_m, stored_enc, MAX_METHOD_STRLEN);
   } else {
-    snprintf(compress_m, MAX_METHOD_STRLEN, "%s+%s", base, enc);
-    snprintf(store_m, MAX_METHOD_STRLEN, "%s+%s", base, stored_enc);
+    int n1 = snprintf(compress_m, MAX_METHOD_STRLEN, "%s+%s", base, enc);
+    int n2 = snprintf(store_m, MAX_METHOD_STRLEN, "%s+%s", base, stored_enc);
+    CHECK(n1 >= 0 && n1 < MAX_METHOD_STRLEN && n2 >= 0 && n2 < MAX_METHOD_STRLEN,
+          (s, "ERROR: combined method + encryption string exceeds maximum length"));
   }
 }
 
@@ -6105,18 +6130,6 @@ static void legacy_split_one_type(
   }
 }
 
-static bool file_sort_epn(const FileRec &a, const FileRec &b) {
-  std::string ea = file_ext_lc(a.name);
-  std::string eb = file_ext_lc(b.name);
-  if (ea != eb)
-    return ea < eb;
-  if (a.dir != b.dir)
-    return a.dir < b.dir;
-  if (a.name != b.name)
-    return a.name < b.name;
-  return a.size < b.size;
-}
-
 static std::string normalize_stored(const char *path) {
   std::string cleaned = clean_option_path(path);
   const char *p = cleaned.c_str();
@@ -7436,6 +7449,8 @@ static BlockInfo write_control_block(VolumeWriter *out, int type,
   strncopy(b.compressor, (char *)store_method, MAX_METHOD_STRLEN);
   b.pos = out->tell();
   b.origsize = (FILESIZE)content.size();
+  CHECK(content.size() <= (size_t)UINT_MAX,
+        (s, "ERROR: control block exceeds 4 GiB limit"));
   b.crc = content.size() ? CalcCRC(content.data(), (uint)content.size()) : 0;
 
   MemInFileOut ctx;
@@ -7445,7 +7460,7 @@ static BlockInfo write_control_block(VolumeWriter *out, int type,
   ctx.written = 0;
   int rc = MultiCompress((char *)compress_method, mem_callback, &ctx);
   CHECK(rc >= 0, (s, "ERROR: compression failed (%d) method \"%s\"", rc,
-                  compress_method));
+                  store_method));
   b.compsize = (FILESIZE)ctx.written;
 
   ByteWriter d;
@@ -7488,18 +7503,17 @@ static void write_dir_block(ByteWriter &w, std::vector<DataBlockRec> &blocks,
 
   std::vector<std::string> dirs;
   std::vector<int> dir_numbers;
+  std::unordered_map<std::string, int> dir_map;
   dirs.reserve((size_t)nfiles);
   dir_numbers.reserve((size_t)nfiles);
   for (int i = 0; i < nfiles; i++) {
-    int found = -1;
-    for (size_t d = 0; d < dirs.size(); d++) {
-      if (dirs[d] == files[i].dir) {
-        found = (int)d;
-        break;
-      }
-    }
-    if (found < 0) {
+    std::unordered_map<std::string, int>::iterator it = dir_map.find(files[i].dir);
+    int found;
+    if (it != dir_map.end()) {
+      found = it->second;
+    } else {
       found = (int)dirs.size();
+      dir_map.insert(std::make_pair(files[i].dir, found));
       dirs.push_back(files[i].dir);
     }
     dir_numbers.push_back(found);
@@ -7601,6 +7615,8 @@ static void serialize_control_block_to_mem(int type,
                                            ByteWriter &content,
                                            std::vector<uint8_t> &wire_out) {
   wire_out.clear();
+  CHECK(content.size() <= (size_t)UINT_MAX,
+        (s, "ERROR: control block exceeds 4 GiB limit"));
   uint32 crc = content.size() ? CalcCRC(content.data(), (uint)content.size()) : 0;
   MemInVecOut ctx;
   ctx.in = (const char *)content.data();
@@ -7608,7 +7624,7 @@ static void serialize_control_block_to_mem(int type,
   ctx.out = &wire_out;
   int rc = MultiCompress((char *)compress_method, mem_to_vec_callback, &ctx);
   CHECK(rc >= 0, (s, "ERROR: compression failed (%d) method \"%s\"", rc,
-                  compress_method));
+                  store_method));
   FILESIZE compsize = (FILESIZE)wire_out.size();
 
   ByteWriter d;
@@ -8084,7 +8100,7 @@ static BlockInfo compress_range(IArchiveWriter *out, const char *method,
     if (sctx.cur)
       fclose(sctx.cur);
     CHECK(rc >= 0, (s, "ERROR: data compression failed (%d) method \"%s\"", rc,
-                    compress_m));
+                    store_m));
     b.compsize = (FILESIZE)sctx.written;
     b.crc = 0;
     return b;
@@ -8165,7 +8181,7 @@ static BlockInfo compress_range(IArchiveWriter *out, const char *method,
   CHECK(writer_ctx.error_code == 0,
         (s, "ERROR: data write failed (%d)", writer_ctx.error_code));
   CHECK(rc >= 0, (s, "ERROR: data compression failed (%d) method \"%s\"", rc,
-                  compress_m));
+                  store_m));
 
   b.compsize = (FILESIZE)writer_ctx.written;
   b.crc = 0;
@@ -10389,6 +10405,31 @@ static bool write_archive(
   return true;
 }
 
+static std::vector<std::string> g_active_temp_dirs;
+
+static void secure_wipe_string(std::string &s) {
+  if (!s.empty()) {
+    volatile char *p = (volatile char *)&s[0];
+    for (size_t i = 0; i < s.size(); i++)
+      p[i] = 0;
+    s.clear();
+  }
+}
+
+static void remove_dir_recursive(const std::string &path);
+
+static void arc_atexit_cleanup() {
+  secure_wipe_string(g_data_secret);
+  secure_wipe_string(g_hdr_secret);
+  secure_wipe_string(g_decrypt_secret);
+  secure_wipe_string(g_old_decrypt_secret);
+  for (size_t i = 0; i < g_active_temp_dirs.size(); i++) {
+    if (!g_active_temp_dirs[i].empty())
+      remove_dir_recursive(g_active_temp_dirs[i]);
+  }
+  g_active_temp_dirs.clear();
+}
+
 static std::string make_temp_dir() {
 #ifdef _WIN32
   wchar_t tmp_path[MAX_PATH];
@@ -10407,7 +10448,9 @@ static std::string make_temp_dir() {
   }
   DeleteFileW(tmp_file);
   CreateDirectoryW(tmp_file, NULL);
-  return win_wide_to_utf8(tmp_file);
+  std::string res = win_wide_to_utf8(tmp_file);
+  g_active_temp_dirs.push_back(res);
+  return res;
 #else
   char tmpl[PATH_MAX];
   if (!g_work_dir.empty())
@@ -10420,7 +10463,9 @@ static std::string make_temp_dir() {
     d = mkdtemp(tmpl);
   }
   CHECK(d, (s, "ERROR: can't create temporary directory %s", tmpl));
-  return std::string(d);
+  std::string res(d);
+  g_active_temp_dirs.push_back(res);
+  return res;
 #endif
 }
 
@@ -10453,31 +10498,92 @@ static void remove_dir_recursive(const std::string &path) {
 static void replace_archive_files(const std::string &arcname,
                                   const std::string &tmp_arcname,
                                   uint64 vol_size, bool is_sfx = false) {
-  unlink(arcname.c_str());
-  for (int i = 1; i <= 9999; i++) {
-    char vbuf[MY_FILENAME_MAX * 4];
-    snprintf(vbuf, sizeof(vbuf), "%s.%03d", arcname.c_str(), i);
-    if (unlink(vbuf) != 0)
-      break;
-  }
   if (vol_size == 0) {
-    arc_rename(tmp_arcname.c_str(), arcname.c_str());
+    // Atomic single-volume swap with backup rollback (never unlink original first)
+    std::string bak = arcname + ".bak_replace";
+    unlink(bak.c_str());
+    bool had_orig = (arc_rename(arcname.c_str(), bak.c_str()) == 0);
+    if (arc_rename(tmp_arcname.c_str(), arcname.c_str()) != 0) {
+      int err = errno;
+      if (had_orig)
+        arc_rename(bak.c_str(), arcname.c_str());
+      CHECK(false, (s, "ERROR: failed to replace archive %s (%s); original preserved",
+                    arcname.c_str(), strerror(err)));
+    }
+    if (had_orig)
+      unlink(bak.c_str());
     if (is_sfx)
       chmod(arcname.c_str(), 0755);
-  } else {
-    for (int i = 1; i <= 9999; i++) {
-      char tmp_vbuf[MY_FILENAME_MAX * 4];
-      char new_vbuf[MY_FILENAME_MAX * 4];
-      snprintf(tmp_vbuf, sizeof(tmp_vbuf), "%s.%03d", tmp_arcname.c_str(), i);
-      snprintf(new_vbuf, sizeof(new_vbuf), "%s.%03d", arcname.c_str(), i);
-      if (arc_rename(tmp_vbuf, new_vbuf) != 0)
-        break;
+    return;
+  }
+
+  // Multi-volume safe swap: count new volumes, back up existing volumes, rename new, rollback on error
+  int new_count = 0;
+  for (int i = 1; i <= 9999; i++) {
+    char tmp_vbuf[MY_FILENAME_MAX * 4];
+    snprintf(tmp_vbuf, sizeof(tmp_vbuf), "%s.%03d", tmp_arcname.c_str(), i);
+    struct stat st;
+    if (lstat(tmp_vbuf, &st) != 0)
+      break;
+    new_count = i;
+  }
+  CHECK(new_count > 0, (s, "ERROR: no replacement volumes found for %s", arcname.c_str()));
+
+  int old_count = 0;
+  for (int i = 1; i <= 9999; i++) {
+    char vbuf[MY_FILENAME_MAX * 4];
+    char bak_vbuf[MY_FILENAME_MAX * 4];
+    snprintf(vbuf, sizeof(vbuf), "%s.%03d", arcname.c_str(), i);
+    snprintf(bak_vbuf, sizeof(bak_vbuf), "%s.%03d.bak_replace", arcname.c_str(), i);
+    struct stat st;
+    if (lstat(vbuf, &st) != 0)
+      break;
+    unlink(bak_vbuf);
+    CHECK(arc_rename(vbuf, bak_vbuf) == 0,
+          (s, "ERROR: failed to back up volume %s (%s)", vbuf, strerror(errno)));
+    old_count = i;
+  }
+  // Remove legacy single-file archive only after volumes are backed up
+  std::string single_bak = arcname + ".bak_replace";
+  unlink(single_bak.c_str());
+  bool had_single = (arc_rename(arcname.c_str(), single_bak.c_str()) == 0);
+
+  for (int i = 1; i <= new_count; i++) {
+    char tmp_vbuf[MY_FILENAME_MAX * 4];
+    char new_vbuf[MY_FILENAME_MAX * 4];
+    snprintf(tmp_vbuf, sizeof(tmp_vbuf), "%s.%03d", tmp_arcname.c_str(), i);
+    snprintf(new_vbuf, sizeof(new_vbuf), "%s.%03d", arcname.c_str(), i);
+    if (arc_rename(tmp_vbuf, new_vbuf) != 0) {
+      int err = errno;
+      for (int j = 1; j < i; j++) {
+        char rv[MY_FILENAME_MAX * 4];
+        snprintf(rv, sizeof(rv), "%s.%03d", arcname.c_str(), j);
+        unlink(rv);
+      }
+      for (int j = 1; j <= old_count; j++) {
+        char vbuf[MY_FILENAME_MAX * 4];
+        char bak_vbuf[MY_FILENAME_MAX * 4];
+        snprintf(vbuf, sizeof(vbuf), "%s.%03d", arcname.c_str(), j);
+        snprintf(bak_vbuf, sizeof(bak_vbuf), "%s.%03d.bak_replace", arcname.c_str(), j);
+        arc_rename(bak_vbuf, vbuf);
+      }
+      if (had_single)
+        arc_rename(single_bak.c_str(), arcname.c_str());
+      CHECK(false, (s, "ERROR: failed to install volume %s (%s); original preserved",
+                    new_vbuf, strerror(err)));
     }
-    if (is_sfx) {
-      char v1[MY_FILENAME_MAX * 4];
-      snprintf(v1, sizeof(v1), "%s.001", arcname.c_str());
-      chmod(v1, 0755);
-    }
+  }
+  for (int j = 1; j <= old_count; j++) {
+    char bak_vbuf[MY_FILENAME_MAX * 4];
+    snprintf(bak_vbuf, sizeof(bak_vbuf), "%s.%03d.bak_replace", arcname.c_str(), j);
+    unlink(bak_vbuf);
+  }
+  if (had_single)
+    unlink(single_bak.c_str());
+  if (is_sfx) {
+    char v1[MY_FILENAME_MAX * 4];
+    snprintf(v1, sizeof(v1), "%s.001", arcname.c_str());
+    chmod(v1, 0755);
   }
 }
 
@@ -11046,6 +11152,7 @@ int main(int argc, char **argv) {
 
   ArcIni::ConfigScanResult cfg_scan = ArcIni::scan_config_options(argc, argv);
   atexit(compressionLib_cleanup);
+  atexit(arc_atexit_cleanup);
   if (cfg_scan.print_config) {
     ArcIni ini;
     std::string ini_path = ArcIni::find_arc_ini(argv[0], cfg_scan.custom_cfg,
@@ -11567,8 +11674,15 @@ int main(int argc, char **argv) {
         else if ((strequ(a, "-mc") || strequ(a, "--mc")) && argi + 1 < argc &&
                  argv[argi + 1][0] != '-')
           val = argv[++argi];
-        if (val)
-          g_opt_mc = atoi(val);
+        if (val) {
+          char *endp = NULL;
+          long mcv = strtol(val, &endp, 10);
+          if (endp == val || *endp != '\0' || mcv < 1 || mcv > 10000) {
+            err_msg("ERROR: invalid -mc value '%s' (expected integer 1..10000)\n", val);
+            return FREEARC_EXIT_ERROR;
+          }
+          g_opt_mc = (int)mcv;
+        }
       } else if (start_with(a, "-fb=") || start_with(a, "--fb=") ||
                  start_with(a, "-fb") || start_with(a, "--fb")) {
         const char *val = NULL;
@@ -11890,7 +12004,7 @@ int main(int argc, char **argv) {
 
   if (cmd == 'R' || cmd == 'k' ||
       ((cmd == 'c' || cmd == 'C') && !g_opt_recompress && !method_specified &&
-       !solid_specified && !enc_specified)) {
+       !solid_specified && !enc_specified && g_opt_dir_method.empty())) {
     std::string eff_spec = rr_spec;
     if (cmd == 'R') {
       if (eff_spec.empty())
@@ -12048,9 +12162,12 @@ int main(int argc, char **argv) {
 #endif
       CHECK(cf != NULL, (s, "ERROR: cannot write comment file '%s': %s",
                          inputs[0].c_str(), strerror(errno)));
-      if (!existing_info.comment.empty())
-        fwrite(existing_info.comment.data(), 1, existing_info.comment.size(), cf);
-      fclose(cf);
+      if (!existing_info.comment.empty()) {
+        size_t nw = fwrite(existing_info.comment.data(), 1, existing_info.comment.size(), cf);
+        CHECK(nw == existing_info.comment.size(),
+              (s, "ERROR: failed writing comment file '%s'", inputs[0].c_str()));
+      }
+      CHECK(fclose(cf) == 0, (s, "ERROR: failed closing comment file '%s'", inputs[0].c_str()));
       msg("Wrote comment (%llu bytes) -> %s\nAll OK\n",
           (unsigned long long)existing_info.comment.size(), inputs[0].c_str());
     } else {
@@ -12240,8 +12357,20 @@ int main(int argc, char **argv) {
         need.insert(sinfo.files[i].fullname);
       std::string tdir = make_temp_dir();
       temp_dirs.push_back(tdir);
-      if (!extract_preserved_files(src_arc, tdir, sinfo, need,
-                                   password ? password : hp_password))
+      // Try destination secret, then old secret (if distinct) for mixed-password joins
+      bool ok = extract_preserved_files(src_arc, tdir, sinfo, need,
+                                        password ? password : hp_password);
+      if (!ok && g_has_data_secret && g_has_decrypt_secret &&
+          g_data_secret != g_decrypt_secret) {
+        tdir = make_temp_dir();
+        temp_dirs.push_back(tdir);
+        std::string saved = g_decrypt_secret;
+        g_decrypt_secret = g_data_secret;
+        ok = extract_preserved_files(src_arc, tdir, sinfo, need,
+                                     password ? password : hp_password);
+        g_decrypt_secret = saved;
+      }
+      if (!ok)
         return false;
       std::vector<FileRec> recs;
       append_preserved_file_recs(sinfo, need, tdir, recs);
@@ -12594,6 +12723,25 @@ int main(int argc, char **argv) {
       for (size_t i = 0; i < existing_info.files.size(); i++) {
         if (disk_set.find(existing_info.files[i].fullname) == disk_set.end()) {
           to_preserve.insert(existing_info.files[i].fullname);
+        }
+      }
+    } else if (g_has_size_more || g_has_size_less) {
+      // With --sync and -sl/-sm, preserve archived members that still exist on disk
+      // even if they were excluded from re-adding by the size filter.
+      bool save_sm = g_has_size_more, save_sl = g_has_size_less;
+      g_has_size_more = false;
+      g_has_size_less = false;
+      std::vector<FileRec> all_disk;
+      std::set<std::string> all_seen;
+      collect_inputs(all_disk, all_seen, inputs, diskpath, skip_arc, recurse, ep,
+                     excludes, includes, arcprefix, check_arc.c_str(),
+                     include_dirs);
+      g_has_size_more = save_sm;
+      g_has_size_less = save_sl;
+      for (size_t i = 0; i < existing_info.files.size(); i++) {
+        const std::string &fn = existing_info.files[i].fullname;
+        if (disk_set.find(fn) == disk_set.end() && all_seen.count(fn)) {
+          to_preserve.insert(fn);
         }
       }
     }

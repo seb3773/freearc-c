@@ -146,8 +146,13 @@ char CUI::AskOverwrite (FILENAME filename, uint64 size, time_t modified)
   char help[] = "Valid answers: Y - yes, N - no, A - overwrite all, S - skip all, Q - quit\n";
   again: printf ("Overwrite %s (y/n/a/s/q) ? ", filename);
   fflush (stdout);
-  char answer[256];  fgets(answer, 256, stdin);  *answer = tolower(*answer);
-  if (strlen(answer)!=1 || !strchr("ynasq", *answer))  {printf (help);  goto again;}
+  char answer[256];
+  if (!fgets(answer, sizeof(answer), stdin)) return 'q';
+  size_t len = strlen(answer);
+  while (len > 0 && (answer[len - 1] == '\n' || answer[len - 1] == '\r'))
+    answer[--len] = '\0';
+  *answer = (char)tolower((unsigned char)*answer);
+  if (len != 1 || !strchr("ynasq", *answer))  {printf (help);  goto again;}
   if (*answer=='q') {printf ("Extraction aborted\n");  exit(1);}
   return *answer;
 }

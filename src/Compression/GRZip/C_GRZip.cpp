@@ -352,13 +352,17 @@ sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
   if ((*(sint32 *)(Input+16))+28>Size) return (GRZ_UNEXPECTED_EOF);
   if ((*(sint32 *)(Input+20))!=RESERVED)
     return (GRZ_CRC_ERROR);
+  sint32 OrigSize=*(sint32 *)(Input);
   sint32 Mode=*(sint32 *)(Input+4);
   sint32 Result=*(sint32 *)(Input+16);
+  if (OrigSize < 0 || OrigSize > GRZ_MaxBlockSize || Result < 0)
+    return (GRZ_CRC_ERROR);
   if (Mode==-1)
   {
     Mode=*(sint32 *)(Input+8);
     if (Mode==0)
     {
+      if (Result > OrigSize) return (GRZ_CRC_ERROR);
       memcpy(Output,Input+28,Result);
       return (Result);
     }
@@ -370,6 +374,7 @@ sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
   {
     sint32 RecMode=*(sint32 *)(Input+8);
               Size=*(sint32 *)(Input);
+    if (Size <= 0 || Size > GRZ_MaxBlockSize) return (GRZ_CRC_ERROR);
 
     size_t RecBufSize = (size_t)Size + LZP_MaxMatchLen;
     GRZipWorkSlot *rec_slot = GRZ_SLOT_PTR(rec_buf);
@@ -377,40 +382,32 @@ sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
     if (Buffer==NULL) return(GRZ_NOT_ENOUGH_MEMORY);
 
     uint8 * Tmp=(Input+28);
+    sint32  RemIn = Result;
     sint32  OutputPos=0;
-
-    if ((RecMode&1)==1)
+    int     nparts = ((RecMode&1)==1) ? 2 : 4;
+    for (int part = 0; part < nparts; part++)
     {
-      Result=GRZip_DecompressBlock(Tmp,(*(sint32 *)(Tmp+16))+28,Buffer+OutputPos);
-      if (Result<0) {grz_slot_release(rec_slot, Buffer, RecBufSize, false);return Result;};
-      OutputPos+=Result;
-      Tmp=Tmp+(*(sint32 *)(Tmp+16))+28;
-      Result=GRZip_DecompressBlock(Tmp,(*(sint32 *)(Tmp+16))+28,Buffer+OutputPos);
-      if (Result<0) {grz_slot_release(rec_slot, Buffer, RecBufSize, false);return Result;};
-    }
-    if ((RecMode&1)==0)
-    {
-      Result=GRZip_DecompressBlock(Tmp,(*(sint32 *)(Tmp+16))+28,Buffer+OutputPos);
-      if (Result<0) {grz_slot_release(rec_slot, Buffer, RecBufSize, false);return Result;};
-      OutputPos+=Result;
-      Tmp=Tmp+(*(sint32 *)(Tmp+16))+28;
-      Result=GRZip_DecompressBlock(Tmp,(*(sint32 *)(Tmp+16))+28,Buffer+OutputPos);
-      if (Result<0) {grz_slot_release(rec_slot, Buffer, RecBufSize, false);return Result;};
-      OutputPos+=Result;
-      Tmp=Tmp+(*(sint32 *)(Tmp+16))+28;
-      Result=GRZip_DecompressBlock(Tmp,(*(sint32 *)(Tmp+16))+28,Buffer+OutputPos);
-      if (Result<0) {grz_slot_release(rec_slot, Buffer, RecBufSize, false);return Result;};
-      OutputPos+=Result;
-      Tmp=Tmp+(*(sint32 *)(Tmp+16))+28;
-      Result=GRZip_DecompressBlock(Tmp,(*(sint32 *)(Tmp+16))+28,Buffer+OutputPos);
-      if (Result<0) {grz_slot_release(rec_slot, Buffer, RecBufSize, false);return Result;};
+      if (RemIn < 28) {grz_slot_release(rec_slot, Buffer, RecBufSize, false); return GRZ_UNEXPECTED_EOF;}
+      sint32 SubComp = *(sint32 *)(Tmp+16);
+      sint32 SubOrig = *(sint32 *)(Tmp);
+      if (SubComp < 0 || SubComp > RemIn - 28 || SubOrig < 0 || SubOrig > Size - OutputPos)
+        {grz_slot_release(rec_slot, Buffer, RecBufSize, false); return GRZ_CRC_ERROR;}
+      sint32 SubRes = GRZip_DecompressBlock(Tmp, SubComp+28, Buffer+OutputPos);
+      if (SubRes < 0 || SubRes > Size - OutputPos)
+        {grz_slot_release(rec_slot, Buffer, RecBufSize, false); return SubRes < 0 ? SubRes : GRZ_CRC_ERROR;}
+      OutputPos += SubRes;
+      Tmp += SubComp + 28;
+      RemIn -= SubComp + 28;
     }
     GRZip_Rec_Decode(Buffer,Size,Output,RecMode);
     grz_slot_release(rec_slot, Buffer, RecBufSize, false);
     return (Size);
   }
 
-  size_t LZPBufferSize = (size_t)(*(sint32 *)(Input+8)) + LZP_MaxMatchLen;
+  sint32 LZPOrig = *(sint32 *)(Input+8);
+  if (LZPOrig < 0 || LZPOrig > GRZ_MaxBlockSize) return (GRZ_CRC_ERROR);
+  sint32 LZPAligned = (LZPOrig + 7) & ~7;
+  size_t LZPBufferSize = (size_t)LZPAligned + LZP_MaxMatchLen;
   GRZipWorkSlot *lzp_slot = GRZ_SLOT_PTR(lzp_buf);
   uint8 * LZPBuffer=(uint8 *)grz_slot_acquire(lzp_slot, LZPBufferSize, false);
   if (LZPBuffer==NULL) return(GRZ_NOT_ENOUGH_MEMORY);
@@ -420,13 +417,13 @@ sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
   if (Mode&GRZ_Compression_MTF)
     TSize=GRZip_MTF_Ari_Decode(Input+28,LZPBuffer);
   else
-    TSize=GRZip_WFC_Ari_Decode(Input+28,(*(sint32 *)(Input+8)),LZPBuffer);
+    TSize=GRZip_WFC_Ari_Decode(Input+28,(uint32)LZPAligned,LZPBuffer);
 
-  if (TSize==GRZ_NOT_ENOUGH_MEMORY)
+  if (TSize < 0 || TSize > LZPAligned)
   {
     grz_slot_release(lzp_slot, LZPBuffer, LZPBufferSize, false);
-    return(GRZ_NOT_ENOUGH_MEMORY);
-  };
+    return (TSize < 0 ? TSize : GRZ_CRC_ERROR);
+  }
 
   Result=*(sint32 *)(Input+12);
 
@@ -435,22 +432,22 @@ sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
   else
     Result=GRZip_BWT_Decode(LZPBuffer,TSize,Result);
 
-  if (Result==GRZ_NOT_ENOUGH_MEMORY)
+  if (Result < 0)
   {
     grz_slot_release(lzp_slot, LZPBuffer, LZPBufferSize, false);
-    return(GRZ_NOT_ENOUGH_MEMORY);
-  };
+    return(Result);
+  }
 
-  TSize=*(sint32 *)(Input+8);
+  TSize=LZPOrig;
 
   if (LZP_Enabled(Mode))
   {
     sint32 Result=GRZip_LZP_Decode(LZPBuffer,TSize,Output,Get_LZP_MinMatchLen(Mode),Get_LZP_HT_Size(Mode));
-    if (Result==GRZ_NOT_ENOUGH_MEMORY)
+    if (Result < 0)
     {
       grz_slot_release(lzp_slot, LZPBuffer, LZPBufferSize, false);
-      return(GRZ_NOT_ENOUGH_MEMORY);
-    };
+      return(Result);
+    }
   }
   else
     memcpy(Output,LZPBuffer,TSize);
@@ -756,15 +753,21 @@ struct GRZipMTDecompressor : MTCompressor<GRZipDecompressionThread>
             if (NumRead!=28)                                         return NumRead<0? NumRead:FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
             if (GRZip_CheckBlockSign(BlockSign,28)!=GRZ_NO_ERROR)    return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
 
-            GRZipDecompressionThread *job = FreeJobs.Get();            // Acquire next compression job
+            sint32 blk_orig = *(sint32*)BlockSign;
+            sint32 blk_comp = *(sint32*)(BlockSign+16);
+            if (blk_orig <= 0 || blk_orig > GRZ_MaxBlockSize ||
+                blk_comp < 0 || blk_comp > GRZ_MaxBlockSize + 65536)
+                return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+
+            GRZipDecompressionThread *job = FreeJobs.Get();
             job->scratch_pool = &scratch_pool;
-            job->InBuf = (char*) BigAlloc (*(sint32*)(BlockSign+16) + LZP_MaxMatchLen);
+            job->InBuf = (char*) BigAlloc ((size_t)blk_comp + LZP_MaxMatchLen + 28);
             if (job->InBuf==NULL)                                    return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
             memcpy(job->InBuf,BlockSign,28);
-            job->OutBuf = (char*) BigAlloc (*(sint32*)job->InBuf + LZP_MaxMatchLen);
+            job->OutBuf = (char*) BigAlloc ((size_t)blk_orig + LZP_MaxMatchLen);
             if (job->OutBuf==NULL)                                   return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
-            job->InSize = callback("read",job->InBuf+28,*(sint32 *)(job->InBuf+16),auxdata);
-            if (job->InSize != *(sint32 *)(job->InBuf+16))           return job->InSize<0? job->InSize : FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+            job->InSize = callback("read",job->InBuf+28,blk_comp,auxdata);
+            if (job->InSize != blk_comp)                             return job->InSize<0? job->InSize : FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
             WriterJobs.Put(job);
             job->StartOperation.Signal();
         }

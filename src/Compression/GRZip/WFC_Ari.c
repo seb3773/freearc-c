@@ -630,7 +630,9 @@ sint32 GRZip_WFC_Ari_Encode(uint8* Input,sint32 Size,uint8* Output)
 
 sint32 GRZip_WFC_Ari_Decode(uint8* Input,uint32 Size,uint8* Output)
 {
+  if (Size == 0) return GRZ_CRC_ERROR;
   uint8* SOutput=Output;
+  uint8* OutputEnd=SOutput+Size;
 
   uint32 FFNum=0;
   uint32 Cache=0;
@@ -712,6 +714,7 @@ sint32 GRZip_WFC_Ari_Decode(uint8* Input,uint32 Size,uint8* Output)
 
     WFCMTF_Rank=(WFCMTF_Rank+1)&0xFF;
 
+    if (__builtin_expect(WFCBufPos >= Size, 0)) goto bad_data;
     Char=WFC_List[WFCMTF_Rank];WFCBuf[WFCBufPos]=Char;
 
     Update_Weight0(Char);
@@ -782,6 +785,7 @@ sint32 GRZip_WFC_Ari_Decode(uint8* Input,uint32 Size,uint8* Output)
       if (rle_hit) break;
       VCtx++;UCtx++;
       Log2RunSize++;
+      if (__builtin_expect(Log2RunSize > GRZ_Log2MaxBlockSize, 0)) goto bad_data;
     }
 
     if (Log2RunSize<2)
@@ -799,12 +803,17 @@ sint32 GRZip_WFC_Ari_Decode(uint8* Input,uint32 Size,uint8* Output)
         { UpdateVCtx_1(0,M_Log2RLE_Shift_2); RunSize=(RunSize<<1)|1; });
     RunSize+=WFCMTF_Log2RLESize[Log2RunSize];
 
+    if (__builtin_expect((size_t)(OutputEnd - Output) < RunSize, 0)) goto bad_data;
     while (RunSize--) *Output++=Char;
 
   }
   WFC_Finish();
   grz_slot_release(rle1_slot,Model_Log2RLE_1,rle1_bytes,false);
   return (Output-SOutput);
+
+bad_data:
+  grz_slot_release(rle1_slot,Model_Log2RLE_1,rle1_bytes,false);
+  return GRZ_CRC_ERROR;
 }
 
 #undef ARI_InTgtByte

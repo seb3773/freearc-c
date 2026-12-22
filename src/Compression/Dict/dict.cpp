@@ -1361,21 +1361,23 @@ static dict_entry dict[UCHAR_MAX+1];
 #define put_word(p,len)  (memcpy (outptr, (p), (len)), outptr += (len))
 
 // Распаковать входные данные buf[bufsize] в outbuf и возвратить размер распакованных данных в *outsize
-int DictDecode (byte *buf, unsigned bufsize, byte *outbuf, unsigned *outsize)
+int DictDecode (byte *buf, unsigned bufsize, byte *outbuf, unsigned *outsize, unsigned outcap = 0)
 {
     int retcode = 0;
 #ifdef DICT_LIBRARY
-    /* Keep the 256-entry 1-byte word table on stack instead of TLS so Win64
-       builds avoid __emutls_get_address on every decoded byte. */
     dict_entry dict[UCHAR_MAX+1];
 #endif
     byte *ptr = buf,
          *end = buf+bufsize,
-         *outptr = outbuf;
+         *outptr = outbuf,
+         *outend = outcap ? (outbuf + outcap) : NULL;
     dict_entry *dict2_var = NULL;
     byte *words = NULL;
     byte *wordptr = NULL;
+    byte *words_end = NULL;
     int dictsize = 0, words2 = 0;
+    unsigned max_word_len = 1;
+    if (bufsize < (unsigned)(UCHAR_MAX + 3)) return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
 
 #ifdef DICT_LIBRARY
     {
@@ -1404,19 +1406,23 @@ int DictDecode (byte *buf, unsigned bufsize, byte *outbuf, unsigned *outsize)
     //   4. Прочесть текст всех двухбайтовых слов
     //   5. Создать псевдо-слова для декодирования тех символов, которые отдали свои коды словам
     for( int i=0; i<=UCHAR_MAX; i++ ) {
+        if (ptr >= end) { retcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto done; }
         dictsize += dict[i].len = get_byte();
     }
     for( int i=0; i<=UCHAR_MAX; i++ ) {
         if( dict[i].len==USE_DICT2 ) {
+            if ((size_t)(end - ptr) < (size_t)(UCHAR_MAX + 1)) { retcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto done; }
             for( int j=0; j<=UCHAR_MAX; j++ ) {
                 dictsize += dict2(i,j).len = get_byte();
                 words2++;
             }
         }
     }
-    // Буфер для хранения текста слов (память для него сейчас выделяется на авось, но с большим запасом :)
     {
         size_t words_need = (size_t)(dictsize + UCHAR_MAX + 1 + words2 * 20 + 100000);
+        // Header stream itself bounds total uncompressed literal word bytes safely
+        size_t safe_cap = (size_t)bufsize + (size_t)(UCHAR_MAX + 1) + (size_t)words2 * 256u + 1024u;
+        if (words_need < safe_cap) words_need = safe_cap;
 #ifdef DICT_LIBRARY
         words = dict_tls.words.acquire(words_need);
 #else
@@ -1424,65 +1430,89 @@ int DictDecode (byte *buf, unsigned bufsize, byte *outbuf, unsigned *outsize)
 #endif
         if (!words) { retcode = FREEARC_ERRCODE_NOT_ENOUGH_MEMORY; goto done; }
         wordptr = words;
+        words_end = words + words_need;
     }
     for( int i=0; i<=UCHAR_MAX; i++ ) {
         if (dict[i].len == USE_DICT2)  continue;
+        if ((size_t)(end - ptr) < (size_t)dict[i].len || (size_t)(words_end - wordptr) < (size_t)dict[i].len)
+            { retcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto done; }
         dict[i].ptr = wordptr;
+        if (dict[i].len > max_word_len) max_word_len = dict[i].len;
         for( int k=0; k<dict[i].len; k++ ) {
             *wordptr++ = get_byte();
         }
     }
     {
+    if (ptr >= end) { retcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto done; }
     byte word_sep = get_byte();
     byte *prevptr = NULL;
     for( int i=0; i<=UCHAR_MAX; i++ ) {
         if( dict[i].len==USE_DICT2 ) {
             for( int j=0; j<=UCHAR_MAX; j++ ) {
                 dict2(i,j).ptr = wordptr;
-                // Скопируем начало слова из предыдущего
-                for( int k=0; k<dict2(i,j).len; k++ ) {
-                    if (prevptr==NULL)  {retcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto done;}  // Ошибка во входных данных - копирование данных из предыдущего слова, которого нет :)
+                unsigned plen = dict2(i,j).len;
+                if (plen > (unsigned)(words_end - wordptr))
+                    { retcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto done; }
+                for( unsigned k=0; k<plen; k++ ) {
+                    if (prevptr==NULL)  {retcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto done;}
                     *wordptr++ = *prevptr++;
                 }
-                // И прочитаем остаток слова из входного потока
                 for(;;) {
+                    if (ptr >= end) { retcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto done; }
                     byte c = get_byte();
                     if (c==word_sep) break;
+                    if (wordptr >= words_end) { retcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto done; }
                     *wordptr++ = c;
                 }
-                dict2(i,j).len = wordptr - dict2(i,j).ptr;
+                dict2(i,j).len = (unsigned)(wordptr - dict2(i,j).ptr);
+                if (dict2(i,j).len > max_word_len) max_word_len = dict2(i,j).len;
                 prevptr = dict2(i,j).ptr;
             }
         }
     }
-    // Префикс, используемый для кодирования украденных символов
+    if (ptr >= end || (size_t)(words_end - wordptr) < (size_t)(UCHAR_MAX + 1))
+        { retcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto done; }
     byte prefix = get_byte();
     dict[prefix].len = USE_DICT2;
-    // Создадим псевдо-слова, кодирующие украденные символы
     for (int j=0; j<=UCHAR_MAX; j++) {
         dict2(prefix,j).len = 1;
         dict2(prefix,j).ptr = wordptr;
         *wordptr++ = (byte)j;
     }
 
-
     stat1 ("ДЕКОДИРОВАТЬ ТЕКСТ, ИСПОЛЬЗУЯ ПРОЧИТАННЫЙ ВЫШЕ СЛОВАРЬ");
+    // Fast-path / slow-path split: hot loop stays 100% unchecked until near buffer end
+    if (outend && (size_t)(outend - outptr) > (size_t)max_word_len + 16u && (size_t)(end - ptr) > 2u) {
+        byte *in_safe  = end - 2;
+        byte *out_safe = outend - max_word_len - 16;
+        while (ptr < in_safe && outptr < out_safe) {
+            byte c = get_byte();
+            dict_entry &d = dict[c];
+            if (d.len == 0) {
+                put_byte(c);
+            } else if (d.len == USE_DICT2) {
+                byte c2 = get_byte();
+                dict_entry &d2 = dict2(c,c2);
+                put_word (d2.ptr, d2.len);
+            } else {
+                put_word (d.ptr, d.len);
+            }
+        }
+    }
     while( ptr<end ) {
         byte c = get_byte();
         dict_entry &d = dict[c];
-
-        // Если этот байт не кодирует никаких слов, то вывести его сам по себе
         if (d.len == 0) {
+            if (outend && outptr >= outend) { retcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto done; }
             put_byte(c);
-
-        // Если этот байт - начало кода двухбайтового слова, то вывести это слово
         } else if( d.len == USE_DICT2 ) {
+            if (ptr >= end) { retcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto done; }
             byte c2 = get_byte();
-            dict_entry &d = dict2(c,c2);
-            put_word (d.ptr, d.len);
-
-        // Иначе этот байт - начало кода однобайтового слова
+            dict_entry &d2 = dict2(c,c2);
+            if (outend && (size_t)(outend - outptr) < d2.len) { retcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto done; }
+            put_word (d2.ptr, d2.len);
         } else {
+            if (outend && (size_t)(outend - outptr) < d.len) { retcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto done; }
             put_word (d.ptr, d.len);
         }
     }

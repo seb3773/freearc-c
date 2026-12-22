@@ -171,9 +171,19 @@ struct _4x4MTCompressor : MTCompressor<_4x4Job>
     auxdata = _auxdata;
     strncopy (Method, method->Method, MAX_METHOD_STRLEN);
     cmethod = ParseCompressionMethod (method->Method);
-    BlockSize = (int) _4x4_effective_block (method);
+    MemSize eff = _4x4_effective_block (method);
+    if (eff == 0 || eff > (MemSize)(INT_MAX - _4x4_HEADER_SIZE - 16*kb)) {
+      BlockSize = 0;
+      in_buf_size = 0;
+      out_buf_size = 0;
+      num_workers = 0;
+      extra_buffers = 0;
+      return;
+    }
+    BlockSize = (int) eff;
     in_buf_size = BlockSize;
-    out_buf_size = (int) (_4x4_HEADER_SIZE + _4x4_max_out (BlockSize));
+    MemSize max_o = (MemSize)_4x4_HEADER_SIZE + _4x4_max_out (eff);
+    out_buf_size = (max_o > (MemSize)INT_MAX) ? INT_MAX : (int)max_o;
     if (out_buf_size < BlockSize + _4x4_HEADER_SIZE)
       out_buf_size = BlockSize + _4x4_HEADER_SIZE;
     MinOrder0Ratio = method->MinOrder0Percents / 100.0;
@@ -431,7 +441,7 @@ int _4x4_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
   int save_once = compress_all_at_once;
   compress_all_at_once = 1;
   _4x4MTCompressor d (1, this, callback, auxdata);
-  int rc = d.run();
+  int rc = (d.BlockSize <= 0) ? FREEARC_ERRCODE_INVALID_COMPRESSOR : d.run();
   compress_all_at_once = save_once;
   return rc;
 }
@@ -443,7 +453,7 @@ int _4x4_METHOD::compress (CALLBACK_FUNC *callback, void *auxdata)
   int save_once = compress_all_at_once;
   compress_all_at_once = 1;
   _4x4MTCompressor c (0, this, callback, auxdata);
-  int rc = c.run();
+  int rc = (c.BlockSize <= 0) ? FREEARC_ERRCODE_INVALID_COMPRESSOR : c.run();
   compress_all_at_once = save_once;
   return rc;
 }

@@ -798,7 +798,7 @@ COMPRESSION_METHOD* parse_ENCRYPTION (char** parameters)
             p->argon2_mem_kib > ENC_ARGON2_MAX_MEM_KIB)
           error = 1;
       } else {
-        if (p->numIterations < 1)
+        if (p->numIterations < 1 || p->numIterations > 10000000)
           error = 1;
       }
     }
