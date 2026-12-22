@@ -11690,11 +11690,16 @@ int main(int argc, char **argv) {
         method_specified = true;
       } else if (start_with(a, "-md") && a[3] != '\0') {
         const char *dspec = a[3] == '=' ? a + 4 : a + 3;
-        if (!parse_legacy_dict_spec(dspec, g_opt_dict_size)) {
+        if (parse_legacy_dict_spec(dspec, g_opt_dict_size)) {
+          method_specified = true;
+        } else if (a[3] == '=' || isdigit((unsigned char)a[3])) {
           err_msg("ERROR: invalid -md dictionary size '%s'\n", dspec);
           return FREEARC_EXIT_ERROR;
+        } else {
+          // Not a -md<size> switch (e.g. -mdds+lzma, -mdelta, -mdict, -mdecalpha)
+          method = a + 2;
+          method_specified = true;
         }
-        method_specified = true;
       } else if (start_with(a, "-ma") || start_with(a, "--autodetect")) {
         int ma_lvl = -1;
         if (is_valid_ma_option(a, ma_lvl)) {

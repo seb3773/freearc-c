@@ -500,6 +500,11 @@ static int cls_compress(CLS_CALLBACK callback, void *instance, const LzhamOpts *
         out_buf.data(), &out_cap, in_eof ? 1u : 0u);
     in_off += in_rem;
 
+    if (st >= LZHAM_COMP_STATUS_FIRST_FAILURE_CODE) {
+      rc = CLS_ERROR_GENERAL;
+      break;
+    }
+
     if (out_cap > 0) {
       rc = write_exact(callback, instance, out_buf.data(), out_cap);
       if (rc != CLS_OK)
@@ -508,7 +513,8 @@ static int cls_compress(CLS_CALLBACK callback, void *instance, const LzhamOpts *
 
     if (st == LZHAM_COMP_STATUS_SUCCESS)
       break;
-    if (st >= LZHAM_COMP_STATUS_FIRST_FAILURE_CODE) {
+
+    if (in_rem == 0 && out_cap == 0 && in_eof) {
       rc = CLS_ERROR_GENERAL;
       break;
     }
@@ -557,11 +563,16 @@ static int cls_decompress(CLS_CALLBACK callback, void *instance, const LzhamOpts
 
   std::vector<uint8_t> in_buf(LZH_IO_BUF);
   std::vector<uint8_t> out_buf(LZH_IO_BUF);
-  size_t in_off = 0, in_len = 0;
+  static const uint8_t kEofZeroPad[8] = {0};
+  size_t in_off = 0, in_len = 0, total_in_read = 0;
+  size_t pad_off = 0;
   bool in_eof = false;
+  bool eof_pad_sent = false;
+  uint64_t eof_pad_out = 0;
+  const uint64_t kMaxEofPadOut = 2u * LZH_IO_BUF;
 
   for (;;) {
-    if (in_off == in_len && !in_eof) {
+    if (!eof_pad_sent && in_off == in_len && !in_eof) {
       int r = callback(instance, CLS_PARTIAL_READ, in_buf.data(), (int)in_buf.size());
       if (r < 0) {
         rc = r;
@@ -572,15 +583,42 @@ static int cls_decompress(CLS_CALLBACK callback, void *instance, const LzhamOpts
       } else {
         in_off = 0;
         in_len = (size_t)r;
+        total_in_read += (size_t)r;
       }
     }
 
-    size_t in_rem = in_len - in_off;
+    if (!eof_pad_sent && in_eof && in_off == in_len && total_in_read == 0) {
+      rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+      break;
+    }
+
+    const uint8_t *cur_in = eof_pad_sent ? (kEofZeroPad + pad_off)
+                                         : (in_buf.data() + in_off);
+    size_t in_rem = eof_pad_sent ? (sizeof(kEofZeroPad) - pad_off)
+                                 : (in_len - in_off);
     size_t out_cap = out_buf.size();
+    /* Keep no_more_input_bytes_flag=0 so truncated streams stop with
+     * NEEDS_MORE_INPUT instead of decoding infinite virtual zeros. */
     lzham_decompress_status_t st = lzham::lzham_lib_decompress(
-        dec, in_buf.data() + in_off, &in_rem,
-        out_buf.data(), &out_cap, in_eof ? 1u : 0u);
-    in_off += in_rem;
+        dec, cur_in, &in_rem,
+        out_buf.data(), &out_cap, 0u);
+    if (eof_pad_sent)
+      pad_off += in_rem;
+    else
+      in_off += in_rem;
+
+    if (st >= LZHAM_DECOMP_STATUS_FIRST_FAILURE_CODE) {
+      rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+      break;
+    }
+
+    if (eof_pad_sent) {
+      eof_pad_out += out_cap;
+      if (eof_pad_out > kMaxEofPadOut && st != LZHAM_DECOMP_STATUS_SUCCESS) {
+        rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+        break;
+      }
+    }
 
     if (out_cap > 0) {
       rc = write_exact(callback, instance, out_buf.data(), out_cap);
@@ -589,33 +627,52 @@ static int cls_decompress(CLS_CALLBACK callback, void *instance, const LzhamOpts
     }
 
     if (st == LZHAM_DECOMP_STATUS_SUCCESS) {
-      if (in_off < in_len) {
+      if (eof_pad_sent && pad_off > 0) {
         rc = CLS_ERROR_BAD_COMPRESSED_DATA;
         break;
       }
-      if (!in_eof) {
-        uint8_t extra_b = 0;
-        int extra = callback(instance, CLS_PARTIAL_READ, &extra_b, 1);
-        if (extra < 0) {
-          rc = extra;
-          break;
-        }
-        if (extra > 0) {
+      if (!eof_pad_sent) {
+        if (in_off < in_len) {
           rc = CLS_ERROR_BAD_COMPRESSED_DATA;
           break;
+        }
+        if (!in_eof) {
+          uint8_t extra_b = 0;
+          int extra = callback(instance, CLS_PARTIAL_READ, &extra_b, 1);
+          if (extra < 0) {
+            rc = extra;
+            break;
+          }
+          if (extra > 0) {
+            rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+            break;
+          }
         }
       }
       break;
     }
 
-    if (st >= LZHAM_DECOMP_STATUS_FIRST_FAILURE_CODE) {
-      rc = CLS_ERROR_BAD_COMPRESSED_DATA;
-      break;
+    if (st == LZHAM_DECOMP_STATUS_NEEDS_MORE_INPUT) {
+      if (!eof_pad_sent && in_eof && in_off == in_len) {
+        eof_pad_sent = true;
+        continue;
+      }
+      if (eof_pad_sent && pad_off == sizeof(kEofZeroPad)) {
+        rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+        break;
+      }
     }
 
-    if (st == LZHAM_DECOMP_STATUS_NEEDS_MORE_INPUT && in_eof && in_off == in_len) {
-      rc = CLS_ERROR_BAD_COMPRESSED_DATA;
-      break;
+    if (in_rem == 0 && out_cap == 0) {
+      if (eof_pad_sent) {
+        if (pad_off == sizeof(kEofZeroPad)) {
+          rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+          break;
+        }
+      } else if (in_off < in_len) {
+        rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+        break;
+      }
     }
   }
 

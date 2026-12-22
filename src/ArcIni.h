@@ -656,9 +656,18 @@ public:
     }
 
     // Direct lookup in compression_methods
-    std::map<std::string, std::string>::const_iterator it = compression_methods.find(to_lower(m));
-    if (it != compression_methods.end() && to_lower(it->second) != to_lower(m)) {
-      return resolve_method(it->second, cpus, depth + 1);
+    std::string m_key = to_lower(m);
+    std::map<std::string, std::string>::const_iterator it = compression_methods.find(m_key);
+    if (it != compression_methods.end()) {
+      std::string rhs = to_lower(trim(it->second));
+      bool self_ref = (rhs == m_key);
+      if (!self_ref && m_key.size() < rhs.size() &&
+          rhs.compare(0, m_key.size(), m_key) == 0 && rhs[m_key.size()] == ':')
+        self_ref = true;
+      if (!self_ref && m.size() < 1024 && it->second.size() < 1024) {
+        return resolve_method(it->second, cpus, depth + 1);
+      }
+      return m;
     }
 
     // Prefix alias lookup with ':params' suffix (e.g. mylzma:32m)
@@ -667,9 +676,18 @@ public:
       std::string head = to_lower(m.substr(0, colon));
       it = compression_methods.find(head);
       if (it != compression_methods.end()) {
-        std::string expanded = resolve_method(it->second, cpus, depth + 1) + m.substr(colon);
-        if (to_lower(expanded) != to_lower(m))
-          return resolve_method(expanded, cpus, depth + 1);
+        std::string rhs = to_lower(trim(it->second));
+        bool self_ref = (rhs == head) ||
+            (head.size() < rhs.size() && rhs.compare(0, head.size(), head) == 0 && rhs[head.size()] == ':');
+        if (self_ref) {
+          return m;
+        }
+        std::string resolved_head = resolve_method(it->second, cpus, depth + 1);
+        std::string expanded = resolved_head + m.substr(colon);
+        if (expanded.size() > 1024)
+          return m;
+        if (to_lower(expanded) != m_key)
+          return expanded;
       }
     }
 

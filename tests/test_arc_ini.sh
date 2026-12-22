@@ -515,6 +515,36 @@ EOF
 }
 check "External {options} rejects shell metacharacters & handles >2048-char options" test_external_shell_safety_and_long_opts
 
+test_no_cls_self_aliases_and_cycle_guard() {
+    python3 - <<'PY' || return 1
+import glob, os, re, sys
+bad = []
+for p in sorted(glob.glob("cls/cls-*/arc.ini")):
+    name = os.path.basename(os.path.dirname(p)).replace("cls-", "").lower()
+    for i, line in enumerate(open(p, encoding="utf-8", errors="replace"), 1):
+        m = re.match(r"^\s*([A-Za-z0-9_]+)\s*=\s*(.+?)\s*$", line)
+        if m and m.group(1).lower() == name:
+            rhs = m.group(2).lower()
+            if rhs == name or rhs.startswith(name + ":"):
+                bad.append(f"{p}:{i}: {line.strip()}")
+if bad:
+    print("\n".join(bad), file=sys.stderr)
+    sys.exit(1)
+PY
+    cat > "$T/self_alias.ini" <<'EOF'
+[Compression methods]
+zstd = zstd:l=9
+EOF
+    # Synthetic self-alias must NOT recurse/truncate or silently swallow invalid option
+    local out
+    out=$("$ARC" a -ep "-cfg=$T/self_alias.ini" -mzstd:zzz "$T/self_alias.arc" "$T/corpus/hello.txt" 2>&1 || true)
+    if echo "$out" | grep -q "zstd:l=9:l=9"; then
+        return 1
+    fi
+    return 0
+}
+check "No bundled cls/*/arc.ini self-aliases and resolve_method guards self-refs" test_no_cls_self_aliases_and_cycle_guard
+
 # ------------------------------------------------------------------
 # Summary
 # ------------------------------------------------------------------

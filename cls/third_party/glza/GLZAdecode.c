@@ -23,6 +23,9 @@ limitations under the License.
 //       bits 5 - 4:  0: not a word, 1: word, 2: word & likely followed by ' ', 3: word & >= 15 repeats (ending sub)symbol
 
 #include <inttypes.h>
+#include <setjmp.h>
+static jmp_buf glza_oom_jmp;
+static int glza_oom_cleanup_ready = 0;
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -99,12 +102,14 @@ struct sym_data2 {
 struct sym_data * dadd_dictionary_symbol(uint8_t bits, uint8_t first_char) {
   struct bin_data * bin_info = &bin_data[first_char][bits];
   if (bin_info->nsob == bin_info->sym_list_size) {
-    bin_info->sym_list_size <<= 1;
-    if (0 == (bin_info->symbol_data
-          = (struct sym_data *)realloc(bin_info->symbol_data, sizeof(struct sym_data) * bin_info->sym_list_size))) {
-      fprintf(stderr, "ERROR - memory allocation failed\n");
-      exit(EXIT_FAILURE);
-    }
+    uint32_t new_list_size = bin_info->sym_list_size << 1;
+    struct sym_data *np = NULL;
+    if (new_list_size > bin_info->sym_list_size)
+      np = (struct sym_data *)realloc(bin_info->symbol_data, sizeof(struct sym_data) * new_list_size);
+    if (!np)
+      longjmp(glza_oom_jmp, 1);
+    bin_info->sym_list_size = new_list_size;
+    bin_info->symbol_data = np;
   }
   if ((bin_info->nsob << (32 - bits)) == ((uint32_t)bin_info->nbob << (32 - bin_code_length[first_char]))) {
     if (bits >= bin_code_length[first_char]) { // add one bin
@@ -218,12 +223,14 @@ struct sym_data * dadd_dictionary_symbol(uint8_t bits, uint8_t first_char) {
 struct sym_data * dadd_single_dictionary_symbol(uint8_t first_char) {
   struct bin_data * bin_info = &bin_data[first_char][max_code_length + 1];
   if (bin_info->nsob == bin_info->sym_list_size) {
-    bin_info->sym_list_size <<= 1;
-    if (0 == (bin_info->symbol_data
-          = (struct sym_data *)realloc(bin_info->symbol_data, sizeof(struct sym_data) * bin_info->sym_list_size))) {
-      fprintf(stderr, "ERROR - memory allocation failed\n");
-      exit(EXIT_FAILURE);
-    }
+    uint32_t new_list_size = bin_info->sym_list_size << 1;
+    struct sym_data *np = NULL;
+    if (new_list_size > bin_info->sym_list_size)
+      np = (struct sym_data *)realloc(bin_info->symbol_data, sizeof(struct sym_data) * new_list_size);
+    if (!np)
+      longjmp(glza_oom_jmp, 1);
+    bin_info->sym_list_size = new_list_size;
+    bin_info->symbol_data = np;
   }
   return(&bin_info->symbol_data[bin_info->nsob++]);
 }
@@ -1742,6 +1749,24 @@ uint8_t * GLZAdecode(size_t in_size, uint8_t * inbuf, size_t * outsize_ptr, uint
 
   if (!inbuf || in_size < 5) { if (outsize_ptr) *outsize_ptr = 0; return(0); }
   fd = fd_out;
+  glza_oom_cleanup_ready = 0;
+  if (setjmp(glza_oom_jmp) != 0) {
+    if (glza_oom_cleanup_ready) {
+      if (two_threads != 0) {
+        atomic_store_explicit(&done_parsing, 1, memory_order_release);
+        pthread_join(output_thread, NULL);
+      }
+      uint32_t ci = (UTF8_compliant != 0) ? 0x90 : 0xFF;
+      do {
+        for (uint8_t cj = max_code_length + 1 ; cj >= min_code_length ; cj--)
+          free(bin_data[ci][cj].symbol_data);
+      } while (ci--);
+      free(symbol_strings);
+    }
+    glza_oom_cleanup_ready = 0;
+    if (outsize_ptr) *outsize_ptr = 0;
+    return(0);
+  }
   stride = outbuf_index = out_buffers_sent = next_write_buffer = two_threads = 0;
   dictionary_size = (uint32_t)(pow(2.0, 10.0 + 0.08 * (double)inbuf[0]));
   cap_encoded = inbuf[1] >> 7;
@@ -1799,6 +1824,7 @@ uint8_t * GLZAdecode(size_t in_size, uint8_t * inbuf, size_t * outsize_ptr, uint
 
   if (0 == (symbol_strings = (uint8_t *)malloc(dictionary_size))) {
     fprintf(stderr, "ERROR - memory allocation failed\n");
+  glza_oom_cleanup_ready = 1;
     return(0);
   }
 
@@ -2049,6 +2075,7 @@ uint8_t * GLZAdecode(size_t in_size, uint8_t * inbuf, size_t * outsize_ptr, uint
       fwrite(start_char_ptr, 1, chars_to_write, fd);
     outbuf_index += chars_to_write;
   }
+  glza_oom_cleanup_ready = 0;
   free(symbol_strings);
   *outsize_ptr = outbuf_index;
   return(outbuf);

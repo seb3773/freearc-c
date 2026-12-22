@@ -1446,7 +1446,9 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   case CLS_PREPARE_METHOD: {
     char params[256];
     memset(params, 0, sizeof(params));
-    callback(instance, CLS_GET_PARAMSTR, params, sizeof(params));
+    int prc = callback(instance, CLS_GET_PARAMSTR, params, sizeof(params));
+    if (prc < 0 && prc != CLS_ERROR_NOT_IMPLEMENTED)
+      return prc;
     WebpOpts opts;
     if (!parse_webp_opts(params, &opts))
       return CLS_ERROR_INVALID_COMPRESSOR;
@@ -1465,7 +1467,9 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   case CLS_COMPRESS: {
     char params[256];
     memset(params, 0, sizeof(params));
-    callback(instance, CLS_GET_PARAMSTR, params, sizeof(params));
+    int prc = callback(instance, CLS_GET_PARAMSTR, params, sizeof(params));
+    if (prc < 0 && prc != CLS_ERROR_NOT_IMPLEMENTED)
+      return prc;
     WebpOpts opts;
     if (!parse_webp_opts(params, &opts))
       return CLS_ERROR_INVALID_COMPRESSOR;
