@@ -71,6 +71,14 @@ fi
 if [ -f "${SCRIPT_DIR}/arc.ini.example" ]; then
     cp "${SCRIPT_DIR}/arc.ini.example" "${PKG_DIR}/usr/share/doc/freearc/"
 fi
+if [ -f "${SCRIPT_DIR}/arc.groups.example" ]; then
+    cp "${SCRIPT_DIR}/arc.groups.example" "${PKG_DIR}/usr/share/doc/freearc/"
+fi
+if [ -f "${SCRIPT_DIR}/docs/freearc-c-handbook.min.html" ]; then
+    cp "${SCRIPT_DIR}/docs/freearc-c-handbook.min.html" "${PKG_DIR}/usr/share/doc/freearc/freearc-c-handbook.html"
+elif [ -f "${SCRIPT_DIR}/docs/freearc-c-handbook.html" ]; then
+    cp "${SCRIPT_DIR}/docs/freearc-c-handbook.html" "${PKG_DIR}/usr/share/doc/freearc/freearc-c-handbook.html"
+fi
 if [ -f "${SCRIPT_DIR}/LICENSE" ]; then
     cp "${SCRIPT_DIR}/LICENSE" "${PKG_DIR}/usr/share/doc/freearc/copyright"
 fi
@@ -95,8 +103,8 @@ Description: Modern native C/C++ archiver, unpacker, and SFX engine
   - arc.sfx: self-extracting executable stub for autonomous .sfx packages
   - Advanced codecs: LZMA, PPMD, GRZip, Tornado, TTA
   - Smart preprocessors: REP, built-in SREP, DICT, DELTA, BCJ/EXE, MM, LZP, 4x4
-  - Strong encryption: AES-128/192/256, Blowfish, Twofish, Serpent
-  - Checksum sidecars (--sha256 / --md5 / --verify-checksum) and 64-bit CLS v0.10 plugins
+  - Strong encryption: AES-128/192/256, AES-GCM (AEAD+Argon2id), Blowfish, Twofish, Serpent, keyfiles (-kf)
+  - Reed-Solomon recovery records (rr/r), checksum sidecars (--sha256/--md5/--verify-checksum), and 64-bit CLS v0.10/v0.11 plugins
   - Native POSIX permissions, symlinks, directory traversal, and Unix pipes.
 CTRL_EOF
 

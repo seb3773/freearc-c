@@ -151,11 +151,13 @@ FreeArc combines preprocessors and compressors using string specifications. Filt
 | | 4x4 | `4x4` | Intra-stream multithreading chunked wrapper (`4x4:method[:size][:threads]`) |
 | **Filters** | BCJ | `bcj` (`exe`) | Branch/Call/Jump converter for x86 binaries |
 | | REP | `rep` | Long-distance repetition preprocessor |
+| | SREP | `srep` | Built-in huge-dictionary deduplication preprocessor (`v1`–`v4`, `0x01`-framed) |
 | | DICT | `dict` | Dictionary-based word preprocessor |
 | | DELTA | `delta` | Byte difference preprocessor for structured tables |
 | | MM | `mm` | Multimedia channel-interleaving preprocessor |
 | | LZP | `lzp` | Lempel-Ziv + Prediction preprocessor |
-| **Ciphers** | AES | `aes` | AES-128 / AES-192 / AES-256 in CTR (default) or CFB mode |
+| **Ciphers** | AES | `aes` | AES-128 / AES-192 / AES-256 in CTR (default) or CFB mode (PBKDF2-HMAC-SHA512) |
+| | AES-GCM | `aes-*-gcm` | Authenticated 64 KiB STREAM AEAD (`aes-128-gcm`, `aes-192-gcm`, `aes-256-gcm`, 16-byte tags, Argon2id v1.3 default) |
 | | Blowfish | `blowfish` | Bruce Schneier cipher in CTR or CFB mode |
 | | Twofish | `twofish` | Twofish cipher in CTR or CFB mode |
 | | Serpent | `serpent` | Serpent cipher in CTR or CFB mode |
@@ -172,8 +174,8 @@ rep:512m+bcj+lzma:max:64m:bt4:128
 
 ## 8. Encryption Scheme
 
-* **Data Encryption (`-p`)**: Encrypts individual `DATA_BLOCK`s. The block compressor string is wrapped with a cipher descriptor (e.g. `aes+lzma`).
-* **Header Encryption (`-hp`)**: Encrypts both `DIR_BLOCK` and `FOOTER_BLOCK`. The entire file inventory, filenames, directory structure, sizes, and timestamps are protected and unreadable without the password.
+* **Data Encryption (`-p`)**: Encrypts individual `DATA_BLOCK`s. The block compressor string is wrapped with a cipher descriptor (e.g. `aes-256/ctr+lzma`, or `aes-256-gcm+lzma` for AEAD).
+* **Header Encryption (`-hp`)**: Encrypts **both** `DATA_BLOCK`s and metadata (`DIR_BLOCK` and `FOOTER_BLOCK`). The entire file inventory, filenames, directory structure, sizes, timestamps, and payloads are unreadable without the password (or `-kf` keyfile).
 * Key derivation utilizes **PKCS#5 PBKDF2** with HMAC-SHA-512 (`numIterations = 1000` by default) and random salts, or **Argon2id v1.3** (`m=64 MiB, t=3, p=1` default) for modern AEAD ciphers (`aes-128-gcm`, `aes-192-gcm`, `aes-256-gcm`).
 
 ---

@@ -20,6 +20,9 @@ Display verbose archive file listing with file attributes and CRCs.
 .B lt
 Display technical listing (per-file table + per-block pipeline and ratio table).
 .TP
+.B lb
+Display bare list of filenames.
+.TP
 .B t
 Test archive integrity.
 .TP
@@ -40,16 +43,16 @@ Set destination directory for extracted files.
 Set archive path prefix.
 .TP
 .BI \-w PATH
-Set temporary files directory.
+Set temporary files directory (attached form, no space: e.g. \fB-w/tmp\fR).
 .TP
-.BI \-p PASS
-Specify archive password for decryption.
+.BI \-p PASS\fR,\ \fB\-kf FILE\fR,\ \fB\-\-keyfile= FILE
+Specify archive password (\fB-p\fR) or binary keyfile (\fB-kf\fR / \fB--keyfile=\fR) for decryption.
 .TP
 .B \-o+\fR, \fB\-y
-Overwrite existing files without prompting.
+Overwrite existing files without prompting (recommended for non-interactive scripts).
 .TP
 .B \-o-\fR, \fB\-n
-Do not overwrite existing files.
+Do not overwrite existing files (on stdin EOF without \fB-o+\fR/\fB-o-\fR, extraction aborts with exit code 2).
 .TP
 .B \-s\fR[\fB0..2\fR], \fB\-q
 Silent mode (suppress output except errors).
@@ -76,7 +79,7 @@ Verify matching \fI.sha256\fR / \fI.md5\fR sidecar before unpacking or testing.
 Delegate \fBsrep\fR decoding to \fBarc.ini\fR instead of built-in SREP decoder.
 .TP
 .BI \-cfg FILE\fR,\ \fB\-\-no-config\fR,\ \fB\-\-print-config
-Specify, disable, or inspect active \fBarc.ini\fR configuration.
+Specify or disable \fBarc.ini\fR configuration, or print built-in \fB[Compression methods]\fR definitions (plus custom aliases and loaded external compressor count).
 .TP
 .B \-\-
 Stop option parsing.

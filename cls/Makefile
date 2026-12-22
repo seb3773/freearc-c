@@ -1,4 +1,4 @@
-# Build 38 native C/C++ 64-bit CLS v0.10/v0.11 plugins (+ optional Rust & Free Pascal groups) for Linux, Windows x64, and Linux ARM64
+# Build 44 native C/C++ 64-bit CLS v0.10/v0.11 plugins (+ 3 optional Rust & 3 Free Pascal = 50 total) for Linux, Windows x64, and Linux ARM64
 #
 # Targets:
 #   make               - Build Linux x86_64 (.so) plugins into cls/build/linux/

@@ -11,6 +11,7 @@ import glob
 import gzip
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -19,13 +20,25 @@ import tempfile
 def minify_css(css: str) -> str:
     # Remove /* ... */ comments
     css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    # Protect quoted strings so punctuation tightening never mutates content:"a: b"
+    strs = []
+    nonce = f"CSSSTR{secrets.token_hex(6)}"
+
+    def stash_str(m):
+        idx = len(strs)
+        strs.append(m.group(0))
+        return f"\x00{nonce}_{idx}\x00"
+
+    css = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', stash_str, css)
     # Collapse whitespace
     css = re.sub(r"\s+", " ", css)
-    # Tighten around punctuation (safe for CSS selectors/declarations)
-    css = re.sub(r"\s*([{};:,>~])\s*", r"\1", css)
-    # Restore space after comma inside calc()/var()? No, CSS allows none.
+    # Tighten around punctuation (do not drop space before ':' so descendant `a :hover` stays intact)
+    css = re.sub(r"\s*([{};,>~])\s*", r"\1", css)
+    css = re.sub(r":\s+", ":", css)
     # Remove unnecessary trailing semicolon before closing brace
     css = css.replace(";}", "}")
+    for idx in range(len(strs) - 1, -1, -1):
+        css = css.replace(f"\x00{nonce}_{idx}\x00", strs[idx])
     return css.strip()
 
 
@@ -157,7 +170,10 @@ def minify_js(js: str) -> str:
             continue
         if i + 1 < n and js[i:i + 2] in ("++", "--", "==", "!=", "<=", ">=", "=>", "&&", "||", "??", "?.", "+=", "-=", "*=", "/=", "<<", ">>", "**"):
             tok = js[i:i + 2]
-            if tok in ("++", "--") and out and out[-1].endswith(tok[0]):
+            if tok in ("++", "--") and had_newline and out and prev_sig not in ("", "{", "}", ";", ",", "(", "[", "=", ":", "?", "&&", "||"):
+                # Preserve ASI boundary (e.g. `a\n++b` must not become `a++b`)
+                out.append("\n")
+            elif tok in ("++", "--") and out and out[-1].endswith(tok[0]):
                 out.append(" ")
             elif had_newline and tok not in ("++", "--") and prev_sig not in ("", "{", "}", ";", ",", "(", "[", "=", ":", "?"):
                 out.append("\n")
@@ -184,8 +200,11 @@ def minify_js(js: str) -> str:
 
 
 def minify_html(html: str) -> str:
-    # Protect <style>, <script>, <pre>, <code>, <textarea>
+    # Protect <style>, <script>, <pre>, <code>, <textarea> with collision-free sentinel
     tokens = []
+    nonce = f"PH{secrets.token_hex(8)}"
+    while nonce in html:
+        nonce = f"PH{secrets.token_hex(8)}"
 
     def stash(m):
         open_tag, tag, body, close_tag = m.group(1), m.group(2).lower(), m.group(3), m.group(4)
@@ -195,7 +214,7 @@ def minify_html(html: str) -> str:
             body = minify_js(body)
         idx = len(tokens)
         tokens.append(f"{open_tag}{body}{close_tag}")
-        return f"\x00PH{idx}\x00"
+        return f"\x00{nonce}_{idx}\x00"
 
     pattern = re.compile(
         r"(<(style|script|pre|code|textarea)\b[^>]*>)(.*?)(</\2\s*>)",
@@ -207,12 +226,12 @@ def minify_html(html: str) -> str:
     work = re.sub(r"<!--(?!\[if).*?-->", "", work, flags=re.S)
     # Collapse runs of whitespace
     work = re.sub(r"[ \t\r\n]+", " ", work)
-    # Remove whitespace adjacent to block/structural tags only (preserves inline spacing)
+    # Remove whitespace adjacent to block/structural tags only (preserves inline & SVG text spacing)
     block = (
         r"(?:html|head|body|title|meta|link|style|script|header|footer|nav|main|"
         r"section|article|aside|div|figure|figcaption|h[1-6]|p|ul|ol|li|dl|dt|dd|"
         r"table|thead|tbody|tfoot|tr|th|td|details|summary|pre|blockquote|hr|br|"
-        r"form|fieldset|legend|select|option|svg|g|rect|circle|path|line|polygon|text)"
+        r"form|fieldset|legend|select|option|svg|rect|circle|path|line|polygon)"
     )
     work = re.sub(rf"(</?{block}\b[^>]*>)\s+", r"\1", work, flags=re.I)
     work = re.sub(rf"\s+(</?{block}\b[^>]*>)", r"\1", work, flags=re.I)
@@ -221,23 +240,25 @@ def minify_html(html: str) -> str:
 
     # Restore protected blocks (in reverse order in case of nested <code> inside <pre>)
     for idx in range(len(tokens) - 1, -1, -1):
-        work = work.replace(f"\x00PH{idx}\x00", tokens[idx])
+        work = work.replace(f"\x00{nonce}_{idx}\x00", tokens[idx])
     return work + "\n"
 
 
-def validate(html: str, repo_root: str) -> None:
+def validate(html: str, repo_root: str) -> tuple:
     rows = re.findall(r'<tr\s+class="cls-row"[^>]*>\s*<td><code>([^<]+)</code>', html)
     dirs = sorted(os.path.basename(d) for d in glob.glob(os.path.join(repo_root, "cls/cls-*")) if os.path.isdir(d))
     if len(rows) != len(dirs) or set(rows) != set(dirs):
         raise RuntimeError(f"CLS catalog mismatch: html={len(rows)} dirs={len(dirs)}")
 
     scripts = re.findall(r"<script[^>]*>(.*?)</script>", html, flags=re.S)
+    js_checked = False
     for i, sc in enumerate(scripts):
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
             f.write(sc)
             tf = f.name
         try:
             r = subprocess.run(["node", "--check", tf], capture_output=True, text=True)
+            js_checked = True
         except FileNotFoundError:
             r = None
         finally:
@@ -262,17 +283,32 @@ def validate(html: str, repo_root: str) -> None:
             stack.pop()
     if stack:
         raise RuntimeError(f"Unclosed HTML tags: {stack[-10:]}")
+    return len(rows), len(dirs), ("OK" if js_checked else "SKIPPED (node not found)")
 
 
 def main() -> int:
     script_dir = os.path.dirname(os.path.abspath(__file__))
     repo_root = os.path.dirname(script_dir)
-    src = sys.argv[1] if len(sys.argv) > 1 else os.path.join(script_dir, "freearc-c-handbook.html")
-    dst = sys.argv[2] if len(sys.argv) > 2 else os.path.join(script_dir, "freearc-c-handbook.min.html")
+    args = sys.argv[1:]
+    check_only = False
+    if "--check" in args:
+        check_only = True
+        args = [a for a in args if a != "--check"]
+
+    src = args[0] if len(args) > 0 else os.path.join(script_dir, "freearc-c-handbook.html")
+    dst = args[1] if len(args) > 1 else os.path.join(script_dir, "freearc-c-handbook.min.html")
 
     raw = open(src, "r", encoding="utf-8").read()
     minified = minify_html(raw)
-    validate(minified, repo_root)
+    n_rows, n_dirs, js_status = validate(minified, repo_root)
+
+    if check_only:
+        existing = open(dst, "r", encoding="utf-8").read() if os.path.isfile(dst) else ""
+        if existing != minified:
+            print(f"OUT OF DATE: {dst} does not match minified {src} (run `make handbook`)", file=sys.stderr)
+            return 1
+        print(f"UP TO DATE: {dst} ({n_rows}/{n_dirs} CLS rows, HTML balanced, JS syntax {js_status})")
+        return 0
 
     with open(dst, "w", encoding="utf-8") as f:
         f.write(minified)
@@ -284,7 +320,7 @@ def main() -> int:
     print(f"Source  : {src} ({raw_b:,} B)")
     print(f"Minified: {dst} ({min_b:,} B, -{pct:.1f}%)")
     print(f"Gzip -9 : {gz_b:,} B ({100.0 * gz_b / raw_b:.1f}% of source)")
-    print("Checks  : 50/50 CLS rows, HTML balanced, JS syntax OK")
+    print(f"Checks  : {n_rows}/{n_dirs} CLS rows, HTML balanced, JS syntax {js_status}")
     return 0
 
 

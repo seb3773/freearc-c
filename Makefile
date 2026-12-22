@@ -4,7 +4,7 @@
 PREFIX ?= /usr/local
 DESTDIR ?=
 
-.PHONY: all win64 arm64 riscv64 both all-platforms cls cls-rust cls-pascal cls-all handbook debug clean test test-win64 test-arm64 test-riscv64 test-sfx test-security test-srep test-cls test-asan test-all lib dll lib-win64 lib-arm64 lib-riscv64 lib-all test-lib test-lib-win64 test-lib-arm64 test-lib-riscv64 win-bench-kit linux-bench-kit install uninstall deb help
+.PHONY: all win64 arm64 riscv64 both all-platforms cls cls-rust cls-pascal cls-all handbook handbook-check debug clean test test-win64 test-arm64 test-riscv64 test-sfx test-security test-srep test-cls test-asan test-all lib dll lib-win64 lib-arm64 lib-riscv64 lib-all test-lib test-lib-win64 test-lib-arm64 test-lib-riscv64 win-bench-kit linux-bench-kit install uninstall deb help
 
 all:
 	$(MAKE) -C src all
@@ -41,6 +41,9 @@ both:
 
 handbook:
 	python3 docs/minify_handbook.py docs/freearc-c-handbook.html docs/freearc-c-handbook.min.html
+
+handbook-check:
+	python3 docs/minify_handbook.py --check docs/freearc-c-handbook.html docs/freearc-c-handbook.min.html
 
 all-platforms:
 	$(MAKE) -C src all-platforms
@@ -159,6 +162,8 @@ help:
 	@echo "  make cls-rust    - Build optional Rust CLS plugins (precomp2, pco, orz, ...)"
 	@echo "  make cls-pascal  - Build optional Free Pascal CLS plugins (paia, ppa, ...)"
 	@echo "  make cls-all     - Build all CLS plugins (C/C++, Rust, Free Pascal)"
+	@echo "  make handbook    - Regenerate minified docs/freearc-c-handbook.min.html"
+	@echo "  make handbook-check - Verify docs/freearc-c-handbook.min.html is up to date"
 	@echo "  make lib         - Build Linux x86_64 decoder libraries (libunarc.so, libunarc.a, unarc.h)"
 	@echo "  make dll         - Build Windows 64-bit decoder DLL (unarc.dll, libunarc.dll.a, unarc.h)"
 	@echo "  make lib-arm64   - Build Linux ARM64 decoder libraries (libunarc.so, libunarc.a, unarc.h)"

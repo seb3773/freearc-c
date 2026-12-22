@@ -1008,7 +1008,7 @@ unarc p backup.arc path/inside/archive.txt &gt; extracted.txt</code></pre></div>
       <pre class="syntax"><code>arc   &lt;command&gt; [options] archive[.arc] [filespecs | @listfile ...]
 unarc &lt;command&gt; [options] archive[.arc] [filenames | @listfile ...]</code></pre>
 
-      <p>If you omit <code>&lt;command&gt;</code> in <code>arc</code>, <code>a</code> (add) is assumed automatically. The <code>.arc</code> extension is appended unless already present or <code>--noarcext</code> is passed. Use <code>--</code> before filenames starting with <code>-</code>.</p>
+      <p>A <code>&lt;command&gt;</code> is required in <code>arc</code> (omitting it fails with <code>ERROR: unknown command</code>). The <code>.arc</code> extension is appended unless already present or <code>--noarcext</code> is passed. Use <code>--</code> before filenames starting with <code>-</code>.</p>
 
       <div class="table-wrap">
         <table>
@@ -1022,7 +1022,7 @@ unarc &lt;command&gt; [options] archive[.arc] [filenames | @listfile ...]</code>
             <tr><td><code>f</code></td><td><code>freshen</code></td><td><code>arc</code></td><td>Update existing archived files only (never adds new files).</td></tr>
             <tr><td><code>d</code></td><td><code>delete</code></td><td><code>arc</code></td><td>Remove matching files from an existing archive.</td></tr>
             <tr><td><code>m</code></td><td><code>move</code></td><td><code>arc</code></td><td>Archive files and directories, then delete the originals from disk on success.</td></tr>
-            <tr><td><code>mf</code></td><td>—</td><td><code>arc</code></td><td>Move only files to the archive. Equivalent to <code>a -df</code>.</td></tr>
+            <tr><td><code>mf</code></td><td>—</td><td><code>arc</code></td><td>Move only files to the archive (keeps directories on disk). Use <code>mf</code> instead of legacy <code>a -df</code>, as <code>-df</code> warns and is ignored.</td></tr>
             <tr><td><code>j</code></td><td>—</td><td><code>arc</code></td><td>Join archives. The extra names are archives whose contents are added to the main archive.</td></tr>
             <tr><td><code>k</code></td><td>—</td><td><code>arc</code></td><td>Lock the archive against further changes. Equivalent to <code>ch -k</code>.</td></tr>
             <tr><td><code>modify</code></td><td>—</td><td><code>arc</code></td><td>Alias of <code>ch</code>: modify archive options, comment, lock state, or recompress.</td></tr>
@@ -1046,14 +1046,14 @@ unarc &lt;command&gt; [options] archive[.arc] [filenames | @listfile ...]</code>
             <tr><td><code>-dp&lt;DIR&gt;</code> / <code>--diskpath=&lt;DIR&gt;</code></td><td>both</td><td>Base directory on disk (input root in <code>arc</code>, output dir in <code>unarc</code>).</td></tr>
             <tr><td><code>-d&lt;DIR&gt;</code></td><td><code>unarc</code>, SFX</td><td>Short alias for <code>-dp&lt;DIR&gt;</code>. <em>(Do not use in <code>arc</code> — bare <code>d</code> is the delete command!)</em></td></tr>
             <tr><td><code>-ap&lt;PATH&gt;</code></td><td>both</td><td>Archive prefix to prepend (<code>arc</code>) or match/strip (<code>unarc</code>).</td></tr>
-            <tr><td><code>-w&lt;DIR&gt;</code> / <code>--workdir=&lt;DIR&gt;</code></td><td>all</td><td>Temporary working directory (important when spooling large SREP/temp files!).</td></tr>
+            <tr><td><code>-w&lt;DIR&gt;</code> / <code>--workdir=&lt;DIR&gt;</code></td><td>all</td><td>Temporary working directory (important when spooling large SREP/temp files!). <code>unarc</code> and SFX accept attached <code>-w&lt;DIR&gt;</code> only (no space).</td></tr>
             <tr><td><code>-r</code> / <code>-r-</code></td><td><code>arc</code></td><td>Recurse into subdirectories (default <code>-r</code>) or top-level only (<code>-r-</code>).</td></tr>
             <tr><td><code>--dirs</code> / <code>-ed</code> (<code>--nodirs</code>)</td><td><code>arc</code></td><td>Include (default) or omit explicit directory entries (empty dirs).</td></tr>
             <tr><td><code>-ep</code> / <code>-ep1</code> / <code>-ep2</code> / <code>-ep3</code></td><td><code>arc</code></td><td>Store basenames only (<code>-ep</code> / <code>-ep0</code>), strip the first path component (<code>-ep1</code>), or expand to full path without the drive or leading <code>/</code> (<code>-ep2</code>; <code>-ep3</code> is normalized identically without leading <code>/</code> for path-traversal safety).</td></tr>
             <tr><td><code>-sl&lt;SIZE&gt;</code> / <code>-sm&lt;SIZE&gt;</code></td><td><code>arc</code></td><td>Select files smaller than <code>SIZE</code> (<code>-sl</code>) or larger than <code>SIZE</code> (<code>-sm</code>). Example: <code>-sl100</code> keeps files under 100 bytes.</td></tr>
             <tr><td><code>-x&lt;PAT&gt;</code> / <code>-i&lt;PAT&gt;</code></td><td>all</td><td>Exclude / include wildcard patterns (repeatable; <code>-x@list.txt</code> / <code>-i@list.txt</code>).</td></tr>
             <tr><td><code>@LISTFILE</code></td><td>all</td><td>Read file paths/patterns one per line from a text file.</td></tr>
-            <tr><td><code>-y</code> / <code>-o+</code> and <code>-n</code> / <code>-o-</code></td><td><code>unarc</code>, SFX</td><td>Always overwrite / never overwrite existing files without prompting.</td></tr>
+            <tr><td><code>-y</code> / <code>-o+</code> and <code>-n</code> / <code>-o-</code></td><td><code>unarc</code>, SFX</td><td>Always overwrite / never overwrite existing files without prompting (pass one in non-interactive scripts; stdin EOF aborts with exit code <code>2</code> on collision).</td></tr>
             <tr><td><code>--noarcext</code></td><td>both</td><td>Do not auto-append <code>.arc</code> to archive name.</td></tr>
             <tr><td><code>-q</code> / <code>--logfile=&lt;FILE&gt;</code></td><td>both</td><td>Quiet console output (safe across both tools) / mirror output to log file.</td></tr>
             <tr><td><code>-z&lt;TEXT&gt;</code> / <code>-z &lt;TEXT&gt;</code></td><td><code>arc</code></td><td>Archive comment. If the argument names an existing file, the comment is read from that file; otherwise the argument is stored as the comment text. The <code>c</code> command adds the same comment.</td></tr>
@@ -1083,8 +1083,8 @@ unarc &lt;command&gt; [options] archive[.arc] [filenames | @listfile ...]</code>
           <tbody>
             <tr><td><code>-m0</code></td><td colspan="2">Uncompressed <code>storing</code> (alias: <code>copy</code>).</td></tr>
             <tr><td><code>-m1</code> / <code>-m2</code></td><td><code>rep:96m</code> + <code>4x4:tor:3..6</code> (<code>grzip:m4</code> on <code>$text</code> at <code>-m2</code>).</td><td>Same base codecs + smart sorting &amp; content routing.</td></tr>
-            <tr><td><code>-m3</code></td><td><code>rep:96m+exe+delta+4x4:lzma:96m:fast:32:mc4</code> (<code>grzip:m2</code> text).</td><td>Upgrades LZMA to <code>normal:32:mc16</code> + smart sorting.</td></tr>
-            <tr><td><code>-m4</code></td><td><code>rep:96m+exe+delta+4x4:lzma:96m:normal:16:mc8</code>, <code>grzip:m1</code> text, <code>4x4:tor:c3</code> compressed.</td><td><code>normal:32:mc32</code>, RAM-budgeted <code>4x4:lzma</code> (<code>96m/64m</code>), <code>$dna</code> <code>ppmd:7:16m</code>.</td></tr>
+            <tr><td><code>-m3</code></td><td><code>rep:96m+exe+delta+4x4:lzma:96m:fast:32:mc4</code> (<code>grzip:m2</code> text).</td><td>Keeps <code>lzma:fast:32:mc4</code> with RAM-budgeted multi-dict <code>4x4:lzma</code> (<code>96m/64m/32m</code> when <code>threads &ge; 2</code> and <code>--solid</code> is off) + smart sorting.</td></tr>
+            <tr><td><code>-m4</code></td><td><code>rep:96m+exe+delta+4x4:lzma:96m:normal:16:mc8</code>, <code>grzip:m1</code> text, <code>4x4:tor:c3</code> compressed.</td><td><code>normal:32:mc16</code> (<code>mc</code>/<code>fb</code> overridable), RAM-budgeted <code>4x4:lzma</code> (<code>96m/64m/32m</code> at <code>&ge; 3</code> threads), <code>$dna</code> <code>rep:96m:l128:s64+lzma:&hellip;:lc3:lp0:pb0</code>.</td></tr>
             <tr><td><code>-m5</code></td><td><code>rep:96m+exe+delta+4x4:lzma:96m:normal:32:mc32</code>; text <code>dict+lzp+4x4:b7m:ppmd:8:96m</code>.</td><td><code>rep:192m</code>; text <code>rep:192m+dict+lzp+4x4:b32m:ppmd:8:96m</code>; binary <code>4x4:lzma</code> with <code>normal:bt4:48:mc32</code>; <code>$code</code> adds <code>lc4:lp0:pb0</code>. Dictionaries shrink on small files and under <code>-ld</code>. Confirm with <code>unarc lt</code>.</td></tr>
             <tr><td><code>-m6</code>..<code>-m9</code> (<code>-mx</code>)</td><td><strong>Single-stream continuous only</strong> (no <code>4x4</code>): <code>rep:256m..2040m</code> + <code>lzma:32m..254m:max</code>; text <code>dict+lzp+ppmd:16:384m</code>.</td><td><code>rep:384m..2040m</code>, multi-core RAM-budgeted <code>4x4:lzma</code> (<code>64m..128m</code> dicts, or continuous <code>192m/254m</code> if 1 thread / <code>--solid</code>), text <code>dict+4x4:b32m:ppmd:9..12:256m..384m</code>, <code>$code</code>, <code>$tar</code>, <code>$compressed_img</code>, <code>$precomp</code>, <code>$dna</code>, MDL probes.</td></tr>
             <tr><td><code>-max</code></td><td colspan="2">Maximum compression. In FreeArc-c, <code>-max</code> maps directly to level-9 maximum internal compression (same as <code>-mx</code>). <em>(In legacy FreeArc 0.67, <code>-max</code> mapped to <code>-m9p</code> invoking external <code>precomp</code>, <code>ecm</code>, and <code>ppmonstr</code> when installed.)</em></td></tr>
@@ -1109,7 +1109,7 @@ unarc &lt;command&gt; [options] archive[.arc] [filenames | @listfile ...]</code>
             <tr><td><code>-mt&lt;N&gt;</code></td><td><code>arc</code>, <code>unarc</code></td><td>Worker thread count (defaults to hardware cores). Affects <code>4x4</code>, LZMA2, parallel CLS.</td></tr>
             <tr><td><code>-lc&lt;MEM&gt;</code></td><td><code>arc</code></td><td>True 64-bit compression RAM limit (e.g. <code>-lc4g</code>, <code>-lc16g</code>, <code>-lc64g</code>). Controls <code>rep</code>, <code>lzma</code> (format cap 3.75 GiB), <code>ppmd</code>, <code>4x4</code> workers, and built-in <code>srep</code> temp spooling.</td></tr>
             <tr><td><code>-ld&lt;MEM&gt;</code></td><td><code>arc</code>, <code>unarc</code></td><td>In <strong><code>arc</code></strong>: clamps dictionaries at creation time to fit target unpack RAM. In <strong><code>unarc</code></strong>: refuses blocks exceeding <code>&lt;MEM&gt;</code> (built-in <code>srep</code> spills history to temp file cleanly).</td></tr>
-            <tr><td><code>-mc=&lt;N&gt;</code>, <code>-mc&lt;N&gt;</code>, <code>-mc &lt;N&gt;</code></td><td><code>arc</code></td><td>LZMA match-finder cycles (<code>16..1000</code>). Applied when explicitly passed (default <code>0</code> leaves bit-exact presets untouched). Forms such as <code>-mc-rep</code> and <code>-mcd-</code> disable an algorithm; they do not set cycles.</td></tr>
+            <tr><td><code>-mc=&lt;N&gt;</code>, <code>-mc&lt;N&gt;</code>, <code>-mc &lt;N&gt;</code></td><td><code>arc</code></td><td>LZMA match-finder cycles (<code>1..10000</code> accepted; <code>16..1000</code> recommended). Applied when explicitly passed on <code>-nobitexact</code> presets or LZMA chains (default <code>0</code> leaves bit-exact presets untouched). Forms such as <code>-mc-rep</code> and <code>-mcd-</code> disable an algorithm; they do not set cycles.</td></tr>
             <tr><td><code>-fb=&lt;N&gt;</code>, <code>-fb&lt;N&gt;</code>, <code>-fb &lt;N&gt;</code></td><td><code>arc</code></td><td>LZMA fast-bytes / nice match (<code>32..273</code>). Same rule as <code>-mc</code>: active with <code>-nobitexact</code> on LZMA profiles, ignored in bit-exact mode.</td></tr>
           </tbody>
         </table>
@@ -1147,7 +1147,7 @@ arc a -bcj -delta -mlzma:32m bin.arc bin_dir/   # expands to delta+exe+lzma:32m<
             <tr><td><code>grzip</code></td><td>Codec</td><td>Burrows–Wheeler transform compressor (<code>grzip:m1..m4:l2048:a</code>).</td></tr>
             <tr><td><code>tta</code> / <code>wav</code></td><td>Codec</td><td>True Audio lossless PCM/WAV codec (<code>tta</code> max, <code>wavfast</code> = <code>tta:m1</code>).</td></tr>
             <tr><td><code>4x4</code></td><td>Wrapper</td><td>Intra-stream parallel chunker: <code>4x4:t4:b64m:lzma:64m:normal</code> (also shortcuts <code>xlzma</code>, <code>xtor</code>, <code>xppmd</code>, <code>elzma</code>, <code>etor</code>, <code>eppmd</code>).</td></tr>
-            <tr><td><code>srep</code></td><td>Filter</td><td><strong>Built-in SREP v1–v4</strong> huge-dictionary deduplication! Modes <code>m0..m5</code>, <code>f</code> (fast), <code>o</code> (mem-light), <code>l&lt;min&gt;</code>, <code>c&lt;chunk&gt;</code>, <code>a&lt;accel&gt;</code>, <code>b&lt;block&gt;</code>, <code>hash=md5|sha1|siphash</code>. Honors <code>-lc</code>/<code>-ld</code> via temp spooling.</td></tr>
+            <tr><td><code>srep</code></td><td>Filter</td><td><strong>Built-in SREP v1–v4</strong> huge-dictionary deduplication! Modes <code>m0..m5</code> with optional <code>f</code>/<code>o</code> suffix (e.g. <code>m3f</code>, <code>m3o</code>, <code>m5f</code>, <code>m5o</code> — not standalone <code>:o</code>), <code>l&lt;min&gt;</code>, <code>c&lt;chunk&gt;</code>, <code>a&lt;accel&gt;</code>, <code>b&lt;block&gt;</code>, <code>hash=md5|sha1|siphash</code>. Honors <code>-lc</code>/<code>-ld</code> via temp spooling.</td></tr>
             <tr><td><code>rep</code></td><td>Filter</td><td>Fast built-in long-distance repetition filter (<code>rep:64m</code> bare; <code>1rep..9rep</code> scale up to <code>2040m</code>).</td></tr>
             <tr><td><code>exe</code> / <code>bcj</code></td><td>Filter</td><td>Converts relative x86/x64 <code>CALL</code>/<code>JMP</code> targets to absolute addresses.</td></tr>
             <tr><td><code>delta</code></td><td>Filter</td><td>Multi-byte stride subtraction for tables, structs, raw PCM/bitmaps.</td></tr>
@@ -1212,7 +1212,7 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
 
       <div class="callout tip">
         <strong class="ctitle">Manual workflows stay 100% untouched</strong>
-        <code>--auto-cls</code>, <code>--auto-cls-copy</code>, and <code>--copy-cls</code> are strictly <strong>opt-in</strong>. <code>--auto-cls</code> does not replace an explicit chain such as <code>-mktx2+dds+wwise+srep+lzma:max</code>: a manual chain keeps identical behavior and skips probing. A precompressor can also leave a small file slightly larger than plain <code>lzma</code>, because of its frame. <code>cls-mesh</code> on <code>Box.glb</code> wrote 831 bytes against 800 for <code>-mlzma</code>. A 112-byte fake <code>.wem</code> with <code>-mwwise+lzma</code> wrote 286 bytes against 253.
+        <code>--auto-cls</code>, <code>--auto-cls-copy</code>, and <code>--copy-cls</code> are strictly <strong>opt-in</strong>. Omit <code>--auto-cls</code> (or pass <code>--auto-cls-</code>) when running an explicit manual chain such as <code>-mktx2+dds+wwise+srep+lzma:max</code> so no probing happens; when <code>--auto-cls</code> <em>is</em> passed alongside a backend like <code>-mlzma:max</code>, it probes installed v0.11 plugins and feeds them into that backend. A precompressor can also leave a small file slightly larger than plain <code>lzma</code>, because of its frame. <code>cls-mesh</code> on <code>Box.glb</code> wrote 831 bytes against 800 for <code>-mlzma</code>. A 112-byte fake <code>.wem</code> with <code>-mwwise+lzma</code> wrote 286 bytes against 253.
       </div>
 
       <h3>Complete Interactive Catalog — All 50 CLS Plugins</h3>
@@ -1271,7 +1271,7 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="media"><td><code>cls-mp12</code></td><td>Audio</td><td>Direct MPEG-1/2 Layer I &amp; II recompressor (beats <code>unpackmp2+lzma</code>)</td><td>MIT · TS=1</td></tr>
             <tr class="cls-row" data-cat="media"><td><code>cls-unpackmp2</code></td><td>Audio</td><td>MP2 precompressor (wire-compatible with legacy <code>.um2</code>)</td><td>BSD-3 · TS=1</td></tr>
             <tr class="cls-row" data-cat="media"><td><code>cls-brunsli</code></td><td>Image</td><td>Lossless JPEG (~20–22% smaller, 2–3× faster than PackJPG; <code>CLS_PROBE</code>)</td><td>MIT · TS=1</td></tr>
-            <tr class="cls-row" data-cat="media"><td><code>cls-packpnm</code></td><td>Image</td><td>Uncompressed BMP/PPM/PGM/PBM recompressor (HDR off; slim 72 Ko Linux)</td><td>LGPL-3.0 · TS=0</td></tr>
+            <tr class="cls-row" data-cat="media"><td><code>cls-packpnm</code></td><td>Image</td><td>Uncompressed BMP/PPM/PGM/PBM recompressor (HDR off; slim 66 KiB Linux)</td><td>LGPL-3.0 · TS=0</td></tr>
             <tr class="cls-row" data-cat="media"><td><code>cls-webp</code></td><td>Image</td><td>Lossless VP8L filter for photo-like 24/32-bit BMP/TGA/RGBA</td><td>BSD-3 · v1.6.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="media"><td><code>cls-raw16</code></td><td>Image</td><td>Lossless JPEG-LS (<code>NEAR=0</code>) for 8/16-bit TIFF/FITS/PNM/DEM (built-in <code>swap16</code>)</td><td>BSD-3 · TS=1</td></tr>
             <tr class="cls-row" data-cat="media"><td><code>cls-dds</code></td><td>Textures</td><td><strong>DDS BC1–BC7</strong> (incl. BC6H/BC7) precompressor (<code>auto</code>/<code>delta</code>/<code>nodelta</code>/<code>bytesplit</code>; <code>CLS_PROBE</code>)</td><td>GPL-2.0 · v1.3.0 · TS=1</td></tr>
@@ -1281,9 +1281,9 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <!-- Scientific / Niche (5) -->
             <tr class="cls-row" data-cat="niche"><td><code>cls-bitshuffle</code></td><td>Scientific</td><td>Float32/64 tensor &amp; <code>.npy</code> SIMD bit transposition</td><td>MIT · TS=1</td></tr>
             <tr class="cls-row" data-cat="niche"><td><code>cls-pcap</code></td><td>Niche</td><td>Classic PCAP &amp; PCAPNG packet capture precompressor (<code>CLS_PROBE</code>)</td><td>GPL-2.0 · TS=1</td></tr>
-            <tr class="cls-row" data-cat="niche"><td><code>cls-minecraftw</code></td><td>Niche</td><td>Minecraft Anvil/McRegion <code>.mca</code>/<code>.mcr</code> (Hilbert 32×32 + preflate/LZ4; <code>CLS_PROBE</code>)</td><td>GPL-2.0+ · TS=1</td></tr>
+            <tr class="cls-row" data-cat="niche"><td><code>cls-minecraftw</code></td><td>Niche</td><td>Minecraft Anvil/McRegion <code>.mca</code>/<code>.mcr</code> (Hilbert 32×32 + preflate/LZ4; <code>CLS_PROBE</code>)</td><td>GPL-2.0 · Apache-2.0 / BSD-2 · TS=1</td></tr>
             <tr class="cls-row" data-cat="niche"><td><code>cls-hatanaka</code></td><td>Scientific</td><td>GNSS Compact RINEX 2/3/4 observation files (<code>CLS_PROBE</code>)</td><td>GSI Terms · v4.1.0 · TS=1</td></tr>
-            <tr class="cls-row" data-cat="niche"><td><code>cls-decalpha</code></td><td>Niche</td><td>Bijective DEC Alpha <code>BR</code>/<code>BSR</code> 21-bit branch filter (18 Ko Linux!)</td><td>Clean-room C99 · TS=1</td></tr>
+            <tr class="cls-row" data-cat="niche"><td><code>cls-decalpha</code></td><td>Niche</td><td>Bijective DEC Alpha <code>BR</code>/<code>BSR</code> 21-bit branch filter (18 KiB Linux!)</td><td>GPL-2.0 (clean-room C99) · TS=1</td></tr>
 
             <!-- Optional Rust / Free Pascal (6) -->
             <tr class="cls-row" data-cat="opt"><td><code>cls-precomp2</code></td><td>Opt. Rust</td><td>Rust <code>precomp2</code>: PNG alpha=0→WebP, PDF, JPEG/Lepton, Base64, bzip2, UnityFS (<code>CLS_PROBE</code>)</td><td>Apache-2.0 · <code>make cls-rust</code></td></tr>
@@ -1313,7 +1313,7 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
         <li><code>./arc.ini</code></li>
         <li><code>/etc/arc.ini</code> (Linux)</li>
       </ol>
-      <p><code>[Default options]</code> are prepended <strong>before</strong> your CLI arguments, so <strong>later flags always win</strong>. Inspect the exact resolved configuration at any time with <code>arc --print-config</code>.</p>
+      <p><code>[Default options]</code> are prepended <strong>before</strong> your CLI arguments, so <strong>later flags always win</strong>. Run <code>arc --print-config</code> to inspect the built-in <code>[Compression methods]</code> reference, any custom aliases loaded from <code>arc.ini</code>, and the count of loaded external compressor sections.</p>
 
       <div class="callout warn">
         <strong class="ctitle">Classic Trap — Never redefine a bare CLS plugin name in <code>arc.ini</code></strong>
@@ -1325,10 +1325,10 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
       <div class="code-wrap"><pre><code>[External compressor:lolz]
 header = 0
 packcmd   = lolz_x64 {options} $$arcdatafile$$.tmp $$arcpackedfile$$.tmp
-unpackcmd = lolz_x64 -d $$arcpackedfile$$.tmp $$arcdatafile$$.tmp</code></pre></div>
+unpackcmd = cls-lolz_x64 $$arcpackedfile$$.tmp $$arcdatafile$$.tmp</code></pre></div>
 
       <h3>Custom Extension Routing with <code>arc.groups</code></h3>
-      <p>Copy <code>arc.groups.example</code> to <code>arc.groups</code> (or pass <code>--groups=my.groups</code>) to route extensions like <code>*.dds</code>, <code>*.ktx2</code>, <code>*.mca</code>, <code>*.cso</code>, <code>*.flac</code>, <code>*.npy</code> explicitly — works cleanly even under <code>-nobitexact</code>.</p>
+      <p>Copy <code>arc.groups.example</code> to <code>arc.groups</code> (or pass <code>--groups=my.groups</code>) to route extensions like <code>*.dds</code>, <code>*.ktx2</code>, <code>*.mca</code>, <code>*.cso</code>, <code>*.wem</code>/<code>*.bnk</code>/<code>*.pck</code>, and <code>*.npy</code> explicitly — works cleanly even under <code>-nobitexact</code>.</p>
     </section>
 
     <!-- ============================================================ -->
@@ -1399,7 +1399,7 @@ arc a -sfx=win64-inst --embed-cls=xtool.ini -zmeta.txt Installer payload/
 
 # Convert an existing .arc archive into an SFX with SHA-256 sidecar
 arc s --sha256 backup.arc backup.sfx</code></pre></div>
-      <p>Aliases: <code>std</code>, <code>mini</code>, <code>gui</code>, <code>inst</code> prefixed with optional <code>linux-</code>, <code>win64-</code>, <code>arm64-</code>, or <code>riscv64-</code> (e.g. <code>-sfx=arm64-mini</code>).</p>
+      <p>Aliases: <code>std</code>, <code>mini</code>, <code>gui</code>, <code>inst</code> prefixed with optional <code>linux-</code>, <code>win64-</code>, <code>arm64-</code>, or <code>riscv64-</code> (e.g. <code>-sfx=arm64-mini</code>; RISC-V 64 stubs must be built first with <code>make riscv64</code>).</p>
     </section>
 
     <!-- ============================================================ -->
@@ -1524,7 +1524,7 @@ arc a -mnest:swap16=1+delta+lzma:max be16.arc raw_be/</code></pre></div>
             <tr><td><code>ERROR: data compression failed (-2) method "reflate+mx"</code></td><td><code>-mx</code> is a preset, not a chainable codec. Use <code>-mreflate+rep:2040m+exe+delta+lzma:254m:max</code> or <code>-mreflate+srep+lzma:max</code>.</td></tr>
             <tr><td>Used <code>-mzlib+lzma</code> expecting zlib decompression</td><td><code>cls-zlib</code> is a <strong>compressor</strong>. Use <strong><code>cls-reflate</code></strong> (or <code>cls-nest</code> / <code>cls-xtool</code>) to unfold embedded zlib!</td></tr>
             <tr><td><code>-s</code> made <code>arc</code> solid instead of silent</td><td>In <code>arc</code>, <code>-s</code> = <strong>solid</strong>. In <code>unarc</code>, <code>-s</code> = <strong>silent</strong>. Use <strong><code>-q</code></strong> everywhere for quiet output.</td></tr>
-            <tr><td><code>-d out/</code> ran delete in <code>arc</code></td><td>Use <strong><code>-dpout/</code></strong> in <code>arc</code>; <code>-d out/</code> is only an extraction alias in <code>unarc</code> / SFX.</td></tr>
+            <tr><td><code>-d out/</code> failed or acted unexpectedly in <code>arc</code></td><td>Use <strong><code>-dpout/</code></strong> in <code>arc</code>; <code>-d out/</code> is only an extraction alias in <code>unarc</code> / SFX (and bare <code>d</code> is the <code>delete</code> command in <code>arc</code>).</td></tr>
             <tr><td><code>-mc</code> / <code>-fb</code> had no effect</td><td>Ignored in Bit-Exact mode. Pass <strong><code>-nobitexact</code></strong> alongside <code>-mc</code> / <code>-fb</code>.</td></tr>
             <tr><td><code>--solid</code> ran slower than <code>-s</code></td><td><code>--solid</code> disables <code>4x4</code> intra-stream chunk splitting in <code>-nobitexact</code>. Use default <code>-s</code> for multi-core speed.</td></tr>
             <tr><td>Legacy 32-bit <code>cls-*.dll</code> ignored on Win64</td><td>64-bit processes cannot load 32-bit DLLs. Use native 64-bit plugins from <code>cls/</code> or call <code>*_x64.exe</code> via <code>arc.ini</code>.</td></tr>
@@ -1599,7 +1599,8 @@ arc a -mnest:swap16=1+delta+lzma:max be16.arc raw_be/</code></pre></div>
 <script>
 (() => {
   const root = document.documentElement;
-  const savedTheme = localStorage.getItem('fac-theme');
+  let savedTheme = null;
+  try { savedTheme = localStorage.getItem('fac-theme'); } catch (_) {}
   if (savedTheme) root.setAttribute('data-theme', savedTheme);
   else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
     root.setAttribute('data-theme', 'dark');
@@ -1607,7 +1608,7 @@ arc a -mnest:swap16=1+delta+lzma:max be16.arc raw_be/</code></pre></div>
   const toggleTheme = () => {
     const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
     root.setAttribute('data-theme', next);
-    localStorage.setItem('fac-theme', next);
+    try { localStorage.setItem('fac-theme', next); } catch (_) {}
   };
   document.getElementById('themeBtn').addEventListener('click', toggleTheme);
   document.getElementById('themeBtnMob').addEventListener('click', toggleTheme);

@@ -10,15 +10,15 @@
 ;
 ; Usage example (with matching cls-*.so / cls-*.dll beside arc/unarc):
 ;   arc a --groups=arc.groups \
-;     -m'$dds=dds+srep+lzma:max/$ktx2=ktx2+lzma:max/$mca=minecraftw+lzma:max/$cso=cso+srep+lzma:max/$rinex=hatanaka+lzma:max/$npy=pco/$raw16=raw16:b=32m/$pnm=packpnm/$png=ppa+lzma/$anim=paia+lzma/$pcap=pcap+lzma/$cdimage=ecm+srep+lzma/$mp2=mp12/$jpg_b=brunsli/lzma' \
+;     -m'$dds=dds+srep+lzma:max/$ktx2=ktx2+lzma:max/$mca=minecraftw+lzma:max/$cso=cso+srep+lzma:max/$rinex=hatanaka+lzma:max/$npy=pco/$raw16=raw16:b=32m/$pnm=packpnm/$png=ppa+lzma/$anim=paia+lzma/$pcap=pcap+lzma/$cdimage=ecm+srep+lzma/$wwise=wwise+lzma/$mp2=mp12/$jpg_b=brunsli/$nested=nest+lzma/$wav_lossless=wavpack/lzma' \
 ;     archive.arc folder/
 ;
 ; Tip: for content-based detection without relying on extensions (and without
 ; maintaining group lists), you can also use the opt-in `--auto-cls` flag
 ; (queries CLS_PROBE on installed v0.11 plugins).
 ;
-; Note: formats without a dedicated FreeArc-c CLS plugin yet (e.g. .pck, .bnk,
-; .flac) are intentionally omitted here.
+; Note: formats without a dedicated FreeArc-c CLS plugin yet (e.g. .flac)
+; are intentionally omitted here.
 ; =============================================================================
 
 ; Game / GPU textures (cls-dds: BC1-BC5 / DXT1-DXT5 / ATI1-ATI2)
@@ -78,6 +78,12 @@
 ; CD-ROM raw sector images (cls-ecm: Mode 1 / Mode 2 Form 1 & 2)
 *.bin           $cdimage
 *.img           $cdimage
+
+; Wwise / FMOD audio containers (cls-wwise: .wem, .bnk, .pck, .fsb)
+*.wem           $wwise
+*.bnk           $wwise
+*.pck           $wwise
+*.fsb           $wwise
 
 ; MPEG-1/2 Layer I/II audio (cls-mp12 / cls-unpackmp2)
 *.mp1           $mp2

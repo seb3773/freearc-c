@@ -6,7 +6,7 @@ Every **FreeArc-c** SFX stub is compiled directly from the modern C/C++ decoder 
 
 ## 1. Available SFX Variants
 
-Four variants are built per platform into `build/<platform>/`:
+Four variants are built per platform into `build/<platform>/` *(RISC-V 64 stubs are not prebuilt in `build/linux-riscv64/`; run `make riscv64` with `g++-riscv64-linux-gnu` to produce them)*:
 
 | Variant | Alias | Linux x64 / ARM64 / RV64 | Windows x64 | Included Capabilities |
 |---|---|---|---|---|
@@ -49,7 +49,7 @@ arc a -sfx=win64-gui --embed-cls -msrep+zstd Setup app_files/
 | Windows x64 | `.exe` | `-sfx=win64`, `-sfx=win64-mini`, `-sfx=win64-gui`, `-sfx=win64-inst` |
 | Linux x86_64 | `.sfx` | `-sfx=linux`, `-sfx=linux-mini`, `-sfx=linux-gui`, `-sfx=linux-inst` |
 | Linux ARM64 | `.sfx` | `-sfx=arm64`, `-sfx=arm64-mini`, `-sfx=arm64-gui`, `-sfx=arm64-inst` |
-| Linux RISC-V 64 | `.sfx` | `-sfx=riscv64`, `-sfx=riscv64-mini`, `-sfx=riscv64-gui`, `-sfx=riscv64-inst` |
+| Linux RISC-V 64 *(build with `make riscv64`)* | `.sfx` | `-sfx=riscv64`, `-sfx=riscv64-mini`, `-sfx=riscv64-gui`, `-sfx=riscv64-inst` |
 | Custom file | Explicit path | `-sfx=/path/to/custom.sfx` |
 
 You can also prepend any stub manually:
@@ -70,7 +70,7 @@ Running an SFX executable with no arguments defaults to `-x` (extract with paths
 
 ```text
 Usage: <sfx_binary> [options] [filenames...]
-  -l / -v / -lt            list / verbose / technical archive listing
+  -l / -v / -lt / -lb      list / verbose / technical / bare archive listing
   -x / -e                  extract with / without pathnames (default: -x)
   -t / -p / -so            test integrity / extract to stdout
   -dp{Path} / -d{Path}     set destination directory
