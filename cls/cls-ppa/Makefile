@@ -43,7 +43,7 @@ WIN64_RTL    ?= $(HOME)/.local/fpc/units/x86_64-win64/rtl
 ARM64_RTL    ?= $(HOME)/.local/fpc/units/aarch64-linux/rtl
 FPC_SRC      ?= /usr/share/fpcsrc/3.2.2
 
-COMMON_FPC_FLAGS := -O3 -dPPA_FAST -dPJA_FAST -n \
+COMMON_FPC_FLAGS := -O3 -CX -XX -dPPA_FAST -dPJA_FAST -n \
   -Fu$(DELIV_DIR) -Fi$(DELIV_DIR) \
   -Fu$(CLS_DIR) \
   -Fu$(PAS_DIR) -Fi$(PAS_DIR) \

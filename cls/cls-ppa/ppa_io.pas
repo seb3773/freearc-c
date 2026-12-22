@@ -94,16 +94,24 @@ end;
 function ReadChunk(cb: TClsCallback; inst: Pointer; var chunk: TBytes;
                    maxLen: SizeInt): cint;
 var
-  got, want: SizeInt;
+  got, cap, want, newCap: SizeInt;
   r: cint;
 begin
   chunk := nil;
   got := 0;
+  cap := 0;
   while got < maxLen do
   begin
     want := maxLen - got;
     if want > IO_QUANTUM then want := IO_QUANTUM;
-    SetLength(chunk, got + want);
+    if got + want > cap then
+    begin
+      newCap := cap * 2;
+      if newCap < got + want then newCap := got + want;
+      if newCap > maxLen then newCap := maxLen;
+      SetLength(chunk, newCap);
+      cap := newCap;
+    end;
     r := cb(inst, CLS_PARTIAL_READ, @chunk[got], cint(want));
     if r < 0 then
     begin
@@ -124,24 +132,31 @@ begin
   Result := CLS_OK;
 end;
 
-{ Read exactly len bytes into dst, growing dst by 256 KiB slices so a
-  forged header that claims 256 MiB but ends early fails after the first
-  slice without a large allocation. }
+{ Read exactly len bytes into dst, growing dst geometrically in 256 KiB read
+  slices so a forged header that claims 256 MiB but ends early fails after
+  the first slice without a large allocation or O(n^2) copying. }
 function ReadPayload(cb: TClsCallback; inst: Pointer; var dst: TBytes;
                      len: SizeInt): cint;
 var
-  got, take, old: SizeInt;
+  got, cap, take, newCap: SizeInt;
   r: cint;
 begin
   dst := nil;
   got := 0;
+  cap := 0;
   while got < len do
   begin
     take := len - got;
     if take > IO_QUANTUM then take := IO_QUANTUM;
-    old := Length(dst);
-    SetLength(dst, old + take);
-    r := ReadFull(cb, inst, @dst[old], take);
+    if got + take > cap then
+    begin
+      newCap := cap * 2;
+      if newCap < got + take then newCap := got + take;
+      if newCap > len then newCap := len;
+      SetLength(dst, newCap);
+      cap := newCap;
+    end;
+    r := ReadFull(cb, inst, @dst[got], take);
     if r < 0 then
     begin
       dst := nil;
@@ -156,6 +171,7 @@ begin
     end;
     Inc(got, take);
   end;
+  if got <> cap then SetLength(dst, got);
   Result := CLS_OK;
 end;
 

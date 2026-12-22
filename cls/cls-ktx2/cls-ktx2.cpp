@@ -583,36 +583,66 @@ static bool encode_ktx2(const uint8_t* file, const KtxFile& kf,
   int ztrials[24];
   int zn = 0;
   if (kf.scheme == kSchemeZstd) build_zstd_trials(zhint, ztrials, &zn);
+  int cached_zstd_level = 0;
+  uint8_t cached_zlib_mode = 0;
+  int cached_zlib_level = 0;
 
   for (uint32_t i = 0; i < kf.nlevels; i++) {
     const LevelInfo& lv = kf.levels[i];
     const uint8_t* orig = file + lv.offset;
     bool matched = false;
     if (kf.scheme == kSchemeZstd) {
-      for (int li = 0; li < zn; li++) {
+      if (cached_zstd_level > 0 &&
+          zstd_match_level(cctx, inflated[i].data(), inflated[i].size(), orig,
+                           (size_t)lv.byte_length, cached_zstd_level, tmp)) {
+        modes[i] = kModeZstd;
+        params[i] = (uint8_t)cached_zstd_level;
+        matched = true;
+      }
+      for (int li = 0; li < zn && !matched; li++) {
         int level = ztrials[li];
+        if (level == cached_zstd_level) continue;
         if (zstd_match_level(cctx, inflated[i].data(), inflated[i].size(), orig,
                              (size_t)lv.byte_length, level, tmp)) {
           modes[i] = kModeZstd;
           params[i] = (uint8_t)level;
+          cached_zstd_level = level;
           matched = true;
           break;
         }
       }
     } else {
-      for (int level = 1; level <= 9 && !matched; level++) {
-        if (zlib_match_level(inflated[i].data(), inflated[i].size(), orig,
-                             (size_t)lv.byte_length, level, tmp)) {
-          modes[i] = kModeZlib;
-          params[i] = (uint8_t)level;
+      if (cached_zlib_level > 0) {
+        bool hit = (cached_zlib_mode == kModeZlib)
+            ? zlib_match_level(inflated[i].data(), inflated[i].size(), orig,
+                               (size_t)lv.byte_length, cached_zlib_level, tmp)
+            : miniz_match_level(inflated[i].data(), inflated[i].size(), orig,
+                                (size_t)lv.byte_length, cached_zlib_level, tmp);
+        if (hit) {
+          modes[i] = cached_zlib_mode;
+          params[i] = (uint8_t)cached_zlib_level;
           matched = true;
         }
       }
       for (int level = 1; level <= 9 && !matched; level++) {
+        if (cached_zlib_mode == kModeZlib && level == cached_zlib_level) continue;
+        if (zlib_match_level(inflated[i].data(), inflated[i].size(), orig,
+                             (size_t)lv.byte_length, level, tmp)) {
+          modes[i] = kModeZlib;
+          params[i] = (uint8_t)level;
+          cached_zlib_mode = kModeZlib;
+          cached_zlib_level = level;
+          matched = true;
+        }
+      }
+      for (int level = 1; level <= 9 && !matched; level++) {
+        if (cached_zlib_mode == kModeMiniz && level == cached_zlib_level) continue;
         if (miniz_match_level(inflated[i].data(), inflated[i].size(), orig,
                               (size_t)lv.byte_length, level, tmp)) {
           modes[i] = kModeMiniz;
           params[i] = (uint8_t)level;
+          cached_zlib_mode = kModeMiniz;
+          cached_zlib_level = level;
           matched = true;
         }
       }

@@ -41,7 +41,7 @@ ARM64_RTL    ?= $(HOME)/.local/fpc/units/aarch64-linux/rtl
 
 C_FLAGS := -O3 -fwrapv -ffp-contract=off -fno-stack-protector -fno-builtin -fno-tree-loop-distribute-patterns
 
-COMMON_FPC_FLAGS := -O3 -dPAIA_FAST -n \
+COMMON_FPC_FLAGS := -O3 -CX -XX -dPAIA_FAST -n \
   -Fu$(DELIV_DIR) -Fi$(DELIV_DIR) \
   -Fu$(CLS_DIR) \
   -Fu$(PAIA_DIR) -Fi$(PAIA_DIR) \

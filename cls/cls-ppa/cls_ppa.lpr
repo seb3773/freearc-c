@@ -22,7 +22,7 @@ uses
   {$ifdef unix}cthreads,{$endif}
   {$ifdef windows}ppaheap,{$endif}
   SysUtils, ctypes, cls, ppa_opts, ppa_probe, ppa_pp1,
-  ppacodec, ppaformat, ppastage, ppasysinfo, ppaminiz;
+  ppacodec, ppaformat, ppastage, ppasysinfo, ppaminiz, ppacorr;
 
 const
   MAX_CINT = 2147483647;
@@ -49,6 +49,7 @@ begin
   ppastage.StagesOn := False;
   ppasysinfo.SetCodePath(cpC);
   ppaminiz.UseMinizC := True;
+  ppacorr.UseCorrC := True;
   ppam_set_simd(1);
 end;
 

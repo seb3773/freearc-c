@@ -377,7 +377,10 @@ fn compress_stream(io: &mut dyn HostIo, opts: &Options) -> Result<(), ClsError> 
 
         let mut encoded_payload: Option<Vec<u8>> = None;
         if let Ok(encoded) = precomp2::encode_bytes(chunk, &enc_cfg) {
-            if !encoded.is_empty() && encoded.len() as u64 <= opts.maxout {
+            if !encoded.is_empty()
+                && encoded.len() as u64 <= opts.maxout
+                && !is_pure_literal_pcf2(&encoded, chunk)
+            {
                 let mut verified = true;
                 if opts.verify {
                     verified = match precomp2::decode_bytes(&encoded, &dec_cfg) {
@@ -385,7 +388,7 @@ fn compress_stream(io: &mut dyn HostIo, opts: &Options) -> Result<(), ClsError> 
                         Err(_) => false,
                     };
                 }
-                if verified && !is_pure_literal_pcf2(&encoded, chunk) {
+                if verified {
                     encoded_payload = Some(encoded);
                 }
             }

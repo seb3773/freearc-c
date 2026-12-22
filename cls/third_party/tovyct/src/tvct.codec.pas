@@ -160,7 +160,7 @@ type
   end;
 
 var
-  BscReady: Boolean = False;
+  BscReady: LongInt = 0;
 
 function DefaultOptions: TCodecOptions;
 begin
@@ -174,11 +174,8 @@ end;
 
 procedure EnsureBsc;
 begin
-  if not BscReady then
-  begin
+  if InterLockedCompareExchange(BscReady, 1, 0) = 0 then
     bsc_coder_init(0);
-    BscReady := True;
-  end;
 end;
 
 procedure PutU32(P: PByte; V: LongWord); inline;
