@@ -11,6 +11,7 @@
 #include "nest_brunsli.hpp"
 #include "nest_common.hpp"
 #include "nest_deflate.hpp"
+#include "nest_filters.hpp"
 #include "preflate.h"
 
 namespace nest {
@@ -96,6 +97,8 @@ static inline bool is_candidate_byte(uint8_t b) {
     case 0x28:
     case 0xFF:
     case 'u':
+    case '<':
+    case 0x0A:
       return true;
     default:
       return false;
@@ -779,6 +782,78 @@ static bool encode_region(EncCtx& c, const uint8_t* p, size_t n, int depth,
       sn = c.save();
       tried = true;
       matched = try_jpeg(c, p + pos, n - pos, depth, span, rec);
+    } else if (b == 0x1F && pos + 3 <= n && p[pos + 1] == 0x9D &&
+               c.opts.lzw && depth < c.opts.depth) {
+      sn = c.save();
+      tried = true;
+      Bytes plain;
+      size_t consumed = 0;
+      uint8_t flags = 0;
+      if (lzw_z_decode_exact(p + pos, n - pos, c.remaining_budget(), plain,
+                             consumed, flags) &&
+          c.add_expanded(plain.size())) {
+        Bytes child;
+        if (encode_region(c, plain.data(), plain.size(), depth + 1, child)) {
+          rec.clear();
+          rec.reserve(2 + child.size());
+          rec.push_back(kTagLzw);
+          rec.push_back(flags);
+          rec.insert(rec.end(), child.begin(), child.end());
+          c.transformed = true;
+          span = consumed;
+          matched = true;
+        }
+      }
+    } else if (b == '<' && pos + 8 <= n && p[pos + 1] == '~' &&
+               c.opts.base85 && depth < c.opts.depth) {
+      sn = c.save();
+      tried = true;
+      Bytes raw;
+      size_t consumed = 0;
+      uint8_t flags = 0;
+      uint16_t wrap = 0;
+      if (ascii85_decode_exact(p + pos, n - pos, c.remaining_budget(), raw,
+                               consumed, flags, wrap) &&
+          c.add_expanded(raw.size())) {
+        Bytes child;
+        if (encode_region(c, raw.data(), raw.size(), depth + 1, child)) {
+          rec.clear();
+          rec.reserve(4 + child.size());
+          rec.push_back(kTagBase85);
+          rec.push_back(flags);
+          rec.push_back((uint8_t)(wrap & 0xFFu));
+          rec.push_back((uint8_t)(wrap >> 8));
+          rec.insert(rec.end(), child.begin(), child.end());
+          c.transformed = true;
+          span = consumed;
+          matched = true;
+        }
+      }
+    } else if (b == 0x0A && pos + 129 <= n && c.opts.rle &&
+               depth < c.opts.depth) {
+      sn = c.save();
+      tried = true;
+      Bytes plain;
+      size_t hdr_len = 0, pspan = 0, tail_len = 0;
+      uint32_t row_bytes = 0;
+      if (pcx_rle_decode_exact(p + pos, n - pos, c.remaining_budget(), plain,
+                               hdr_len, pspan, row_bytes, tail_len) &&
+          c.add_expanded(plain.size())) {
+        Bytes hdr_ref, plain_rec, tail_ref;
+        if (c.emit_ref(1, p + pos, hdr_len, hdr_ref) &&
+            c.emit_ref(0, plain.data(), plain.size(), plain_rec) &&
+            c.emit_ref(1, p + pos + pspan - tail_len, tail_len, tail_ref)) {
+          rec.clear();
+          rec.push_back(kTagPcxRle);
+          append_u32(rec, row_bytes);
+          rec.insert(rec.end(), hdr_ref.begin(), hdr_ref.end());
+          rec.insert(rec.end(), plain_rec.begin(), plain_rec.end());
+          rec.insert(rec.end(), tail_ref.begin(), tail_ref.end());
+          c.transformed = true;
+          span = pspan;
+          matched = true;
+        }
+      }
     } else if (b == 'u' && pos >= 257 && c.opts.tar &&
                depth < c.opts.depth) {
       size_t hstart = pos - 257;

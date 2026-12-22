@@ -10,6 +10,7 @@
 
 #include "nest_brunsli.hpp"
 #include "nest_common.hpp"
+#include "nest_filters.hpp"
 #include "preflate.h"
 
 namespace nest {
@@ -195,6 +196,75 @@ static bool eval_node(DecCtx& c, int depth, uint64_t out_cap, Bytes& out) {
       } while (false);
       ZSTD_freeCCtx(cctx);
       return ok;
+    }
+
+    case kTagBase85: {
+      if (c.rlen - c.rpos < 3) return false;
+      uint8_t flags = c.rec[c.rpos++];
+      uint16_t wrap = ld16(c.rec + c.rpos);
+      c.rpos += 2;
+      Bytes raw;
+      if (!eval_node(c, depth + 1, c.budget, raw)) return false;
+      if (!dec_add_exp(c, raw.size())) return false;
+      Bytes enc;
+      if (!ascii85_encode_exact(raw.data(), raw.size(), flags, wrap, enc))
+        return false;
+      if ((uint64_t)enc.size() > out_cap) return false;
+      out = std::move(enc);
+      return true;
+    }
+
+    case kTagLzw: {
+      if (c.rlen - c.rpos < 1) return false;
+      uint8_t flags = c.rec[c.rpos++];
+      Bytes plain;
+      if (!eval_node(c, depth + 1, c.budget, plain)) return false;
+      if (!dec_add_exp(c, plain.size())) return false;
+      Bytes enc;
+      if (!lzw_z_encode(plain.data(), plain.size(), flags, enc)) return false;
+      if ((uint64_t)enc.size() > out_cap) return false;
+      out = std::move(enc);
+      return true;
+    }
+
+    case kTagPcxRle: {
+      if (c.rlen - c.rpos < 4) return false;
+      uint32_t row_bytes = ld32(c.rec + c.rpos);
+      c.rpos += 4;
+      Bytes hdr, plain, tail;
+      if (!eval_node(c, depth + 1, c.budget, hdr)) return false;
+      if (!eval_node(c, depth + 1, c.budget, plain)) return false;
+      if (!eval_node(c, depth + 1, c.budget, tail)) return false;
+      if (hdr.size() != 128u || row_bytes == 0u ||
+          (plain.size() % row_bytes) != 0u)
+        return false;
+      if (!dec_add_exp(c, plain.size())) return false;
+      Bytes rle;
+      pcx_rle_encode(plain.data(), plain.size(), row_bytes, rle);
+      if ((uint64_t)hdr.size() + rle.size() + tail.size() > out_cap)
+        return false;
+      out.clear();
+      out.reserve(hdr.size() + rle.size() + tail.size());
+      out.insert(out.end(), hdr.begin(), hdr.end());
+      out.insert(out.end(), rle.begin(), rle.end());
+      out.insert(out.end(), tail.begin(), tail.end());
+      return true;
+    }
+
+    case kTagEol: {
+      Bytes meta, lf;
+      if (!eval_node(c, depth + 1, c.budget, meta)) return false;
+      if (!eval_node(c, depth + 1, c.budget, lf)) return false;
+      if (!dec_add_exp(c, lf.size())) return false;
+      return eol_restore_lf_to_crlf(lf.data(), lf.size(), meta.data(),
+                                    meta.size(), out_cap, out);
+    }
+
+    case kTagSwap16: {
+      Bytes inner;
+      if (!eval_node(c, depth + 1, out_cap, inner)) return false;
+      swap16_bytes(inner.data(), inner.size(), out);
+      return true;
     }
 
     default:

@@ -110,7 +110,31 @@ static bool encode_chunk(const uint8_t* buf, size_t len, const NestOpts& opts,
   c.expanded = 0;
   c.transformed = false;
   Bytes recipe;
-  if (!nest::encode_region(c, buf, len, 0, recipe)) return false;
+  if (opts.swap16) {
+    Bytes swapped, inner;
+    nest::swap16_bytes(buf, len, swapped);
+    if (!nest::encode_region(c, swapped.data(), swapped.size(), 0, inner))
+      return false;
+    recipe.push_back(nest::kTagSwap16);
+    recipe.insert(recipe.end(), inner.begin(), inner.end());
+    c.transformed = true;
+  } else if (opts.eol) {
+    Bytes lf, meta;
+    if (nest::eol_normalize_crlf_to_lf(buf, len, lf, meta) &&
+        c.add_expanded(lf.size())) {
+      Bytes meta_ref, inner;
+      if (!c.emit_ref(1, meta.data(), meta.size(), meta_ref)) return false;
+      if (!nest::encode_region(c, lf.data(), lf.size(), 0, inner)) return false;
+      recipe.push_back(nest::kTagEol);
+      recipe.insert(recipe.end(), meta_ref.begin(), meta_ref.end());
+      recipe.insert(recipe.end(), inner.begin(), inner.end());
+      c.transformed = true;
+    } else if (!nest::encode_region(c, buf, len, 0, recipe)) {
+      return false;
+    }
+  } else {
+    if (!nest::encode_region(c, buf, len, 0, recipe)) return false;
+  }
   if (!c.transformed) return false;
   uint64_t dlen = c.st[0].size();
   uint64_t mlen = opts.flat ? 0 : c.st[1].size();

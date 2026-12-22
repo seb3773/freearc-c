@@ -59,7 +59,12 @@ enum : uint8_t {
   kTagPngIdat = 0x03, /* PNG_IDAT(n, sizes[n], hdr[2], adler[4], deflate_child) */
   kTagBrunsli = 0x04, /* BRUNSLI(flags, coded_child) */
   kTagZstd = 0x05,    /* ZSTD_FRAME(flags, level, plain_child) */
-  kTagEmpty = 0x06    /* EMPTY */
+  kTagEmpty = 0x06,   /* EMPTY */
+  kTagBase85 = 0x07,  /* BASE85(flags, wrap_col_u16, plain_child) */
+  kTagLzw = 0x08,     /* LZW_Z(hdr_flags, plain_child) */
+  kTagPcxRle = 0x09,  /* PCX_RLE(row_bytes_u32, hdr_child, plain_child, tail_child) */
+  kTagEol = 0x0A,     /* EOL_CRLF(meta_child, lf_child) */
+  kTagSwap16 = 0x0B   /* SWAP16(child) */
 };
 
 struct RefInfo {
@@ -183,6 +188,11 @@ struct NestOpts {
   int verify = 1;
   int flat = 0;
   int brotli = 0;
+  int base85 = 1;
+  int lzw = 1;
+  int rle = 1;
+  int eol = 0;
+  int swap16 = 0;
 };
 
 static inline bool ascii_ieq(const char* a, const char* b) {
@@ -300,6 +310,21 @@ static inline int parse_params(const char* raw, NestOpts* opts) {
           return CLS_ERROR_INVALID_COMPRESSOR;
       } else if (ascii_ieq(key.c_str(), "brotli")) {
         if (!parse_bool01(val.c_str(), &o.brotli))
+          return CLS_ERROR_INVALID_COMPRESSOR;
+      } else if (ascii_ieq(key.c_str(), "base85")) {
+        if (!parse_bool01(val.c_str(), &o.base85))
+          return CLS_ERROR_INVALID_COMPRESSOR;
+      } else if (ascii_ieq(key.c_str(), "lzw")) {
+        if (!parse_bool01(val.c_str(), &o.lzw))
+          return CLS_ERROR_INVALID_COMPRESSOR;
+      } else if (ascii_ieq(key.c_str(), "rle")) {
+        if (!parse_bool01(val.c_str(), &o.rle))
+          return CLS_ERROR_INVALID_COMPRESSOR;
+      } else if (ascii_ieq(key.c_str(), "eol")) {
+        if (!parse_bool01(val.c_str(), &o.eol))
+          return CLS_ERROR_INVALID_COMPRESSOR;
+      } else if (ascii_ieq(key.c_str(), "swap16")) {
+        if (!parse_bool01(val.c_str(), &o.swap16))
           return CLS_ERROR_INVALID_COMPRESSOR;
       } else {
         return CLS_ERROR_INVALID_COMPRESSOR;

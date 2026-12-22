@@ -24,10 +24,12 @@
 #include "sys/file.h"
 #include "fmt/arc.h"
 #include "vorbis/vorbis.h"
+#ifndef BLR_VORBIS_ONLY
 #include "opus/opus.h"
 #include "mp3/mp3.h"
 #include "mod/mod.h"
 #include "it/it.h"
+#endif
 
 #define BLR_ALLOC_MAGIC 0x424C5241u /* "BLRA" */
 #define BLR_VFS_MAX     8
@@ -451,12 +453,15 @@ static int sniff_mem(const char* path, const uint8_t* data, size_t len,
       if (memcmp(data + at, "\001vorbis", 7) == 0) {
         return (fmt_mask & BLR_FMT_VORBIS) ? BLR_KIND_VORBIS : BLR_KIND_NONE;
       }
+#ifndef BLR_VORBIS_ONLY
       if (memcmp(data + at, "OpusHead", 8) == 0) {
         return (fmt_mask & BLR_FMT_OPUS) ? BLR_KIND_OPUS : BLR_KIND_NONE;
       }
+#endif
     }
     return BLR_KIND_NONE;
   }
+#ifndef BLR_VORBIS_ONLY
   if (fmt_mask & BLR_FMT_IT) {
     int k = it_sniff(path);
     if (k == IT_FS3M) return BLR_KIND_S3M;
@@ -470,6 +475,9 @@ static int sniff_mem(const char* path, const uint8_t* data, size_t len,
       return BLR_KIND_MP3;
     }
   }
+#else
+  (void)path;
+#endif
   return BLR_KIND_NONE;
 }
 
@@ -487,7 +495,9 @@ static int take_vfs_output(const char* name, uint8_t** out_data,
 }
 
 static void abort_cleanup_all(void) {
+#ifndef BLR_VORBIS_ONLY
   blr_opus_inproc_abort();
+#endif
   bf_doom(NULL);
   vfs_clear();
   alloc_sweep();
@@ -543,6 +553,7 @@ int balrogg_encode_mem(const uint8_t* in_data, size_t in_len, int level,
     case BLR_KIND_VORBIS:
       vb_pack("@in", "@out", vb_level_cfg(eff_level, vb_classify("@in")));
       break;
+#ifndef BLR_VORBIS_ONLY
     case BLR_KIND_OPUS: {
       int cfg[OC_N];
       for (int i = 0; i < OC_N; i++) cfg[i] = opus_level_cfg(eff_level, i);
@@ -567,6 +578,7 @@ int balrogg_encode_mem(const uint8_t* in_data, size_t in_len, int level,
       rc = it_pack("@in", "@out", &c, f);
       break;
     }
+#endif
     default:
       rc = BLR_EXIT_REFUSED;
       break;
@@ -621,6 +633,7 @@ int balrogg_decode_mem(const uint8_t* in_data, size_t in_len,
   }
 
   int rc = BLR_EXIT_OK;
+#ifndef BLR_VORBIS_ONLY
   if (arc_is(in_data, in_len) && (in_data[ARC_MAGLEN + 1] & ARC_KOPUS)) {
     rc = opus_unpack("@in", "@out");
   } else if (mp3_is_archive("@in")) {
@@ -632,6 +645,9 @@ int balrogg_decode_mem(const uint8_t* in_data, size_t in_len,
   } else {
     vb_unpack("@in", "@out");
   }
+#else
+  vb_unpack("@in", "@out");
+#endif
 
   g_abort_active = 0;
   if (rc != BLR_EXIT_OK) {

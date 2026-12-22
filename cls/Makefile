@@ -409,6 +409,29 @@ BALROGG_LIN_OBJS   = build/linux/obj_balrogg/blr_inproc.o $(BALROGG_LIN_BASE) $(
 endif
 BALROGG_WIN64_OBJS = build/win64/obj_balrogg/blr_inproc.o $(BALROGG_WIN_BASE) $(addprefix build/win64/obj_balrogg/,$(BALROGG_X86_SIMDS))
 BALROGG_ARM64_OBJS = build/linux-arm64/obj_balrogg/blr_inproc.o $(BALROGG_ARM_BASE) build/linux-arm64/obj_balrogg/simd/crcarm.o
+BALROGG_VORBIS_SRCS = third_party/balrogg/src/sys/common.c third_party/balrogg/src/sys/map.c \
+                      third_party/balrogg/src/sys/file.c third_party/balrogg/src/sys/cpu.c \
+                      third_party/balrogg/src/sys/crc.c \
+                      third_party/balrogg/src/coder/rc.c third_party/balrogg/src/coder/model.c \
+                      third_party/balrogg/src/coder/cm.c third_party/balrogg/src/coder/cmmix.c \
+                      third_party/balrogg/src/coder/acm.c \
+                      third_party/balrogg/src/fmt/arc.c third_party/balrogg/src/fmt/cmt.c \
+                      third_party/balrogg/src/fmt/ogg.c \
+                      third_party/balrogg/src/vorbis/vb.c third_party/balrogg/src/vorbis/pack.c \
+                      third_party/balrogg/src/vorbis/acm.c third_party/balrogg/src/vorbis/zc.c \
+                      third_party/balrogg/src/vorbis/dict.c
+BALROGG_VORBIS_X86_SIMDS = simd/cmmix_sse2.o simd/cmmix_avx2.o simd/acmmix_avx2.o \
+                           simd/crcx86.o simd/oggclmul.o
+BALROGG_VORBIS_LIN_BASE  = $(patsubst third_party/balrogg/src/%.c,build/linux/obj_balrogg/%.o,$(BALROGG_VORBIS_SRCS))
+BALROGG_VORBIS_WIN_BASE  = $(patsubst third_party/balrogg/src/%.c,build/win64/obj_balrogg/%.o,$(BALROGG_VORBIS_SRCS))
+BALROGG_VORBIS_ARM_BASE  = $(patsubst third_party/balrogg/src/%.c,build/linux-arm64/obj_balrogg/%.o,$(BALROGG_VORBIS_SRCS))
+ifeq ($(filter x86_64% i%86%,$(LIN_ARCH)),)
+BALROGG_VORBIS_LIN_OBJS  = build/linux/obj_balrogg/blr_inproc_vorbis.o $(BALROGG_VORBIS_LIN_BASE) build/linux/obj_balrogg/simd/crcarm.o
+else
+BALROGG_VORBIS_LIN_OBJS  = build/linux/obj_balrogg/blr_inproc_vorbis.o $(BALROGG_VORBIS_LIN_BASE) $(addprefix build/linux/obj_balrogg/,$(BALROGG_VORBIS_X86_SIMDS))
+endif
+BALROGG_VORBIS_WIN64_OBJS = build/win64/obj_balrogg/blr_inproc_vorbis.o $(BALROGG_VORBIS_WIN_BASE) $(addprefix build/win64/obj_balrogg/,$(BALROGG_VORBIS_X86_SIMDS))
+BALROGG_VORBIS_ARM64_OBJS = build/linux-arm64/obj_balrogg/blr_inproc_vorbis.o $(BALROGG_VORBIS_ARM_BASE) build/linux-arm64/obj_balrogg/simd/crcarm.o
 BALROGG_SHIM       = -include cls-balrogg/blr_inproc_shims.h -std=c99 -O3 -w -fno-delete-null-pointer-checks -DNDEBUG -ffunction-sections
 
 LZO_INC        = -Ithird_party/lzo/include -Ithird_party/lzo/src
@@ -434,15 +457,15 @@ PASCAL_CLS_PLUGINS ?= paia ppa tovyct
 
 all: linux
 
-linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so build/linux/cls-precomp.so build/linux/cls-xtool.so build/linux/xtool-dbgen build/linux/cls-zlib.so build/linux/cls-bsc.so build/linux/cls-lzma2.so build/linux/cls-webp.so build/linux/cls-unpackmp2.so build/linux/cls-dds.so build/linux/cls-pcap.so build/linux/cls-lzham.so build/linux/cls-ecm.so build/linux/cls-brunsli.so build/linux/cls-balrogg.so build/linux/cls-lzo.so build/linux/cls-mp12.so build/linux/cls-packpnm.so build/linux/cls-glza.so build/linux/cls-raw16.so build/linux/cls-cso.so build/linux/cls-ktx2.so build/linux/cls-nest.so build/linux/cls-minecraftw.so build/linux/cls-balz.so build/linux/cls-hatanaka.so build/linux/cls-mcm.so build/linux/cls-lz6.so
+linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so build/linux/cls-precomp.so build/linux/cls-xtool.so build/linux/xtool-dbgen build/linux/cls-zlib.so build/linux/cls-bsc.so build/linux/cls-lzma2.so build/linux/cls-webp.so build/linux/cls-unpackmp2.so build/linux/cls-dds.so build/linux/cls-pcap.so build/linux/cls-lzham.so build/linux/cls-ecm.so build/linux/cls-brunsli.so build/linux/cls-balrogg.so build/linux/cls-lzo.so build/linux/cls-mp12.so build/linux/cls-packpnm.so build/linux/cls-glza.so build/linux/cls-raw16.so build/linux/cls-cso.so build/linux/cls-ktx2.so build/linux/cls-wwise.so build/linux/cls-mesh.so build/linux/cls-nest.so build/linux/cls-minecraftw.so build/linux/cls-balz.so build/linux/cls-hatanaka.so build/linux/cls-mcm.so build/linux/cls-lz6.so build/linux/cls-decalpha.so
 	@echo "=== Linux x86_64 CLS plugins updated in cls/build/linux/ ==="
 	@ls -lh build/linux/
 
-win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll build/win64/cls-precomp.dll build/win64/cls-xtool.dll build/win64/xtool-dbgen.exe build/win64/cls-zlib.dll build/win64/cls-bsc.dll build/win64/cls-lzma2.dll build/win64/cls-webp.dll build/win64/cls-unpackmp2.dll build/win64/cls-dds.dll build/win64/cls-pcap.dll build/win64/cls-lzham.dll build/win64/cls-ecm.dll build/win64/cls-brunsli.dll build/win64/cls-balrogg.dll build/win64/cls-lzo.dll build/win64/cls-mp12.dll build/win64/cls-packpnm.dll build/win64/cls-glza.dll build/win64/cls-raw16.dll build/win64/cls-cso.dll build/win64/cls-ktx2.dll build/win64/cls-nest.dll build/win64/cls-minecraftw.dll build/win64/cls-balz.dll build/win64/cls-hatanaka.dll build/win64/cls-mcm.dll build/win64/cls-lz6.dll
+win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll build/win64/cls-precomp.dll build/win64/cls-xtool.dll build/win64/xtool-dbgen.exe build/win64/cls-zlib.dll build/win64/cls-bsc.dll build/win64/cls-lzma2.dll build/win64/cls-webp.dll build/win64/cls-unpackmp2.dll build/win64/cls-dds.dll build/win64/cls-pcap.dll build/win64/cls-lzham.dll build/win64/cls-ecm.dll build/win64/cls-brunsli.dll build/win64/cls-balrogg.dll build/win64/cls-lzo.dll build/win64/cls-mp12.dll build/win64/cls-packpnm.dll build/win64/cls-glza.dll build/win64/cls-raw16.dll build/win64/cls-cso.dll build/win64/cls-ktx2.dll build/win64/cls-wwise.dll build/win64/cls-mesh.dll build/win64/cls-nest.dll build/win64/cls-minecraftw.dll build/win64/cls-balz.dll build/win64/cls-hatanaka.dll build/win64/cls-mcm.dll build/win64/cls-lz6.dll build/win64/cls-decalpha.dll
 	@echo "=== Windows x64 CLS plugins updated in cls/build/win64/ ==="
 	@ls -lh build/win64/
 
-arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so build/linux-arm64/cls-precomp.so build/linux-arm64/cls-xtool.so build/linux-arm64/xtool-dbgen build/linux-arm64/cls-zlib.so build/linux-arm64/cls-bsc.so build/linux-arm64/cls-lzma2.so build/linux-arm64/cls-webp.so build/linux-arm64/cls-unpackmp2.so build/linux-arm64/cls-dds.so build/linux-arm64/cls-pcap.so build/linux-arm64/cls-lzham.so build/linux-arm64/cls-ecm.so build/linux-arm64/cls-brunsli.so build/linux-arm64/cls-balrogg.so build/linux-arm64/cls-lzo.so build/linux-arm64/cls-mp12.so build/linux-arm64/cls-packpnm.so build/linux-arm64/cls-glza.so build/linux-arm64/cls-raw16.so build/linux-arm64/cls-cso.so build/linux-arm64/cls-ktx2.so build/linux-arm64/cls-nest.so build/linux-arm64/cls-minecraftw.so build/linux-arm64/cls-balz.so build/linux-arm64/cls-hatanaka.so build/linux-arm64/cls-mcm.so build/linux-arm64/cls-lz6.so
+arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so build/linux-arm64/cls-precomp.so build/linux-arm64/cls-xtool.so build/linux-arm64/xtool-dbgen build/linux-arm64/cls-zlib.so build/linux-arm64/cls-bsc.so build/linux-arm64/cls-lzma2.so build/linux-arm64/cls-webp.so build/linux-arm64/cls-unpackmp2.so build/linux-arm64/cls-dds.so build/linux-arm64/cls-pcap.so build/linux-arm64/cls-lzham.so build/linux-arm64/cls-ecm.so build/linux-arm64/cls-brunsli.so build/linux-arm64/cls-balrogg.so build/linux-arm64/cls-lzo.so build/linux-arm64/cls-mp12.so build/linux-arm64/cls-packpnm.so build/linux-arm64/cls-glza.so build/linux-arm64/cls-raw16.so build/linux-arm64/cls-cso.so build/linux-arm64/cls-ktx2.so build/linux-arm64/cls-wwise.so build/linux-arm64/cls-mesh.so build/linux-arm64/cls-nest.so build/linux-arm64/cls-minecraftw.so build/linux-arm64/cls-balz.so build/linux-arm64/cls-hatanaka.so build/linux-arm64/cls-mcm.so build/linux-arm64/cls-lz6.so build/linux-arm64/cls-decalpha.so
 	@echo "=== Linux ARM64 CLS plugins updated in cls/build/linux-arm64/ ==="
 	@ls -lh build/linux-arm64/
 
@@ -735,6 +758,10 @@ build/linux/obj_balrogg/blr_inproc.o: cls-balrogg/blr_inproc.c cls-balrogg/blr_i
 	@mkdir -p $(dir $@)
 	$(CC_LIN) -c -std=c99 -O3 -Wall -Wextra -Wno-unused-parameter -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(BALROGG_INC) $< -o $@
 
+build/linux/obj_balrogg/blr_inproc_vorbis.o: cls-balrogg/blr_inproc.c cls-balrogg/blr_inproc.h
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c -std=c99 -O3 -Wall -Wextra -Wno-unused-parameter -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DBLR_VORBIS_ONLY $(BALROGG_INC) $< -o $@
+
 build/linux/obj_balrogg/simd/cmmix_sse2.o: third_party/balrogg/src/coder/cmmix.c cls-balrogg/blr_inproc_shims.h
 	@mkdir -p $(dir $@)
 	$(CC_LIN) -c $(BALROGG_SHIM) -fdata-sections -fPIC -fvisibility=hidden -DBLR_CM_SSE2 -msse2 $(BALROGG_INC) $< -o $@
@@ -778,6 +805,15 @@ build/linux/obj_balrogg/%.o: third_party/balrogg/src/%.c cls-balrogg/blr_inproc_
 build/linux/cls-balrogg.so: cls-balrogg/cls-balrogg.cpp $(BALROGG_LIN_OBJS) cls-balrogg/blr_inproc.h ../src/Compression/_CLS/cls.h
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -std=c++17 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(BALROGG_INC) cls-balrogg/cls-balrogg.cpp \
 	  $(BALROGG_LIN_OBJS) -pthread -lm -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -o $@
+
+WWISE_INC = $(CLS_INC) $(WAVPACK_INC) $(BALROGG_INC) -Icls-wwise/ww2ogg
+WWISE_SRC = cls-wwise/cls-wwise.cpp cls-wwise/ww2ogg/wwriff.cpp cls-wwise/ww2ogg/codebook.cpp \
+            cls-wwise/ww2ogg/wem_export.cpp cls-wwise/ww2ogg/crc.c cls-wwise/ww2ogg/codebook_blob.c
+
+build/linux/cls-wwise.so: $(WWISE_SRC) cls-wwise/wwise.map $(WAVPACK_LIN_OBJS) $(BALROGG_VORBIS_LIN_OBJS) ../src/Compression/_CLS/cls.h
+	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -std=c++17 -frtti -fexceptions -pthread -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $(WWISE_SRC) \
+	  $(WAVPACK_LIN_OBJS) $(BALROGG_VORBIS_LIN_OBJS) -lm -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,--version-script=cls-wwise/wwise.map -o $@
+
 
 build/linux/obj_lzo/%.o: third_party/lzo/src/%.c
 	@mkdir -p $(dir $@)
@@ -867,6 +903,37 @@ build/linux/cls-ktx2.so: cls-ktx2/cls-ktx2.cpp cls-ktx2/ktx2.map $(KTX2_LIN_OBJS
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(KTX2_INC) cls-ktx2/cls-ktx2.cpp \
 	  $(KTX2_LIN_OBJS) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,--version-script=cls-ktx2/ktx2.map -o $@
 
+MESH_SRCS = cls-mesh/cls-mesh.cpp cls-mesh/mesh_options.cpp cls-mesh/mesh_json.cpp \
+	cls-mesh/mesh_codec.cpp cls-mesh/mesh_container.cpp cls-mesh/mesh_guard.cpp \
+	cls-mesh/mesh_transform.cpp cls-mesh/mesh_gltf_parse.cpp \
+	cls-mesh/meshoptimizer/vertexcodec.cpp cls-mesh/meshoptimizer/indexcodec.cpp \
+	cls-mesh/meshoptimizer/vertexfilter.cpp
+MESH_HEADERS = cls-mesh/mesh_common.h cls-mesh/mesh_options.h cls-mesh/mesh_json.h \
+	cls-mesh/mesh_codec.h cls-mesh/mesh_container.h cls-mesh/mesh_guard.h \
+	cls-mesh/mesh_transform.h cls-mesh/mesh_gltf_parse.h \
+	cls-mesh/meshoptimizer/meshoptimizer.h
+MESH_FASTENC_SRC = ../src/Compression/LZMA2/sdk25/lzma_fastenc.c
+MESH_FASTENC_HDRS = $(wildcard ../src/Compression/LZMA2/sdk25/*.h)
+MESH_LIN_OBJS = $(patsubst cls-mesh/%.cpp,build/linux/obj_mesh/%.o,$(MESH_SRCS))
+MESH_WIN_OBJS = $(patsubst cls-mesh/%.cpp,build/win64/obj_mesh/%.o,$(MESH_SRCS))
+MESH_ARM_OBJS = $(patsubst cls-mesh/%.cpp,build/linux-arm64/obj_mesh/%.o,$(MESH_SRCS))
+MESH_LIN_FASTENC = build/linux/obj_mesh/lzma_fastenc.o
+MESH_WIN_FASTENC = build/win64/obj_mesh/lzma_fastenc.o
+MESH_ARM_FASTENC = build/linux-arm64/obj_mesh/lzma_fastenc.o
+MESH_INC = $(CLS_INC) -Icls-mesh -Icls-mesh/meshoptimizer -I../src/Compression/LZMA2/sdk25
+
+build/linux/obj_mesh/%.o: cls-mesh/%.cpp $(MESH_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX_LIN) -c -O3 -std=c++17 -fno-rtti -DNDEBUG -fPIC -fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections $(MESH_INC) $< -o $@
+
+build/linux/obj_mesh/lzma_fastenc.o: $(MESH_FASTENC_SRC) $(MESH_FASTENC_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c -O3 -std=gnu11 -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -I../src/Compression/LZMA2/sdk25 $< -o $@
+
+build/linux/cls-mesh.so: cls-mesh/mesh.map $(MESH_LIN_OBJS) $(MESH_LIN_FASTENC) ../src/Compression/_CLS/cls.h
+	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections \
+	  $(MESH_LIN_OBJS) $(MESH_LIN_FASTENC) -pthread -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,--version-script=cls-mesh/mesh.map -o $@
+
 build/linux/cls-minecraftw.so: cls-minecraftw/cls-minecraftw.cpp cls-minecraftw/minecraftw.map $(CSO_PF_LIN_OBJS) build/linux/cls-lz4.so ../src/Compression/_CLS/cls.h
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(XTOOL_PCH) $(CLS_INC) $(CSO_INC) cls-minecraftw/cls-minecraftw.cpp \
 	  $(CSO_PF_LIN_OBJS) build/linux/obj_lz4/lz4.o -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,--version-script=cls-minecraftw/minecraftw.map -o $@
@@ -924,8 +991,13 @@ NEST_INC  = -Ithird_party/xtool/preflate \
             -Ithird_party/precomp/contrib/brunsli/c/enc \
             $(BROTLI_INC) $(ZSTD_INC)
 NEST_DEPS = cls-nest/cls-nest.cpp cls-nest/nest_common.hpp cls-nest/nest_deflate.hpp \
-            cls-nest/nest_brunsli.hpp cls-nest/nest_encode.hpp cls-nest/nest_decode.hpp \
+            cls-nest/nest_brunsli.hpp cls-nest/nest_filters.hpp \
+            cls-nest/nest_encode.hpp cls-nest/nest_decode.hpp \
             cls-nest/nest.map ../src/Compression/_CLS/cls.h
+
+build/linux/cls-decalpha.so: cls-decalpha/cls-decalpha.c cls-decalpha/decalpha.map ../src/Compression/_CLS/cls.h
+	$(CC_LIN) -shared $(LIN_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-decalpha/cls-decalpha.c \
+	  -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,--version-script=cls-decalpha/decalpha.map -o $@
 
 build/linux/cls-nest.so: $(NEST_DEPS) $(CSO_PF_LIN_OBJS) $(BRUNSLI_LIN_OBJS) $(BROTLI_LIN_OBJS) build/linux/obj_xtool/zstd/zstd.o
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -fsigned-char -DBRUNSLI_DISABLE_LOG -ffunction-sections -fdata-sections $(XTOOL_PCH) $(CLS_INC) $(NEST_INC) cls-nest/cls-nest.cpp \
@@ -1216,6 +1288,10 @@ build/win64/obj_balrogg/blr_inproc.o: cls-balrogg/blr_inproc.c cls-balrogg/blr_i
 	@mkdir -p $(dir $@)
 	$(CC_WIN64) -c -std=c99 -O3 -Wall -Wextra -Wno-unused-parameter -ffunction-sections $(BALROGG_INC) $< -o $@
 
+build/win64/obj_balrogg/blr_inproc_vorbis.o: cls-balrogg/blr_inproc.c cls-balrogg/blr_inproc.h
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c -std=c99 -O3 -Wall -Wextra -Wno-unused-parameter -ffunction-sections -DBLR_VORBIS_ONLY $(BALROGG_INC) $< -o $@
+
 build/win64/obj_balrogg/simd/cmmix_sse2.o: third_party/balrogg/src/coder/cmmix.c cls-balrogg/blr_inproc_shims.h
 	@mkdir -p $(dir $@)
 	$(CC_WIN64) -c $(BALROGG_SHIM) -DBLR_CM_SSE2 -msse2 $(BALROGG_INC) $< -o $@
@@ -1255,6 +1331,11 @@ build/win64/obj_balrogg/%.o: third_party/balrogg/src/%.c cls-balrogg/blr_inproc_
 build/win64/cls-balrogg.dll: cls-balrogg/cls-balrogg.cpp $(BALROGG_WIN64_OBJS) cls-balrogg/blr_inproc.h ../src/Compression/_CLS/cls.h
 	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -DNDEBUG -ffunction-sections $(CLS_INC) $(BALROGG_INC) cls-balrogg/cls-balrogg.cpp \
 	  $(BALROGG_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
+
+build/win64/cls-wwise.dll: $(WWISE_SRC) $(WAVPACK_WIN64_OBJS) $(BALROGG_VORBIS_WIN64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -frtti -fexceptions -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $(WWISE_SRC) \
+	  $(WAVPACK_WIN64_OBJS) $(BALROGG_VORBIS_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
+
 
 build/win64/obj_lzo/%.o: third_party/lzo/src/%.c
 	@mkdir -p $(dir $@)
@@ -1308,6 +1389,18 @@ build/win64/cls-ktx2.dll: cls-ktx2/cls-ktx2.cpp $(KTX2_WIN_OBJS) ../src/Compress
 	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections $(KTX2_INC) cls-ktx2/cls-ktx2.cpp \
 	  $(KTX2_WIN_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
+build/win64/obj_mesh/%.o: cls-mesh/%.cpp $(MESH_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX_WIN64) -c -O3 -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(MESH_INC) $< -o $@
+
+build/win64/obj_mesh/lzma_fastenc.o: $(MESH_FASTENC_SRC) $(MESH_FASTENC_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c -O3 -std=gnu11 -DNDEBUG -fvisibility=hidden -ffunction-sections -fdata-sections -I../src/Compression/LZMA2/sdk25 $< -o $@
+
+build/win64/cls-mesh.dll: cls-mesh/mesh.map $(MESH_WIN_OBJS) $(MESH_WIN_FASTENC) ../src/Compression/_CLS/cls.h
+	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections \
+	  $(MESH_WIN_OBJS) $(MESH_WIN_FASTENC) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
+
 build/win64/cls-minecraftw.dll: cls-minecraftw/cls-minecraftw.cpp $(CSO_PF_WIN_OBJS) build/win64/cls-lz4.dll ../src/Compression/_CLS/cls.h
 	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(XTOOL_PCH) $(CLS_INC) $(CSO_INC) cls-minecraftw/cls-minecraftw.cpp \
 	  $(CSO_PF_WIN_OBJS) build/win64/obj_lz4/lz4.o -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
@@ -1341,6 +1434,10 @@ build/win64/cls-lz6.dll: $(LZ6_DEPS)
 build/win64/cls-nest.dll: $(NEST_DEPS) $(CSO_PF_WIN_OBJS) $(BRUNSLI_WIN64_OBJS) $(BROTLI_WIN64_OBJS) build/win64/obj_xtool/zstd/zstd.o
 	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -fsigned-char -DBRUNSLI_DISABLE_LOG -ffunction-sections $(XTOOL_PCH) $(CLS_INC) $(NEST_INC) cls-nest/cls-nest.cpp \
 	  $(CSO_PF_WIN_OBJS) $(BRUNSLI_WIN64_OBJS) $(BROTLI_WIN64_OBJS) build/win64/obj_xtool/zstd/zstd.o -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
+
+build/win64/cls-decalpha.dll: cls-decalpha/cls-decalpha.c ../src/Compression/_CLS/cls.h
+	$(CC_WIN64) -shared $(WIN64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-decalpha/cls-decalpha.c \
+	  -static-libgcc -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
 build/linux-arm64/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-arm64/obj_lz4
@@ -1587,6 +1684,10 @@ build/linux-arm64/obj_balrogg/blr_inproc.o: cls-balrogg/blr_inproc.c cls-balrogg
 	@mkdir -p $(dir $@)
 	$(CC_ARM64) -c -std=c99 -O3 -Wall -Wextra -Wno-unused-parameter -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(BALROGG_INC) $< -o $@
 
+build/linux-arm64/obj_balrogg/blr_inproc_vorbis.o: cls-balrogg/blr_inproc.c cls-balrogg/blr_inproc.h
+	@mkdir -p $(dir $@)
+	$(CC_ARM64) -c -std=c99 -O3 -Wall -Wextra -Wno-unused-parameter -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DBLR_VORBIS_ONLY $(BALROGG_INC) $< -o $@
+
 build/linux-arm64/obj_balrogg/simd/crcarm.o: third_party/balrogg/src/sys/crcarm.c cls-balrogg/blr_inproc_shims.h
 	@mkdir -p $(dir $@)
 	$(CC_ARM64) -c $(BALROGG_SHIM) -fdata-sections -fPIC -fvisibility=hidden -march=armv8-a+crc $(BALROGG_INC) $< -o $@
@@ -1598,6 +1699,11 @@ build/linux-arm64/obj_balrogg/%.o: third_party/balrogg/src/%.c cls-balrogg/blr_i
 build/linux-arm64/cls-balrogg.so: cls-balrogg/cls-balrogg.cpp $(BALROGG_ARM64_OBJS) cls-balrogg/blr_inproc.h ../src/Compression/_CLS/cls.h
 	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(BALROGG_INC) cls-balrogg/cls-balrogg.cpp \
 	  $(BALROGG_ARM64_OBJS) -pthread -lm $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -o $@
+
+build/linux-arm64/cls-wwise.so: $(WWISE_SRC) cls-wwise/wwise.map $(WAVPACK_ARM64_OBJS) $(BALROGG_VORBIS_ARM64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -frtti -fexceptions -pthread -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $(WWISE_SRC) \
+	  $(WAVPACK_ARM64_OBJS) $(BALROGG_VORBIS_ARM64_OBJS) -lm $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,--version-script=cls-wwise/wwise.map -o $@
+
 
 build/linux-arm64/obj_lzo/%.o: third_party/lzo/src/%.c
 	@mkdir -p $(dir $@)
@@ -1651,6 +1757,18 @@ build/linux-arm64/cls-ktx2.so: cls-ktx2/cls-ktx2.cpp cls-ktx2/ktx2.map $(KTX2_AR
 	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(KTX2_INC) cls-ktx2/cls-ktx2.cpp \
 	  $(KTX2_ARM_OBJS) $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,--version-script=cls-ktx2/ktx2.map -o $@
 
+build/linux-arm64/obj_mesh/%.o: cls-mesh/%.cpp $(MESH_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX_ARM64) -c -O3 -std=c++17 -fno-rtti -DNDEBUG -fPIC -fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections $(MESH_INC) $< -o $@
+
+build/linux-arm64/obj_mesh/lzma_fastenc.o: $(MESH_FASTENC_SRC) $(MESH_FASTENC_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC_ARM64) -c -O3 -std=gnu11 -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -I../src/Compression/LZMA2/sdk25 $< -o $@
+
+build/linux-arm64/cls-mesh.so: cls-mesh/mesh.map $(MESH_ARM_OBJS) $(MESH_ARM_FASTENC) ../src/Compression/_CLS/cls.h
+	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections \
+	  $(MESH_ARM_OBJS) $(MESH_ARM_FASTENC) $(NANOZIP_ARM_LIBCXX) -pthread -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,--version-script=cls-mesh/mesh.map -o $@
+
 build/linux-arm64/cls-minecraftw.so: cls-minecraftw/cls-minecraftw.cpp cls-minecraftw/minecraftw.map $(CSO_PF_ARM_OBJS) build/linux-arm64/cls-lz4.so ../src/Compression/_CLS/cls.h
 	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(XTOOL_PCH) $(CLS_INC) $(CSO_INC) cls-minecraftw/cls-minecraftw.cpp \
 	  $(CSO_PF_ARM_OBJS) build/linux-arm64/obj_lz4/lz4.o $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,--version-script=cls-minecraftw/minecraftw.map -o $@
@@ -1684,6 +1802,10 @@ build/linux-arm64/cls-lz6.so: $(LZ6_DEPS) cls-lz6/lz6.map
 build/linux-arm64/cls-nest.so: $(NEST_DEPS) $(CSO_PF_ARM_OBJS) $(BRUNSLI_ARM64_OBJS) $(BROTLI_ARM64_OBJS) build/linux-arm64/obj_xtool/zstd/zstd.o
 	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -fsigned-char -DBRUNSLI_DISABLE_LOG -ffunction-sections -fdata-sections $(XTOOL_PCH) $(CLS_INC) $(NEST_INC) cls-nest/cls-nest.cpp \
 	  $(CSO_PF_ARM_OBJS) $(BRUNSLI_ARM64_OBJS) $(BROTLI_ARM64_OBJS) build/linux-arm64/obj_xtool/zstd/zstd.o $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,--version-script=cls-nest/nest.map -o $@
+
+build/linux-arm64/cls-decalpha.so: cls-decalpha/cls-decalpha.c cls-decalpha/decalpha.map ../src/Compression/_CLS/cls.h
+	$(CC_ARM64) -shared $(ARM64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-decalpha/cls-decalpha.c \
+	  -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,--version-script=cls-decalpha/decalpha.map -o $@
 
 # Optional Rust CLS plugin (requires cargo + pinned darkskygit/precomp2 git fetch; kept outside all-platforms for offline C/C++ builds)
 precomp2-linux:

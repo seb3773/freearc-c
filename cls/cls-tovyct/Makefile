@@ -120,7 +120,7 @@ $(1)/bsc_qlfc.o: $(BSC)/coder/qlfc/qlfc.cpp $(BSC_HDR)
 
 $(1)/bsc_qlfc_model.o: $(BSC)/coder/qlfc/qlfc_model.cpp $(BSC_HDR)
 	@mkdir -p $(1)
-	$(3) $(5) -I$(BSC) -c $$< -o $$@
+	$(3) $$(filter-out -fdata-sections,$(5)) -I$(BSC) -c $$< -o $$@
 
 $(1)/bsc_platform.o: $(BSC)/platform/platform.cpp $(BSC_HDR)
 	@mkdir -p $(1)

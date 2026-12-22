@@ -4828,6 +4828,253 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-ktx2.so" ] && command -v qemu-aarch
   pass_case "Bundled Linux ARM64 cls-ktx2.so (QEMU roundtrip + Linux<->ARM64 cross-compat)"
 fi
 
+# 13x2b. cls-wwise (Wwise Vorbis/PCM and FSB5 PCM, bit-exact WWAV v1)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-wwise.so" ]; then
+  echo "ERROR: $ROOT_DIR/cls/build/linux/cls-wwise.so missing. Run 'make -C cls linux'." >&2
+  exit 1
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-wwise.so" "$TMP/lin_bin/cls-wwise.so"
+mkdir -p "$TMP/wwise_in" "$TMP/wwise_out" "$TMP/wwise_out_64k" "$TMP/wwise_plain"
+cp "$ROOT_DIR/cls/cls-wwise/testdata/"*.wem "$ROOT_DIR/cls/cls-wwise/testdata/"*.bnk "$TMP/wwise_in/"
+TMP="$TMP" python3 - <<'PY'
+import math, os, struct
+dst = os.environ["TMP"] + "/wwise_in"
+pcm = bytearray()
+for i in range(80000):
+    pcm += struct.pack("<h", int(12000 * math.sin(i * 0.07)))
+fmt = struct.pack("<HHIIHH", 1, 1, 24000, 48000, 2, 16)
+data = b"data" + struct.pack("<I", len(pcm)) + pcm
+body = b"fmt " + struct.pack("<I", len(fmt)) + fmt + data
+open(dst + "/synth_pcm.wem", "wb").write(b"RIFF" + struct.pack("<I", 4 + len(body)) + b"WAVE" + body)
+hdr = bytearray(60)
+hdr[0:4] = b"FSB5"
+struct.pack_into("<IIIIII", hdr, 4, 1, 1, 0, 0, len(pcm), 2)
+open(dst + "/synth_pcm.fsb", "wb").write(bytes(hdr) + pcm)
+open(dst + "/plain.wav", "wb").write(b"RIFF" + struct.pack("<I", 4 + len(body)) + b"WAVE" + body)
+open(dst + "/note.txt", "wb").write(b"not audio")
+open(dst + "/bad.wem", "wb").write(b"RIFF" + struct.pack("<I", 100) + b"WAVE" + b"fmt " + b"\x00"*8)
+PY
+"$TMP/lin_bin/arc" a -cfg- -mwwise+lzma "$TMP/wwise.arc" -dp"$TMP/wwise_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/wwise_out" "$TMP/wwise.arc" >/dev/null
+diff -qr "$TMP/wwise_in" "$TMP/wwise_out"
+"$TMP/lin_bin/arc" a -cfg- -mwwise:b=64k+lzma "$TMP/wwise_64k.arc" -dp"$TMP/wwise_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/wwise_out_64k" "$TMP/wwise_64k.arc" >/dev/null
+diff -qr "$TMP/wwise_in" "$TMP/wwise_out_64k"
+"$TMP/lin_bin/arc" a -cfg- -mlzma "$TMP/wwise_lzma.arc" -dp"$TMP/wwise_in" 663923287.wem >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -mwwise+lzma "$TMP/wwise_one.arc" -dp"$TMP/wwise_in" 663923287.wem >/dev/null
+WWISE_LZMA_SZ=$(stat -c%s "$TMP/wwise_lzma.arc")
+WWISE_CLS_SZ=$(stat -c%s "$TMP/wwise_one.arc")
+if [ "$WWISE_CLS_SZ" -ge "$WWISE_LZMA_SZ" ]; then
+  echo "ERROR: wwise+lzma ($WWISE_CLS_SZ) did not beat lzma ($WWISE_LZMA_SZ) on 663923287.wem" >&2
+  exit 1
+fi
+"$TMP/lin_bin/arc" a -cfg- --auto-cls -mlzma "$TMP/wwise_auto.arc" -dp"$TMP/wwise_in" plain.wav note.txt > "$TMP/wwise_auto.log" 2>&1
+if grep -q "wwise" "$TMP/wwise_auto.log"; then
+  echo "ERROR: --auto-cls claimed a plain WAV or text file" >&2
+  exit 1
+fi
+for bad in "wwise:bogus=1" "wwise:b=1k" "wwise:pcm=2" "wwise:vorbis=maybe" "wwise:verify=2"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad}" "$TMP/bad_wwise.arc" -dp"$TMP/wwise_in" note.txt >/dev/null 2>&1; then
+    echo "ERROR: -m${bad} should have failed" >&2
+    exit 1
+  fi
+done
+pass_case "Bundled cls-wwise.so (lzma=$WWISE_LZMA_SZ->wwise+lzma=$WWISE_CLS_SZ B, b=64k, plain WAV not auto, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-wwise.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-wwise.dll" "$TMP/win_bin/cls-wwise.dll"
+  mkdir -p "$TMP/win_wwise_out" "$TMP/lin_from_win_wwise" "$TMP/win_from_lin_wwise"
+  WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mwwise+lzma "$(winepath -w "$TMP/win_wwise.arc")" -dp"$(winepath -w "$TMP/wwise_in")" -r . >/dev/null
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_wwise_out")" "$(winepath -w "$TMP/win_wwise.arc")" >/dev/null
+  diff -qr "$TMP/wwise_in" "$TMP/win_wwise_out"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_wwise" "$TMP/win_wwise.arc" >/dev/null
+  diff -qr "$TMP/wwise_in" "$TMP/lin_from_win_wwise"
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_wwise")" "$TMP/wwise.arc" >/dev/null
+  diff -qr "$TMP/wwise_in" "$TMP/win_from_lin_wwise"
+  pass_case "Bundled Win64 cls-wwise.dll (Wine roundtrip + Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-wwise.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-wwise.so" "$TMP/arm_bin/cls-wwise.so"
+  mkdir -p "$TMP/arm_wwise_out" "$TMP/arm_from_lin_wwise" "$TMP/lin_from_arm_wwise"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mwwise+lzma "$TMP/arm_wwise.arc" -dp"$TMP/wwise_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_wwise_out" "$TMP/arm_wwise.arc" >/dev/null
+  diff -qr "$TMP/wwise_in" "$TMP/arm_wwise_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_wwise" "$TMP/wwise.arc" >/dev/null
+  diff -qr "$TMP/wwise_in" "$TMP/arm_from_lin_wwise"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_arm_wwise" "$TMP/arm_wwise.arc" >/dev/null
+  diff -qr "$TMP/wwise_in" "$TMP/lin_from_arm_wwise"
+  pass_case "Bundled Linux ARM64 cls-wwise.so (QEMU roundtrip + Linux<->ARM64 cross-compat)"
+fi
+
+# 13x3. cls-mesh (lossless glTF/GLB/raw mesh precompressor, EXT/KHR meshopt unfold, MSH1 v1)
+if [ ! -f "$ROOT_DIR/cls/build/linux/cls-mesh.so" ]; then
+  echo "ERROR: $ROOT_DIR/cls/build/linux/cls-mesh.so missing. Run 'make -C cls all-platforms'." >&2
+  exit 1
+fi
+cp "$ROOT_DIR/cls/build/linux/cls-mesh.so" "$TMP/lin_bin/cls-mesh.so"
+mkdir -p "$TMP/mesh_in" "$TMP/mesh_out" "$TMP/mesh_out_64k" "$TMP/mesh_out_solid" "$TMP/mesh_out_raw" "$TMP/mesh_out_auto"
+TMP="$TMP" python3 - <<'PY'
+import base64, json, math, os, struct, zlib
+from pathlib import Path
+out = Path(os.environ["TMP"]) / "mesh_in"
+
+def glb(js, bn):
+    j = json.dumps(js, separators=(",", ":")).encode()
+    while len(j) % 4: j += b" "
+    bn = bytes(bn)
+    while len(bn) % 4: bn += b"\0"
+    total = 12 + 8 + len(j) + (8 + len(bn) if bn else 0)
+    o = bytearray(b"glTF" + struct.pack("<II", 2, total))
+    o += struct.pack("<II", len(j), 0x4E4F534A) + j
+    if bn: o += struct.pack("<II", len(bn), 0x004E4942) + bn
+    return bytes(o)
+
+def quantized(w, h):
+    pos = bytearray(); uv = bytearray(); idx = bytearray()
+    for j in range(h):
+        for i in range(w):
+            u = i / (w - 1) * 2 - 1; v = j / (h - 1) * 2 - 1
+            z = math.sin(i * 0.31) * math.cos(j * 0.23) * 0.35
+            pos += struct.pack("<hhhH", int(round(u * 32767)), int(round(v * 32767)), int(round(z * 32767)), 0)
+            uv += struct.pack("<HH", int(round(i / (w - 1) * 65535)), int(round(j / (h - 1) * 65535)))
+    for j in range(h - 1):
+        for i in range(w - 1):
+            a = j * w + i; b = a + 1; c = a + w; d = c + 1
+            idx += struct.pack("<HHHHHH", a, c, b, b, c, d)
+    buf = bytes(pos) + bytes(uv) + bytes(idx)
+    off_u = len(pos); off_i = len(pos) + len(uv)
+    js = {"asset": {"version": "2.0"},
+          "extensionsUsed": ["KHR_mesh_quantization"],
+          "extensionsRequired": ["KHR_mesh_quantization"],
+          "buffers": [{"byteLength": len(buf)}],
+          "bufferViews": [
+              {"buffer": 0, "byteOffset": 0, "byteLength": len(pos), "byteStride": 8, "target": 34962},
+              {"buffer": 0, "byteOffset": off_u, "byteLength": len(uv), "byteStride": 4, "target": 34962},
+              {"buffer": 0, "byteOffset": off_i, "byteLength": len(idx), "target": 34963}],
+          "accessors": [
+              {"bufferView": 0, "componentType": 5122, "normalized": True, "count": w * h, "type": "VEC3",
+               "min": [-1.0, -1.0, -0.4], "max": [1.0, 1.0, 0.4]},
+              {"bufferView": 1, "componentType": 5123, "normalized": True, "count": w * h, "type": "VEC2"},
+              {"bufferView": 2, "componentType": 5123, "count": len(idx) // 2, "type": "SCALAR"}],
+          "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "indices": 2}]}]}
+    return glb(js, buf), bytes(pos)
+
+small, _ = quantized(32, 32)
+(out / "minimal_quantized.glb").write_bytes(small)
+big, big_pos = quantized(96, 96)
+(out / "big.glb").write_bytes(big)
+(out / "raw_pos.bin").write_bytes(big_pos)
+(out / "meshopt_ext.glb").write_bytes(base64.b64decode("Z2xURgIAAADIAgAAJAIAAEpTT057ImFzc2V0Ijp7InZlcnNpb24iOiIyLjAifSwiZXh0ZW5zaW9uc1VzZWQiOlsiRVhUX21lc2hvcHRfY29tcHJlc3Npb24iXSwiZXh0ZW5zaW9uc1JlcXVpcmVkIjpbIkVYVF9tZXNob3B0X2NvbXByZXNzaW9uIl0sImJ1ZmZlcnMiOlt7ImJ5dGVMZW5ndGgiOjEzM30seyJieXRlTGVuZ3RoIjoxOTIsImV4dGVuc2lvbnMiOnsiRVhUX21lc2hvcHRfY29tcHJlc3Npb24iOnsiZmFsbGJhY2siOnRydWV9fX1dLCJidWZmZXJWaWV3cyI6W3siYnVmZmVyIjoxLCJieXRlT2Zmc2V0IjowLCJieXRlTGVuZ3RoIjoxOTIsImJ5dGVTdHJpZGUiOjgsInRhcmdldCI6MzQ5NjIsImV4dGVuc2lvbnMiOnsiRVhUX21lc2hvcHRfY29tcHJlc3Npb24iOnsiYnVmZmVyIjowLCJieXRlT2Zmc2V0IjowLCJieXRlTGVuZ3RoIjoxMzMsImJ5dGVTdHJpZGUiOjgsImNvdW50IjoyNCwibW9kZSI6IkFUVFJJQlVURVMifX19XSwiYWNjZXNzb3JzIjpbeyJidWZmZXJWaWV3IjowLCJjb21wb25lbnRUeXBlIjo1MTIyLCJub3JtYWxpemVkIjp0cnVlLCJjb3VudCI6MjQsInR5cGUiOiJWRUMzIn1dfYgAAABCSU4AoAcAIiIiIiIiIiIiIiIiIiIi//8AACIiNSIiIiIiBQAAIAAEAAAABwA6Ojo6Ojo6Ojo6HTo6Ojr//wAAOjo6OjodOjoFAAgBAIAQAAAKDu7u7u7u7u7u7u7uAAAAAAQACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABq/2r/av8AAAAAAA=="))
+(out / "meshopt_khr.glb").write_bytes(base64.b64decode("Z2xURgIAAACoAgAAJAIAAEpTT057ImFzc2V0Ijp7InZlcnNpb24iOiIyLjAifSwiZXh0ZW5zaW9uc1VzZWQiOlsiS0hSX21lc2hvcHRfY29tcHJlc3Npb24iXSwiZXh0ZW5zaW9uc1JlcXVpcmVkIjpbIktIUl9tZXNob3B0X2NvbXByZXNzaW9uIl0sImJ1ZmZlcnMiOlt7ImJ5dGVMZW5ndGgiOjEwM30seyJieXRlTGVuZ3RoIjoxOTIsImV4dGVuc2lvbnMiOnsiS0hSX21lc2hvcHRfY29tcHJlc3Npb24iOnsiZmFsbGJhY2siOnRydWV9fX1dLCJidWZmZXJWaWV3cyI6W3siYnVmZmVyIjoxLCJieXRlT2Zmc2V0IjowLCJieXRlTGVuZ3RoIjoxOTIsImJ5dGVTdHJpZGUiOjgsInRhcmdldCI6MzQ5NjIsImV4dGVuc2lvbnMiOnsiS0hSX21lc2hvcHRfY29tcHJlc3Npb24iOnsiYnVmZmVyIjowLCJieXRlT2Zmc2V0IjowLCJieXRlTGVuZ3RoIjoxMDMsImJ5dGVTdHJpZGUiOjgsImNvdW50IjoyNCwibW9kZSI6IkFUVFJJQlVURVMifX19XSwiYWNjZXNzb3JzIjpbeyJidWZmZXJWaWV3IjowLCJjb21wb25lbnRUeXBlIjo1MTIyLCJub3JtYWxpemVkIjp0cnVlLCJjb3VudCI6MjQsInR5cGUiOiJWRUMzIn1dfWgAAABCSU4AoXOpACIiIiIiIiIiIiIiIiIiIiIiNSIiIiIiBAQAAgA6Ojo6Ojo6Ojo6HTo6Ojo6Ojo6Oh06OgAACAIgAAIKDu7u7u7u7u7u7u7uAAAAAAAAAAAAAAAAAAAAAAAAav9q/2r/AAABAQA="))
+(out / "note.txt").write_bytes(b"cls-mesh repo test: non-mesh text payload\n" * 12)
+def png_chunk(tag, data):
+    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+w = h = 8
+raw = bytearray()
+for y in range(h):
+    raw.append(0)
+    for x in range(w):
+        raw += bytes((x * 31 & 255, y * 31 & 255, (x + y) * 17 & 255, 255))
+pn = b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+pn += png_chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + png_chunk(b"IEND", b"")
+(out / "tiny.png").write_bytes(pn)
+PY
+
+# Size win: quantized GLB (KHR_mesh_quantization) + big GLB compress better with mesh+lzma
+"$TMP/lin_bin/arc" a -cfg- -mlzma "$TMP/mesh_lzma.arc" -dp"$TMP/mesh_in" minimal_quantized.glb big.glb >/dev/null
+"$TMP/lin_bin/arc" a -cfg- -mmesh+lzma "$TMP/mesh_ratio.arc" -dp"$TMP/mesh_in" minimal_quantized.glb big.glb >/dev/null
+MESH_LZMA_SZ=$(stat -c%s "$TMP/mesh_lzma.arc")
+MESH_CLS_SZ=$(stat -c%s "$TMP/mesh_ratio.arc")
+test "$MESH_CLS_SZ" -lt "$MESH_LZMA_SZ"
+
+# Roundtrip: GLB, EXT/KHR meshopt unfold, non-mesh raw copy
+"$TMP/lin_bin/arc" a -cfg- -mmesh+lzma "$TMP/mesh.arc" -dp"$TMP/mesh_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mesh_out" "$TMP/mesh.arc" >/dev/null
+diff -qr "$TMP/mesh_in" "$TMP/mesh_out"
+
+# b=64k on a GLB larger than 64 KiB
+"$TMP/lin_bin/arc" a -cfg- -mmesh:b=64k+lzma "$TMP/mesh_64k.arc" -dp"$TMP/mesh_in" big.glb >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mesh_out_64k" "$TMP/mesh_64k.arc" >/dev/null
+cmp -s "$TMP/mesh_in/big.glb" "$TMP/mesh_out_64k/big.glb"
+
+# Explicit raw layout (vtx=8:count=9216:mode=attr on 73728-byte position buffer)
+"$TMP/lin_bin/arc" a -cfg- -mmesh:vtx=8:count=9216:mode=attr+lzma "$TMP/mesh_raw.arc" -dp"$TMP/mesh_in" raw_pos.bin >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mesh_out_raw" "$TMP/mesh_raw.arc" >/dev/null
+cmp -s "$TMP/mesh_in/raw_pos.bin" "$TMP/mesh_out_raw/raw_pos.bin"
+
+# Solid archive (-s100m)
+"$TMP/lin_bin/arc" a -cfg- -s100m -mmesh+lzma "$TMP/mesh_solid.arc" -dp"$TMP/mesh_in" -r . >/dev/null
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mesh_out_solid" "$TMP/mesh_solid.arc" meshopt_khr.glb note.txt >/dev/null
+cmp -s "$TMP/mesh_in/meshopt_khr.glb" "$TMP/mesh_out_solid/meshopt_khr.glb"
+cmp -s "$TMP/mesh_in/note.txt" "$TMP/mesh_out_solid/note.txt"
+
+# --auto-cls routes GLB through cls-mesh (probe=100)
+"$TMP/lin_bin/arc" a -cfg- --auto-cls -mlzma "$TMP/mesh_auto.arc" -dp"$TMP/mesh_in" minimal_quantized.glb big.glb > "$TMP/mesh_auto.log" 2>&1
+grep -q "mesh+lzma" "$TMP/mesh_auto.log"
+grep -q "2 file(s)" "$TMP/mesh_auto.log"
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mesh_out_auto" "$TMP/mesh_auto.arc" >/dev/null
+cmp -s "$TMP/mesh_in/minimal_quantized.glb" "$TMP/mesh_out_auto/minimal_quantized.glb"
+cmp -s "$TMP/mesh_in/big.glb" "$TMP/mesh_out_auto/big.glb"
+
+# Invalid parameters rejected
+for bad_mesh in "mesh:bogus=1" "mesh:b=1k" "mesh:vtx=6" "mesh:idx=3" "mesh:mode=foo" "mesh:verify=2"; do
+  if "$TMP/lin_bin/arc" a -cfg- "-m${bad_mesh}" "$TMP/bad_mesh.arc" -dp"$TMP/mesh_in" note.txt >/dev/null 2>&1; then
+    echo "ERROR: -m${bad_mesh} should have failed" >&2
+    exit 1
+  fi
+done
+
+# Invalid MSH1 container rejected (flip MSH1 header CRC inside a -mmesh archive)
+"$TMP/lin_bin/arc" a -cfg- -mmesh "$TMP/mesh_bad.arc" -dp"$TMP/mesh_in" minimal_quantized.glb >/dev/null
+TMP="$TMP" python3 - <<'PY'
+import os
+from pathlib import Path
+p = Path(os.environ["TMP"]) / "mesh_bad.arc"
+b = bytearray(p.read_bytes())
+i = b.find(b"MSH1")
+if i < 0 or i + 9 > len(b):
+    raise SystemExit("MSH1 stream not found in archive")
+b[i + 8] ^= 0x01
+p.write_bytes(bytes(b))
+PY
+if "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/mesh_bad_out" "$TMP/mesh_bad.arc" >/dev/null 2>&1; then
+  echo "ERROR: corrupted MSH1 stream should have been rejected" >&2
+  exit 1
+fi
+pass_case "Bundled cls-mesh.so (lzma=$MESH_LZMA_SZ->mesh+lzma=$MESH_CLS_SZ B, b=64k, raw, solid -9, --auto-cls, invalid reject)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-mesh.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ] && [ -x "$TMP/win_bin/arc.exe" ] && [ -x "$TMP/win_bin/unarc.exe" ] && [ -f "$TMP/win_dll_only/unarc.dll" ] && [ -x "$TMP/win_host_only/host_dll.exe" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-mesh.dll" "$TMP/win_bin/cls-mesh.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-mesh.dll" "$TMP/win_dll_only/cls-mesh.dll"
+  mkdir -p "$TMP/win_mesh_out" "$TMP/win_dll_mesh_out" "$TMP/lin_from_win_mesh" "$TMP/win_from_lin_mesh"
+  WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mmesh+lzma "$(winepath -w "$TMP/win_mesh.arc")" -dp"$(winepath -w "$TMP/mesh_in")" -r . >/dev/null
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_mesh_out")" "$(winepath -w "$TMP/win_mesh.arc")" >/dev/null
+  diff -qr "$TMP/mesh_in" "$TMP/win_mesh_out"
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_mesh_out")" "$(winepath -w "$TMP/win_mesh.arc")" >/dev/null
+  diff -qr "$TMP/mesh_in" "$TMP/win_dll_mesh_out"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_mesh" "$TMP/win_mesh.arc" >/dev/null
+  diff -qr "$TMP/mesh_in" "$TMP/lin_from_win_mesh"
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_mesh")" "$(winepath -w "$TMP/mesh_solid.arc")" >/dev/null
+  diff -qr "$TMP/mesh_in" "$TMP/win_from_lin_mesh"
+  pass_case "Bundled Win64 cls-mesh.dll (Wine roundtrip, unarc.dll, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-mesh.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ] && [ -x "$TMP/arm_bin/arc" ] && [ -x "$TMP/arm_bin/unarc" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-mesh.so" "$TMP/arm_bin/cls-mesh.so"
+  mkdir -p "$TMP/arm_mesh_out" "$TMP/arm_from_lin_mesh" "$TMP/lin_from_arm_mesh"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mmesh+lzma "$TMP/arm_mesh.arc" -dp"$TMP/mesh_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_mesh_out" "$TMP/arm_mesh.arc" >/dev/null
+  diff -qr "$TMP/mesh_in" "$TMP/arm_mesh_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_mesh" "$TMP/mesh_solid.arc" >/dev/null
+  diff -qr "$TMP/mesh_in" "$TMP/arm_from_lin_mesh"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_arm_mesh" "$TMP/arm_mesh.arc" >/dev/null
+  diff -qr "$TMP/mesh_in" "$TMP/lin_from_arm_mesh"
+  pass_case "Bundled Linux ARM64 cls-mesh.so (QEMU roundtrip + Linux<->ARM64 cross-compat)"
+fi
+
 # 13y. cls-nest (recursive bit-exact container precompressor with data/meta/coded split; no WOFF)
 if [ ! -f "$ROOT_DIR/cls/build/linux/cls-nest.so" ]; then
   echo "ERROR: $ROOT_DIR/cls/build/linux/cls-nest.so missing. Run 'make -C cls all-platforms'." >&2

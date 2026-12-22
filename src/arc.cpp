@@ -8956,7 +8956,7 @@ static bool write_archive(
       RefreshClsCompressors();
       static const char *const kAutoClsOrder[] = {
           "cso", "minecraftw", "hatanaka", "pco", "ecm", "pcap",
-          "dds", "ktx2", "wavpack", "brunsli", "ppa", "paia", "raw16",
+          "dds", "ktx2", "mesh", "wwise", "wavpack", "brunsli", "ppa", "paia", "raw16",
           "packpnm", "precomp2", "nest"
       };
       static const size_t kAutoClsCount =
@@ -8978,7 +8978,8 @@ static bool write_archive(
         std::vector<std::vector<FileRec> > cls_buckets(active_plugins.size());
         std::vector<FileRec> remaining;
         remaining.reserve(normal.size());
-        unsigned char pbuf[512];
+        const size_t kClsProbeBytes = 64u * 1024u;
+        std::vector<unsigned char> pbuf(kClsProbeBytes);
         for (size_t i = 0; i < normal.size(); i++) {
           const FileRec &fr = normal[i];
           int matched = -1;
@@ -8986,12 +8987,12 @@ static bool write_archive(
               !fr.path.empty()) {
             FILE *pfp = fopen(fr.path.c_str(), "rb");
             if (pfp) {
-              size_t got = fread(pbuf, 1, sizeof(pbuf), pfp);
+              size_t got = fread(pbuf.data(), 1, pbuf.size(), pfp);
               fclose(pfp);
               if (got > 0) {
                 for (size_t pi = 0; pi < active_plugins.size(); pi++) {
-                  int score =
-                      ProbeClsPlugin(active_plugins[pi], pbuf, (int)got);
+                  int score = ProbeClsPlugin(active_plugins[pi], pbuf.data(),
+                                             (int)got);
                   if (score >= 80) {
                     matched = (int)pi;
                     break;
