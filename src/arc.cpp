@@ -143,14 +143,20 @@ static const char *g_usage =
     "https://github.com/seb3773/freearc-c ***\n\n"
     "Usage: arc <command> [options] archive[.arc] [files...]\n"
     "Commands:\n"
-    "  a, add, c, create  add files to archive (default)\n"
+    "  a, add, create     add files to archive (create = new archive)\n"
+    "  c                  add/update archive comment\n"
+    "  cw                 write archive comment to file (or stdout)\n"
+    "  ch, modify         modify archive (options, comment, lock, recompress)\n"
+    "  k                  lock archive against further modifications\n"
+    "  j                  join archives into destination archive\n"
     "  u, update          update newer files and add new files\n"
     "  f, freshen         freshen existing files in archive (no new files "
     "added)\n"
     "  d, delete          delete files/patterns from archive\n"
-    "  m, move            move files to archive (delete from disk after "
-    "archiving)\n"
+    "  m, move            move files & empty dirs to archive\n"
+    "  mf                 move files only to archive (keep directories)\n"
     "  l, list            display archive listing (delegates to unarc)\n"
+    "  lb                 display bare list of filenames\n"
     "  v                  display verbose archive listing with Unix "
     "attributes\n"
     "  lt                 display technical archive listing (files, CRC-32, "
@@ -168,9 +174,13 @@ static const char *g_usage =
     "  -dp<DIR>, --diskpath=<DIR>  base directory on disk\n"
     "  -mt<N>, --multithreaded=<N> number of compression threads\n"
     "  -m METHOD          storing, lzma, tor, ppmd, grzip, tta\n"
-    "                     levels: -m0..-m9, -mx (= -m9), -m1x..-m9x\n"
+    "                     levels: -m0..-m9, -mx/-max (= -m9), -m1x..-m9x\n"
     "                     chains: -m exe+lzma, -m rep+lzma, -m dict+ppmd, "
     "etc.\n"
+    "  -ms / -ms-         store already-compressed files / disable\n"
+    "  -md<SIZE>          override dictionary size (e.g. -md64m, -mda..-mdz)\n"
+    "  -mc-ALGO / -mcd-   disable compression stage/filter (or +ALGO, A/B)\n"
+    "  -dm<METHOD>        compression method for archive directory block\n"
     "  -bcj               activate x86 executable filter (alias: -exe)\n"
     "  -rep               activate repetition filter (rep:64m)\n"
     "  -srep[:OPTS]       activate built-in SREP deduplication preprocessor\n"
@@ -191,8 +201,15 @@ static const char *g_usage =
     "  --dirs             store directory entries including empty dirs "
     "(default)\n"
     "  -ed, --nodirs      do not store directory entries / empty dirs\n"
-    "  -ep                store basenames only\n"
+    "  -ep, -ep0          store basenames only\n"
     "  -ep1               strip the first path component\n"
+    "  -ep2, -ep3         expand to full path (leading root stripped safely)\n"
+    "  -sl<SIZE>          select files strictly smaller than SIZE\n"
+    "  -sm<SIZE>          select files strictly larger than SIZE\n"
+    "  -k, --lock         lock archive against further modifications\n"
+    "  -tk, --keeptime    preserve original archive timestamp on modify\n"
+    "  --sync             synchronize archive with disk contents\n"
+    "  --recompress       recompress existing archive blocks\n"
     "  -sfx[=STUB]        create SFX executable (aliases: mini, gui, inst, "
     "win64[-gui|-mini|-inst], linux, arm64, riscv64)\n"
     "  --embed-cls[=LIST] (-ec) embed required CLS plugins inside SFX (+ "
@@ -204,6 +221,8 @@ static const char *g_usage =
     "  -i PATTERN         include only files matching pattern (@listfile "
     "supported)\n"
     "  -hp PASS            encrypt headers and data\n"
+    "  -kf FILE, --keyfile=FILE  encrypt/decrypt using binary keyfile\n"
+    "  -op PASS, -okf FILE old password/keyfile for reading existing archives\n"
     "  -ae ALG            aes (default), aes-128, aes-192, aes-256, "
     "aes-256-gcm (AEAD+Argon2id), aes-192-gcm, aes-128-gcm, blowfish, "
     "twofish, serpent\n"
@@ -260,6 +279,630 @@ static uint64 default_parallel_mem_budget(uint64 limit_comp_mem);
 static uint64 concurrent_block_mem(const std::string &chain);
 int g_opt_mc = 0;
 int g_opt_fb = 0;
+
+struct MethodChange {
+  char op; // '+', '-', '/'
+  std::vector<std::string> groups;
+  std::string algo1;
+  std::string algo2;
+};
+
+static bool g_has_size_more = false;
+static uint64 g_opt_size_more = 0;
+static bool g_has_size_less = false;
+static uint64 g_opt_size_less = 0;
+static bool g_opt_store_compressed = false;
+static bool g_opt_store_compressed_disable = false;
+static uint64 g_opt_dict_size = 0;
+static std::string g_opt_dir_method;
+static bool g_opt_lock = false;
+static int g_opt_locked_write = 0;
+static bool g_opt_keeptime = false;
+static bool g_opt_sync = false;
+static bool g_opt_recompress = false;
+static std::vector<MethodChange> g_mc_changes;
+static std::string g_data_secret;
+static bool g_has_data_secret = false;
+static std::string g_hdr_secret;
+static bool g_has_hdr_secret = false;
+static std::string g_decrypt_secret;
+static bool g_has_decrypt_secret = false;
+static std::string g_old_decrypt_secret;
+static bool g_has_old_decrypt_secret = false;
+
+static bool read_binary_file_bytes(const std::string &path, std::string &out) {
+  out.clear();
+#ifdef _WIN32
+  FILE *f = win_fopen_utf8(path.c_str(), "rb");
+#else
+  FILE *f = fopen(path.c_str(), "rb");
+#endif
+  if (!f)
+    return false;
+  char buf[4096];
+  size_t n;
+  while ((n = fread(buf, 1, sizeof(buf), f)) > 0)
+    out.append(buf, n);
+  bool ok = (ferror(f) == 0);
+  fclose(f);
+  return ok;
+}
+
+static bool parse_legacy_size_arg(const char *s, uint64 &out) {
+  out = 0;
+  if (!s || !*s)
+    return false;
+  if (*s == '=')
+    s++;
+  if (!*s || !isdigit((unsigned char)*s))
+    return false;
+  char *end = NULL;
+  errno = 0;
+  unsigned long long v = strtoull(s, &end, 10);
+  if (errno != 0 || end == s)
+    return false;
+  uint64 mult = 1;
+  if (*end) {
+    char u = (char)tolower((unsigned char)*end);
+    if (u == 'b')
+      mult = 1;
+    else if (u == 'k')
+      mult = kb;
+    else if (u == 'm')
+      mult = mb;
+    else if (u == 'g')
+      mult = 1024ull * mb;
+    else if (u == 't')
+      mult = 1024ull * 1024ull * mb;
+    else
+      return false;
+    end++;
+    if (*end && tolower((unsigned char)*end) == 'b')
+      end++;
+    if (*end != '\0')
+      return false;
+  }
+  if (v > UINT64_MAX / mult)
+    return false;
+  out = (uint64)v * mult;
+  return true;
+}
+
+static bool parse_legacy_dict_spec(const char *s, uint64 &out) {
+  out = 0;
+  if (!s || !*s)
+    return false;
+  if (s[0] && s[1] == '\0' && isalpha((unsigned char)s[0])) {
+    int idx = tolower((unsigned char)s[0]) - 'a';
+    if (idx < 0 || idx > 25)
+      return false;
+    out = 1ull << (16 + idx);
+    return true;
+  }
+  if (!isdigit((unsigned char)s[0]))
+    return false;
+  char *end = NULL;
+  errno = 0;
+  unsigned long long v = strtoull(s, &end, 10);
+  if (errno != 0 || end == s || v == 0)
+    return false;
+  uint64 mult = mb; // FreeArc 0.67: bare number means megabytes
+  if (*end) {
+    char u = (char)tolower((unsigned char)*end);
+    if (u == 'b')
+      mult = 1;
+    else if (u == 'k')
+      mult = kb;
+    else if (u == 'm')
+      mult = mb;
+    else if (u == 'g')
+      mult = 1024ull * mb;
+    else if (u == 't')
+      mult = 1024ull * 1024ull * mb;
+    else
+      return false;
+    end++;
+    if (*end && tolower((unsigned char)*end) == 'b')
+      end++;
+    if (*end != '\0')
+      return false;
+  }
+  if (v > UINT64_MAX / mult)
+    return false;
+  out = (uint64)v * mult;
+  return true;
+}
+
+static bool is_valid_ma_option(const char *a, int &out_level) {
+  const char *aptr = NULL;
+  if (start_with(a, "--autodetect")) {
+    aptr = a + 12;
+  } else if (start_with(a, "-ma")) {
+    aptr = a + 3;
+  } else {
+    return false;
+  }
+  if (*aptr == '=')
+    aptr++;
+  if (*aptr == '\0' || strequ(aptr, "+") || strequ(aptr, "--")) {
+    out_level = -1;
+    return true;
+  }
+  if (strequ(aptr, "-")) {
+    out_level = 0;
+    return true;
+  }
+  if (aptr[0] >= '0' && aptr[0] <= '9' && aptr[1] == '\0') {
+    out_level = aptr[0] - '0';
+    return true;
+  }
+  return false;
+}
+
+static std::string map_legacy_rar_abbrev(const std::string &name) {
+  if (name == "d")
+    return "delta";
+  if (name == "e")
+    return "exe";
+  if (name == "l")
+    return "lzp";
+  if (name == "r")
+    return "rep";
+  if (name == "z")
+    return "dict";
+  if (name == "a")
+    return "$wav";
+  if (name == "c")
+    return "$bmp";
+  if (name == "t")
+    return "$text";
+  return name;
+}
+
+static bool parse_legacy_mc_toggle(const char *rest, MethodChange &out) {
+  if (!rest || !*rest)
+    return false;
+  std::string s(rest);
+  bool has_slash_algo = (s.find('/') != std::string::npos &&
+                         s.find("/$") == std::string::npos);
+  bool looks_like_toggle =
+      (s[0] == '-' || s[0] == '+' || s[0] == ':' || s[0] == '$' ||
+       s[s.size() - 1] == '-' || s[s.size() - 1] == '+' || has_slash_algo);
+  if (!looks_like_toggle)
+    return false;
+
+  out.groups.clear();
+  out.algo1.clear();
+  out.algo2.clear();
+  std::string op_str = s;
+  if (s[0] == '$') {
+    size_t sep = s.find_first_of(":-+");
+    if (sep == std::string::npos)
+      return false;
+    std::string gs = s.substr(0, sep);
+    size_t p = 0;
+    while (p < gs.size()) {
+      size_t comma = gs.find(',', p);
+      std::string g =
+          (comma == std::string::npos) ? gs.substr(p) : gs.substr(p, comma - p);
+      if (g.empty() || g[0] != '$')
+        return false;
+      if (g == "$default")
+        g.clear();
+      out.groups.push_back(g);
+      if (comma == std::string::npos)
+        break;
+      p = comma + 1;
+    }
+    op_str = s.substr(sep);
+  }
+  if (!op_str.empty() && op_str[0] == ':')
+    op_str = op_str.substr(1);
+  if (op_str.empty())
+    return false;
+
+  if (op_str[0] == '+' || op_str[op_str.size() - 1] == '+') {
+    if (op_str[0] == '+')
+      op_str.erase(0, 1);
+    if (!op_str.empty() && op_str[op_str.size() - 1] == '+')
+      op_str.erase(op_str.size() - 1, 1);
+    if (op_str.empty())
+      return false;
+    out.op = '+';
+    out.algo1 = op_str;
+    return true;
+  }
+  if (op_str[0] == '-' || op_str[op_str.size() - 1] == '-') {
+    if (op_str[0] == '-')
+      op_str.erase(0, 1);
+    if (!op_str.empty() && op_str[op_str.size() - 1] == '-')
+      op_str.erase(op_str.size() - 1, 1);
+    if (op_str.empty())
+      return false;
+    out.op = '-';
+    out.algo1 = map_legacy_rar_abbrev(op_str);
+    return true;
+  }
+  size_t sl = op_str.find('/');
+  if (sl != std::string::npos && sl > 0 && sl + 1 < op_str.size()) {
+    out.op = '/';
+    out.algo1 = op_str.substr(0, sl);
+    out.algo2 = op_str.substr(sl + 1);
+    return true;
+  }
+  return false;
+}
+
+static std::string stage_head_lower(const std::string &stage) {
+  size_t c = stage.find(':');
+  std::string h = (c == std::string::npos) ? stage : stage.substr(0, c);
+  for (size_t i = 0; i < h.size(); i++)
+    h[i] = (char)tolower((unsigned char)h[i]);
+  return h;
+}
+
+static std::string format_dict_mb_or_bytes(uint64 bytes) {
+  char buf[64];
+  if (bytes >= (1024ull * mb) && (bytes % (1024ull * mb)) == 0)
+    snprintf(buf, sizeof(buf), "%llug", (unsigned long long)(bytes / (1024ull * mb)));
+  else if (bytes >= mb && (bytes % mb) == 0)
+    snprintf(buf, sizeof(buf), "%llum", (unsigned long long)(bytes / mb));
+  else if (bytes >= kb && (bytes % kb) == 0)
+    snprintf(buf, sizeof(buf), "%lluk", (unsigned long long)(bytes / kb));
+  else
+    snprintf(buf, sizeof(buf), "%llub", (unsigned long long)bytes);
+  return std::string(buf);
+}
+
+static std::string apply_dict_to_stage(const std::string &stage,
+                                       uint64 dict_bytes) {
+  std::string head = stage_head_lower(stage);
+  std::string dstr = format_dict_mb_or_bytes(dict_bytes);
+  if (head == "lzma" || head == "lzma2" || head == "rep" || head == "tor" ||
+      head == "lzp" || head == "dict") {
+    std::string rest = (stage.size() > head.size()) ? stage.substr(head.size() + 1) : std::string();
+    std::vector<std::string> parts;
+    if (!rest.empty()) {
+      size_t p = 0;
+      while (p < rest.size()) {
+        size_t col = rest.find(':', p);
+        parts.push_back(col == std::string::npos ? rest.substr(p) : rest.substr(p, col - p));
+        if (col == std::string::npos)
+          break;
+        p = col + 1;
+      }
+    }
+    bool replaced = false;
+    for (size_t i = 0; i < parts.size(); i++) {
+      if (parts[i].empty())
+        continue;
+      char c0 = parts[i][0];
+      if ((c0 == 'd' && parts[i].size() >= 2 && isdigit((unsigned char)parts[i][1])) ||
+          isdigit((unsigned char)c0)) {
+        if (head == "lzma" || head == "lzma2") {
+          parts[i] = (c0 == 'd') ? ("d" + dstr) : dstr;
+          replaced = true;
+          break;
+        }
+        if (isdigit((unsigned char)c0)) {
+          parts[i] = dstr;
+          replaced = true;
+          break;
+        }
+      }
+    }
+    if (!replaced)
+      parts.insert(parts.begin(), (head == "lzma" || head == "lzma2") ? ("d" + dstr) : dstr);
+    std::string res = head;
+    for (size_t i = 0; i < parts.size(); i++)
+      res += ":" + parts[i];
+    return res;
+  }
+  if (head == "ppmd") {
+    std::string rest = (stage.size() > head.size()) ? stage.substr(head.size() + 1) : std::string();
+    std::vector<std::string> parts;
+    if (!rest.empty()) {
+      size_t p = 0;
+      while (p < rest.size()) {
+        size_t col = rest.find(':', p);
+        parts.push_back(col == std::string::npos ? rest.substr(p) : rest.substr(p, col - p));
+        if (col == std::string::npos)
+          break;
+        p = col + 1;
+      }
+    }
+    bool replaced = false;
+    for (size_t i = 0; i < parts.size(); i++) {
+      if (parts[i].size() >= 2 && isdigit((unsigned char)parts[i][0])) {
+        char last = (char)tolower((unsigned char)parts[i][parts[i].size() - 1]);
+        if (last == 'k' || last == 'm' || last == 'g' || last == 'b') {
+          parts[i] = dstr;
+          replaced = true;
+          break;
+        }
+      }
+    }
+    if (!replaced)
+      parts.push_back(dstr);
+    std::string res = head;
+    for (size_t i = 0; i < parts.size(); i++)
+      res += ":" + parts[i];
+    return res;
+  }
+  if (head == "4x4" && stage.size() > 4) {
+    return "4x4:" + apply_dict_to_stage(stage.substr(4), dict_bytes);
+  }
+  return stage;
+}
+
+static bool mc_group_matches(const MethodChange &mc, const std::string &grp) {
+  if (mc.groups.empty())
+    return true;
+  for (size_t i = 0; i < mc.groups.size(); i++) {
+    if (mc.groups[i] == grp)
+      return true;
+  }
+  return false;
+}
+
+static std::string apply_mc_and_dict_to_chain(const std::string &chain,
+                                              const std::string &grp) {
+  std::string cur = chain;
+  if (!g_mc_changes.empty()) {
+    std::vector<std::string> stages;
+    size_t p = 0;
+    while (p < cur.size()) {
+      size_t pl = cur.find('+', p);
+      std::string st = (pl == std::string::npos) ? cur.substr(p) : cur.substr(p, pl - p);
+      if (!st.empty())
+        stages.push_back(st);
+      if (pl == std::string::npos)
+        break;
+      p = pl + 1;
+    }
+    for (size_t ci = 0; ci < g_mc_changes.size(); ci++) {
+      const MethodChange &mc = g_mc_changes[ci];
+      if (!mc_group_matches(mc, grp))
+        continue;
+      if (mc.op == '-') {
+        if (!mc.algo1.empty() && mc.algo1[0] == '$')
+          continue;
+        std::vector<std::string> kept;
+        for (size_t si = 0; si < stages.size(); si++) {
+          std::string sh = stage_head_lower(stages[si]);
+          if (sh == mc.algo1 && !(grp.empty() && si + 1 == stages.size() && kept.empty()))
+            continue;
+          kept.push_back(stages[si]);
+        }
+        stages.swap(kept);
+      } else if (mc.op == '+') {
+        stages.insert(stages.begin(), mc.algo1);
+      } else if (mc.op == '/') {
+        for (size_t si = 0; si < stages.size(); si++) {
+          if (stage_head_lower(stages[si]) == mc.algo1)
+            stages[si] = mc.algo2;
+        }
+      }
+    }
+    if (stages.empty()) {
+      cur = "storing";
+    } else {
+      cur.clear();
+      for (size_t si = 0; si < stages.size(); si++) {
+        if (si > 0)
+          cur += "+";
+        cur += stages[si];
+      }
+    }
+  }
+  if (g_opt_dict_size > 0 && cur != aNO_COMPRESSION) {
+    std::vector<std::string> stages;
+    size_t p = 0;
+    while (p < cur.size()) {
+      size_t pl = cur.find('+', p);
+      std::string st = (pl == std::string::npos) ? cur.substr(p) : cur.substr(p, pl - p);
+      if (!st.empty())
+        stages.push_back(apply_dict_to_stage(st, g_opt_dict_size));
+      if (pl == std::string::npos)
+        break;
+      p = pl + 1;
+    }
+    cur.clear();
+    for (size_t si = 0; si < stages.size(); si++) {
+      if (si > 0)
+        cur += "+";
+      cur += stages[si];
+    }
+  }
+  if (g_opt_mc > 0 && cur != aNO_COMPRESSION) {
+    char mcbuf[32];
+    snprintf(mcbuf, sizeof(mcbuf), "mc%d", g_opt_mc);
+    std::vector<std::string> stages;
+    size_t p = 0;
+    while (p < cur.size()) {
+      size_t pl = cur.find('+', p);
+      std::string st = (pl == std::string::npos) ? cur.substr(p) : cur.substr(p, pl - p);
+      if (!st.empty()) {
+        std::string sh = stage_head_lower(st);
+        if (sh == "lzma" || (sh == "4x4" && st.find(":lzma") != std::string::npos)) {
+          if (st.find(":mc") == std::string::npos)
+            st += std::string(":") + mcbuf;
+        }
+        stages.push_back(st);
+      }
+      if (pl == std::string::npos)
+        break;
+      p = pl + 1;
+    }
+    cur.clear();
+    for (size_t si = 0; si < stages.size(); si++) {
+      if (si > 0)
+        cur += "+";
+      cur += stages[si];
+    }
+  }
+  return cur;
+}
+
+static void apply_mc_and_dict_to_groups(
+    std::vector<std::pair<std::string, std::string>> &auto_groups) {
+  if (g_opt_store_compressed) {
+    bool found = false;
+    for (size_t gi = 0; gi < auto_groups.size(); gi++) {
+      if (auto_groups[gi].first == "$compressed") {
+        auto_groups[gi].second = aNO_COMPRESSION;
+        found = true;
+      }
+    }
+    if (!found)
+      auto_groups.push_back(std::make_pair("$compressed", aNO_COMPRESSION));
+  }
+  if (g_opt_store_compressed_disable) {
+    for (size_t gi = 0; gi < auto_groups.size();) {
+      if (auto_groups[gi].first == "$compressed")
+        auto_groups.erase(auto_groups.begin() + gi);
+      else
+        gi++;
+    }
+  }
+  for (size_t gi = 0; gi < g_mc_changes.size(); gi++) {
+    const MethodChange &mc = g_mc_changes[gi];
+    if (mc.op == '-' && !mc.algo1.empty() && mc.algo1[0] == '$') {
+      for (size_t ai = 0; ai < auto_groups.size();) {
+        if (auto_groups[ai].first == mc.algo1)
+          auto_groups.erase(auto_groups.begin() + ai);
+        else
+          ai++;
+      }
+    }
+  }
+  for (size_t gi = 0; gi < auto_groups.size(); gi++) {
+    auto_groups[gi].second =
+        apply_mc_and_dict_to_chain(auto_groups[gi].second, auto_groups[gi].first);
+  }
+}
+
+static uint64 parse_vol_size(const char *s);
+
+static bool parse_strict_solid_arg(const char *sp, int &solid,
+                                   uint64 &solid_block_size,
+                                   int &solid_block_files) {
+  if (!sp || !*sp) {
+    solid = 1;
+    solid_block_size = 0;
+    solid_block_files = 0;
+    return true;
+  }
+  if (strcasecmp(sp, "7z") == 0 || strcasecmp(sp, "cab") == 0) {
+    solid = 1;
+    solid_block_size = 0;
+    solid_block_files = 0;
+    return true;
+  }
+  if (strcasecmp(sp, "zip") == 0 || strcasecmp(sp, "arj") == 0 ||
+      strequ(sp, "-")) {
+    solid = 0;
+    solid_block_size = 0;
+    solid_block_files = 0;
+    return true;
+  }
+  const char *dat = strchr(sp, ';');
+  dat = dat ? dat + 1 : sp;
+  if (!*dat) {
+    solid = 1;
+    solid_block_size = 0;
+    solid_block_files = 0;
+    return true;
+  }
+  const char *p = dat;
+  bool any = false;
+  while (*p) {
+    if (*p == 'e' || *p == 'E') {
+      any = true;
+      p++;
+      continue;
+    }
+    if (!isdigit((unsigned char)*p))
+      return false;
+    while (isdigit((unsigned char)*p))
+      p++;
+    any = true;
+    if (!*p)
+      break;
+    char u = (char)tolower((unsigned char)*p);
+    if (u == 'f') {
+      p++;
+    } else if (u == 'b' || u == 'k' || u == 'm' || u == 'g' || u == 't') {
+      p++;
+      if (u != 'b' && (*p == 'b' || *p == 'B'))
+        p++;
+    } else if (u != 'e') {
+      return false;
+    }
+  }
+  if (!any)
+    return false;
+  size_t slen = strlen(dat);
+  if (slen > 0 && (dat[slen - 1] == 'f' || dat[slen - 1] == 'F')) {
+    solid = 2;
+    solid_block_files = atoi(dat);
+    solid_block_size = 0;
+  } else if (isdigit((unsigned char)dat[0])) {
+    uint64 val = parse_vol_size(dat);
+    solid = 2;
+    solid_block_size = val;
+    solid_block_files = 0;
+  } else {
+    solid = 1;
+    solid_block_size = 0;
+    solid_block_files = 0;
+  }
+  return true;
+}
+
+#ifdef _WIN32
+#include <sys/utime.h>
+static void preserve_archive_mtime(const std::string &arcname, time_t mtime,
+                                   time_t atime, bool is_multivol) {
+  if (mtime <= 0)
+    return;
+  struct _utimbuf ut;
+  ut.actime = atime > 0 ? atime : mtime;
+  ut.modtime = mtime;
+  if (!is_multivol) {
+    std::wstring wp = win_utf8_to_wide(arcname.c_str());
+    if (!wp.empty())
+      _wutime(wp.c_str(), &ut);
+  } else {
+    for (int i = 1; i <= 9999; i++) {
+      char vbuf[MY_FILENAME_MAX * 4];
+      snprintf(vbuf, sizeof(vbuf), "%s.%03d", arcname.c_str(), i);
+      std::wstring wp = win_utf8_to_wide(vbuf);
+      if (wp.empty() || _wutime(wp.c_str(), &ut) != 0)
+        break;
+    }
+  }
+}
+#else
+static void preserve_archive_mtime(const std::string &arcname, time_t mtime,
+                                   time_t atime, bool is_multivol) {
+  if (mtime <= 0)
+    return;
+  struct utimbuf ut;
+  ut.actime = atime > 0 ? atime : mtime;
+  ut.modtime = mtime;
+  if (!is_multivol) {
+    utime(arcname.c_str(), &ut);
+  } else {
+    for (int i = 1; i <= 9999; i++) {
+      char vbuf[MY_FILENAME_MAX * 4];
+      snprintf(vbuf, sizeof(vbuf), "%s.%03d", arcname.c_str(), i);
+      if (utime(vbuf, &ut) != 0)
+        break;
+    }
+  }
+}
+#endif
 
 static void msg(const char *fmt, ...) {
   va_list ap;
@@ -899,10 +1542,19 @@ static std::string join_fspath(const std::string &base,
 }
 
 static char parse_arc_cmd(const char *s, std::string *rr_cmd_spec = NULL) {
-  if (strcasecmp(s, "a") == 0 || strcasecmp(s, "add") == 0)
+  if (strcasecmp(s, "a") == 0 || strcasecmp(s, "add") == 0 ||
+      strcasecmp(s, "create") == 0)
     return 'a';
-  if (strcasecmp(s, "c") == 0 || strcasecmp(s, "create") == 0)
-    return 'a';
+  if (strcasecmp(s, "c") == 0)
+    return 'c';
+  if (strcasecmp(s, "cw") == 0)
+    return 'w';
+  if (strcasecmp(s, "ch") == 0 || strcasecmp(s, "modify") == 0)
+    return 'C';
+  if (strcasecmp(s, "k") == 0)
+    return 'k';
+  if (strcasecmp(s, "j") == 0)
+    return 'j';
   if (strcasecmp(s, "u") == 0 || strcasecmp(s, "update") == 0)
     return 'u';
   if (strcasecmp(s, "f") == 0 || strcasecmp(s, "freshen") == 0)
@@ -911,6 +1563,8 @@ static char parse_arc_cmd(const char *s, std::string *rr_cmd_spec = NULL) {
     return 'd';
   if (strcasecmp(s, "m") == 0 || strcasecmp(s, "move") == 0)
     return 'm';
+  if (strcasecmp(s, "mf") == 0)
+    return 'M';
   if (strcasecmp(s, "r") == 0 || strcasecmp(s, "repair") == 0)
     return 'r';
   if (strncasecmp(s, "rr", 2) == 0) {
@@ -932,6 +1586,8 @@ static bool is_unpacker_cmd(const char *s) {
   if (strcasecmp(s, "v") == 0 || strcasecmp(s, "view") == 0)
     return true;
   if (strcasecmp(s, "lt") == 0)
+    return true;
+  if (strcasecmp(s, "lb") == 0)
     return true;
   if (strcasecmp(s, "t") == 0 || strcasecmp(s, "test") == 0)
     return true;
@@ -1774,17 +2430,18 @@ static std::string map_enc_alg(const char *a) {
   return full;
 }
 
-static void wrap_encryption(const char *base, const char *password,
-                            const char *algorithm, char *compress_m,
-                            char *store_m) {
-  if (!password || !*password) {
+static void wrap_encryption_bytes(const char *base, const char *password,
+                                  size_t pwd_len, const char *algorithm,
+                                  char *compress_m, char *store_m) {
+  if (!password || pwd_len == 0) {
     strncopy(compress_m, (char *)base, MAX_METHOD_STRLEN);
     strncopy(store_m, (char *)base, MAX_METHOD_STRLEN);
     return;
   }
   char enc[MAX_METHOD_STRLEN];
   std::string alg = map_enc_alg(algorithm);
-  int rc = GenerateEncryptionMethod((char *)alg.c_str(), (char *)password, enc);
+  int rc =
+      GenerateEncryptionMethodEx((char *)alg.c_str(), password, pwd_len, enc);
   CHECK(rc >= 0, (s, "ERROR: encryption setup failed (%d) algorithm \"%s\"", rc,
                   algorithm ? algorithm : "default"));
   char stored_enc[MAX_METHOD_STRLEN];
@@ -1796,6 +2453,13 @@ static void wrap_encryption(const char *base, const char *password,
     snprintf(compress_m, MAX_METHOD_STRLEN, "%s+%s", base, enc);
     snprintf(store_m, MAX_METHOD_STRLEN, "%s+%s", base, stored_enc);
   }
+}
+
+static void wrap_encryption(const char *base, const char *password,
+                            const char *algorithm, char *compress_m,
+                            char *store_m) {
+  wrap_encryption_bytes(base, password, password ? strlen(password) : 0,
+                        algorithm, compress_m, store_m);
 }
 
 static std::string map_method(const char *m) {
@@ -6218,7 +6882,72 @@ static bool sfx_prepare_cls_container(const char *argv0,
   return true;
 }
 
-static std::string apply_ep(const std::string &stored, int ep) {
+static std::string normalize_abs_path(const char *fspath,
+                                      const std::string &fallback,
+                                      bool strip_root) {
+  std::string abs;
+#ifdef _WIN32
+  wchar_t wfull[32768];
+  std::wstring w = win_utf8_to_wide(fspath ? fspath : fallback.c_str());
+  if (!w.empty() &&
+      GetFullPathNameW(w.c_str(), (DWORD)(sizeof(wfull) / sizeof(wfull[0])),
+                       wfull, NULL)) {
+    abs = win_wide_to_utf8(wfull);
+  } else {
+    abs = fspath ? fspath : fallback;
+  }
+  for (size_t i = 0; i < abs.size(); i++)
+    if (abs[i] == '\\')
+      abs[i] = '/';
+  if (strip_root) {
+    if (abs.size() >= 2 && isalpha((unsigned char)abs[0]) && abs[1] == ':')
+      abs.erase(0, 2);
+    while (!abs.empty() && abs[0] == '/')
+      abs.erase(0, 1);
+  }
+#else
+  const char *src = (fspath && *fspath) ? fspath : fallback.c_str();
+  if (src[0] == '/') {
+    abs = src;
+  } else {
+    char cwd[PATH_MAX];
+    if (getcwd(cwd, sizeof(cwd)))
+      abs = std::string(cwd) + "/" + src;
+    else
+      abs = src;
+  }
+  std::vector<std::string> parts;
+  size_t p = 0;
+  while (p < abs.size()) {
+    size_t sl = abs.find('/', p);
+    std::string seg =
+        (sl == std::string::npos) ? abs.substr(p) : abs.substr(p, sl - p);
+    if (!seg.empty() && seg != ".") {
+      if (seg == "..") {
+        if (!parts.empty())
+          parts.pop_back();
+      } else {
+        parts.push_back(seg);
+      }
+    }
+    if (sl == std::string::npos)
+      break;
+    p = sl + 1;
+  }
+  abs.clear();
+  if (!strip_root)
+    abs = "/";
+  for (size_t i = 0; i < parts.size(); i++) {
+    if (i > 0)
+      abs += "/";
+    abs += parts[i];
+  }
+#endif
+  return abs;
+}
+
+static std::string apply_ep_ex(const char *fspath, const std::string &stored,
+                               int ep) {
   if (ep == 1) {
     size_t s = stored.rfind('/');
     return s == std::string::npos ? stored : stored.substr(s + 1);
@@ -6227,7 +6956,15 @@ static std::string apply_ep(const std::string &stored, int ep) {
     size_t s = stored.find('/');
     return s == std::string::npos ? std::string() : stored.substr(s + 1);
   }
+  if (ep == 3)
+    return normalize_abs_path(fspath, stored, true);
+  if (ep == 4)
+    return normalize_abs_path(fspath, stored, false);
   return stored;
+}
+
+static std::string apply_ep(const std::string &stored, int ep) {
+  return apply_ep_ex(NULL, stored, ep);
 }
 
 static std::string load_comment(const char *z) {
@@ -6302,7 +7039,7 @@ static void add_entry(std::vector<FileRec> &files, std::set<std::string> &seen,
                       const std::vector<std::string> &ex,
                       const std::vector<std::string> &inc,
                       const std::string &ap) {
-  std::string name = apply_ep(stored, ep);
+  std::string name = apply_ep_ex(fspath, stored, ep);
   if (name.empty())
     return;
   if (!ap.empty())
@@ -6311,6 +7048,13 @@ static void add_entry(std::vector<FileRec> &files, std::set<std::string> &seen,
     return;
   if (!isdir && !included(name, inc))
     return;
+  if (!isdir) {
+    uint64 fsz = (uint64)st.st_size;
+    if (g_has_size_more && !(fsz > g_opt_size_more))
+      return;
+    if (g_has_size_less && !(fsz < g_opt_size_less))
+      return;
+  }
   if (!seen.insert(name).second)
     return;
   FileRec f;
@@ -6336,7 +7080,7 @@ static void add_symlink_entry(std::vector<FileRec> &files,
                               const std::vector<std::string> &ex,
                               const std::vector<std::string> &inc,
                               const std::string &ap) {
-  std::string name = apply_ep(stored, ep);
+  std::string name = apply_ep_ex(fspath, stored, ep);
   if (name.empty())
     return;
   if (!ap.empty())
@@ -6344,6 +7088,10 @@ static void add_symlink_entry(std::vector<FileRec> &files,
   if (excluded(name, ex))
     return;
   if (!included(name, inc))
+    return;
+  if (g_has_size_more)
+    return;
+  if (g_has_size_less && !(0ull < g_opt_size_less))
     return;
   if (!seen.insert(name).second)
     return;
@@ -6811,7 +7559,7 @@ static void write_footer(ByteWriter &w, BlockInfo *blocks, int nblocks,
     w.writeInteger((uint64)b.compsize);
     w.write_u32(b.crc);
   }
-  w.write_u8(0);
+  w.write_u8((uint8)(g_opt_locked_write ? 1 : 0));
   w.writeInteger(0);
   w.writeString(rr_settings.c_str());
   w.writeInteger((uint64)comment.size());
@@ -7299,7 +8047,11 @@ static BlockInfo compress_range(IArchiveWriter *out, const char *method,
   std::string prepared = canonize_method_chain(
       method ? method : aNO_COMPRESSION, haskell_dict_limit((FILESIZE)orig));
   char compress_m[MAX_METHOD_STRLEN], store_m[MAX_METHOD_STRLEN];
-  wrap_encryption(prepared.c_str(), password, algorithm, compress_m, store_m);
+  if (g_has_data_secret)
+    wrap_encryption_bytes(prepared.c_str(), g_data_secret.data(),
+                          g_data_secret.size(), algorithm, compress_m, store_m);
+  else
+    wrap_encryption(prepared.c_str(), password, algorithm, compress_m, store_m);
   BlockInfo b;
   memset(&b, 0, sizeof(b));
   b.type = DATA_BLOCK;
@@ -8582,6 +9334,7 @@ static bool write_archive(
           auto_groups[gi].second =
               apply_extra_filters(auto_groups[gi].second, extra_filters);
       }
+      apply_mc_and_dict_to_groups(auto_groups);
       if (limit_decomp_mem > 0 || limit_comp_mem > 0) {
         for (size_t gi = 0; gi < auto_groups.size(); gi++)
           auto_groups[gi].second = apply_mem_limits(
@@ -8879,6 +9632,7 @@ static bool write_archive(
           auto_groups[gi].second =
               apply_extra_filters(auto_groups[gi].second, extra_filters);
       }
+      apply_mc_and_dict_to_groups(auto_groups);
       if (limit_decomp_mem > 0 || limit_comp_mem > 0) {
         for (size_t gi = 0; gi < auto_groups.size(); gi++)
           auto_groups[gi].second = apply_mem_limits(
@@ -8886,9 +9640,11 @@ static bool write_archive(
       }
       default_method = auto_default_method(auto_groups);
     } else if (!extra_filters.empty() || limit_decomp_mem > 0 ||
-               limit_comp_mem > 0) {
+               limit_comp_mem > 0 || !g_mc_changes.empty() ||
+               g_opt_dict_size > 0 || g_opt_mc > 0) {
       if (!extra_filters.empty() && default_method != aNO_COMPRESSION)
         default_method = apply_extra_filters(default_method, extra_filters);
+      default_method = apply_mc_and_dict_to_chain(default_method, "");
       if (limit_decomp_mem > 0 || limit_comp_mem > 0)
         default_method =
             apply_mem_limits(default_method, limit_decomp_mem, limit_comp_mem);
@@ -9581,10 +10337,18 @@ static bool write_archive(
     }
   }
 
-  std::string dir_method = canonize_method_chain(aDEFAULT_DIR_COMPRESSION, 0);
+  std::string dir_base =
+      !g_opt_dir_method.empty() ? map_method(g_opt_dir_method.c_str())
+                                : std::string(aDEFAULT_DIR_COMPRESSION);
+  std::string dir_method = canonize_method_chain(dir_base.c_str(), 0);
   char dir_compress_m[MAX_METHOD_STRLEN], dir_store_m[MAX_METHOD_STRLEN];
-  wrap_encryption(dir_method.c_str(), hp_password, algorithm, dir_compress_m,
-                  dir_store_m);
+  if (g_has_hdr_secret)
+    wrap_encryption_bytes(dir_method.c_str(), g_hdr_secret.data(),
+                          g_hdr_secret.size(), algorithm, dir_compress_m,
+                          dir_store_m);
+  else
+    wrap_encryption(dir_method.c_str(), hp_password, algorithm, dir_compress_m,
+                    dir_store_m);
 
   FILESIZE dir_pos = out.tell();
   ByteWriter dir;
@@ -9592,11 +10356,15 @@ static bool write_archive(
   BlockInfo dir_block =
       write_control_block(&out, DIR_BLOCK, dir_compress_m, dir_store_m, dir);
 
-  std::string footer_method =
-      canonize_method_chain(aDEFAULT_DIR_COMPRESSION, 0);
+  std::string footer_method = canonize_method_chain(dir_base.c_str(), 0);
   char footer_compress_m[MAX_METHOD_STRLEN], footer_store_m[MAX_METHOD_STRLEN];
-  wrap_encryption(footer_method.c_str(), hp_password, algorithm,
-                  footer_compress_m, footer_store_m);
+  if (g_has_hdr_secret)
+    wrap_encryption_bytes(footer_method.c_str(), g_hdr_secret.data(),
+                          g_hdr_secret.size(), algorithm, footer_compress_m,
+                          footer_store_m);
+  else
+    wrap_encryption(footer_method.c_str(), hp_password, algorithm,
+                    footer_compress_m, footer_store_m);
 
   write_recovery_and_footer(out, header_block, dir_block, footer_compress_m,
                             footer_store_m, comment, rr_spec);
@@ -9729,6 +10497,9 @@ struct ExistingArchiveInfo {
   bool exists;
   bool is_multivol;
   bool is_sfx;
+  bool is_locked;
+  time_t orig_mtime;
+  time_t orig_atime;
   uint64 first_vol_size;
   uint64 rest_vol_size;
   std::string comment;
@@ -9754,6 +10525,9 @@ static bool inspect_archive(const std::string &arcname, const char *password,
   info.exists = false;
   info.is_multivol = false;
   info.is_sfx = false;
+  info.is_locked = false;
+  info.orig_mtime = 0;
+  info.orig_atime = 0;
   info.first_vol_size = 0;
   info.rest_vol_size = 0;
   info.files.clear();
@@ -9765,13 +10539,24 @@ static bool inspect_archive(const std::string &arcname, const char *password,
   if (!check_archive_exists(arcname))
     return false;
 
-  SetArchivePassword((char *)password);
+  if (g_has_decrypt_secret)
+    SetArchivePasswordBytes(g_decrypt_secret.data(), g_decrypt_secret.size());
+  else
+    SetArchivePassword((char *)password);
   ARCHIVE arc;
   arc.arcfile.open((char *)arcname.c_str(), READ_MODE);
   if (!arc.arcfile.isopen())
     return false;
 
   info.exists = true;
+  {
+    struct stat ast;
+    std::string stat_path = (arc.arcfile.num_vols > 1) ? (arcname + ".001") : arcname;
+    if (lstat(stat_path.c_str(), &ast) == 0) {
+      info.orig_mtime = ast.st_mtime;
+      info.orig_atime = ast.st_atime;
+    }
+  }
   if (arc.arcfile.num_vols > 1) {
     info.is_multivol = true;
     info.first_vol_size = arc.arcfile.vols[0].size;
@@ -9781,6 +10566,7 @@ static bool inspect_archive(const std::string &arcname, const char *password,
 
   arc.read_structure();
   info.is_sfx = (arc.SFXSize > 0);
+  info.is_locked = (arc.arcLocked != 0);
   if (arc.arcComment.size > 0) {
     info.comment.assign(arc.arcComment.data, arc.arcComment.size);
   }
@@ -10014,7 +10800,10 @@ static bool extract_preserved_files(const std::string &arcname,
   if (needed_files.empty())
     return true;
 
-  SetArchivePassword((char *)password);
+  if (g_has_decrypt_secret)
+    SetArchivePasswordBytes(g_decrypt_secret.data(), g_decrypt_secret.size());
+  else
+    SetArchivePassword((char *)password);
   ARCHIVE arc;
   arc.arcfile.open((char *)arcname.c_str(), READ_MODE);
   if (!arc.arcfile.isopen())
@@ -10101,8 +10890,10 @@ static bool extract_preserved_files(const std::string &arcname,
       ctx.bytes_to_write = ctx.file_sizes[0];
       arc.arcfile.seek(dir.data_block[b].pos);
       char resolved[MAX_METHOD_STRLEN];
-      int prc = ApplyPasswordToCompressor(dir.data_block[b].compressor,
-                                          (char *)password, resolved);
+      size_t plen = 0;
+      const char *pbytes = GetArchivePasswordBytes(&plen);
+      int prc = ApplyPasswordBytesToCompressor(dir.data_block[b].compressor,
+                                               pbytes, plen, resolved);
       if (prc < 0) {
         arc.arcfile.close();
         remove_dir_recursive(dest_dir);
@@ -10202,6 +10993,14 @@ int main(int argc, char **argv) {
   const char *password = NULL;
   const char *hp_password = NULL;
   const char *algorithm = "aes";
+  std::string keyfile_path;
+  bool has_keyfile = false;
+  std::string old_keyfile_path;
+  bool has_old_keyfile = false;
+  const char *old_password = NULL;
+  bool method_specified = false;
+  bool solid_specified = false;
+  bool enc_specified = false;
   int argi = 1;
   int recurse = 1;
   int solid = 1;
@@ -10428,20 +11227,55 @@ int main(int argc, char **argv) {
         solid_block_files = 0;
         g_has_solid_raw = true;
         g_opt_solid_raw = "-";
+        solid_specified = true;
+      } else if (strcasecmp(a, "-sl") == 0 || strcasecmp(a, "--sizeless") == 0) {
+        if (argi + 1 >= argc || !parse_legacy_size_arg(argv[++argi], g_opt_size_less)) {
+          err_msg("ERROR: invalid -sl (SizeLess) size specification\n");
+          return FREEARC_EXIT_ERROR;
+        }
+        g_has_size_less = true;
+      } else if (strncasecmp(a, "--sizeless=", 11) == 0) {
+        if (!parse_legacy_size_arg(a + 11, g_opt_size_less)) {
+          err_msg("ERROR: invalid --sizeless size specification '%s'\n", a + 11);
+          return FREEARC_EXIT_ERROR;
+        }
+        g_has_size_less = true;
+      } else if (strncasecmp(a, "-sl", 3) == 0 && a[3] != '\0') {
+        if (!parse_legacy_size_arg(a + 3, g_opt_size_less)) {
+          err_msg("ERROR: invalid -sl (SizeLess) size specification '%s'\n", a + 3);
+          return FREEARC_EXIT_ERROR;
+        }
+        g_has_size_less = true;
+      } else if (strcasecmp(a, "-sm") == 0 || strcasecmp(a, "--sizemore") == 0) {
+        if (argi + 1 >= argc || !parse_legacy_size_arg(argv[++argi], g_opt_size_more)) {
+          err_msg("ERROR: invalid -sm (SizeMore) size specification\n");
+          return FREEARC_EXIT_ERROR;
+        }
+        g_has_size_more = true;
+      } else if (strncasecmp(a, "--sizemore=", 11) == 0) {
+        if (!parse_legacy_size_arg(a + 11, g_opt_size_more)) {
+          err_msg("ERROR: invalid --sizemore size specification '%s'\n", a + 11);
+          return FREEARC_EXIT_ERROR;
+        }
+        g_has_size_more = true;
+      } else if (strncasecmp(a, "-sm", 3) == 0 && a[3] != '\0') {
+        if (!parse_legacy_size_arg(a + 3, g_opt_size_more)) {
+          err_msg("ERROR: invalid -sm (SizeMore) size specification '%s'\n", a + 3);
+          return FREEARC_EXIT_ERROR;
+        }
+        g_has_size_more = true;
       } else if (start_with(a, "-s")) {
         const char *sp = a + 2;
         if (*sp == '=')
           sp++;
+        if (!parse_strict_solid_arg(sp, solid, solid_block_size,
+                                    solid_block_files)) {
+          err_msg("ERROR: invalid -s solid specification '%s'\n", a);
+          return FREEARC_EXIT_ERROR;
+        }
         g_has_solid_raw = true;
         g_opt_solid_raw = sp;
-        size_t slen = strlen(sp);
-        if (slen > 0 && (sp[slen - 1] == 'f' || sp[slen - 1] == 'F')) {
-          solid = 2;
-          solid_block_files = atoi(sp);
-        } else {
-          solid = 2;
-          solid_block_size = parse_vol_size(sp);
-        }
+        solid_specified = true;
       } else if (strequ(a, "-r"))
         recurse = 1;
       else if (strequ(a, "-r-"))
@@ -10464,11 +11298,32 @@ int main(int argc, char **argv) {
         rr_disabled = false;
         rr_spec = spec;
       }
-      else if (strequ(a, "-ep"))
+      else if (strequ(a, "-ep") || strequ(a, "-ep0"))
         ep = 1;
       else if (strequ(a, "-ep1"))
         ep = 2;
-      else if (strequ(a, "--noarcext"))
+      else if (strequ(a, "-ep2"))
+        ep = 3;
+      else if (strequ(a, "-ep3"))
+        ep = 4;
+      else if (strcasecmp(a, "-k") == 0 || strcasecmp(a, "--lock") == 0)
+        g_opt_lock = true;
+      else if (strcasecmp(a, "-tk") == 0 || strcasecmp(a, "--keeptime") == 0)
+        g_opt_keeptime = true;
+      else if (strcasecmp(a, "--sync") == 0)
+        g_opt_sync = true;
+      else if (strcasecmp(a, "--recompress") == 0)
+        g_opt_recompress = true;
+      else if ((strcasecmp(a, "-dm") == 0 || strcasecmp(a, "--dirmethod") == 0) &&
+               argi + 1 < argc) {
+        g_opt_dir_method = argv[++argi];
+      } else if (strncasecmp(a, "--dirmethod=", 12) == 0) {
+        g_opt_dir_method = a + 12;
+      } else if (strncasecmp(a, "-dm=", 4) == 0) {
+        g_opt_dir_method = a + 4;
+      } else if (strncasecmp(a, "-dm", 3) == 0 && a[3] != '\0') {
+        g_opt_dir_method = a + 3;
+      } else if (strequ(a, "--noarcext"))
         noarcext = 1;
       else if (strequ(a, "-bcj") || strequ(a, "--bcj") || strequ(a, "-exe") ||
                strequ(a, "--exe"))
@@ -10645,16 +11500,57 @@ int main(int argc, char **argv) {
         g_opt_groups_file = a + 9;
       } else if (strequ(a, "--groups") && argi + 1 < argc) {
         g_opt_groups_file = argv[++argi];
+      } else if (strcasecmp(a, "-ms") == 0 || strcasecmp(a, "-ms+") == 0 ||
+                 strcasecmp(a, "--storecompressed") == 0) {
+        g_opt_store_compressed = true;
+        g_opt_store_compressed_disable = false;
+      } else if (strcasecmp(a, "-ms-") == 0 ||
+                 strcasecmp(a, "--storecompressed-") == 0) {
+        g_opt_store_compressed = false;
+        g_opt_store_compressed_disable = true;
+      } else if ((strcasecmp(a, "-md") == 0 || strcasecmp(a, "--dictionary") == 0) &&
+                 argi + 1 < argc) {
+        if (!parse_legacy_dict_spec(argv[++argi], g_opt_dict_size)) {
+          err_msg("ERROR: invalid -md dictionary size '%s'\n", argv[argi]);
+          return FREEARC_EXIT_ERROR;
+        }
+        method_specified = true;
+      } else if (strncasecmp(a, "--dictionary=", 13) == 0) {
+        if (!parse_legacy_dict_spec(a + 13, g_opt_dict_size)) {
+          err_msg("ERROR: invalid --dictionary size '%s'\n", a + 13);
+          return FREEARC_EXIT_ERROR;
+        }
+        method_specified = true;
+      } else if (start_with(a, "-md") && a[3] != '\0' &&
+                 parse_legacy_dict_spec(a[3] == '=' ? a + 4 : a + 3,
+                                        g_opt_dict_size)) {
+        method_specified = true;
       } else if (start_with(a, "-ma") || start_with(a, "--autodetect")) {
-        const char *aptr = start_with(a, "-ma") ? (a + 3) : (a + 12);
-        if (*aptr == '=')
-          aptr++;
-        if (*aptr == '\0' || strequ(aptr, "+") || strequ(aptr, "--"))
-          g_opt_autodetect = -1;
-        else if (strequ(aptr, "-"))
-          g_opt_autodetect = 0;
-        else if (aptr[0] >= '0' && aptr[0] <= '9' && aptr[1] == '\0')
-          g_opt_autodetect = aptr[0] - '0';
+        int ma_lvl = -1;
+        if (is_valid_ma_option(a, ma_lvl)) {
+          g_opt_autodetect = ma_lvl;
+        } else if (strcasecmp(a, "-max") == 0) {
+          method = "max";
+          method_specified = true;
+        } else if (start_with(a, "-ma")) {
+          // Not an -ma switch (e.g. -mad...) -> treat as -m<method>
+          method = a + 2;
+          method_specified = true;
+        } else {
+          err_msg("ERROR: invalid --autodetect option '%s'\n", a);
+          return FREEARC_EXIT_ERROR;
+        }
+      } else if (start_with(a, "-mc") && a[3] != '\0' && a[3] != '=' &&
+                 !isdigit((unsigned char)a[3])) {
+        MethodChange mc;
+        if (parse_legacy_mc_toggle(a + 3, mc)) {
+          g_mc_changes.push_back(mc);
+          method_specified = true;
+        } else {
+          // Fallback to -m<method> for method names starting with mc (rare)
+          method = a + 2;
+          method_specified = true;
+        }
       } else if (start_with(a, "-mc=") || start_with(a, "--mc=") ||
                  strequ(a, "-mc") || strequ(a, "--mc") ||
                  (start_with(a, "-mc") && isdigit((unsigned char)a[3])) ||
@@ -10705,11 +11601,13 @@ int main(int argc, char **argv) {
                   spec);
           return FREEARC_EXIT_ERROR;
         }
-      } else if (strequ(a, "-m") && argi + 1 < argc)
+      } else if (strequ(a, "-m") && argi + 1 < argc) {
         method = argv[++argi];
-      else if (start_with(a, "-m"))
+        method_specified = true;
+      } else if (start_with(a, "-m")) {
         method = a + 2;
-      else if (strequ(a, "-z") && argi + 1 < argc)
+        method_specified = true;
+      } else if (strequ(a, "-z") && argi + 1 < argc)
         comment = load_comment(argv[++argi]);
       else if (start_with(a, "-z"))
         comment = load_comment(a + 2);
@@ -10725,35 +11623,76 @@ int main(int argc, char **argv) {
         arcprefix = argv[++argi];
       else if (start_with(a, "-ap"))
         arcprefix = a + 3;
-      else if (strequ(a, "-hp") && argi + 1 < argc)
+      else if (strequ(a, "-hp") && argi + 1 < argc) {
         hp_password = argv[++argi];
-      else if (start_with(a, "-hp"))
+        enc_specified = true;
+      } else if (start_with(a, "-hp")) {
         hp_password = a + 3;
-      else if (strequ(a, "-p") && argi + 1 < argc)
+        enc_specified = true;
+      } else if (strequ(a, "-p") && argi + 1 < argc) {
         password = argv[++argi];
-      else if (start_with(a, "-p"))
+        enc_specified = true;
+      } else if (start_with(a, "-p")) {
         password = a + 2;
-      else if (strequ(a, "-ae") && argi + 1 < argc)
+        enc_specified = true;
+      } else if ((strcasecmp(a, "-kf") == 0 || strcasecmp(a, "--keyfile") == 0) &&
+                 argi + 1 < argc) {
+        keyfile_path = clean_option_path(argv[++argi]);
+        has_keyfile = true;
+        enc_specified = true;
+      } else if (strncasecmp(a, "--keyfile=", 10) == 0) {
+        keyfile_path = clean_option_path(a + 10);
+        has_keyfile = true;
+        enc_specified = true;
+      } else if (strncasecmp(a, "-kf=", 4) == 0) {
+        keyfile_path = clean_option_path(a + 4);
+        has_keyfile = true;
+        enc_specified = true;
+      } else if (strncasecmp(a, "-kf", 3) == 0 && a[3] != '\0') {
+        keyfile_path = clean_option_path(a + 3);
+        has_keyfile = true;
+        enc_specified = true;
+      } else if ((strcasecmp(a, "-okf") == 0 ||
+                  strcasecmp(a, "--oldkeyfile") == 0) &&
+                 argi + 1 < argc) {
+        old_keyfile_path = clean_option_path(argv[++argi]);
+        has_old_keyfile = true;
+      } else if (strncasecmp(a, "--oldkeyfile=", 13) == 0) {
+        old_keyfile_path = clean_option_path(a + 13);
+        has_old_keyfile = true;
+      } else if (strncasecmp(a, "-okf=", 5) == 0) {
+        old_keyfile_path = clean_option_path(a + 5);
+        has_old_keyfile = true;
+      } else if (strncasecmp(a, "-okf", 4) == 0 && a[4] != '\0') {
+        old_keyfile_path = clean_option_path(a + 4);
+        has_old_keyfile = true;
+      } else if (strequ(a, "-op") && argi + 1 < argc) {
+        old_password = argv[++argi];
+      } else if (start_with(a, "-op") && a[3] != '\0') {
+        old_password = a + 3;
+      } else if (strequ(a, "-ae") && argi + 1 < argc) {
         algorithm = argv[++argi];
-      else if (start_with(a, "-ae")) {
+        enc_specified = true;
+      } else if (start_with(a, "-ae")) {
         const char *v = a + 3;
         if (*v == '=')
           v++;
         algorithm = v;
+        enc_specified = true;
       } else {
         err_msg("WARNING: unrecognized legacy option '%s' ignored\n", a);
       }
     } else {
       if (!cmd_specified) {
         char parsed_cmd = parse_arc_cmd(a, &rr_cmd_spec);
-        if (parsed_cmd) {
-          cmd = parsed_cmd;
-          cmd_specified = true;
-          argi++;
-          continue;
+        if (!parsed_cmd) {
+          err_msg("ERROR: unknown command '%s'\n", a);
+          return FREEARC_EXIT_ERROR;
         }
-        cmd = 'a';
+        cmd = parsed_cmd;
         cmd_specified = true;
+        argi++;
+        continue;
       }
       if (arcname.empty()) {
         arcname = ensure_arc_ext(clean_option_path(a).c_str(), noarcext,
@@ -10776,9 +11715,11 @@ int main(int argc, char **argv) {
   }
   if (cmd == 'd') {
     CHECK(!inputs.empty(), (s, "ERROR: specify files or patterns to delete"));
-  } else if (cmd == 's' || cmd == 'r' || cmd == 'R') {
-    // SFX conversion, repair, and recovery-record update take archive only
-    // (optional output path for s/r)
+  } else if (cmd == 'j') {
+    CHECK(!inputs.empty(), (s, "ERROR: specify source archive(s) to join"));
+  } else if (cmd == 's' || cmd == 'r' || cmd == 'R' || cmd == 'c' ||
+             cmd == 'w' || cmd == 'C' || cmd == 'k') {
+    // Archive-only / comment / modify / lock / SFX / repair commands
   } else {
     CHECK(!inputs.empty(), (s, "ERROR: no files to archive"));
   }
@@ -10790,12 +11731,74 @@ int main(int argc, char **argv) {
     return FREEARC_EXIT_ERROR;
   }
 
-  if (password && !*password)
+  if (password && (!*password || strequ(password, "-")))
     password = NULL;
-  if (hp_password && !*hp_password)
+  if (hp_password && (!*hp_password || strequ(hp_password, "-")))
     hp_password = NULL;
+  if (old_password && (!*old_password || strequ(old_password, "-")))
+    old_password = NULL;
+
+  std::string keyfile_bytes;
+  if (has_keyfile) {
+    CHECK(!keyfile_path.empty(), (s, "ERROR: empty keyfile path"));
+    CHECK(read_binary_file_bytes(keyfile_path, keyfile_bytes),
+          (s, "ERROR: cannot read keyfile '%s': %s", keyfile_path.c_str(),
+           strerror(errno)));
+    CHECK(!keyfile_bytes.empty(),
+          (s, "ERROR: keyfile '%s' is empty", keyfile_path.c_str()));
+  }
+  std::string old_keyfile_bytes;
+  if (has_old_keyfile) {
+    CHECK(!old_keyfile_path.empty(), (s, "ERROR: empty old keyfile path"));
+    CHECK(read_binary_file_bytes(old_keyfile_path, old_keyfile_bytes),
+          (s, "ERROR: cannot read old keyfile '%s': %s",
+           old_keyfile_path.c_str(), strerror(errno)));
+  }
+
+  g_data_secret.clear();
+  g_hdr_secret.clear();
+  g_has_data_secret = false;
+  g_has_hdr_secret = false;
+  if (hp_password) {
+    g_hdr_secret = hp_password;
+    if (has_keyfile)
+      g_hdr_secret.append(keyfile_bytes);
+    g_has_hdr_secret = true;
+  }
+  if (password || hp_password || has_keyfile) {
+    const char *dp = password ? password : hp_password;
+    if (dp)
+      g_data_secret = dp;
+    if (has_keyfile)
+      g_data_secret.append(keyfile_bytes);
+    g_has_data_secret = !g_data_secret.empty();
+  }
   if (hp_password && !password)
     password = hp_password;
+
+  g_decrypt_secret.clear();
+  g_has_decrypt_secret = false;
+  if (old_password || has_old_keyfile) {
+    if (old_password)
+      g_decrypt_secret = old_password;
+    if (has_old_keyfile)
+      g_decrypt_secret.append(old_keyfile_bytes);
+    g_has_decrypt_secret = !g_decrypt_secret.empty();
+  } else if (g_has_data_secret) {
+    g_decrypt_secret = g_data_secret;
+    g_has_decrypt_secret = true;
+  } else if (g_has_hdr_secret) {
+    g_decrypt_secret = g_hdr_secret;
+    g_has_decrypt_secret = true;
+  }
+  g_old_decrypt_secret = g_decrypt_secret;
+  g_has_old_decrypt_secret = g_has_decrypt_secret;
+  if (!keyfile_bytes.empty())
+    memset(&keyfile_bytes[0], 0, keyfile_bytes.size());
+  if (!old_keyfile_bytes.empty())
+    memset(&old_keyfile_bytes[0], 0, old_keyfile_bytes.size());
+  if (g_opt_lock || cmd == 'k')
+    g_opt_locked_write = 1;
 
   int num_threads =
       (custom_threads > 0) ? custom_threads : GetProcessorsCount();
@@ -10885,26 +11888,57 @@ int main(int argc, char **argv) {
     return FREEARC_EXIT_ERROR;
   }
 
-  if (cmd == 'R') {
+  if (cmd == 'R' || cmd == 'k' ||
+      ((cmd == 'c' || cmd == 'C') && !g_opt_recompress && !method_specified &&
+       !solid_specified && !enc_specified)) {
     std::string eff_spec = rr_spec;
-    if (eff_spec.empty())
-      eff_spec = rr_cmd_spec.empty() ? "3%" : rr_cmd_spec;
-    if (rr_disabled)
-      eff_spec.clear();
+    if (cmd == 'R') {
+      if (eff_spec.empty())
+        eff_spec = rr_cmd_spec.empty() ? "3%" : rr_cmd_spec;
+      if (rr_disabled)
+        eff_spec.clear();
+    }
     CHECK(check_archive_exists(arcname),
           (s, "ERROR: archive %s not found", arcname.c_str()));
 
-    SetArchivePassword((char *)(password ? password : hp_password));
+    if (g_has_decrypt_secret)
+      SetArchivePasswordBytes(g_decrypt_secret.data(), g_decrypt_secret.size());
+    else
+      SetArchivePassword((char *)(password ? password : hp_password));
     ARCHIVE arc;
     arc.arcfile.open((char *)arcname.c_str(), READ_MODE);
     CHECK(arc.arcfile.isopen(),
           (s, "ERROR: cannot open archive %s", arcname.c_str()));
+    struct stat orig_st;
+    memset(&orig_st, 0, sizeof(orig_st));
+    std::string stat_path = (arc.arcfile.num_vols > 1) ? (arcname + ".001") : arcname;
+    lstat(stat_path.c_str(), &orig_st);
+
     bool is_mv = (arc.arcfile.num_vols > 1);
     uint64 mv_first = is_mv ? (uint64)arc.arcfile.vols[0].size : 0;
     uint64 mv_rest =
         (is_mv && arc.arcfile.num_vols > 2) ? (uint64)arc.arcfile.vols[1].size : mv_first;
 
     arc.read_structure();
+    if (arc.arcLocked != 0) {
+      if (cmd == 'k') {
+        msg("Archive %s is already locked.\nAll OK\n", arcname.c_str());
+        arc.arcfile.close();
+        return 0;
+      }
+      arc.arcfile.close();
+      err_msg("ERROR: archive %s is locked and cannot be modified\n",
+              arcname.c_str());
+      return FREEARC_EXIT_ERROR;
+    }
+    if (cmd == 'k')
+      g_opt_locked_write = 1;
+    if (!rr_disabled && eff_spec.empty() && arc.arcRRSettings &&
+        arc.arcRRSettings[0])
+      eff_spec = arc.arcRRSettings;
+    if (rr_disabled)
+      eff_spec.clear();
+
     bool is_sfx_arc = (arc.SFXSize > 0);
     std::string orig_comment;
     if (arc.arcComment.size > 0)
@@ -10962,12 +11996,19 @@ int main(int argc, char **argv) {
     }
     arc.arcfile.close();
 
-    std::string footer_method =
-        canonize_method_chain(aDEFAULT_DIR_COMPRESSION, 0);
+    std::string dir_base =
+        !g_opt_dir_method.empty() ? map_method(g_opt_dir_method.c_str())
+                                  : std::string(aDEFAULT_DIR_COMPRESSION);
+    std::string footer_method = canonize_method_chain(dir_base.c_str(), 0);
     char footer_compress_m[MAX_METHOD_STRLEN],
         footer_store_m[MAX_METHOD_STRLEN];
-    wrap_encryption(footer_method.c_str(), hp_password, algorithm,
-                    footer_compress_m, footer_store_m);
+    if (g_has_hdr_secret)
+      wrap_encryption_bytes(footer_method.c_str(), g_hdr_secret.data(),
+                            g_hdr_secret.size(), algorithm, footer_compress_m,
+                            footer_store_m);
+    else
+      wrap_encryption(footer_method.c_str(), hp_password, algorithm,
+                      footer_compress_m, footer_store_m);
     write_recovery_and_footer(out, header_block, dir_block, footer_compress_m,
                               footer_store_m,
                               comment.empty() ? orig_comment : comment,
@@ -10976,8 +12017,16 @@ int main(int argc, char **argv) {
     out.close();
 
     replace_archive_files(arcname, tmp_arc, is_mv ? mv_first : 0, is_sfx_arc);
+    if (g_opt_keeptime)
+      preserve_archive_mtime(arcname, orig_st.st_mtime, orig_st.st_atime, is_mv);
     emit_archive_checksums(arcname, nvols, gen_md5, gen_sha256, checksum_stem);
-    if (eff_spec.empty())
+    if (cmd == 'k')
+      msg("Locked archive %s\nAll OK\n", arcname.c_str());
+    else if (cmd == 'c')
+      msg("Updated comment on %s\nAll OK\n", arcname.c_str());
+    else if (cmd == 'C')
+      msg("Modified archive %s\nAll OK\n", arcname.c_str());
+    else if (eff_spec.empty())
       msg("Removed recovery record from %s\nAll OK\n", arcname.c_str());
     else
       msg("All OK\n");
@@ -10987,6 +12036,43 @@ int main(int argc, char **argv) {
   ExistingArchiveInfo existing_info;
   bool archive_exists = inspect_archive(
       arcname, password ? password : hp_password, existing_info);
+
+  if (cmd == 'w') {
+    CHECK(archive_exists, (s, "ERROR: archive %s not found", arcname.c_str()));
+    if (!inputs.empty()) {
+      ensure_parent_dirs(inputs[0]);
+#ifdef _WIN32
+      FILE *cf = win_fopen_utf8(inputs[0].c_str(), "wb");
+#else
+      FILE *cf = fopen(inputs[0].c_str(), "wb");
+#endif
+      CHECK(cf != NULL, (s, "ERROR: cannot write comment file '%s': %s",
+                         inputs[0].c_str(), strerror(errno)));
+      if (!existing_info.comment.empty())
+        fwrite(existing_info.comment.data(), 1, existing_info.comment.size(), cf);
+      fclose(cf);
+      msg("Wrote comment (%llu bytes) -> %s\nAll OK\n",
+          (unsigned long long)existing_info.comment.size(), inputs[0].c_str());
+    } else {
+      if (!existing_info.comment.empty()) {
+        fwrite(existing_info.comment.data(), 1, existing_info.comment.size(),
+               stdout);
+        if (existing_info.comment[existing_info.comment.size() - 1] != '\n')
+          fputc('\n', stdout);
+      }
+      fflush(stdout);
+    }
+    return 0;
+  }
+
+  if (archive_exists && existing_info.is_locked &&
+      (cmd == 'a' || cmd == 'u' || cmd == 'f' || cmd == 'd' || cmd == 'm' ||
+       cmd == 'M' || cmd == 'c' || cmd == 'C' || cmd == 'j')) {
+    err_msg("ERROR: archive %s is locked and cannot be modified\n",
+            arcname.c_str());
+    return FREEARC_EXIT_ERROR;
+  }
+
   if (!rr_disabled && rr_spec.empty() && archive_exists &&
       !existing_info.rr_settings.empty()) {
     rr_spec = existing_info.rr_settings;
@@ -11102,6 +12188,123 @@ int main(int argc, char **argv) {
            sfx_stub_path.empty() ? "arc.sfx" : sfx_stub_path.c_str()));
   }
 
+  if (g_opt_sync && cmd == 'u')
+    cmd = 'a';
+
+  if (cmd == 'c' || cmd == 'C') {
+    CHECK(archive_exists, (s, "ERROR: archive %s not found", arcname.c_str()));
+    std::set<std::string> to_preserve;
+    for (size_t i = 0; i < existing_info.files.size(); i++)
+      to_preserve.insert(existing_info.files[i].fullname);
+    std::string temp_dir = make_temp_dir();
+    CHECK(extract_preserved_files(arcname, temp_dir, existing_info, to_preserve,
+                                  password ? password : hp_password),
+          (s, "ERROR: failed to extract preserved files for repacking"));
+    std::vector<FileRec> combined_files;
+    append_preserved_file_recs(existing_info, to_preserve, temp_dir,
+                               combined_files);
+    if (vol_size == 0 && existing_info.is_multivol) {
+      vol_size = existing_info.first_vol_size;
+      vol_rest_size = existing_info.rest_vol_size;
+    }
+    std::string tmp_arc = arcname + ".tmp_update";
+    std::vector<std::string> out_vols;
+    uint64 total_w = 0;
+    write_archive(tmp_arc, vol_size, combined_files, solid, method, password,
+                  hp_password, algorithm,
+                  comment.empty() ? existing_info.comment : comment, out_vols,
+                  total_w, active_sfx_stub, solid_block_size, solid_block_files,
+                  extra_filters, sort_files, limit_decomp_mem, limit_comp_mem,
+                  vol_rest_size, rr_spec);
+    replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
+    if (g_opt_keeptime)
+      preserve_archive_mtime(arcname, existing_info.orig_mtime,
+                             existing_info.orig_atime, vol_size > 0);
+    remove_dir_recursive(temp_dir);
+    emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
+                           checksum_stem);
+    msg("%s %s\nAll OK\n",
+        cmd == 'c' ? "Updated comment on" : "Modified archive",
+        arcname.c_str());
+    return 0;
+  }
+
+  if (cmd == 'j') {
+    std::vector<std::string> temp_dirs;
+    std::vector<FileRec> combined_files;
+    std::map<std::string, size_t> file_index;
+    auto merge_one_arc = [&](const std::string &src_arc,
+                             const ExistingArchiveInfo &sinfo) -> bool {
+      std::set<std::string> need;
+      for (size_t i = 0; i < sinfo.files.size(); i++)
+        need.insert(sinfo.files[i].fullname);
+      std::string tdir = make_temp_dir();
+      temp_dirs.push_back(tdir);
+      if (!extract_preserved_files(src_arc, tdir, sinfo, need,
+                                   password ? password : hp_password))
+        return false;
+      std::vector<FileRec> recs;
+      append_preserved_file_recs(sinfo, need, tdir, recs);
+      for (size_t i = 0; i < recs.size(); i++) {
+        std::string st = join_stored(recs[i].dir, recs[i].name.c_str());
+        std::map<std::string, size_t>::iterator it = file_index.find(st);
+        if (it != file_index.end()) {
+          combined_files[it->second] = recs[i];
+        } else {
+          file_index[st] = combined_files.size();
+          combined_files.push_back(recs[i]);
+        }
+      }
+      return true;
+    };
+    if (archive_exists) {
+      CHECK(merge_one_arc(arcname, existing_info),
+            (s, "ERROR: failed to read destination archive %s",
+             arcname.c_str()));
+    }
+    for (size_t i = 0; i < inputs.size(); i++) {
+      std::string src = ensure_arc_ext(inputs[i].c_str(), noarcext, false, false);
+      ExistingArchiveInfo sinfo;
+      if (!inspect_archive(src, password ? password : hp_password, sinfo)) {
+        for (size_t td = 0; td < temp_dirs.size(); td++)
+          remove_dir_recursive(temp_dirs[td]);
+        err_msg("ERROR: cannot open source archive '%s'\n", src.c_str());
+        return FREEARC_EXIT_ERROR;
+      }
+      if (!merge_one_arc(src, sinfo)) {
+        for (size_t td = 0; td < temp_dirs.size(); td++)
+          remove_dir_recursive(temp_dirs[td]);
+        err_msg("ERROR: failed to extract source archive '%s'\n", src.c_str());
+        return FREEARC_EXIT_ERROR;
+      }
+    }
+    CHECK(!combined_files.empty(),
+          (s, "ERROR: no files found in joined archives"));
+    std::string out_path = archive_exists ? (arcname + ".tmp_join") : arcname;
+    std::vector<std::string> out_vols;
+    uint64 total_w = 0;
+    write_archive(out_path, vol_size, combined_files, solid, method, password,
+                  hp_password, algorithm,
+                  comment.empty() ? existing_info.comment : comment, out_vols,
+                  total_w, active_sfx_stub, solid_block_size, solid_block_files,
+                  extra_filters, sort_files, limit_decomp_mem, limit_comp_mem,
+                  vol_rest_size, rr_spec);
+    if (archive_exists) {
+      replace_archive_files(arcname, out_path, vol_size,
+                            !active_sfx_stub.empty());
+      if (g_opt_keeptime)
+        preserve_archive_mtime(arcname, existing_info.orig_mtime,
+                               existing_info.orig_atime, vol_size > 0);
+    }
+    for (size_t td = 0; td < temp_dirs.size(); td++)
+      remove_dir_recursive(temp_dirs[td]);
+    emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
+                           checksum_stem);
+    msg("Joined %d archive(s) -> %s (%d files)\nAll OK\n",
+        (int)inputs.size(), arcname.c_str(), (int)combined_files.size());
+    return 0;
+  }
+
   if (cmd == 'd') {
     CHECK(archive_exists, (s, "ERROR: archive %s not found", arcname.c_str()));
     std::set<std::string> to_delete;
@@ -11164,6 +12367,9 @@ int main(int argc, char **argv) {
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
                   extra_filters, true, 0, 0, vol_rest_size, rr_spec);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
+    if (g_opt_keeptime)
+      preserve_archive_mtime(arcname, existing_info.orig_mtime,
+                             existing_info.orig_atime, vol_size > 0);
     remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
       msg("Created %d volumes (%llu bytes total)\n", (int)out_vols.size(),
@@ -11214,7 +12420,7 @@ int main(int argc, char **argv) {
         }
       }
     }
-    if (to_update_from_disk.empty()) {
+    if (to_update_from_disk.empty() && !g_opt_recompress) {
       emit_archive_checksums(arcname, 0, gen_md5, gen_sha256, checksum_stem);
       msg("Archive is up to date, nothing to freshen.\nAll OK\n");
       return 0;
@@ -11254,6 +12460,9 @@ int main(int argc, char **argv) {
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
                   extra_filters, true, 0, 0, vol_rest_size, rr_spec);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
+    if (g_opt_keeptime)
+      preserve_archive_mtime(arcname, existing_info.orig_mtime,
+                             existing_info.orig_atime, vol_size > 0);
     remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
       msg("Created %d volumes (%llu bytes total)\n", (int)out_vols.size(),
@@ -11308,7 +12517,7 @@ int main(int argc, char **argv) {
         added_count++;
       }
     }
-    if (to_update_from_disk.empty()) {
+    if (to_update_from_disk.empty() && !g_opt_recompress) {
       emit_archive_checksums(arcname, 0, gen_md5, gen_sha256, checksum_stem);
       msg("Archive is up to date, nothing to update.\nAll OK\n");
       return 0;
@@ -11348,6 +12557,9 @@ int main(int argc, char **argv) {
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
                   extra_filters, true, 0, 0, vol_rest_size, rr_spec);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
+    if (g_opt_keeptime)
+      preserve_archive_mtime(arcname, existing_info.orig_mtime,
+                             existing_info.orig_atime, vol_size > 0);
     remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
       msg("Created %d volumes (%llu bytes total)\n", (int)out_vols.size(),
@@ -11360,7 +12572,7 @@ int main(int argc, char **argv) {
     return 0;
   }
 
-  if ((cmd == 'a' || cmd == 'm') && archive_exists) {
+  if ((cmd == 'a' || cmd == 'm' || cmd == 'M') && archive_exists) {
     struct stat arc_st;
     const struct stat *skip_arc = NULL;
     std::string check_arc = (vol_size > 0) ? (arcname + ".001") : arcname;
@@ -11378,9 +12590,11 @@ int main(int argc, char **argv) {
           join_stored(disk_files[i].dir, disk_files[i].name.c_str()));
     }
     std::set<std::string> to_preserve;
-    for (size_t i = 0; i < existing_info.files.size(); i++) {
-      if (disk_set.find(existing_info.files[i].fullname) == disk_set.end()) {
-        to_preserve.insert(existing_info.files[i].fullname);
+    if (!g_opt_sync) {
+      for (size_t i = 0; i < existing_info.files.size(); i++) {
+        if (disk_set.find(existing_info.files[i].fullname) == disk_set.end()) {
+          to_preserve.insert(existing_info.files[i].fullname);
+        }
       }
     }
     std::string temp_dir = make_temp_dir();
@@ -11407,12 +12621,15 @@ int main(int argc, char **argv) {
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
                   extra_filters, true, 0, 0, vol_rest_size, rr_spec);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
+    if (g_opt_keeptime)
+      preserve_archive_mtime(arcname, existing_info.orig_mtime,
+                             existing_info.orig_atime, vol_size > 0);
     remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
       msg("Created %d volumes (%llu bytes total)\n", (int)out_vols.size(),
           (unsigned long long)total_w);
     }
-    if (cmd == 'm') {
+    if (cmd == 'm' || cmd == 'M') {
       int moved = 0;
       for (size_t i = 0; i < disk_files.size(); i++) {
         if (!disk_files[i].isdir) {
@@ -11420,9 +12637,11 @@ int main(int argc, char **argv) {
             moved++;
         }
       }
-      for (int i = (int)disk_files.size() - 1; i >= 0; i--) {
-        if (disk_files[i].isdir)
-          rmdir(disk_files[i].path.c_str());
+      if (cmd == 'm') {
+        for (int i = (int)disk_files.size() - 1; i >= 0; i--) {
+          if (disk_files[i].isdir)
+            rmdir(disk_files[i].path.c_str());
+        }
       }
       msg("Moved %d file(s) into archive.\n", moved);
     }
@@ -11461,7 +12680,7 @@ int main(int argc, char **argv) {
     msg("Created %d volumes (%llu bytes total)\n", (int)out_vols.size(),
         (unsigned long long)total_w);
   }
-  if (cmd == 'm') {
+  if (cmd == 'm' || cmd == 'M') {
     int moved = 0;
     for (size_t i = 0; i < files.size(); i++) {
       if (!files[i].isdir) {
@@ -11469,9 +12688,11 @@ int main(int argc, char **argv) {
           moved++;
       }
     }
-    for (int i = (int)files.size() - 1; i >= 0; i--) {
-      if (files[i].isdir)
-        rmdir(files[i].path.c_str());
+    if (cmd == 'm') {
+      for (int i = (int)files.size() - 1; i >= 0; i--) {
+        if (files[i].isdir)
+          rmdir(files[i].path.c_str());
+      }
     }
     msg("Moved %d file(s) into archive.\n", moved);
   }

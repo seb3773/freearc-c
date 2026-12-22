@@ -193,8 +193,23 @@ static inline bool is_resolved_path_under_base(const char *base_dir, const char 
 #define MAX_FOOTER_DESCRIPTOR_SIZE 4096    /* ������������ ������ ����������� ����� ������ */
 
 static char *g_archive_password = NULL;
-static inline void SetArchivePassword (char *p) { g_archive_password = p; }
+static const char *g_archive_password_bytes = NULL;
+static size_t g_archive_password_len = 0;
+static inline void SetArchivePassword (char *p) {
+  g_archive_password = p;
+  g_archive_password_bytes = p;
+  g_archive_password_len = p ? strlen(p) : 0;
+}
+static inline void SetArchivePasswordBytes (const char *p, size_t len) {
+  g_archive_password = (char*)p;
+  g_archive_password_bytes = p;
+  g_archive_password_len = p ? len : 0;
+}
 static inline char *GetArchivePassword (void)   { return g_archive_password; }
+static inline const char *GetArchivePasswordBytes (size_t *out_len) {
+  if (out_len) *out_len = g_archive_password_len;
+  return g_archive_password_bytes;
+}
 
 #if defined(FREEARC_LIBRARY) || defined(FREEARC_GUI)
 #ifdef FREEARC_LIBRARY
@@ -208,7 +223,9 @@ static inline int ResolveArchiveBlockPassword (char *compressor, char *resolved)
 {
   int attempt = 0;
   for (;;) {
-    int prc = ApplyPasswordToCompressor (compressor, GetArchivePassword(), resolved);
+    size_t plen = 0;
+    const char *pbytes = GetArchivePasswordBytes(&plen);
+    int prc = ApplyPasswordBytesToCompressor (compressor, pbytes, plen, resolved);
     if (prc != FREEARC_ERRCODE_GENERAL && prc != FREEARC_ERRCODE_BAD_COMPRESSED_DATA)
       return prc;
     int action = freearc_prompt_password (attempt++);
@@ -315,7 +332,9 @@ public:
 #endif
       CHECK (prc!=FREEARC_ERRCODE_OPERATION_TERMINATED, (s,"ERROR: operation terminated by user"));
 #else
-      int prc = ApplyPasswordToCompressor (compressor, GetArchivePassword(), resolved);
+      size_t plen = 0;
+      const char *pbytes = GetArchivePasswordBytes(&plen);
+      int prc = ApplyPasswordBytesToCompressor (compressor, pbytes, plen, resolved);
 #endif
       CHECK (prc!=FREEARC_ERRCODE_GENERAL, (s,"ERROR: archive is encrypted, use -pPassword"));
       CHECK (prc!=FREEARC_ERRCODE_BAD_COMPRESSED_DATA, (s,"ERROR: wrong password"));

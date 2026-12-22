@@ -449,9 +449,12 @@ void Pbkdf2Hmac (const BYTE *pwd, int pwdSize, const BYTE *salt, int saltSize,
 
 #ifndef FREEARC_DECOMPRESS_ONLY
 int GenerateEncryptionMethod (char *algorithm, char *password, char *out_method);
+int GenerateEncryptionMethodEx (char *algorithm, const char *password, size_t pwd_len, char *out_method);
 #endif
 int InjectDecryptionKey (char *method, char *password, char *out_method);
+int InjectDecryptionKeyEx (char *method, const char *password, size_t pwd_len, char *out_method);
 int ApplyPasswordToCompressor (char *compressor, char *password, char *out_compressor);
+int ApplyPasswordBytesToCompressor (char *compressor, const char *password, size_t pwd_len, char *out_compressor);
 void HideEncryptionKeys (char *compressor, char *out_compressor);
 
 int fortuna_size (void);

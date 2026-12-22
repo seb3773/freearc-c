@@ -4,7 +4,7 @@
 PREFIX ?= /usr/local
 DESTDIR ?=
 
-.PHONY: all win64 arm64 riscv64 both all-platforms cls cls-rust cls-pascal cls-all debug clean test test-win64 test-arm64 test-riscv64 test-sfx test-security test-srep test-cls test-asan test-all lib dll lib-win64 lib-arm64 lib-riscv64 lib-all test-lib test-lib-win64 test-lib-arm64 test-lib-riscv64 win-bench-kit linux-bench-kit install uninstall deb help
+.PHONY: all win64 arm64 riscv64 both all-platforms cls cls-rust cls-pascal cls-all handbook debug clean test test-win64 test-arm64 test-riscv64 test-sfx test-security test-srep test-cls test-asan test-all lib dll lib-win64 lib-arm64 lib-riscv64 lib-all test-lib test-lib-win64 test-lib-arm64 test-lib-riscv64 win-bench-kit linux-bench-kit install uninstall deb help
 
 all:
 	$(MAKE) -C src all
@@ -38,6 +38,9 @@ lib-all:
 
 both:
 	$(MAKE) -C src both
+
+handbook:
+	python3 docs/minify_handbook.py docs/freearc-c-handbook.html docs/freearc-c-handbook.min.html
 
 all-platforms:
 	$(MAKE) -C src all-platforms

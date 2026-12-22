@@ -17,8 +17,8 @@ void UnarcQuit();
 void ppmd_release_thread_arenas(void) {}
 void SetEncryptionRuntimeDecompLimit(uint64) {}
 
-extern "C" int InjectDecryptionKey(char *method, char *password, char *out_method) {
-  (void)password;
+extern "C" int InjectDecryptionKeyEx(char *method, const char *password, size_t pwd_len, char *out_method) {
+  (void)password; (void)pwd_len;
   if (!method || !out_method) return FREEARC_ERRCODE_INVALID_COMPRESSOR;
   if (strncmp(method, "aes-", 4) == 0 || strncmp(method, "serpent-", 8) == 0 ||
       strncmp(method, "blowfish-", 9) == 0 || strncmp(method, "twofish-", 8) == 0) {
@@ -26,6 +26,9 @@ extern "C" int InjectDecryptionKey(char *method, char *password, char *out_metho
   }
   snprintf(out_method, MAX_METHOD_STRLEN, "%s", method);
   return FREEARC_OK;
+}
+extern "C" int InjectDecryptionKey(char *method, char *password, char *out_method) {
+  return InjectDecryptionKeyEx(method, password, password ? strlen(password) : 0, out_method);
 }
 #endif
 
@@ -68,11 +71,11 @@ int main (int argc, char *argv[])
 #endif
   if (command.ok && !command.to_stdout)
     setvbuf (stdout, NULL, _IOFBF, 65536);  // Avoid per-printf flush/write syscalls across thousands of files
-  if (command.ok && !command.to_stdout && !command.silent)
+  if (command.ok && !command.to_stdout && !command.silent && command.cmd != 'b')
     UI.DisplayHeader (HEADER1 NAME);
   if (command.ok)                  // If parsing succeeded
     PROCESS (&command, &UI);       // Execute command
-  if (command.ok && !command.to_stdout && !command.silent)
+  if (command.ok && !command.to_stdout && !command.silent && command.cmd != 'b')
     cui_printf ("\n");
   fflush (stdout);
   int exit_rc = (command.ok || command.is_help) ? EXIT_SUCCESS : FREEARC_EXIT_ERROR;

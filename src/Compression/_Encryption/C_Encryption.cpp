@@ -551,7 +551,7 @@ int ENCRYPTION_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 
 #ifndef FREEARC_DECOMPRESS_ONLY
 
-extern "C" int GenerateEncryptionMethod (char *algorithm, char *password, char *out_method)
+extern "C" int GenerateEncryptionMethodEx (char *algorithm, const char *password, size_t pwd_len, char *out_method)
 {
     if (!algorithm || !*algorithm)
         algorithm = (char*)"aes-256/ctr";
@@ -579,7 +579,7 @@ extern "C" int GenerateEncryptionMethod (char *algorithm, char *password, char *
         return FREEARC_ERRCODE_READ;
     }
 
-    int pwdSize  = password ? (int)strlen (password) : 0;
+    int pwdSize  = (password && pwd_len <= (size_t)INT_MAX) ? (int)pwd_len : 0;
     int saltSize = (e->kdf == ENC_KDF_ARGON2ID) ? ENC_ARGON2_SALT_SIZE : keySize;
 
     if (e->kdf == ENC_KDF_ARGON2ID)
@@ -639,6 +639,11 @@ extern "C" int GenerateEncryptionMethod (char *algorithm, char *password, char *
     mc_secure_zero (material, sizeof(material));
     delete cm;
     return FREEARC_OK;
+}
+
+extern "C" int GenerateEncryptionMethod (char *algorithm, char *password, char *out_method)
+{
+    return GenerateEncryptionMethodEx (algorithm, password, password ? strlen(password) : 0, out_method);
 }
 
 int ENCRYPTION_METHOD::compress (CALLBACK_FUNC *callback, void *auxdata)
@@ -803,7 +808,7 @@ COMPRESSION_METHOD* parse_ENCRYPTION (char** parameters)
 
 static int ENCRYPTION_x = AddCompressionMethod (parse_ENCRYPTION);
 
-extern "C" int InjectDecryptionKey (char *method, char *password, char *out_method)
+extern "C" int InjectDecryptionKeyEx (char *method, const char *password, size_t pwd_len, char *out_method)
 {
     if (!method || !out_method)
         return FREEARC_ERRCODE_INVALID_COMPRESSOR;
@@ -843,7 +848,7 @@ extern "C" int InjectDecryptionKey (char *method, char *password, char *out_meth
 
     BYTE salt[MAXKEYSIZE], material[MAXKEYSIZE + 8], code[8];
     decode16 (e->salt, salt);
-    int pwdSize = (int) strlen (password);
+    int pwdSize = (pwd_len <= (size_t)INT_MAX) ? (int)pwd_len : 0;
 
     if (e->kdf == ENC_KDF_ARGON2ID)
     {
@@ -903,4 +908,9 @@ extern "C" int InjectDecryptionKey (char *method, char *password, char *out_meth
     if (n < 0 || n >= MAX_METHOD_STRLEN)
         return FREEARC_ERRCODE_INVALID_COMPRESSOR;
     return FREEARC_OK;
+}
+
+extern "C" int InjectDecryptionKey (char *method, char *password, char *out_method)
+{
+    return InjectDecryptionKeyEx (method, password, password ? strlen(password) : 0, out_method);
 }

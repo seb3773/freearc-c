@@ -1049,7 +1049,9 @@ void BLOCK_EXTRACTOR::ExtractBlock (DIRECTORY_BLOCK *dirblock, int block_num, co
 #endif
       CHECK(prc != FREEARC_ERRCODE_OPERATION_TERMINATED, (s, "ERROR: operation terminated by user"));
 #else
-      int prc = ApplyPasswordToCompressor(data_block.compressor, GetArchivePassword(), resolved);
+      size_t plen = 0;
+      const char *pbytes = GetArchivePasswordBytes(&plen);
+      int prc = ApplyPasswordBytesToCompressor(data_block.compressor, pbytes, plen, resolved);
 #endif
       CHECK(prc != FREEARC_ERRCODE_GENERAL, (s, "ERROR: archive is encrypted, use -pPassword"));
       CHECK(prc != FREEARC_ERRCODE_BAD_COMPRESSED_DATA, (s, "ERROR: wrong password"));
@@ -1475,7 +1477,9 @@ void PROCESS::ExtractDirBlockParallel (DIRECTORY_BLOCK *dirblock, bool use_async
 #endif
       CHECK(prc != FREEARC_ERRCODE_OPERATION_TERMINATED, (s, "ERROR: operation terminated by user"));
 #else
-      int prc = ApplyPasswordToCompressor(dirblock->data_block[b].compressor, GetArchivePassword(), resolved);
+      size_t plen = 0;
+      const char *pbytes = GetArchivePasswordBytes(&plen);
+      int prc = ApplyPasswordBytesToCompressor(dirblock->data_block[b].compressor, pbytes, plen, resolved);
 #endif
       CHECK(prc != FREEARC_ERRCODE_GENERAL, (s, "ERROR: archive is encrypted, use -pPassword"));
       CHECK(prc != FREEARC_ERRCODE_BAD_COMPRESSED_DATA, (s, "ERROR: wrong password"));

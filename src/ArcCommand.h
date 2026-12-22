@@ -293,7 +293,10 @@ public:
   BOOL noarcext;        // --noarcext
   BOOL nooptions;       // --
   BOOL external_srep;   // --external-srep
-  char *password;       // -p
+  char *password;       // -p / -hp
+  std::string keyfile_path; // -kf / --keyfile / -okf / --OldKeyfile
+  std::string combined_password_bytes; // password + raw binary keyfile bytes
+  bool has_keyfile;
   uint64 limit_decomp_mem;
   uint64 limit_comp_mem;
   int    custom_threads;
@@ -303,12 +306,19 @@ public:
   std::vector<char*> dll_alloc_argv;
   ~COMMAND() {
     for (size_t i = 0; i < dll_alloc_argv.size(); i++) free(dll_alloc_argv[i]);
+    if (!combined_password_bytes.empty())
+      memset(&combined_password_bytes[0], 0, combined_password_bytes.size());
+  }
+#else
+  ~COMMAND() {
+    if (!combined_password_bytes.empty())
+      memset(&combined_password_bytes[0], 0, combined_password_bytes.size());
   }
 #endif
 
   COMMAND (int argc, char *argv[]);
   void Prepare();
-  bool list_cmd()  {return cmd=='l' || cmd=='v' || cmd=='L';}
+  bool list_cmd()  {return cmd=='l' || cmd=='v' || cmd=='L' || cmd=='b';}
   BOOL accept_file (DIRECTORY_BLOCK *dirblock, int i);
   void add_exclude (const char *pat);
   void add_include (const char *pat);
@@ -428,6 +438,7 @@ COMMAND::COMMAND (int argc, char *argv[])
       else if (strcasecmp(argv[i], "l") == 0 || strcasecmp(argv[i], "list") == 0) { detected_cmd = 'l'; detected_cmd_word = argv[i]; break; }
       else if (strcasecmp(argv[i], "v") == 0 || strcasecmp(argv[i], "view") == 0) { detected_cmd = 'v'; detected_cmd_word = argv[i]; break; }
       else if (strcasecmp(argv[i], "lt") == 0) { detected_cmd = 'L'; detected_cmd_word = argv[i]; break; }
+      else if (strcasecmp(argv[i], "lb") == 0) { detected_cmd = 'b'; detected_cmd_word = argv[i]; break; }
       else if (strcasecmp(argv[i], "p") == 0) { detected_cmd = 'p'; detected_cmd_word = argv[i]; break; }
     }
   }
@@ -475,6 +486,9 @@ COMMAND::COMMAND (int argc, char *argv[])
   external_srep = FALSE;
   silent = 0;
   password = NULL;
+  has_keyfile = false;
+  keyfile_path.clear();
+  combined_password_bytes.clear();
   limit_decomp_mem = 0;
   limit_comp_mem = 0;
   custom_threads = 0;
@@ -542,6 +556,7 @@ COMMAND::COMMAND (int argc, char *argv[])
              if (strequ(argv[0],"-l"))       cmd = 'l', silent = silent || 2;
         else if (strequ(argv[0],"-v"))       cmd = 'v', silent = silent || 2;
         else if (strequ(argv[0],"-lt"))      cmd = 'L', silent = silent || 2;
+        else if (strequ(argv[0],"-lb"))      cmd = 'b', silent = silent || 2;
         else if (strequ(argv[0],"-e"))       cmd = 'e', silent = silent || 2;
         else if (strequ(argv[0],"-x"))       cmd = 'x', silent = silent || 2;
         else if (strequ(argv[0],"-t"))       cmd = 't', silent = silent || 2;
@@ -551,6 +566,30 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (strequ(argv[0],"-n") || strequ(argv[0],"-o-")) no  = TRUE, yes = FALSE;
         else if (strequ(argv[0],"-p") && argv[1]) password = *++argv;
         else if (start_with(argv[0],"-p") && argv[0][2]) password = argv[0]+2;
+        else if (strequ(argv[0],"-hp") && argv[1]) password = *++argv;
+        else if (start_with(argv[0],"-hp") && argv[0][3]) password = argv[0]+3;
+        else if ((strcasecmp(argv[0],"-kf")==0 || strcasecmp(argv[0],"--keyfile")==0 ||
+                  strcasecmp(argv[0],"-okf")==0 || strcasecmp(argv[0],"--oldkeyfile")==0) && argv[1]) {
+          keyfile_path = clean_option_path(*++argv); has_keyfile = true;
+        }
+        else if (strncasecmp(argv[0],"--keyfile=",10)==0) {
+          keyfile_path = clean_option_path(argv[0]+10); has_keyfile = true;
+        }
+        else if (strncasecmp(argv[0],"--oldkeyfile=",13)==0) {
+          keyfile_path = clean_option_path(argv[0]+13); has_keyfile = true;
+        }
+        else if (strncasecmp(argv[0],"-kf=",4)==0) {
+          keyfile_path = clean_option_path(argv[0]+4); has_keyfile = true;
+        }
+        else if (strncasecmp(argv[0],"-kf",3)==0 && argv[0][3]) {
+          keyfile_path = clean_option_path(argv[0]+3); has_keyfile = true;
+        }
+        else if (strncasecmp(argv[0],"-okf=",5)==0) {
+          keyfile_path = clean_option_path(argv[0]+5); has_keyfile = true;
+        }
+        else if (strncasecmp(argv[0],"-okf",4)==0 && argv[0][4]) {
+          keyfile_path = clean_option_path(argv[0]+4); has_keyfile = true;
+        }
         else if (strequ(argv[0],"-d") && argv[1]) {
           clean_outpath_storage = clean_option_path(*++argv);
           outpath.setname((char*)clean_outpath_storage.c_str());
@@ -716,6 +755,32 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (strequ(argv[0],"-so"))      to_stdout=TRUE;
         else if (strequ(argv[0],"-p") && argv[1]) password = *++argv;
         else if (start_with(argv[0],"-p") && argv[0][2]) password = argv[0]+2;
+        else if (strequ(argv[0],"-hp") && argv[1]) password = *++argv;
+        else if (start_with(argv[0],"-hp") && argv[0][3]) password = argv[0]+3;
+        else if ((strcasecmp(argv[0],"-kf")==0 || strcasecmp(argv[0],"--keyfile")==0 ||
+                  strcasecmp(argv[0],"-okf")==0 || strcasecmp(argv[0],"--oldkeyfile")==0) && argv[1]) {
+          keyfile_path = clean_option_path(*++argv); has_keyfile = true;
+        }
+        else if (strncasecmp(argv[0],"--keyfile=",10)==0) {
+          keyfile_path = clean_option_path(argv[0]+10); has_keyfile = true;
+        }
+        else if (strncasecmp(argv[0],"--oldkeyfile=",13)==0) {
+          keyfile_path = clean_option_path(argv[0]+13); has_keyfile = true;
+        }
+        else if (strncasecmp(argv[0],"-kf=",4)==0) {
+          keyfile_path = clean_option_path(argv[0]+4); has_keyfile = true;
+        }
+        else if (strncasecmp(argv[0],"-kf",3)==0 && argv[0][3]) {
+          keyfile_path = clean_option_path(argv[0]+3); has_keyfile = true;
+        }
+        else if (strncasecmp(argv[0],"-okf=",5)==0) {
+          keyfile_path = clean_option_path(argv[0]+5); has_keyfile = true;
+        }
+        else if (strncasecmp(argv[0],"-okf",4)==0 && argv[0][4]) {
+          keyfile_path = clean_option_path(argv[0]+4); has_keyfile = true;
+        }
+        else if (strequ(argv[0],"-op") && argv[1]) { if (!password) password = *++argv; else ++argv; }
+        else if (start_with(argv[0],"-op") && argv[0][3]) { if (!password) password = argv[0]+3; }
         else if (strequ(argv[0],"-d") && argv[1]) {
           clean_outpath_storage = clean_option_path(*++argv);
           outpath.setname((char*)clean_outpath_storage.c_str());
@@ -793,6 +858,7 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (strcasecmp(argv[0], "l") == 0 || strcasecmp(argv[0], "list") == 0) cmd = 'l';
         else if (strcasecmp(argv[0], "v") == 0 || strcasecmp(argv[0], "view") == 0) cmd = 'v';
         else if (strcasecmp(argv[0], "lt") == 0) cmd = 'L';
+        else if (strcasecmp(argv[0], "lb") == 0) cmd = 'b';
         else if (strcasecmp(argv[0], "p") == 0) cmd = 'p';
         else ok = FALSE;
       }
@@ -805,7 +871,8 @@ COMMAND::COMMAND (int argc, char *argv[])
 
     filenames = argv;            // the rest of arguments are filenames
     if (cmd == 'p') to_stdout = TRUE;
-    ok = ok && strchr("lvLtexp",cmd) && arcname;
+    if (cmd == 'b') silent = silent || 2;
+    ok = ok && strchr("lvLbtexp",cmd) && arcname;
   }
   if (ok) {
     while (*argv) {
@@ -825,6 +892,7 @@ COMMAND::COMMAND (int argc, char *argv[])
          "  l - display archive listing\n"
          "  v - display verbose archive listing\n"
          "  lt - display technical archive listing\n"
+         "  lb - display bare list of filenames\n"
          "  e - extract files into current directory\n"
          "  x - extract files with pathnames\n"
          "  t - test archive integrity\n"
@@ -841,6 +909,7 @@ COMMAND::COMMAND (int argc, char *argv[])
          "  -s[0..2]    - silent mode\n"
          "  --noarcext  - don't add default extension to archive name\n"
          "  -p{Password}- password for encrypted archive\n"
+         "  -kf{File}   - keyfile for encrypted archive (--keyfile=File)\n"
          "  -cfg{File}  - use configuration file\n"
          "  --no-config - disable reading configuration file\n"
          "  --print-config - display definitions of compression methods\n"
@@ -859,7 +928,31 @@ void COMMAND::Prepare()
 {
   SetTempDir (workdir.filename);
   SetCompressionThreads (GetProcessorsCount());
-  SetArchivePassword (password);
+  if (has_keyfile) {
+    CHECK(!keyfile_path.empty(), (s, "ERROR: empty keyfile path"));
+#ifdef _WIN32
+    FILE *kf = win_fopen_utf8(keyfile_path.c_str(), "rb");
+#else
+    FILE *kf = fopen(keyfile_path.c_str(), "rb");
+#endif
+    CHECK(kf != NULL, (s, "ERROR: cannot open keyfile '%s': %s", keyfile_path.c_str(), strerror(errno)));
+    std::string kdata;
+    char kbuf[4096];
+    size_t kn;
+    while ((kn = fread(kbuf, 1, sizeof(kbuf), kf)) > 0)
+      kdata.append(kbuf, kn);
+    bool kerr = ferror(kf) != 0;
+    fclose(kf);
+    CHECK(!kerr, (s, "ERROR: failed reading keyfile '%s'", keyfile_path.c_str()));
+    combined_password_bytes.clear();
+    if (password && *password && !strequ(password, "-"))
+      combined_password_bytes.append(password);
+    combined_password_bytes.append(kdata);
+    if (!kdata.empty()) memset(&kdata[0], 0, kdata.size());
+    SetArchivePasswordBytes(combined_password_bytes.data(), combined_password_bytes.size());
+  } else {
+    SetArchivePassword (password);
+  }
   SetSrepExternalMode (external_srep ? 1 : 0);
   SetSrepRuntimeDecompLimit (limit_decomp_mem);
   SetEncryptionRuntimeDecompLimit (limit_decomp_mem);

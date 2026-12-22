@@ -198,6 +198,10 @@ static inline bool is_encrypted_compressor(const char *c) {
 
 void CUI::ListHeader (COMMAND &command)
 {
+  if (command.cmd=='b') {
+      total_files=total_bytes=total_packed=0;
+      return;
+  }
   if (command.cmd=='L')
       cui_printf ("  Blk          Size    CRC32  Filename [Method]\n"
                   "---------------------------------------------------------------------------------\n");
@@ -214,6 +218,8 @@ void CUI::ListHeader (COMMAND &command)
 
 void CUI::ListFooter (COMMAND &command)
 {
+  if (command.cmd=='b')
+      return;
   if (command.cmd=='L') {
       bool filtered = !command.file_patterns.empty() || !command.includes.empty() ||
                       !command.excludes.empty() || !command.arcprefix.empty();
@@ -310,6 +316,14 @@ void CUI::ListFiles (DIRECTORY_BLOCK *dirblock, COMMAND &command)
 
     if (command.accept_file (dirblock, i)) { //   Если этот файл требуется обработать
       unsigned long long filesize = dirblock->size[i];
+      if (command.cmd=='b') {
+        static char filename[MY_FILENAME_MAX*4];
+        dirblock->fullname (i, filename);
+        static MYFILE file;  file.setname (filename);
+        cui_printf ("%s\n", file.displayname());
+        total_files++;
+        continue;
+      }
       if (command.cmd=='L') {
         static char filename[MY_FILENAME_MAX*4];
         dirblock->fullname (i, filename);

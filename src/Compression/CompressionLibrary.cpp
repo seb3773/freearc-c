@@ -754,7 +754,7 @@ void HideEncryptionKeys (char *compressor, char *out_compressor)
   *o = 0;
 }
 
-int ApplyPasswordToCompressor (char *compressor, char *password, char *out_compressor)
+int ApplyPasswordBytesToCompressor (char *compressor, const char *password, size_t pwd_len, char *out_compressor)
 {
   if (!out_compressor)
     return FREEARC_ERRCODE_INVALID_COMPRESSOR;
@@ -764,7 +764,7 @@ int ApplyPasswordToCompressor (char *compressor, char *password, char *out_compr
     return FREEARC_OK;
   }
   if (!strchr (compressor, COMPRESSION_METHODS_DELIMITER))
-    return InjectDecryptionKey (compressor, password, out_compressor);
+    return InjectDecryptionKeyEx (compressor, password, pwd_len, out_compressor);
 
   char *copy = strdup_msg (compressor);
   CMETHOD arr[MAX_METHODS_IN_COMPRESSOR];
@@ -774,7 +774,7 @@ int ApplyPasswordToCompressor (char *compressor, char *password, char *out_compr
   for (int i = 0; i < N; i++)
   {
     char part[MAX_METHOD_STRLEN];
-    int rc = InjectDecryptionKey (arr[i], password, part);
+    int rc = InjectDecryptionKeyEx (arr[i], password, pwd_len, part);
     if (rc < 0) { free (copy); return rc; }
     int need = (int) strlen (part) + (i ? 1 : 0);
     if (need >= remaining) { free (copy); return FREEARC_ERRCODE_INVALID_COMPRESSOR; }
@@ -784,6 +784,11 @@ int ApplyPasswordToCompressor (char *compressor, char *password, char *out_compr
   }
   free (copy);
   return FREEARC_OK;
+}
+
+int ApplyPasswordToCompressor (char *compressor, char *password, char *out_compressor)
+{
+  return ApplyPasswordBytesToCompressor (compressor, password, password ? strlen(password) : 0, out_compressor);
 }
 
 // ���������, ��� ������ ���������� �������� �������� ����������
