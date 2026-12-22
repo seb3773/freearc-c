@@ -63,15 +63,10 @@ static void wr_u64(uint8_t *p, uint64_t v) {
     wr_u32(p + 4, (uint32_t)(v >> 32));
 }
 
+#include "../cls_crc32.h"
+
 static uint32_t crc32_acc(uint32_t crc, const uint8_t *p, size_t n) {
-    size_t i;
-    for (i = 0; i < n; i++) {
-        int b;
-        crc ^= p[i];
-        for (b = 0; b < 8; b++)
-            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
-    }
-    return crc;
+    return cls_crc32_acc(crc, p, n);
 }
 
 static uint32_t crc32_finish(uint32_t crc) { return crc ^ 0xFFFFFFFFu; }
@@ -309,7 +304,7 @@ static int compress_stream(CLS_CALLBACK cb, void *inst, const mp12_opts *o) {
             break;
         }
         raw_crc = crc32_of(buf, (size_t)n);
-        crc_state = crc32_acc(crc_state, buf, (size_t)n);
+        crc_state = cls_crc32_combine(crc_state ^ 0xFFFFFFFFu, raw_crc, (uint64_t)n) ^ 0xFFFFFFFFu;
         total += (uint32_t)n;
         memcpy(hdr, "MP12", 4);
         hdr[4] = MP12_VER;
@@ -441,7 +436,7 @@ static int decompress_stream(CLS_CALLBACK cb, void *inst) {
             }
             rc = io_write(cb, inst, pay, (int)pay_len);
             if (rc == CLS_OK)
-                crc_state = crc32_acc(crc_state, pay, pay_len);
+                crc_state = cls_crc32_combine(crc_state ^ 0xFFFFFFFFu, got_crc, (uint64_t)pay_len) ^ 0xFFFFFFFFu;
             free(pay);
             free(raw);
             if (rc < 0)
@@ -464,7 +459,7 @@ static int decompress_stream(CLS_CALLBACK cb, void *inst) {
             }
             rc = io_write(cb, inst, raw, (int)raw_len);
             if (rc == CLS_OK)
-                crc_state = crc32_acc(crc_state, raw, raw_len);
+                crc_state = cls_crc32_combine(crc_state ^ 0xFFFFFFFFu, got_crc, (uint64_t)raw_len) ^ 0xFFFFFFFFu;
             free(raw);
             if (rc < 0)
                 return rc;

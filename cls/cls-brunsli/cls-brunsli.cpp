@@ -92,15 +92,10 @@ static inline uint32_t ld32(const uint8_t* p) {
          ((uint32_t)p[3] << 24);
 }
 
+#include "../cls_crc32.h"
+
 static uint32_t crc32_ieee_update(uint32_t crc, const uint8_t* data, size_t len) {
-  uint32_t c = ~crc;
-  for (size_t i = 0; i < len; i++) {
-    c ^= data[i];
-    for (int b = 0; b < 8; b++) {
-      c = (c & 1u) ? ((c >> 1) ^ 0xEDB88320u) : (c >> 1);
-    }
-  }
-  return ~c;
+  return cls_crc32_ieee(crc, data, len);
 }
 
 static bool ascii_ieq(const char* a, const char* b) {
@@ -405,7 +400,7 @@ static int emit_raw_span(CLS_CALLBACK* cb, void* inst, const uint8_t* p,
                          uint32_t* stream_crc) {
   if (len == 0) return CLS_OK;
   uint32_t rcrc = crc32_ieee_update(0u, p, len);
-  *stream_crc = crc32_ieee_update(*stream_crc, p, len);
+  *stream_crc = cls_crc32_combine(*stream_crc, rcrc, (uint64_t)len);
   *total_raw += (uint64_t)len;
   return write_record(cb, inst, kRecRaw, 0u, (uint32_t)len, (uint32_t)len, rcrc,
                       p);
@@ -512,7 +507,7 @@ static int handle_compress(CLS_CALLBACK* cb, void* inst) {
         if (rc < 0) return rc;
 
         uint32_t jcrc = crc32_ieee_update(0u, win.data() + pos, jpg_len);
-        stream_crc = crc32_ieee_update(stream_crc, win.data() + pos, jpg_len);
+        stream_crc = cls_crc32_combine(stream_crc, jcrc, (uint64_t)jpg_len);
         total_raw += (uint64_t)jpg_len;
 
         uint8_t flags = (opt.use_brotli != 0) ? kFlagBrotli : 0u;
@@ -600,7 +595,7 @@ static int handle_decompress(CLS_CALLBACK* cb, void* inst) {
       if (crc32_ieee_update(0u, in_buf.data(), payload_len) != expected_crc) {
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       }
-      stream_crc = crc32_ieee_update(stream_crc, in_buf.data(), payload_len);
+      stream_crc = cls_crc32_combine(stream_crc, expected_crc, (uint64_t)payload_len);
       total_raw += (uint64_t)payload_len;
       rc = cls_write_all(cb, inst, in_buf.data(), payload_len);
       if (rc < 0) return rc;
@@ -625,7 +620,7 @@ static int handle_decompress(CLS_CALLBACK* cb, void* inst) {
           crc32_ieee_update(0u, jpg_out.data(), jpg_out.size()) != expected_crc) {
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       }
-      stream_crc = crc32_ieee_update(stream_crc, jpg_out.data(), jpg_out.size());
+      stream_crc = cls_crc32_combine(stream_crc, expected_crc, (uint64_t)jpg_out.size());
       total_raw += (uint64_t)jpg_out.size();
       rc = cls_write_all(cb, inst, jpg_out.data(), jpg_out.size());
       if (rc < 0) return rc;

@@ -352,20 +352,10 @@ typedef struct {
   const LzoVariantSpec *spec;
 } LzoOpts;
 
+#include "../cls_crc32.h"
+
 static uint32_t crc32_update(uint32_t crc, const uint8_t *buf, size_t len) {
-  static const uint32_t tbl[16] = {
-      0x00000000u, 0x1DB71064u, 0x3B6E20C8u, 0x26D930ACu,
-      0x76DC4190u, 0x6B6B51F4u, 0x4DB26158u, 0x5005713Cu,
-      0xEDB88320u, 0xF00F9344u, 0xD6D6A3E8u, 0xCB61B38Cu,
-      0x9B64C2B0u, 0x86D3D2D4u, 0xA00AE278u, 0xBDBDF21Cu,
-  };
-  crc = ~crc;
-  for (size_t i = 0; i < len; i++) {
-    crc ^= buf[i];
-    crc = (crc >> 4) ^ tbl[crc & 0x0Fu];
-    crc = (crc >> 4) ^ tbl[crc & 0x0Fu];
-  }
-  return ~crc;
+  return cls_crc32_ieee(crc, buf, len);
 }
 
 static uint32_t get_le32(const uint8_t *p) {
@@ -675,7 +665,7 @@ static int cls_lzo_compress(CLS_CALLBACK callback, void *instance,
       break;
 
     uint32_t blk_crc = crc32_update(0u, in_buf, raw_len);
-    full_crc = crc32_update(full_crc, in_buf, raw_len);
+    full_crc = cls_crc32_combine(full_crc, blk_crc, (uint64_t)raw_len);
     total_raw += (uint64_t)raw_len;
 
     size_t need_out = lzo_worst_comp_bound(raw_len);
@@ -847,7 +837,7 @@ static int cls_lzo_decompress(CLS_CALLBACK callback, void *instance) {
         goto cleanup;
 
       total_raw += (uint64_t)raw_len;
-      full_crc = crc32_update(full_crc, out_buf, (size_t)raw_len);
+      full_crc = cls_crc32_combine(full_crc, expected_raw_crc, (uint64_t)raw_len);
     } else if (rec_type == LZO_REC_RAW) {
       uint8_t meta[8];
       rc = read_exact(callback, instance, meta, sizeof(meta), &got);
@@ -874,7 +864,7 @@ static int cls_lzo_decompress(CLS_CALLBACK callback, void *instance) {
       if (rc != CLS_OK)
         goto cleanup;
       total_raw += (uint64_t)raw_len;
-      full_crc = crc32_update(full_crc, out_buf, (size_t)raw_len);
+      full_crc = cls_crc32_combine(full_crc, expected_raw_crc, (uint64_t)raw_len);
     } else {
       rc = CLS_ERROR_BAD_COMPRESSED_DATA;
       goto cleanup;

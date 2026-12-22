@@ -159,18 +159,36 @@ struct BalzState {
   Counter counter2[256][kTabSize];
   uint32_t tab[65536][kTabSize];
   int cnt[65536];
+  uint32_t tab_gen[65536];
+  uint32_t cur_gen;
   uint32_t code;
   uint32_t low;
   uint32_t high;
   bool io_err;
+
+  void init_once() {
+    memset(tab_gen, 0, sizeof(tab_gen));
+    cur_gen = 0u;
+  }
+
+  inline void touch_bucket(uint16_t c2) {
+    if (tab_gen[c2] != cur_gen) {
+      tab_gen[c2] = cur_gen;
+      cnt[c2] = 0;
+      tab[c2][0] = 0u;
+    }
+  }
 
   void reset_models() {
     for (int i = 0; i < 256; i++) {
       for (int j = 0; j < 512; j++) counter1[i][j].reset();
       for (int j = 0; j < kTabSize; j++) counter2[i][j].reset();
     }
-    memset(tab, 0, sizeof(tab));
-    memset(cnt, 0, sizeof(cnt));
+    cur_gen++;
+    if (cur_gen == 0u) {
+      memset(tab_gen, 0, sizeof(tab_gen));
+      cur_gen = 1u;
+    }
     code = 0u;
     low = 0u;
     high = 0xFFFFFFFFu;
@@ -321,6 +339,7 @@ static inline int get_pts(int len, int x) {
 static int get_pts_at(const BalzState& st, const uint8_t* buf, int p, int n) {
   if (p < 2 || p >= n) return get_pts(kMinMatch - 1, kTabSize);
   const uint16_t c2 = ld16le(buf + p - 2);
+  if (st.tab_gen[c2] != st.cur_gen) return get_pts(kMinMatch - 1, kTabSize);
   const uint32_t hash = get_hash(buf, p, n);
   int len = kMinMatch - 1;
   int idx = kTabSize;
@@ -347,18 +366,21 @@ static int get_pts_at(const BalzState& st, const uint8_t* buf, int p, int n) {
 }
 
 static bool balz_compress_chunk(const uint8_t* raw, size_t raw_len,
-                                const BalzOpts& opts,
+                                const BalzOpts& opts, BalzState& st,
+                                std::vector<uint8_t>& work_buf,
                                 std::vector<uint8_t>& out) {
   out.clear();
   if (raw_len == 0u || raw_len > kBufSize) return false;
   const int n = (int)raw_len;
 
-  std::unique_ptr<BalzState> st(new (std::nothrow) BalzState());
-  if (!st) return false;
-  st->reset_models();
+  st.reset_models();
 
-  std::vector<uint8_t> buf(raw, raw + raw_len);
-  if (opts.e8e9) e8e9_transform<true>(buf.data(), n);
+  const uint8_t* buf = raw;
+  if (opts.e8e9) {
+    work_buf.assign(raw, raw + raw_len);
+    e8e9_transform<true>(work_buf.data(), n);
+    buf = work_buf.data();
+  }
 
   uint8_t sub_flags = (opts.max_mode ? kFlagMax : 0u) |
                       (opts.e8e9 ? kFlagE8E9 : 0u);
@@ -370,17 +392,18 @@ static bool balz_compress_chunk(const uint8_t* raw, size_t raw_len,
   memset(best_idx, 0, sizeof(best_idx));
 
   int p = 0;
-  while (p < 2 && p < n) st->encode_sym(buf[p++], 0, out);
+  while (p < 2 && p < n) st.encode_sym(buf[p++], 0, out);
 
   while (p < n) {
-    const uint16_t c2 = ld16le(buf.data() + p - 2);
-    const uint32_t hash = get_hash(buf.data(), p, n);
+    const uint16_t c2 = ld16le(buf + p - 2);
+    st.touch_bucket(c2);
+    const uint32_t hash = get_hash(buf, p, n);
     int len = kMinMatch - 1;
     int idx = kTabSize;
     int max_match = std::min(n - p, kMaxMatch);
 
     for (int x = 0; x < kTabSize; x++) {
-      const uint32_t d = st->tab[c2][(st->cnt[c2] - x) & kTabMask];
+      const uint32_t d = st.tab[c2][(st.cnt[c2] - x) & kTabMask];
       if (!d) break;
       if ((d & ~kBufMask) != hash) continue;
       const int s = (int)(d & kBufMask);
@@ -399,12 +422,12 @@ static bool balz_compress_chunk(const uint8_t* raw, size_t raw_len,
     }
 
     if (opts.max_mode && len >= kMinMatch) {
-      int sum = get_pts(len, idx) + get_pts_at(*st, buf.data(), p + len, n);
+      int sum = get_pts(len, idx) + get_pts_at(st, buf, p + len, n);
       if (sum < get_pts(len + kMaxMatch, 0)) {
         const int lookahead = len;
         for (int i = 1; i < lookahead; i++) {
           const int tmp =
-              get_pts(i, best_idx[i]) + get_pts_at(*st, buf.data(), p + i, n);
+              get_pts(i, best_idx[i]) + get_pts_at(st, buf, p + i, n);
           if (tmp > sum) {
             sum = tmp;
             len = i;
@@ -414,26 +437,26 @@ static bool balz_compress_chunk(const uint8_t* raw, size_t raw_len,
       }
     }
 
-    st->tab[c2][++st->cnt[c2] & kTabMask] = hash | (uint32_t)p;
+    st.tab[c2][++st.cnt[c2] & kTabMask] = hash | (uint32_t)p;
 
     if (len >= kMinMatch) {
-      st->encode_sym((256 - kMinMatch) + len, buf[p - 1], out);
-      st->encode_idx(idx, buf[p - 2], out);
+      st.encode_sym((256 - kMinMatch) + len, buf[p - 1], out);
+      st.encode_idx(idx, buf[p - 2], out);
       p += len;
     } else {
-      st->encode_sym(buf[p], buf[p - 1], out);
+      st.encode_sym(buf[p], buf[p - 1], out);
       p++;
     }
 
     if (out.size() >= raw_len) return false;
   }
 
-  st->flush(out);
+  st.flush(out);
   return out.size() < raw_len;
 }
 
 static bool balz_decompress_chunk(const uint8_t* pay, size_t pay_len,
-                                  size_t expected_raw_len,
+                                  size_t expected_raw_len, BalzState& st,
                                   std::vector<uint8_t>& out) {
   out.clear();
   if (expected_raw_len == 0u || expected_raw_len > kBufSize || pay_len < 7u)
@@ -444,34 +467,35 @@ static bool balz_decompress_chunk(const uint8_t* pay, size_t pay_len,
     return false;
   const bool use_e8e9 = (sub_flags & kFlagE8E9) != 0u;
 
-  std::unique_ptr<BalzState> st(new (std::nothrow) BalzState());
-  if (!st) return false;
-  st->reset_models();
+  st.reset_models();
 
   size_t pos = 3u;
-  if (!st->init_decoder(pay, pay_len, pos)) return false;
+  if (!st.init_decoder(pay, pay_len, pos)) return false;
 
   out.resize(expected_raw_len);
   const int n = (int)expected_raw_len;
   int p = 0;
 
   while (p < 2 && p < n) {
-    const int t = st->decode_sym(0, pay, pay_len, pos);
-    if (st->io_err || t < 0 || t >= 256) return false;
+    const int t = st.decode_sym(0, pay, pay_len, pos);
+    if (st.io_err || t < 0 || t >= 256) return false;
     out[p++] = (uint8_t)t;
   }
 
   while (p < n) {
     const int tmp = p;
     const uint16_t c2 = ld16le(out.data() + p - 2);
-    const int t = st->decode_sym(out[p - 1], pay, pay_len, pos);
-    if (st->io_err || t < 0) return false;
+    st.touch_bucket(c2);
+    const int t = st.decode_sym(out[p - 1], pay, pay_len, pos);
+    if (st.io_err || t < 0) return false;
     if (t >= 256) {
       const int extra = t - 256;
       const int match_len = extra + kMinMatch;
-      const int idx = st->decode_idx(out[p - 2], pay, pay_len, pos);
-      if (st->io_err || idx < 0 || idx >= kTabSize) return false;
-      const uint32_t s_u = st->tab[c2][(st->cnt[c2] - idx) & kTabMask];
+      const int idx = st.decode_idx(out[p - 2], pay, pay_len, pos);
+      if (st.io_err || idx < 0 || idx >= kTabSize) return false;
+      if (st.cnt[c2] == 0 || (st.cnt[c2] < kTabSize && idx >= st.cnt[c2]))
+        return false;
+      const uint32_t s_u = st.tab[c2][(st.cnt[c2] - idx) & kTabMask];
       const int s = (int)s_u;
       if (s < 0 || s >= tmp || p + match_len > n) return false;
       /* Byte-by-byte copy handles overlapping matches cleanly inside [0, n) */
@@ -480,7 +504,7 @@ static bool balz_decompress_chunk(const uint8_t* pay, size_t pay_len,
     } else {
       out[p++] = (uint8_t)t;
     }
-    st->tab[c2][++st->cnt[c2] & kTabMask] = (uint32_t)tmp;
+    st.tab[c2][++st.cnt[c2] & kTabMask] = (uint32_t)tmp;
   }
 
   if (pos != pay_len) return false;
@@ -680,14 +704,20 @@ static int do_compress(CLS_CALLBACK cb, void* inst, const BalzOpts& opts) {
   int rc = cls_write_all(cb, inst, shdr, sizeof(shdr));
   if (rc != CLS_OK) return rc;
 
-  std::vector<uint8_t> chunk, pay;
+  std::vector<uint8_t> chunk, work_buf, pay;
+  std::unique_ptr<BalzState> st;
   for (;;) {
     rc = cls_read_up_to(cb, inst, chunk, opts.block_size);
     if (rc != CLS_OK) return rc;
     if (chunk.empty()) break;
+    if (!st) {
+      st.reset(new (std::nothrow) BalzState);
+      if (!st) return CLS_ERROR_NOT_ENOUGH_MEMORY;
+      st->init_once();
+    }
     uint32_t rlen = (uint32_t)chunk.size();
     uint32_t rcrc = crc32_ieee_update(0u, chunk.data(), chunk.size());
-    if (balz_compress_chunk(chunk.data(), chunk.size(), opts, pay)) {
+    if (balz_compress_chunk(chunk.data(), chunk.size(), opts, *st, work_buf, pay)) {
       uint32_t pcrc = crc32_ieee_update(0u, pay.data(), pay.size());
       rc = emit_record(cb, inst, kRecBalz, rlen, pay.data(), (uint32_t)pay.size(), rcrc, pcrc);
     } else {
@@ -709,6 +739,7 @@ static int do_decompress(CLS_CALLBACK cb, void* inst, const BalzOpts& opts) {
   }
 
   std::vector<uint8_t> pay, decoded;
+  std::unique_ptr<BalzState> st;
   for (;;) {
     uint8_t rhdr[kRecHdrSize];
     rc = cls_read_exact(cb, inst, rhdr, sizeof(rhdr));
@@ -748,7 +779,12 @@ static int do_decompress(CLS_CALLBACK cb, void* inst, const BalzOpts& opts) {
       if (rc != CLS_OK) return rc;
       if (crc32_ieee_update(0u, pay.data(), plen) != pcrc)
         return CLS_ERROR_BAD_COMPRESSED_DATA;
-      if (!balz_decompress_chunk(pay.data(), plen, rlen, decoded))
+      if (!st) {
+        st.reset(new (std::nothrow) BalzState);
+        if (!st) return CLS_ERROR_NOT_ENOUGH_MEMORY;
+        st->init_once();
+      }
+      if (!balz_decompress_chunk(pay.data(), plen, rlen, *st, decoded))
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       if (opts.verify && crc32_ieee_update(0u, decoded.data(), rlen) != rcrc)
         return CLS_ERROR_BAD_COMPRESSED_DATA;

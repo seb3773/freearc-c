@@ -56,20 +56,15 @@ typedef struct HtkOpts {
     int verify;
 } HtkOpts;
 
+#include "../cls_crc32.h"
+
 /* ====================================================================== */
-/* CRC32 (IEEE 802.3)                                                     */
+/* CRC32 (IEEE 802.3, slicing-by-8)                                       */
 /* ====================================================================== */
 
 static uint32_t crc32_update(uint32_t crc, const uint8_t *p, size_t n)
 {
-    size_t i;
-    int b;
-    for (i = 0; i < n; i++) {
-        crc ^= p[i];
-        for (b = 0; b < 8; b++)
-            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
-    }
-    return crc;
+    return cls_crc32_acc(crc, p, n);
 }
 
 static uint32_t crc32_buf(const uint8_t *p, size_t n)

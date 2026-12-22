@@ -81,12 +81,12 @@ void allocx(U8* &p, int &n, int newsize) {
   }
   if (newsize>0) {
 #ifdef unix
-    p=(U8*)mmap(0, newsize, PROT_READ|PROT_WRITE|PROT_EXEC,
+    p=(U8*)mmap(0, newsize, PROT_READ|PROT_WRITE,
                 MAP_PRIVATE|MAP_ANON, -1, 0);
     if ((void*)p==MAP_FAILED) p=0;
 #else
     p=(U8*)VirtualAlloc(0, newsize, MEM_RESERVE|MEM_COMMIT,
-                        PAGE_EXECUTE_READWRITE);
+                        PAGE_READWRITE);
 #endif
     if (p)
       n=newsize;
@@ -95,6 +95,28 @@ void allocx(U8* &p, int &n, int newsize) {
       error("allocx failed");
     }
   }
+#endif
+}
+
+// Transition a JIT buffer from RW to RX (W^X).
+static void protectx(U8* p, int n) {
+#ifdef NOJIT
+  (void)p;
+  (void)n;
+#else
+  if (!p || n<=0) return;
+#ifdef unix
+  if (mprotect(p, n, PROT_READ|PROT_EXEC)!=0)
+    error("protectx failed");
+#if defined(__GNUC__) || defined(__clang__)
+  __builtin___clear_cache((char*)p, (char*)p+n);
+#endif
+#else
+  DWORD old_prot=0;
+  if (!VirtualProtect(p, (SIZE_T)n, PAGE_EXECUTE_READ, &old_prot))
+    error("protectx failed");
+  FlushInstructionCache(GetCurrentProcess(), p, (SIZE_T)n);
+#endif
 #endif
 }
 
@@ -4599,6 +4621,7 @@ int Predictor::predict() {
     }
     if (!pcode || n<15 || pcode_size<15)
       error("run JIT failed");
+    protectx(pcode, pcode_size);
   }
   assert(pcode && pcode[0]);
   return ((int(*)(Predictor*))&pcode[10])(this);
@@ -4644,6 +4667,7 @@ void ZPAQL::run(U32 input) {
     }
     if (!rcode || n<10 || rcode_size<10)
       error("run JIT failed");
+    protectx(rcode, rcode_size);
   }
   a=input;
   const U32 rc=((int(*)())(&rcode[0]))();

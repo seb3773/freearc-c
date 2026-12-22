@@ -308,9 +308,30 @@ static int write_block_header(CLS_CALLBACK callback, void *instance,
   return write_exact(callback, instance, hdr, sizeof(hdr));
 }
 
+struct RawBuf {
+  uint8_t *ptr;
+  size_t cap;
+  RawBuf() : ptr(nullptr), cap(0) {}
+  ~RawBuf() { free(ptr); }
+  RawBuf(const RawBuf &) = delete;
+  RawBuf &operator=(const RawBuf &) = delete;
+  bool ensure(size_t need) {
+    if (need <= cap)
+      return true;
+    uint8_t *p = static_cast<uint8_t *>(realloc(ptr, need));
+    if (!p)
+      return false;
+    ptr = p;
+    cap = need;
+    return true;
+  }
+  uint8_t *data() { return ptr; }
+  const uint8_t *data() const { return ptr; }
+};
+
 static int compress_segment(CLS_CALLBACK callback, void *instance, uint8_t *seg,
                             uint32_t seg_len, const BscOpts *opts,
-                            std::vector<uint8_t> *out_buf) {
+                            RawBuf *out_buf) {
   const int features = LIBBSC_FEATURE_FASTMODE;
   uint8_t record_size = 0;
   if (opts->enable_reorder) {
@@ -333,8 +354,8 @@ static int compress_segment(CLS_CALLBACK callback, void *instance, uint8_t *seg,
   }
 
   size_t need_out = (size_t)seg_len + LIBBSC_HEADER_SIZE;
-  if (out_buf->size() < need_out)
-    out_buf->resize(need_out);
+  if (!out_buf->ensure(need_out))
+    return CLS_ERROR_NOT_ENOUGH_MEMORY;
 
   int lzp_h = opts->lzp_enabled ? opts->lzp_hash_size : 0;
   int lzp_m = opts->lzp_enabled ? opts->lzp_min_len : 0;
@@ -367,8 +388,10 @@ static int cls_bsc_compress(CLS_CALLBACK callback, void *instance,
     return rc;
 
   try {
-    std::vector<uint8_t> in_buf(opts->block_bytes);
-    std::vector<uint8_t> out_buf;
+    RawBuf in_buf;
+    if (!in_buf.ensure(opts->block_bytes))
+      return CLS_ERROR_NOT_ENOUGH_MEMORY;
+    RawBuf out_buf;
     int segments[256];
 
     for (;;) {
@@ -425,8 +448,8 @@ static int cls_bsc_decompress(CLS_CALLBACK callback, void *instance) {
     return CLS_ERROR_BAD_COMPRESSED_DATA;
 
   try {
-    std::vector<uint8_t> in_buf;
-    std::vector<uint8_t> out_buf;
+    RawBuf in_buf;
+    RawBuf out_buf;
     const int features = LIBBSC_FEATURE_FASTMODE;
 
     for (;;) {
@@ -466,10 +489,8 @@ static int cls_bsc_decompress(CLS_CALLBACK callback, void *instance) {
           ctx_mode != LIBBSC_CONTEXTS_PRECEDING)
         return CLS_ERROR_BAD_COMPRESSED_DATA;
 
-      if (in_buf.size() < stored_size)
-        in_buf.resize(stored_size);
-      if (out_buf.size() < raw_size)
-        out_buf.resize(raw_size);
+      if (!in_buf.ensure(stored_size) || !out_buf.ensure(raw_size))
+        return CLS_ERROR_NOT_ENOUGH_MEMORY;
 
       rc = read_up_to(callback, instance, in_buf.data(), stored_size, &got);
       if (rc != CLS_OK)

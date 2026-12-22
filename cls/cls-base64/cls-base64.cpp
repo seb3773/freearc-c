@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <memory>
 #include <new>
 #include <vector>
 
@@ -837,7 +838,7 @@ int cls_b64_compress(CLS_CALLBACK *callback, void *instance) {
                       B64P_FMT_VER};
     io.write_bytes(hdr, sizeof(hdr));
 
-    std::vector<uint8_t> buf(opts.blk_size);
+    std::unique_ptr<uint8_t[]> buf(new uint8_t[opts.blk_size]);
     size_t used = 0;
     bool eof = false;
 

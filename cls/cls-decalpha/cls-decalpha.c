@@ -56,14 +56,10 @@ static void st32(uint8_t* p, uint32_t v) {
   p[3] = (uint8_t)(v >> 24);
 }
 
+#include "../cls_crc32.h"
+
 static uint32_t crc32_update(uint32_t crc, const uint8_t* data, size_t len) {
-  uint32_t c = ~crc;
-  for (size_t i = 0; i < len; i++) {
-    c ^= data[i];
-    for (int b = 0; b < 8; b++)
-      c = (c & 1u) ? ((c >> 1) ^ 0xEDB88320u) : (c >> 1);
-  }
-  return ~c;
+  return cls_crc32_ieee(crc, data, len);
 }
 
 /* Bijective DEC Alpha BR (0x30) / BSR (0x34) 21-bit displacement transform. */
@@ -193,7 +189,7 @@ static int do_compress(CLS_CALLBACK cb, void* inst, uint32_t blk) {
     if (got == 0) break;
     size_t n = (size_t)got;
     uint32_t raw_crc = crc32_update(0u, buf, n);
-    stream_crc = crc32_update(stream_crc, buf, n);
+    stream_crc = cls_crc32_combine(stream_crc, raw_crc, (uint64_t)n);
     uint32_t base_word = (uint32_t)(total_raw >> 2);
     size_t hits = decalpha_xform(buf, n, base_word, 1);
     if (hits > 0u) {
@@ -292,7 +288,7 @@ static int do_decompress(CLS_CALLBACK cb, void* inst) {
       free(buf);
       return wr;
     }
-    stream_crc = crc32_update(stream_crc, buf, raw_len);
+    stream_crc = cls_crc32_combine(stream_crc, raw_crc, (uint64_t)raw_len);
     total_raw += raw_len;
   }
 }
