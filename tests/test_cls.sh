@@ -8024,6 +8024,115 @@ fi
 "$TMP/lin_bin/unarc" t -cfg- "$TMP/groups_ex.arc" >/dev/null
 pass_case "Opt-in --auto-cls, --auto-cls-copy / --copy-cls, --list-cls (magic routing, concise log, embed skip, arc.groups.example)"
 
+# ------------------------------------------------------------------
+# CLS Review Regression Suite (decalpha, exports, ktx2 asserts,
+# orz CRC-valid fuzz, webp raw=, lz4 strict opts, trailing garbage,
+# callback tolerances, cso probe bounds, mem estimates)
+# ------------------------------------------------------------------
+if [ -f "$ROOT_DIR/cls/build/linux/cls-decalpha.so" ]; then
+  python3 - "$ROOT_DIR" <<'PY'
+import ctypes, os, random, struct, subprocess, sys, zlib
+
+root = sys.argv[1]
+cls_dir = os.path.join(root, "cls/build/linux")
+
+# 1. All 50x2 Linux/ARM64 .so export ONLY ClsMain
+for arch in ("linux", "linux-arm64"):
+    d = os.path.join(root, "cls/build", arch)
+    if not os.path.isdir(d):
+        continue
+    sos = sorted(f for f in os.listdir(d) if f.startswith("cls-") and f.endswith(".so"))
+    assert len(sos) >= 50, f"{arch}: expected >=50 plugins, got {len(sos)}"
+    for fn in sos:
+        out = subprocess.check_output(["nm", "-D", "--defined-only", os.path.join(d, fn)], text=True)
+        syms = [l.split()[-1] for l in out.strip().splitlines() if l.strip()]
+        assert syms == ["ClsMain"], f"{arch}/{fn} exported extra symbols: {syms[:6]}"
+    ktx = os.path.join(d, "cls-ktx2.so")
+    if os.path.isfile(ktx):
+        imp = subprocess.check_output(["nm", "-D", ktx], text=True)
+        assert "assert" not in imp, f"{arch}/cls-ktx2.so still imports assert!"
+
+CLS_INIT, CLS_DONE, CLS_COMPRESS, CLS_DECOMPRESS, CLS_PREPARE_METHOD, CLS_FLUSH, CLS_PROBE = 1, 2, 3, 4, 5, 6, 7
+CLS_GET_PARAMSTR, CLS_FULL_READ, CLS_PARTIAL_READ, CLS_FULL_WRITE, CLS_PARTIAL_WRITE = 3, 4096, 5120, 6144, 7168
+CLS_MEMORY, CLS_DECOMPRESSION_MEMORY, CLS_THREAD_SAFE = 6, 7, 103
+CB = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_int)
+
+def call(name, op, data=b"", params=b"", override=None):
+    lib = ctypes.CDLL(os.path.join(cls_dir, f"cls-{name}.so"))
+    fn = lib.ClsMain
+    fn.argtypes = [ctypes.c_int, CB, ctypes.c_void_p]
+    fn.restype = ctypes.c_int
+    pos = [0]; out = bytearray(); info = {}
+    def cb(inst, oper, ptr, n):
+        if override and oper in override:
+            r = override[oper]; return r(ptr, n) if callable(r) else r
+        if oper == CLS_GET_PARAMSTR:
+            b = (params + b"\0")[:n]; ctypes.memmove(ptr, b, len(b)); return 0
+        if oper in (CLS_PARTIAL_READ, CLS_FULL_READ):
+            rem = len(data) - pos[0]; take = min(rem, n)
+            if take > 0: ctypes.memmove(ptr, data[pos[0]:pos[0]+take], take); pos[0] += take
+            return take
+        if oper in (CLS_FULL_WRITE, CLS_PARTIAL_WRITE):
+            if n > 0: out.extend(ctypes.string_at(ptr, n)); return n
+        if oper in (CLS_MEMORY, CLS_DECOMPRESSION_MEMORY):
+            info[oper] = n; return 0
+        return 0
+    return fn(op, CB(cb), None), bytes(out), info
+
+# 2. decalpha roundtrip + invalid option reject
+da_data = bytes((i * 19 + 7) & 0xFF for i in range(4096))
+rc, da_c, _ = call("decalpha", CLS_COMPRESS, da_data)
+assert rc == 0
+rc, da_d, _ = call("decalpha", CLS_DECOMPRESS, da_c)
+assert rc == 0 and da_d == da_data
+assert call("decalpha", CLS_PREPARE_METHOD, b"", b"zzz=1")[0] == -7
+
+# 3. webp raw= exact multiple < min_bytes
+raw = bytes((i * 37) & 0xFF for i in range(1024))
+rc, wc, _ = call("webp", CLS_COMPRESS, raw, b"raw=8x8,rgba:min=1024:b=16m")
+assert rc == 0
+rc, wd, _ = call("webp", CLS_DECOMPRESS, wc, b"raw=8x8,rgba:min=1024:b=16m")
+assert rc == 0 and wd == raw
+
+# 4. orz 200 CRC-valid hostile payloads -> all -8, 0 panics
+rng = random.Random(2026)
+for _ in range(200):
+    plen = rng.choice([1, 4, 16, 64, 256])
+    pay = bytes(rng.randrange(256) for _ in range(plen))
+    shdr = b"ORZ1\x01\x00\x00\x00"
+    shdr += struct.pack("<I", zlib.crc32(shdr) & 0xFFFFFFFF)
+    rhdr = struct.pack("<B3sIIII", 1, b"\x00\x00\x00", 1024, len(pay), 0, zlib.crc32(pay) & 0xFFFFFFFF)
+    rc, _, _ = call("orz", CLS_DECOMPRESS, shdr + rhdr + pay, b"verify=0")
+    assert rc == -8, f"orz hostile payload returned {rc}"
+
+# 5. lz4 strict option parsing + CLS_FLUSH + callback -2 tolerances + cso probe bounds
+assert call("lz4", CLS_PREPARE_METHOD, b"", b"b=64kgarbage")[0] == -7
+assert call("lz4", CLS_PREPARE_METHOD, b"", b"b=64k")[0] == 0
+for p in ("bsc", "lz4", "lzma2", "unpackmp2", "webp", "zlib", "zstd"):
+    assert call(p, CLS_FLUSH)[0] == 0
+for p in ("balz", "minecraftw", "ecm"):
+    assert call(p, CLS_PREPARE_METHOD, override={CLS_GET_PARAMSTR: -2})[0] == 0
+assert call("ecm", CLS_PREPARE_METHOD, override={CLS_GET_PARAMSTR: -9})[0] == -9
+for p in ("mcm", "paia", "ppa", "tovyct"):
+    assert call(p, CLS_INIT, override={CLS_THREAD_SAFE: -2})[0] == 0
+def cso_hdr(blk_sz, shift):
+    return b"CISO" + struct.pack("<IQIBBxx", 24, 20480, blk_sz, 1, shift)
+assert call("cso", CLS_PROBE, cso_hdr(2048, 0))[0] == 100
+assert call("cso", CLS_PROBE, cso_hdr(1 << 22, 0))[0] == 0
+assert call("cso", CLS_PROBE, cso_hdr(2048, 16))[0] == 0
+assert call("mesh", CLS_PREPARE_METHOD)[2][CLS_MEMORY] < 2147483647
+
+# 6. Trailing garbage rejection on 11 plugins
+sample = b"FreeArc-c trailing garbage regression! 0123456789\n" * 64
+for p in ("base64", "bcm", "bitshuffle", "brotli", "kanzi", "lizard", "lzav", "reflate", "uharc", "wavpack", "zpaq"):
+    rc, c, _ = call(p, CLS_COMPRESS, sample)
+    assert rc == 0
+    assert call(p, CLS_DECOMPRESS, c + b"\x42")[0] == -8, f"{p} accepted 1B tail"
+    assert call(p, CLS_DECOMPRESS, c + b"\x00" * 16)[0] == -8, f"{p} accepted 16B tail"
+PY
+  pass_case "CLS review regressions (decalpha, 100/100 ClsMain-only, ktx2 no-assert, orz fuzz, webp raw=, lz4 strict, 11x trailing, tolerances, cso probe, mesh mem)"
+fi
+
 echo "=================================================================="
 echo " CLS Host Integration Tests Summary: $PASS passed, 0 failed"
 echo "=================================================================="

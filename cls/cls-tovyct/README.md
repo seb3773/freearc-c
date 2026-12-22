@@ -272,7 +272,7 @@ reported but never reverted).
 - tovyCT 1.2.0 © 2026 YadeWira, MIT — see `LICENSE` and `NOTICE`.
 - Bundled third-party code: libsais 2.10.4 (Apache-2.0), libbsc 3.4.0 QLFC coder
   (Apache-2.0), pjablake3 (MIT) — see `NOTICE`.
-- CLS v0.11 SDK binding: `cls.pas` copied verbatim from `include/cls.pas`.
+- CLS v0.11 SDK binding: `cls.pas` copied verbatim from `src/Compression/_CLS/cls.pas`.
 - Pinned upstream commit:
   `d977e10d67f3e6a101aa796a8cfc3cea320d09cd`
   (`https://github.com/YadeWira/tovyCT.git`).

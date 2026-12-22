@@ -2,7 +2,7 @@
 
 Native **Compression Library Standard (CLS v0.10/v0.11)** source plugins and external compressor presets designed for **FreeArc-c** (`arc`, `unarc`, `arc.sfx`, `libunarc.so`, `unarc.dll`, `arc.exe`, `unarc.exe`, `arc.sfx.exe`).
 
-See [**`CLS_64BITS.md`**](../CLS_64BITS.md) for the full 64-bit CLS architecture explanation, Linux/Windows compilation guide, and custom plugin tutorial.
+See [**`CLS_64BITS.md`**](../CLS_64BITS.md) for the full 64-bit CLS architecture explanation, Linux/Windows compilation guide, and custom plugin tutorial. Canonical CLS v0.11 headers (`cls.h`, `cls.pas`, `freearc_cls.rs`) live in `src/Compression/_CLS/` (the three Rust crates embed a local copy of `freearc_cls.rs`).
 
 ## Layout
 

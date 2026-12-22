@@ -210,7 +210,7 @@ JNG (`color.jng`) cases.
 - Bundled third-party code (PJA, libdeflate, zlib-ng, zopfli, BLAKE3) and
   their licenses: see `NOTICE`.
 - CLS v0.11 SDK header/binding: `cls.pas` copied verbatim from
-  `include/cls.pas`; `cls.h` is the canonical C header.
+  `src/Compression/_CLS/cls.pas`; `cls.h` is the canonical C header.
 - Pinned upstream commit:
   `0d5412a292a5da4fee723880feb845b3bdd27d89`
   (`https://github.com/YadeWira/PPA.git`).

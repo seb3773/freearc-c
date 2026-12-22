@@ -1233,18 +1233,18 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
           <tbody>
             <!-- General (14) -->
             <tr class="cls-row" data-cat="general"><td><code>cls-zstd</code></td><td>General</td><td>Everyday to high-ratio streaming (<code>l=1..22</code>, <code>ldm</code>, MT)</td><td>BSD-3 · v1.5.7 · TS=1</td></tr>
-            <tr class="cls-row" data-cat="general"><td><code>cls-lzma2</code></td><td>General</td><td>Parallel radix-MF LZMA2 (<code>l=1..10</code>, <code>high</code>/<code>ultra</code>, <code>d=</code>, <code>t=</code>)</td><td>Public Domain · v1.0.1 · TS=1</td></tr>
+            <tr class="cls-row" data-cat="general"><td><code>cls-lzma2</code></td><td>General</td><td>Parallel radix-MF LZMA2 (<code>l=1..10</code>, <code>high</code>/<code>ultra</code>, <code>d=</code>, <code>t=</code>)</td><td>BSD-3-Clause + Public Domain LZMA2 · v1.0.1 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-brotli</code></td><td>General</td><td>Web assets, HTML/CSS/JS/JSON, text (<code>q=0..11</code>, <code>:t</code>)</td><td>MIT · v1.2.1 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-bzip3</code></td><td>General</td><td>Text corpora, source trees, logs (BWT+LZP+CM)</td><td>LGPL-3.0+ · v1.5.5 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-bsc</code></td><td>General</td><td>Structured logs, JSON, CSV (<code>ST3..ST8</code>+QLFC; <code>m=6:e=2</code>)</td><td>Apache-2.0 · v3.3.12 · TS=1</td></tr>
-            <tr class="cls-row" data-cat="general"><td><code>cls-bcm</code></td><td>General</td><td>Compact BWT+CM text &amp; homogeneous binary</td><td>Public Domain · TS=1</td></tr>
+            <tr class="cls-row" data-cat="general"><td><code>cls-bcm</code></td><td>General</td><td>Compact BWT+CM text &amp; homogeneous binary</td><td>Apache-2.0 (+ LLVM exceptions, libsais) · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-kanzi</code></td><td>General</td><td>Multi-stage transforms + BWT/FPAQ/CM/TPAQ (<code>l=0..9</code>, <code>t=</code>, <code>e=</code>)</td><td>Apache-2.0 · v2.6.0 · TS=1</td></tr>
-            <tr class="cls-row" data-cat="general"><td><code>cls-zpaq</code></td><td>General</td><td>Hard/archival max ratio context-mixing (<code>0..5</code>, JIT x64)</td><td>Public Domain · libzpaq 7.12</td></tr>
+            <tr class="cls-row" data-cat="general"><td><code>cls-zpaq</code></td><td>General</td><td>Hard/archival max ratio context-mixing (<code>0..5</code>, JIT x64)</td><td>Public Domain · libzpaq 7.12 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-mcm</code></td><td>General</td><td>Classic CM text/C/x86 (<code>t/f/m/h/x/s</code>, <code>l=0..10</code>; cross-arch identical)</td><td>GPL-3.0 · v0.84 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-glza</code></td><td>General</td><td>Grammar compressor for text/code/JSON/XML (low-RAM decode)</td><td>Apache-2.0 · TS=0</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-balz</code></td><td>General</td><td>Tiny ROLZ + CM + E8/E9 (classic FreeArc ROLZ; <code>l=0|1</code>)</td><td>Public Domain · v1.20 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-nanozip</code></td><td>General</td><td>Legacy NanoZip profiles (<code>f/F/d/D/o/O/c</code>, <code>mem=</code>)</td><td>MIT · TS=0</td></tr>
-            <tr class="cls-row" data-cat="general"><td><code>cls-uharc</code></td><td>General</td><td>Legacy UHARC ALZ/PPM-II/LZP (<code>m1..m3</code>, <code>mx</code>, <code>mz</code>)</td><td>Freeware/legacy</td></tr>
+            <tr class="cls-row" data-cat="general"><td><code>cls-uharc</code></td><td>General</td><td>Legacy UHARC 0.6b ALZ/PPM-II/LZP (<code>m1..m3</code>, <code>mx</code>, <code>mz</code>)</td><td>MIT (pure C99 reimplementation) · TS=0</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-zlib</code></td><td>General</td><td>Classic RFC 1950 zlib <strong>compressor</strong> (NOT inflater! Use <code>reflate</code> to unfold)</td><td>zlib · v1.4 · TS=1</td></tr>
 
             <!-- Fast-Decode (6) -->
@@ -1274,13 +1274,13 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="media"><td><code>cls-packpnm</code></td><td>Image</td><td>Uncompressed BMP/PPM/PGM/PBM recompressor (HDR off; slim 72 Ko Linux)</td><td>LGPL-3.0 · TS=0</td></tr>
             <tr class="cls-row" data-cat="media"><td><code>cls-webp</code></td><td>Image</td><td>Lossless VP8L filter for photo-like 24/32-bit BMP/TGA/RGBA</td><td>BSD-3 · v1.6.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="media"><td><code>cls-raw16</code></td><td>Image</td><td>Lossless JPEG-LS (<code>NEAR=0</code>) for 8/16-bit TIFF/FITS/PNM/DEM (built-in <code>swap16</code>)</td><td>BSD-3 · TS=1</td></tr>
-            <tr class="cls-row" data-cat="media"><td><code>cls-dds</code></td><td>Textures</td><td><strong>DDS BC1–BC7</strong> (incl. BC6H/BC7) precompressor (<code>auto</code>/<code>delta</code>/<code>split</code>; <code>CLS_PROBE</code>)</td><td>Pure C99 · v1.3.0 · TS=1</td></tr>
+            <tr class="cls-row" data-cat="media"><td><code>cls-dds</code></td><td>Textures</td><td><strong>DDS BC1–BC7</strong> (incl. BC6H/BC7) precompressor (<code>auto</code>/<code>delta</code>/<code>nodelta</code>/<code>bytesplit</code>; <code>CLS_PROBE</code>)</td><td>GPL-2.0 · v1.3.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="media"><td><code>cls-ktx2</code></td><td>Textures</td><td>Khronos/glTF <code>.ktx2</code> Zstd/ZLIB/miniz mip unfolder (<code>CLS_PROBE</code>)</td><td>BSD/zlib/MIT · TS=1</td></tr>
             <tr class="cls-row" data-cat="media"><td><code>cls-mesh</code></td><td>3D</td><td>glTF 2.0 / GLB &amp; raw meshes (<code>EXT/KHR_meshopt_compression</code>, LZMA trial guard; <code>CLS_PROBE</code>). A tiny mesh can end slightly larger than plain <code>lzma</code> because of the plugin frame (<code>Box.glb</code>: 831 vs 800).</td><td>MIT · v1.3 · TS=1</td></tr>
 
             <!-- Scientific / Niche (5) -->
             <tr class="cls-row" data-cat="niche"><td><code>cls-bitshuffle</code></td><td>Scientific</td><td>Float32/64 tensor &amp; <code>.npy</code> SIMD bit transposition</td><td>MIT · TS=1</td></tr>
-            <tr class="cls-row" data-cat="niche"><td><code>cls-pcap</code></td><td>Niche</td><td>Classic PCAP &amp; PCAPNG packet capture precompressor (<code>CLS_PROBE</code>)</td><td>Pure C99 · TS=1</td></tr>
+            <tr class="cls-row" data-cat="niche"><td><code>cls-pcap</code></td><td>Niche</td><td>Classic PCAP &amp; PCAPNG packet capture precompressor (<code>CLS_PROBE</code>)</td><td>GPL-2.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="niche"><td><code>cls-minecraftw</code></td><td>Niche</td><td>Minecraft Anvil/McRegion <code>.mca</code>/<code>.mcr</code> (Hilbert 32×32 + preflate/LZ4; <code>CLS_PROBE</code>)</td><td>GPL-2.0+ · TS=1</td></tr>
             <tr class="cls-row" data-cat="niche"><td><code>cls-hatanaka</code></td><td>Scientific</td><td>GNSS Compact RINEX 2/3/4 observation files (<code>CLS_PROBE</code>)</td><td>GSI Terms · v4.1.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="niche"><td><code>cls-decalpha</code></td><td>Niche</td><td>Bijective DEC Alpha <code>BR</code>/<code>BSR</code> 21-bit branch filter (18 Ko Linux!)</td><td>Clean-room C99 · TS=1</td></tr>

@@ -19,7 +19,7 @@ confine toutes les exceptions Pascal à l'intérieur de `ClsMain`.
 
 ```text
 cls-deliverable/
-├── cls.pas                 Copie verbatim de include/cls.pas (SDK CLS v0.11)
+├── cls.pas                 Copie verbatim de src/Compression/_CLS/cls.pas (SDK CLS v0.11)
 ├── cls_paia.lpr            Point d'entrée CLS (library cls_paia, ClsMain)
 ├── paia_opts.pas           Options -mpaia, valeurs par défaut, chaîne canonique
 ├── paia_probe.pas          Détecteur de format partagé + CLS_PROBE
