@@ -308,7 +308,7 @@ Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit are 
   * *At extraction (`unarc`)*: Validates required block memory before unpacking and safely aborts with an informative error if the limit is exceeded, preventing out-of-memory crashes.
 * **Compression Memory Limiting (`-lc<mem>` / `--LimitCompMem=<mem>`)**: Constrains compressor RAM usage during archive creation.
 * **Multithreading Control (`-mt<num>` / `--MultiThreaded=<num>`)**: Configures worker thread concurrency for compression algorithms.
-* **Legacy script caveats**: `-n<mask>` is **not** honored as an include filter in `arc` (use `-i<mask>`; unrecognized `-n*.txt` archives every file); `-i0`/`-i1`/`-i2` are include patterns, not progress switches; attached `-sfxMODULE`/`-scCHARSETS` forms must be replaced by `-sfx=STUB`; commands `m`/`mf` replace `-df`/`-d`. See [`CLI_REFERENCE.md`](CLI_REFERENCE.md#legacy-freearc-067-script-migration-notes).
+* **Legacy script caveats**: `-n<mask>` is supported as an include filter in `arc` (matching legacy FreeArc 0.67; bare `-n` remains a no-op in `arc` and never-overwrite in `unarc`); `-i0`/`-i1`/`-i2` are include patterns, not progress switches; attached `-sfxMODULE`/`-scCHARSETS` forms must be replaced by `-sfx=STUB`; commands `m`/`mf` replace `-df`/`-d`. See [`CLI_REFERENCE.md`](CLI_REFERENCE.md#legacy-freearc-067-script-migration-notes).
 
 ### Configuration File (`arc.ini`) Support
 

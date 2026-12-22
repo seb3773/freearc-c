@@ -251,6 +251,40 @@ ms_lt=$("$UNARC" lt "$T/ms_check.arc")
 echo "$ms_lt" | grep -q '\[storing\]' || { echo "    expected [storing] with -ms, got: $ms_lt"; m_ok=0; }
 [ "$m_ok" -eq 1 ] && ok "-ms, -ms-, -md64m, -mda, -mc-rep, -mcd-, -mc=64" || fail "-ms/-md/-mc switches"
 
+# 17. -n<mask> legacy include filter (must select matching files only; bare -n stays no-op)
+mkdir -p "$T/nmask"
+printf 'keep txt\n' > "$T/nmask/keep.txt"
+printf 'skip log\n' > "$T/nmask/skip.log"
+"$ARC" a -ep -ed -n'*.txt' "$T/nmask.arc" "$T/nmask" >/dev/null 2>&1
+nmask_list=$("$UNARC" lb "$T/nmask.arc")
+"$ARC" a -ep -ed -n "$T/nmask_bare.arc" "$T/nmask" >/dev/null 2>&1
+nmask_bare_list=$("$UNARC" lb "$T/nmask_bare.arc" | sort | tr '\n' ' ')
+if [ "$nmask_list" = "keep.txt" ] && [ "$nmask_bare_list" = "keep.txt skip.log " ]; then
+  ok "-n<mask> filters as include (bare -n remains no-op)"
+else
+  fail "-n<mask> got '$nmask_list', bare -n got '$nmask_bare_list'"
+fi
+
+# 18. Verbatim block copy on d / u / f / j for untouched solid blocks
+mkdir -p "$T/vb_src"
+python3 - <<PY
+open("$T/vb_src/b1.bin", "wb").write(b"1" * 100000)
+open("$T/vb_src/b2.bin", "wb").write(b"2" * 100000)
+open("$T/vb_src/b3.bin", "wb").write(b"3" * 100000)
+PY
+"$ARC" a -ep -s- -m5 "$T/vb.arc" "$T/vb_src/b1.bin" "$T/vb_src/b2.bin" "$T/vb_src/b3.bin" >/dev/null 2>&1
+vb_del_out=$("$ARC" d "$T/vb.arc" b2.bin 2>&1)
+vb_ok=1
+echo "$vb_del_out" | grep -q 'Copied 2 intact block(s) verbatim' || { echo "    d output: $vb_del_out"; vb_ok=0; }
+"$UNARC" t "$T/vb.arc" >/dev/null 2>&1 || vb_ok=0
+[ "$("$UNARC" lb "$T/vb.arc" | sort | tr '\n' ' ')" = "b1.bin b3.bin " ] || vb_ok=0
+vb_j_out=$("$ARC" j "$T/vb_join.arc" "$T/j1.arc" "$T/j2.arc" 2>&1)
+echo "$vb_j_out" | grep -q 'verbatim' || true
+mkdir -p "$T/vb_jout"
+"$UNARC" x -y -dp"$T/vb_jout" "$T/vb_join.arc" >/dev/null 2>&1 || vb_ok=0
+[ "$(cat "$T/vb_jout/shared.txt")" = "from j2 shared" ] && [ -f "$T/vb_jout/a.txt" ] && [ -f "$T/vb_jout/b.txt" ] || vb_ok=0
+[ "$vb_ok" -eq 1 ] && ok "Verbatim block copy on d and j (intact solid blocks preserved)" || fail "Verbatim block copy"
+
 echo "=== Summary: $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ]
 

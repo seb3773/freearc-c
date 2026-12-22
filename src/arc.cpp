@@ -9294,6 +9294,16 @@ static void copy_used_cls_beside_archive(const std::string &arcname,
   }
 }
 
+struct VerbatimBlockSource {
+  std::string src_arcname;
+  std::string compressor;
+  FILESIZE pos;
+  FILESIZE compsize;
+  FILESIZE origsize;
+  uint32 crc;
+  std::vector<FileRec> files;
+};
+
 static bool write_archive(
     const std::string &arcname, uint64 vol_size, std::vector<FileRec> &files,
     int solid, const char *method, const char *password,
@@ -9304,7 +9314,8 @@ static bool write_archive(
     const std::vector<std::string> &extra_filters = std::vector<std::string>(),
     bool sort_files = true, uint64 limit_decomp_mem = 0,
     uint64 limit_comp_mem = 0, uint64 vol_rest_size = 0,
-    const std::string &rr_spec = std::string()) {
+    const std::string &rr_spec = std::string(),
+    const std::vector<VerbatimBlockSource> *verbatim_blocks = NULL) {
   bool use_auto =
       method && (is_auto_method_name(method) || strchr(method, '/'));
   bool nbx_hi_auto = g_opt_nobitexact && use_auto && !strchr(method, '/') &&
@@ -10227,6 +10238,12 @@ static bool write_archive(
   if (!sfx_stub.empty() && g_opt_embed_cls) {
     std::vector<std::string> used_methods;
     used_methods.push_back(default_method);
+    if (verbatim_blocks) {
+      for (size_t i = 0; i < verbatim_blocks->size(); i++) {
+        if (!(*verbatim_blocks)[i].compressor.empty())
+          used_methods.push_back((*verbatim_blocks)[i].compressor);
+      }
+    }
     for (size_t i = 0; i < tasks.size(); i++) {
       if (!tasks[i].method.empty())
         used_methods.push_back(tasks[i].method);
@@ -10273,6 +10290,58 @@ static bool write_archive(
   header.write_u32(aARCHIVE_VERSION);
   BlockInfo header_block =
       write_control_block(&out, HEADER_BLOCK, aNO_COMPRESSION, header);
+
+  std::vector<DataBlockRec> verbatim_recs;
+  std::vector<FileRec> verbatim_files;
+  if (verbatim_blocks && !verbatim_blocks->empty()) {
+    MYFILE vsrc;
+    std::string open_src;
+    std::vector<char> vbuf(256u << 10);
+    for (size_t vi = 0; vi < verbatim_blocks->size(); vi++) {
+      const VerbatimBlockSource &vb = (*verbatim_blocks)[vi];
+      if (vb.src_arcname != open_src) {
+        if (!open_src.empty())
+          vsrc.close();
+        vsrc.open((char *)vb.src_arcname.c_str(), READ_MODE);
+        CHECK(vsrc.isopen(),
+              (s, "ERROR: cannot open source archive %s for verbatim block copy",
+               vb.src_arcname.c_str()));
+        open_src = vb.src_arcname;
+      }
+      FILESIZE new_pos = out.tell();
+      if (vb.compsize > 0) {
+        vsrc.seek(vb.pos);
+        FILESIZE rem = vb.compsize;
+        while (rem > 0) {
+          int chunk = (int)std::min<FILESIZE>((FILESIZE)vbuf.size(), rem);
+          int got = vsrc.tryRead(&vbuf[0], chunk);
+          CHECK(got == chunk,
+                (s, "ERROR: reading verbatim block from %s failed",
+                 vb.src_arcname.c_str()));
+          CHECK(out.write(&vbuf[0], (size_t)got),
+                (s, "ERROR: writing verbatim block to %s failed",
+                 arcname.c_str()));
+          rem -= got;
+        }
+      }
+      DataBlockRec vrec;
+      vrec.start = (int)verbatim_files.size();
+      vrec.count = (int)vb.files.size();
+      memset(&vrec.info, 0, sizeof(vrec.info));
+      vrec.info.type = DATA_BLOCK;
+      strncopy(vrec.info.compressor, (char *)vb.compressor.c_str(), MAX_METHOD_STRLEN);
+      vrec.info.pos = new_pos;
+      vrec.info.origsize = vb.origsize;
+      vrec.info.compsize = vb.compsize;
+      vrec.info.crc = vb.crc;
+      verbatim_recs.push_back(vrec);
+      for (size_t fi = 0; fi < vb.files.size(); fi++)
+        verbatim_files.push_back(vb.files[fi]);
+    }
+    if (!open_src.empty())
+      vsrc.close();
+    msg("Copied %zu intact block(s) verbatim\n", verbatim_blocks->size());
+  }
 
   bool has_4x4 = false;
   for (size_t i = 0; i < tasks.size(); i++) {
@@ -10370,7 +10439,22 @@ static bool write_archive(
 
   FILESIZE dir_pos = out.tell();
   ByteWriter dir;
-  write_dir_block(dir, data_blocks, files, dir_pos);
+  if (!verbatim_recs.empty()) {
+    int vfile_shift = (int)verbatim_files.size();
+    std::vector<DataBlockRec> all_blocks;
+    all_blocks.reserve(verbatim_recs.size() + data_blocks.size());
+    for (size_t i = 0; i < verbatim_recs.size(); i++)
+      all_blocks.push_back(verbatim_recs[i]);
+    for (size_t i = 0; i < data_blocks.size(); i++) {
+      DataBlockRec r = data_blocks[i];
+      r.start += vfile_shift;
+      all_blocks.push_back(r);
+    }
+    verbatim_files.insert(verbatim_files.end(), files.begin(), files.end());
+    write_dir_block(dir, all_blocks, verbatim_files, dir_pos);
+  } else {
+    write_dir_block(dir, data_blocks, files, dir_pos);
+  }
   BlockInfo dir_block =
       write_control_block(&out, DIR_BLOCK, dir_compress_m, dir_store_m, dir);
 
@@ -10397,6 +10481,12 @@ static bool write_archive(
   }
   if (g_opt_copy_cls && (sfx_stub.empty() || !g_opt_embed_cls)) {
     std::vector<std::string> used_methods;
+    if (verbatim_blocks) {
+      for (size_t i = 0; i < verbatim_blocks->size(); i++) {
+        if (!(*verbatim_blocks)[i].compressor.empty())
+          used_methods.push_back((*verbatim_blocks)[i].compressor);
+      }
+    }
     for (size_t i = 0; i < tasks.size(); i++) {
       used_methods.push_back(tasks[i].method.empty() ? default_method
                                                      : tasks[i].method);
@@ -11110,6 +11200,71 @@ static void append_preserved_file_recs(const ExistingArchiveInfo &existing_info,
   }
 }
 
+static void partition_preserved_blocks(
+    const std::string &src_arcname, const ExistingArchiveInfo &info,
+    const std::set<std::string> &to_preserve,
+    std::vector<VerbatimBlockSource> &verbatim_blocks,
+    std::set<std::string> &partial_preserve) {
+  partial_preserve.clear();
+  int nb = (int)info.data_blocks.size();
+  if (nb <= 0) {
+    partial_preserve = to_preserve;
+    return;
+  }
+  std::vector<bool> block_intact((size_t)nb, true);
+  std::vector<int> block_total((size_t)nb, 0);
+  std::vector<std::vector<FileRec>> block_files((size_t)nb);
+  for (size_t i = 0; i < info.files.size(); i++) {
+    const ExistingFile &ef = info.files[i];
+    int b = ef.block_idx;
+    if (b < 0 || b >= nb) {
+      partial_preserve = to_preserve;
+      return;
+    }
+    block_total[(size_t)b]++;
+    if (!to_preserve.count(ef.fullname)) {
+      block_intact[(size_t)b] = false;
+    } else {
+      FileRec f;
+      f.path.clear();
+      split_path(ef.fullname.c_str(), f.dir, f.name);
+      f.size = ef.size;
+      f.mtime = ef.mtime;
+      f.isdir = ef.isdir;
+      f.crc = ef.crc;
+      f.mode = ef.mode;
+      f.is_symlink = ef.is_symlink;
+      f.symlink_target = ef.symlink_target;
+      f.datatype.clear();
+      block_files[(size_t)b].push_back(f);
+    }
+  }
+  for (int b = 0; b < nb; b++) {
+    const BLOCK &blk = info.data_blocks[(size_t)b];
+    bool valid_blk = (block_total[(size_t)b] > 0 && blk.pos >= 0 &&
+                      blk.compsize >= 0);
+    if (block_intact[(size_t)b] && valid_blk) {
+      VerbatimBlockSource vb;
+      vb.src_arcname = src_arcname;
+      vb.compressor = (b < (int)info.block_compressors.size())
+                          ? info.block_compressors[(size_t)b]
+                          : std::string();
+      vb.pos = blk.pos;
+      vb.compsize = blk.compsize;
+      vb.origsize = blk.origsize;
+      vb.crc = blk.crc;
+      vb.files.swap(block_files[(size_t)b]);
+      verbatim_blocks.push_back(vb);
+    } else {
+      for (size_t i = 0; i < block_files[(size_t)b].size(); i++) {
+        partial_preserve.insert(join_stored(
+            block_files[(size_t)b][i].dir,
+            block_files[(size_t)b][i].name.c_str()));
+      }
+    }
+  }
+}
+
 struct LogFileGuard {
   ~LogFileGuard() { close_logfile(); }
 };
@@ -11801,6 +11956,8 @@ int main(int argc, char **argv) {
         add_pattern_arg(argv[++argi], includes, diskpath);
       else if (start_with(a, "-i"))
         add_pattern_arg(a + 2, includes, diskpath);
+      else if (start_with(a, "-n") && a[2] != '\0')
+        add_pattern_arg(a + 2, includes, diskpath);
       else if (strequ(a, "-ap") && argi + 1 < argc)
         arcprefix = argv[++argi];
       else if (start_with(a, "-ap"))
@@ -12463,62 +12620,116 @@ int main(int argc, char **argv) {
     return 0;
   }
 
+  const bool allow_verbatim_copy =
+      !g_opt_recompress && !method_specified && !solid_specified &&
+      !enc_specified && filters.empty() && limit_decomp_mem == 0 &&
+      limit_comp_mem == 0;
+
   if (cmd == 'j') {
     std::vector<std::string> temp_dirs;
     std::vector<FileRec> combined_files;
+    std::vector<VerbatimBlockSource> verbatim_blocks;
     std::map<std::string, size_t> file_index;
-    auto merge_one_arc = [&](const std::string &src_arc,
-                             const ExistingArchiveInfo &sinfo,
-                             const std::string *sec) -> bool {
-      std::set<std::string> need;
-      for (size_t i = 0; i < sinfo.files.size(); i++)
-        need.insert(sinfo.files[i].fullname);
-      std::string tdir = make_temp_dir();
-      temp_dirs.push_back(tdir);
-      bool ok = extract_preserved_files(src_arc, tdir, sinfo, need,
-                                        password ? password : hp_password, sec);
-      if (!ok)
-        return false;
-      std::vector<FileRec> recs;
-      append_preserved_file_recs(sinfo, need, tdir, recs);
-      for (size_t i = 0; i < recs.size(); i++) {
-        std::string st = join_stored(recs[i].dir, recs[i].name.c_str());
-        std::map<std::string, size_t>::iterator it = file_index.find(st);
-        if (it != file_index.end()) {
-          combined_files[it->second] = recs[i];
-        } else {
-          file_index[st] = combined_files.size();
-          combined_files.push_back(recs[i]);
-        }
-      }
-      return true;
+
+    struct JoinArc {
+      std::string path;
+      ExistingArchiveInfo info;
+      const std::string *sec;
     };
+    std::vector<JoinArc> join_arcs;
     if (archive_exists) {
-      CHECK(merge_one_arc(arcname, existing_info, dest_inspect_sec),
-            (s, "ERROR: failed to read destination archive %s",
-             arcname.c_str()));
+      JoinArc ja;
+      ja.path = arcname;
+      ja.info = existing_info;
+      ja.sec = dest_inspect_sec;
+      join_arcs.push_back(ja);
     }
     const std::string *src_sec =
         g_has_decrypt_secret ? &g_decrypt_secret
                              : (g_has_data_secret ? &g_data_secret : NULL);
     for (size_t i = 0; i < inputs.size(); i++) {
       std::string src = ensure_arc_ext(inputs[i].c_str(), noarcext, false, false);
-      ExistingArchiveInfo sinfo;
-      if (!inspect_archive(src, password ? password : hp_password, sinfo,
+      JoinArc ja;
+      ja.path = src;
+      ja.sec = src_sec;
+      if (!inspect_archive(src, password ? password : hp_password, ja.info,
                            src_sec)) {
-        for (size_t td = 0; td < temp_dirs.size(); td++)
-          remove_dir_recursive(temp_dirs[td]);
         err_msg("ERROR: cannot open source archive '%s'\n", src.c_str());
         return FREEARC_EXIT_ERROR;
       }
-      if (!merge_one_arc(src, sinfo, src_sec)) {
-        for (size_t td = 0; td < temp_dirs.size(); td++)
-          remove_dir_recursive(temp_dirs[td]);
-        err_msg("ERROR: failed to extract source archive '%s'\n", src.c_str());
-        return FREEARC_EXIT_ERROR;
-      }
+      join_arcs.push_back(ja);
     }
-    CHECK(!combined_files.empty(),
+
+    size_t total_join_files = 0;
+    if (allow_verbatim_copy) {
+      std::map<std::string, size_t> winner_arc;
+      for (size_t ai = 0; ai < join_arcs.size(); ai++) {
+        for (size_t fi = 0; fi < join_arcs[ai].info.files.size(); fi++)
+          winner_arc[join_arcs[ai].info.files[fi].fullname] = ai;
+      }
+      total_join_files = winner_arc.size();
+      for (size_t ai = 0; ai < join_arcs.size(); ai++) {
+        std::set<std::string> keep;
+        for (size_t fi = 0; fi < join_arcs[ai].info.files.size(); fi++) {
+          const std::string &fn = join_arcs[ai].info.files[fi].fullname;
+          if (winner_arc[fn] == ai)
+            keep.insert(fn);
+        }
+        std::set<std::string> partial;
+        partition_preserved_blocks(join_arcs[ai].path, join_arcs[ai].info, keep,
+                                   verbatim_blocks, partial);
+        if (!partial.empty()) {
+          std::string tdir = make_temp_dir();
+          temp_dirs.push_back(tdir);
+          if (!extract_preserved_files(join_arcs[ai].path, tdir,
+                                       join_arcs[ai].info, partial,
+                                       password ? password : hp_password,
+                                       join_arcs[ai].sec)) {
+            for (size_t td = 0; td < temp_dirs.size(); td++)
+              remove_dir_recursive(temp_dirs[td]);
+            err_msg("ERROR: failed to extract source archive '%s'\n",
+                    join_arcs[ai].path.c_str());
+            return FREEARC_EXIT_ERROR;
+          }
+          std::vector<FileRec> recs;
+          append_preserved_file_recs(join_arcs[ai].info, partial, tdir, recs);
+          for (size_t i = 0; i < recs.size(); i++)
+            combined_files.push_back(recs[i]);
+        }
+      }
+    } else {
+      for (size_t ai = 0; ai < join_arcs.size(); ai++) {
+        std::set<std::string> need;
+        for (size_t i = 0; i < join_arcs[ai].info.files.size(); i++)
+          need.insert(join_arcs[ai].info.files[i].fullname);
+        std::string tdir = make_temp_dir();
+        temp_dirs.push_back(tdir);
+        if (!extract_preserved_files(join_arcs[ai].path, tdir,
+                                     join_arcs[ai].info, need,
+                                     password ? password : hp_password,
+                                     join_arcs[ai].sec)) {
+          for (size_t td = 0; td < temp_dirs.size(); td++)
+            remove_dir_recursive(temp_dirs[td]);
+          err_msg("ERROR: failed to extract source archive '%s'\n",
+                  join_arcs[ai].path.c_str());
+          return FREEARC_EXIT_ERROR;
+        }
+        std::vector<FileRec> recs;
+        append_preserved_file_recs(join_arcs[ai].info, need, tdir, recs);
+        for (size_t i = 0; i < recs.size(); i++) {
+          std::string st = join_stored(recs[i].dir, recs[i].name.c_str());
+          std::map<std::string, size_t>::iterator it = file_index.find(st);
+          if (it != file_index.end())
+            combined_files[it->second] = recs[i];
+          else {
+            file_index[st] = combined_files.size();
+            combined_files.push_back(recs[i]);
+          }
+        }
+      }
+      total_join_files = combined_files.size();
+    }
+    CHECK(total_join_files > 0,
           (s, "ERROR: no files found in joined archives"));
     std::string out_path = archive_exists ? (arcname + ".tmp_join") : arcname;
     std::vector<std::string> out_vols;
@@ -12528,7 +12739,8 @@ int main(int argc, char **argv) {
                   comment.empty() ? existing_info.comment : comment, out_vols,
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
                   extra_filters, sort_files, limit_decomp_mem, limit_comp_mem,
-                  vol_rest_size, rr_spec);
+                  vol_rest_size, rr_spec,
+                  verbatim_blocks.empty() ? NULL : &verbatim_blocks);
     if (archive_exists) {
       replace_archive_files(arcname, out_path, vol_size,
                             !active_sfx_stub.empty());
@@ -12541,7 +12753,7 @@ int main(int argc, char **argv) {
     emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
                            checksum_stem);
     msg("Joined %d archive(s) -> %s (%d files)\nAll OK\n",
-        (int)inputs.size(), arcname.c_str(), (int)combined_files.size());
+        (int)inputs.size(), arcname.c_str(), (int)total_join_files);
     return 0;
   }
 
@@ -12586,13 +12798,25 @@ int main(int argc, char **argv) {
       msg("All files deleted from archive.\nAll OK\n");
       return 0;
     }
-    std::string temp_dir = make_temp_dir();
-    CHECK(extract_preserved_files(arcname, temp_dir, existing_info, to_preserve,
-                                  password ? password : hp_password),
-          (s, "ERROR: failed to extract preserved files for repacking"));
+    std::vector<VerbatimBlockSource> verbatim_blocks;
+    std::set<std::string> partial_preserve;
+    if (allow_verbatim_copy)
+      partition_preserved_blocks(arcname, existing_info, to_preserve,
+                                 verbatim_blocks, partial_preserve);
+    else
+      partial_preserve = to_preserve;
 
+    std::string temp_dir;
     std::vector<FileRec> new_files;
-    append_preserved_file_recs(existing_info, to_preserve, temp_dir, new_files);
+    if (!partial_preserve.empty()) {
+      temp_dir = make_temp_dir();
+      CHECK(extract_preserved_files(arcname, temp_dir, existing_info,
+                                    partial_preserve,
+                                    password ? password : hp_password),
+            (s, "ERROR: failed to extract preserved files for repacking"));
+      append_preserved_file_recs(existing_info, partial_preserve, temp_dir,
+                                 new_files);
+    }
 
     if (vol_size == 0 && existing_info.is_multivol) {
       vol_size = existing_info.first_vol_size;
@@ -12606,12 +12830,14 @@ int main(int argc, char **argv) {
                   comment.empty() ? existing_info.comment : comment, out_vols,
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
                   extra_filters, true, limit_decomp_mem, limit_comp_mem,
-                  vol_rest_size, rr_spec);
+                  vol_rest_size, rr_spec,
+                  verbatim_blocks.empty() ? NULL : &verbatim_blocks);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
     if (g_opt_keeptime)
       preserve_archive_mtime(arcname, existing_info.orig_mtime,
                              existing_info.orig_atime, vol_size > 0);
-    remove_dir_recursive(temp_dir);
+    if (!temp_dir.empty())
+      remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
       msg("Created %d volumes (%llu bytes total)\n", (int)out_vols.size(),
           (unsigned long long)total_w);
@@ -12673,14 +12899,25 @@ int main(int argc, char **argv) {
         to_preserve.insert(ef.fullname);
       }
     }
-    std::string temp_dir = make_temp_dir();
-    CHECK(extract_preserved_files(arcname, temp_dir, existing_info, to_preserve,
-                                  password ? password : hp_password),
-          (s, "ERROR: failed to extract preserved files for repacking"));
+    std::vector<VerbatimBlockSource> verbatim_blocks;
+    std::set<std::string> partial_preserve;
+    if (allow_verbatim_copy)
+      partition_preserved_blocks(arcname, existing_info, to_preserve,
+                                 verbatim_blocks, partial_preserve);
+    else
+      partial_preserve = to_preserve;
 
+    std::string temp_dir;
     std::vector<FileRec> combined_files;
-    append_preserved_file_recs(existing_info, to_preserve, temp_dir,
-                               combined_files);
+    if (!partial_preserve.empty()) {
+      temp_dir = make_temp_dir();
+      CHECK(extract_preserved_files(arcname, temp_dir, existing_info,
+                                    partial_preserve,
+                                    password ? password : hp_password),
+            (s, "ERROR: failed to extract preserved files for repacking"));
+      append_preserved_file_recs(existing_info, partial_preserve, temp_dir,
+                                 combined_files);
+    }
     for (size_t i = 0; i < disk_files.size(); i++) {
       std::string st =
           join_stored(disk_files[i].dir, disk_files[i].name.c_str());
@@ -12700,12 +12937,14 @@ int main(int argc, char **argv) {
                   comment.empty() ? existing_info.comment : comment, out_vols,
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
                   extra_filters, true, limit_decomp_mem, limit_comp_mem,
-                  vol_rest_size, rr_spec);
+                  vol_rest_size, rr_spec,
+                  verbatim_blocks.empty() ? NULL : &verbatim_blocks);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
     if (g_opt_keeptime)
       preserve_archive_mtime(arcname, existing_info.orig_mtime,
                              existing_info.orig_atime, vol_size > 0);
-    remove_dir_recursive(temp_dir);
+    if (!temp_dir.empty())
+      remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
       msg("Created %d volumes (%llu bytes total)\n", (int)out_vols.size(),
           (unsigned long long)total_w);
@@ -12771,14 +13010,25 @@ int main(int argc, char **argv) {
         to_preserve.insert(ef.fullname);
       }
     }
-    std::string temp_dir = make_temp_dir();
-    CHECK(extract_preserved_files(arcname, temp_dir, existing_info, to_preserve,
-                                  password ? password : hp_password),
-          (s, "ERROR: failed to extract preserved files for repacking"));
+    std::vector<VerbatimBlockSource> verbatim_blocks;
+    std::set<std::string> partial_preserve;
+    if (allow_verbatim_copy)
+      partition_preserved_blocks(arcname, existing_info, to_preserve,
+                                 verbatim_blocks, partial_preserve);
+    else
+      partial_preserve = to_preserve;
 
+    std::string temp_dir;
     std::vector<FileRec> combined_files;
-    append_preserved_file_recs(existing_info, to_preserve, temp_dir,
-                               combined_files);
+    if (!partial_preserve.empty()) {
+      temp_dir = make_temp_dir();
+      CHECK(extract_preserved_files(arcname, temp_dir, existing_info,
+                                    partial_preserve,
+                                    password ? password : hp_password),
+            (s, "ERROR: failed to extract preserved files for repacking"));
+      append_preserved_file_recs(existing_info, partial_preserve, temp_dir,
+                                 combined_files);
+    }
     for (size_t i = 0; i < disk_files.size(); i++) {
       std::string st =
           join_stored(disk_files[i].dir, disk_files[i].name.c_str());
@@ -12798,12 +13048,14 @@ int main(int argc, char **argv) {
                   comment.empty() ? existing_info.comment : comment, out_vols,
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
                   extra_filters, true, limit_decomp_mem, limit_comp_mem,
-                  vol_rest_size, rr_spec);
+                  vol_rest_size, rr_spec,
+                  verbatim_blocks.empty() ? NULL : &verbatim_blocks);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
     if (g_opt_keeptime)
       preserve_archive_mtime(arcname, existing_info.orig_mtime,
                              existing_info.orig_atime, vol_size > 0);
-    remove_dir_recursive(temp_dir);
+    if (!temp_dir.empty())
+      remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
       msg("Created %d volumes (%llu bytes total)\n", (int)out_vols.size(),
           (unsigned long long)total_w);
@@ -12859,14 +13111,25 @@ int main(int argc, char **argv) {
         }
       }
     }
-    std::string temp_dir = make_temp_dir();
-    CHECK(extract_preserved_files(arcname, temp_dir, existing_info, to_preserve,
-                                  password ? password : hp_password),
-          (s, "ERROR: failed to extract preserved files for repacking"));
+    std::vector<VerbatimBlockSource> verbatim_blocks;
+    std::set<std::string> partial_preserve;
+    if (allow_verbatim_copy)
+      partition_preserved_blocks(arcname, existing_info, to_preserve,
+                                 verbatim_blocks, partial_preserve);
+    else
+      partial_preserve = to_preserve;
 
+    std::string temp_dir;
     std::vector<FileRec> combined_files;
-    append_preserved_file_recs(existing_info, to_preserve, temp_dir,
-                               combined_files);
+    if (!partial_preserve.empty()) {
+      temp_dir = make_temp_dir();
+      CHECK(extract_preserved_files(arcname, temp_dir, existing_info,
+                                    partial_preserve,
+                                    password ? password : hp_password),
+            (s, "ERROR: failed to extract preserved files for repacking"));
+      append_preserved_file_recs(existing_info, partial_preserve, temp_dir,
+                                 combined_files);
+    }
     for (size_t i = 0; i < disk_files.size(); i++) {
       combined_files.push_back(disk_files[i]);
     }
@@ -12882,12 +13145,14 @@ int main(int argc, char **argv) {
                   comment.empty() ? existing_info.comment : comment, out_vols,
                   total_w, active_sfx_stub, solid_block_size, solid_block_files,
                   extra_filters, true, limit_decomp_mem, limit_comp_mem,
-                  vol_rest_size, rr_spec);
+                  vol_rest_size, rr_spec,
+                  verbatim_blocks.empty() ? NULL : &verbatim_blocks);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
     if (g_opt_keeptime)
       preserve_archive_mtime(arcname, existing_info.orig_mtime,
                              existing_info.orig_atime, vol_size > 0);
-    remove_dir_recursive(temp_dir);
+    if (!temp_dir.empty())
+      remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
       msg("Created %d volumes (%llu bytes total)\n", (int)out_vols.size(),
           (unsigned long long)total_w);

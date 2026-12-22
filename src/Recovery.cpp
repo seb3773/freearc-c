@@ -1614,12 +1614,69 @@ bool recovery_repair_archive(const std::string &arcname,
     return true;
   };
 
-  // Rebuild every damaged stripe (or stripe whose CRC mismatched)
+  // Rebuild every damaged stripe (or stripe whose CRC mismatched).
+  // Fast path keeps the full stripe in RAM when <= kMaxParityRam (128 MiB).
+  // Huge-sector stripes (e.g. 64 MiB sectors x 256) are processed in horizontal
+  // slices under the same 128 MiB RAM cap (no 32 GiB allocation / OOM).
+  auto gf2_matrix_times = [](const uint32_t *mat, uint32_t vec) -> uint32_t {
+    uint32_t sum = 0;
+    while (vec) {
+      if (vec & 1u)
+        sum ^= *mat;
+      vec >>= 1;
+      mat++;
+    }
+    return sum;
+  };
+  auto gf2_matrix_square = [&](uint32_t *square, const uint32_t *mat) {
+    for (int n = 0; n < 32; n++)
+      square[n] = gf2_matrix_times(mat, mat[n]);
+  };
+  auto rec_crc32_combine = [&](uint32_t crc1, uint32_t crc2,
+                               uint64_t len2) -> uint32_t {
+    if (len2 == 0)
+      return crc1;
+    uint32_t odd[32], even[32];
+    odd[0] = 0xedb88320u;
+    uint32_t row = 1u;
+    for (int n = 1; n < 32; n++) {
+      odd[n] = row;
+      row <<= 1;
+    }
+    gf2_matrix_square(even, odd);
+    gf2_matrix_square(odd, even);
+    do {
+      gf2_matrix_square(even, odd);
+      if (len2 & 1ULL)
+        crc1 = gf2_matrix_times(even, crc1);
+      len2 >>= 1;
+      if (len2 == 0)
+        break;
+      gf2_matrix_square(odd, even);
+      if (len2 & 1ULL)
+        crc1 = gf2_matrix_times(odd, crc1);
+      len2 >>= 1;
+    } while (len2 != 0);
+    return crc1 ^ crc2;
+  };
+
   int max_k = rs_stripe_len(N, S, 0) + m;
   if (max_k > kRsMaxSectors)
     max_k = kRsMaxSectors;
-  std::vector<uint8_t> mem((size_t)max_k * SS);
-  std::vector<uint8_t> saved((size_t)max_k * SS);
+  bool use_sliced_repair =
+      (max_k > 0 && (uint64_t)max_k * (uint64_t)SS * 2ULL > (uint64_t)kMaxParityRam);
+  size_t slice_sz = SS;
+  if (use_sliced_repair) {
+    slice_sz = kMaxParityRam / (2ULL * (size_t)max_k);
+    if (slice_sz >= 4096)
+      slice_sz &= ~(size_t)4095;
+    if (slice_sz == 0)
+      slice_sz = 1;
+    if (slice_sz > SS)
+      slice_sz = SS;
+  }
+  std::vector<uint8_t> mem((size_t)max_k * slice_sz);
+  std::vector<uint8_t> saved((size_t)max_k * slice_sz);
   uint8_t *ptrs[kRsMaxSectors];
   bool present[kRsMaxSectors];
   bool erased[kRsMaxSectors];
@@ -1650,6 +1707,259 @@ bool recovery_repair_archive(const std::string &arcname,
         uint64_t idx = (uint64_t)q * S + st;
         if (bad[(size_t)idx])
           res.unrecoverable_sectors++;
+      }
+      continue;
+    }
+
+    if (use_sliced_repair) {
+      for (int q = 0; q < kk; q++) {
+        uint64_t idx = (uint64_t)q * S + st;
+        erased[q] = data_already_intact ? false : (bad[(size_t)idx] != 0);
+      }
+      for (int j = 0; j < m; j++) {
+        uint64_t pidx = (uint64_t)j * S + st;
+        erased[kk + j] = (bad_par[(size_t)pidx] != 0);
+      }
+
+      auto load_slice = [&](size_t off, size_t sl) {
+        for (int q = 0; q < kk + m; q++)
+          ptrs[q] = &mem[(size_t)q * slice_sz];
+        for (int q = 0; q < kk; q++) {
+          uint64_t idx = (uint64_t)q * S + st;
+          size_t slen = sector_len(idx);
+          memset(ptrs[q], 0, sl);
+          if (off < slen) {
+            size_t rlen = std::min<size_t>(sl, slen - off);
+            bool tr = false;
+            read_virtual(idx * (uint64_t)SS + (uint64_t)off, ptrs[q], rlen, tr);
+          }
+        }
+        for (int j = 0; j < m; j++) {
+          uint64_t pidx = (uint64_t)j * S + st;
+          memset(ptrs[kk + j], 0, sl);
+          f.read_at(rec_pos + off_parity + pidx * (uint64_t)SS + (uint64_t)off,
+                    ptrs[kk + j], sl);
+        }
+      };
+
+      auto eval_candidate = [&](const bool *cand_present, bool verify_crc,
+                                uint32_t &out_crc) -> bool {
+        uint32_t sec_crc[kRsMaxSectors];
+        if (verify_crc) {
+          for (int q = 0; q < kk; q++)
+            sec_crc[q] = INIT_CRC;
+        }
+        for (size_t off = 0; off < SS; off += slice_sz) {
+          size_t sl = std::min<size_t>(slice_sz, SS - off);
+          load_slice(off, sl);
+          bool pcopy[kRsMaxSectors];
+          for (int q = 0; q < kk + m; q++)
+            pcopy[q] = cand_present[q];
+          if (!rs_recover(kk, m, ptrs, pcopy, sl))
+            return false;
+          if (verify_crc) {
+            for (int q = 0; q < kk; q++) {
+              size_t slen = sector_len((uint64_t)q * S + st);
+              if (off < slen) {
+                size_t clen = std::min<size_t>(sl, slen - off);
+                sec_crc[q] = UpdateCRC(ptrs[q], (uint)clen, sec_crc[q]);
+              }
+            }
+          }
+        }
+        if (verify_crc) {
+          uint32_t comb = 0;
+          for (int q = 0; q < kk; q++) {
+            size_t slen = sector_len((uint64_t)q * S + st);
+            uint32_t qc = sec_crc[q] ^ INIT_CRC;
+            comb = (q == 0) ? qc : rec_crc32_combine(comb, qc, (uint64_t)slen);
+          }
+          out_crc = comb;
+        }
+        return true;
+      };
+
+      bool win_present[kRsMaxSectors];
+      bool fixed = false;
+      bool regen_parity = false;
+
+      if (data_already_intact) {
+        if (bad_data_cnt > 0) {
+          res.bad_data_sectors -= (uint64_t)bad_data_cnt;
+          res.bad_record_parts += (uint64_t)bad_data_cnt;
+        }
+        for (int q = 0; q < kk; q++)
+          win_present[q] = true;
+        for (int j = 0; j < m; j++)
+          win_present[kk + j] = !erased[kk + j];
+        uint32_t dummy_crc = 0;
+        fixed = eval_candidate(win_present, false, dummy_crc);
+      } else if (bad_data_cnt + bad_par_cnt <= m) {
+        for (int try_idx = -1; try_idx < kk + m; try_idx++) {
+          if (try_idx >= 0 &&
+              (erased[try_idx] || bad_data_cnt + bad_par_cnt + 1 > m))
+            continue;
+          for (int q = 0; q < kk + m; q++)
+            win_present[q] = !erased[q] && (q != try_idx);
+          uint32_t sc = 0;
+          if (eval_candidate(win_present, tab_ok, sc) &&
+              (!tab_ok || sc == stripe_crc[(size_t)st])) {
+            fixed = true;
+            break;
+          }
+          if (!tab_ok)
+            break;
+        }
+      } else if (tab_ok && bad_data_cnt <= m) {
+        for (int drop_par = -1; drop_par < m; drop_par++) {
+          int dp = (drop_par < 0) ? -1 : (m - 1 - drop_par);
+          if (dp >= 0 && bad_data_cnt + 1 > m)
+            break;
+          for (int q = 0; q < kk; q++)
+            win_present[q] = !erased[q];
+          for (int j = 0; j < m; j++)
+            win_present[kk + j] = (j != dp);
+          uint32_t sc = 0;
+          if (eval_candidate(win_present, true, sc) &&
+              sc == stripe_crc[(size_t)st]) {
+            fixed = true;
+            regen_parity = true;
+            break;
+          }
+        }
+      }
+
+      if (!fixed) {
+        if (per_stripe[(size_t)st] == 0) {
+          res.unrecoverable_sectors++;
+        } else {
+          for (int q = 0; q < kk; q++) {
+            uint64_t idx = (uint64_t)q * S + st;
+            if (bad[(size_t)idx])
+              res.unrecoverable_sectors++;
+          }
+        }
+        continue;
+      }
+
+      uint32_t new_data_crc[kRsMaxSectors];
+      uint32_t new_par_crc[kRsMaxSectors];
+      bool data_changed[kRsMaxSectors];
+      bool par_changed[kRsMaxSectors];
+      for (int q = 0; q < kk; q++) {
+        new_data_crc[q] = INIT_CRC;
+        data_changed[q] = false;
+      }
+      for (int j = 0; j < m; j++) {
+        new_par_crc[j] = INIT_CRC;
+        par_changed[j] = false;
+      }
+
+      for (size_t off = 0; off < SS; off += slice_sz) {
+        size_t sl = std::min<size_t>(slice_sz, SS - off);
+        load_slice(off, sl);
+        for (int q = 0; q < kk + m; q++)
+          memcpy(&saved[(size_t)q * slice_sz], ptrs[q], sl);
+        bool pcopy[kRsMaxSectors];
+        for (int q = 0; q < kk + m; q++)
+          pcopy[q] = win_present[q];
+        rs_recover(kk, m, ptrs, pcopy, sl);
+        if (regen_parity) {
+          for (int q = 0; q < kk; q++) {
+            size_t slen = sector_len((uint64_t)q * S + st);
+            if (off >= slen)
+              memset(ptrs[q], 0, sl);
+            else if (off + sl > slen)
+              memset(ptrs[q] + (slen - off), 0, off + sl - slen);
+          }
+          bool all_data[kRsMaxSectors];
+          for (int q = 0; q < kk; q++)
+            all_data[q] = true;
+          for (int j = 0; j < m; j++)
+            all_data[kk + j] = false;
+          rs_recover(kk, m, ptrs, all_data, sl);
+        }
+        for (int q = 0; q < kk; q++) {
+          uint64_t idx = (uint64_t)q * S + st;
+          size_t slen = sector_len(idx);
+          if (off < slen) {
+            size_t clen = std::min<size_t>(sl, slen - off);
+            new_data_crc[q] = UpdateCRC(ptrs[q], (uint)clen, new_data_crc[q]);
+            bool ch = (memcmp(ptrs[q], &saved[(size_t)q * slice_sz], clen) != 0);
+            if (ch)
+              data_changed[q] = true;
+            if (ch || (bad[(size_t)idx] && f.total_size < expected_total_size)) {
+              if (!ensure_out()) {
+                outp.unlink_all();
+                res.wrote_output = false;
+                return false;
+              }
+              if (!write_virtual(idx * (uint64_t)SS + (uint64_t)off, ptrs[q],
+                                 clen)) {
+                res.error_message = "write error while repairing data sector";
+                outp.unlink_all();
+                res.wrote_output = false;
+                return false;
+              }
+            }
+          }
+        }
+        for (int j = 0; j < m; j++) {
+          uint64_t pidx = (uint64_t)j * S + st;
+          new_par_crc[j] = UpdateCRC(ptrs[kk + j], (uint)sl, new_par_crc[j]);
+          bool ch = (memcmp(ptrs[kk + j], &saved[(size_t)(kk + j) * slice_sz],
+                            sl) != 0);
+          if (ch) {
+            par_changed[j] = true;
+            if (!ensure_out()) {
+              outp.unlink_all();
+              res.wrote_output = false;
+              return false;
+            }
+            if (!outp.write_at(rec_pos + off_parity + pidx * (uint64_t)SS +
+                                   (uint64_t)off,
+                               ptrs[kk + j], sl)) {
+              res.error_message = "write error while repairing parity sector";
+              outp.unlink_all();
+              res.wrote_output = false;
+              return false;
+            }
+          }
+        }
+      }
+
+      if (!tab_ok) {
+        uint32_t comb = 0;
+        for (int q = 0; q < kk; q++) {
+          size_t slen = sector_len((uint64_t)q * S + st);
+          uint32_t qc = new_data_crc[q] ^ INIT_CRC;
+          comb = (q == 0) ? qc : rec_crc32_combine(comb, qc, (uint64_t)slen);
+        }
+        stripe_crc[(size_t)st] = comb;
+      }
+      for (int q = 0; q < kk; q++) {
+        uint64_t idx = (uint64_t)q * S + st;
+        if (data_already_intact) {
+          if (bad[(size_t)idx]) {
+            put_check(data_checks, W, idx, new_data_crc[q] ^ INIT_CRC);
+            bad[(size_t)idx] = 0;
+          }
+        } else if (bad[(size_t)idx] || data_changed[q]) {
+          if (!bad[(size_t)idx]) {
+            bad[(size_t)idx] = 1;
+            res.bad_data_sectors++;
+          }
+          put_check(data_checks, W, idx, new_data_crc[q] ^ INIT_CRC);
+          res.repaired_data_sectors++;
+        }
+      }
+      for (int j = 0; j < m; j++) {
+        uint64_t pidx = (uint64_t)j * S + st;
+        if (par_changed[j] || bad_par[(size_t)pidx]) {
+          if (!bad_par[(size_t)pidx] && par_changed[j])
+            res.bad_record_parts++;
+          put_check(par_checks, W, pidx, new_par_crc[j] ^ INIT_CRC);
+        }
       }
       continue;
     }

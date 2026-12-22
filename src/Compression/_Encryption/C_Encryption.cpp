@@ -58,6 +58,7 @@ extern "C" {
 #include "prngs/fortuna.c"
 #include "modern_crypto.h"
 }
+#include "aes_ni_accel.h"
 
 extern "C" int systemRandomData (char *rand_buf, int rand_size);
 
@@ -331,12 +332,26 @@ static int docrypt_gcm (enum TEncrypt DoEncryption, BYTE *key, int keysize, BYTE
     if (keysize != 16 && keysize != 24 && keysize != 32)
         return FREEARC_ERRCODE_INVALID_COMPRESSOR;
 
-    symmetric_key skey;
-    if (aes_enc_desc.setup (key, keysize, 0, &skey) != CRYPT_OK)
-        return FREEARC_ERRCODE_INVALID_COMPRESSOR;
+#if FREEARC_HAVE_AESNI_BUILD
+    const int use_ni = fa_cpu_has_aesni_pclmul();
+    fa_aesni_key ni_key;
+    __m128i ni_h_ref = _mm_setzero_si128();
+    if (use_ni) {
+        if (fa_aesni_key_init (&ni_key, key, keysize) != 0)
+            return FREEARC_ERRCODE_INVALID_COMPRESSOR;
+        ni_h_ref = fa_gcm_bswap128 (fa_aesni_encrypt_blk (&ni_key, _mm_setzero_si128()));
+    }
+#else
+    const int use_ni = 0;
+#endif
 
+    symmetric_key skey;
     mc_gcm_ctx gcm;
-    mc_gcm_init (&gcm, ltc_aes_ecb_encrypt_cb, &skey);
+    if (!use_ni) {
+        if (aes_enc_desc.setup (key, keysize, 0, &skey) != CRYPT_OK)
+            return FREEARC_ERRCODE_INVALID_COMPRESSOR;
+        mc_gcm_init (&gcm, ltc_aes_ecb_encrypt_cb, &skey);
+    }
 
     int rc = FREEARC_OK;
     uint64_t chunk_idx = 0;
@@ -350,9 +365,14 @@ static int docrypt_gcm (enum TEncrypt DoEncryption, BYTE *key, int keysize, BYTE
         uint8_t *outbuf = (uint8_t *)malloc (OUT_CAP);
         if (!inbuf || !outbuf) {
             free (inbuf); free (outbuf);
-            mc_secure_zero (&gcm, sizeof(gcm));
-            aes_enc_desc.done (&skey);
-            mc_secure_zero (&skey, sizeof(skey));
+#if FREEARC_HAVE_AESNI_BUILD
+            if (use_ni) mc_secure_zero (&ni_key, sizeof(ni_key));
+#endif
+            if (!use_ni) {
+                mc_secure_zero (&gcm, sizeof(gcm));
+                aes_enc_desc.done (&skey);
+                mc_secure_zero (&skey, sizeof(skey));
+            }
             return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
         }
 
@@ -369,8 +389,14 @@ static int docrypt_gcm (enum TEncrypt DoEncryption, BYTE *key, int keysize, BYTE
             uint8_t chunk_iv[12], aad[9];
             if (have == IN_CAP) {
                 mc_gcm_chunk_iv_aad (base_iv, chunk_idx, 0, chunk_iv, aad);
-                mc_gcm_encrypt (&gcm, chunk_iv, aad, sizeof(aad),
-                                inbuf, outbuf, MC_GCM_CHUNK_SIZE, outbuf + MC_GCM_CHUNK_SIZE);
+#if FREEARC_HAVE_AESNI_BUILD
+                if (use_ni)
+                    fa_aesni_gcm_crypt_and_tag (&ni_key, ni_h_ref, 1, chunk_iv, aad, sizeof(aad),
+                                                inbuf, outbuf, MC_GCM_CHUNK_SIZE, outbuf + MC_GCM_CHUNK_SIZE);
+                else
+#endif
+                    mc_gcm_encrypt (&gcm, chunk_iv, aad, sizeof(aad),
+                                    inbuf, outbuf, MC_GCM_CHUNK_SIZE, outbuf + MC_GCM_CHUNK_SIZE);
                 int w = callback ("write", outbuf, (int)(MC_GCM_CHUNK_SIZE + MC_GCM_TAG_SIZE), auxdata);
                 if (w < 0) { rc = w; goto enc_done; }
                 inbuf[0] = inbuf[MC_GCM_CHUNK_SIZE];
@@ -378,8 +404,14 @@ static int docrypt_gcm (enum TEncrypt DoEncryption, BYTE *key, int keysize, BYTE
                 chunk_idx++;
             } else {
                 mc_gcm_chunk_iv_aad (base_iv, chunk_idx, 1, chunk_iv, aad);
-                mc_gcm_encrypt (&gcm, chunk_iv, aad, sizeof(aad),
-                                inbuf, outbuf, have, outbuf + have);
+#if FREEARC_HAVE_AESNI_BUILD
+                if (use_ni)
+                    fa_aesni_gcm_crypt_and_tag (&ni_key, ni_h_ref, 1, chunk_iv, aad, sizeof(aad),
+                                                inbuf, outbuf, have, outbuf + have);
+                else
+#endif
+                    mc_gcm_encrypt (&gcm, chunk_iv, aad, sizeof(aad),
+                                    inbuf, outbuf, have, outbuf + have);
                 int w = callback ("write", outbuf, (int)(have + MC_GCM_TAG_SIZE), auxdata);
                 if (w < 0) { rc = w; goto enc_done; }
                 break;
@@ -402,9 +434,14 @@ enc_done:
         uint8_t *outbuf = (uint8_t *)malloc (OUT_CAP);
         if (!inbuf || !outbuf) {
             free (inbuf); free (outbuf);
-            mc_secure_zero (&gcm, sizeof(gcm));
-            aes_enc_desc.done (&skey);
-            mc_secure_zero (&skey, sizeof(skey));
+#if FREEARC_HAVE_AESNI_BUILD
+            if (use_ni) mc_secure_zero (&ni_key, sizeof(ni_key));
+#endif
+            if (!use_ni) {
+                mc_secure_zero (&gcm, sizeof(gcm));
+                aes_enc_desc.done (&skey);
+                mc_secure_zero (&skey, sizeof(skey));
+            }
             return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
         }
 
@@ -421,6 +458,20 @@ enc_done:
             uint8_t chunk_iv[12], aad[9];
             if (have == IN_CAP) {
                 mc_gcm_chunk_iv_aad (base_iv, chunk_idx, 0, chunk_iv, aad);
+#if FREEARC_HAVE_AESNI_BUILD
+                if (use_ni) {
+                    uint8_t calc_tag[16];
+                    fa_aesni_gcm_crypt_and_tag (&ni_key, ni_h_ref, 0, chunk_iv, aad, sizeof(aad),
+                                                inbuf, outbuf, MC_GCM_CHUNK_SIZE, calc_tag);
+                    int bad = mc_ct_memcmp (calc_tag, inbuf + MC_GCM_CHUNK_SIZE, 16);
+                    mc_secure_zero (calc_tag, sizeof(calc_tag));
+                    if (bad) {
+                        mc_secure_zero (outbuf, MC_GCM_CHUNK_SIZE);
+                        rc = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+                        goto dec_done;
+                    }
+                } else
+#endif
                 if (mc_gcm_decrypt (&gcm, chunk_iv, aad, sizeof(aad),
                                     inbuf, outbuf, MC_GCM_CHUNK_SIZE, inbuf + MC_GCM_CHUNK_SIZE) != 0) {
                     rc = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
@@ -438,6 +489,20 @@ enc_done:
                 }
                 size_t ct_len = have - MC_GCM_TAG_SIZE;
                 mc_gcm_chunk_iv_aad (base_iv, chunk_idx, 1, chunk_iv, aad);
+#if FREEARC_HAVE_AESNI_BUILD
+                if (use_ni) {
+                    uint8_t calc_tag[16];
+                    fa_aesni_gcm_crypt_and_tag (&ni_key, ni_h_ref, 0, chunk_iv, aad, sizeof(aad),
+                                                inbuf, outbuf, ct_len, calc_tag);
+                    int bad = mc_ct_memcmp (calc_tag, inbuf + ct_len, 16);
+                    mc_secure_zero (calc_tag, sizeof(calc_tag));
+                    if (bad) {
+                        if (ct_len > 0) mc_secure_zero (outbuf, ct_len);
+                        rc = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+                        goto dec_done;
+                    }
+                } else
+#endif
                 if (mc_gcm_decrypt (&gcm, chunk_iv, aad, sizeof(aad),
                                     inbuf, outbuf, ct_len, inbuf + ct_len) != 0) {
                     rc = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
@@ -457,9 +522,17 @@ dec_done:
         free (outbuf);
     }
 
-    mc_secure_zero (&gcm, sizeof(gcm));
-    aes_enc_desc.done (&skey);
-    mc_secure_zero (&skey, sizeof(skey));
+#if FREEARC_HAVE_AESNI_BUILD
+    if (use_ni) {
+        mc_secure_zero (&ni_key, sizeof(ni_key));
+        mc_secure_zero (&ni_h_ref, sizeof(ni_h_ref));
+    }
+#endif
+    if (!use_ni) {
+        mc_secure_zero (&gcm, sizeof(gcm));
+        aes_enc_desc.done (&skey);
+        mc_secure_zero (&skey, sizeof(skey));
+    }
     return rc;
 }
 
@@ -468,6 +541,40 @@ int docrypt (enum TEncrypt DoEncryption, int cipher, int mode, BYTE *key, int ke
 {
     if (mode == ENC_MODE_GCM)
         return docrypt_gcm (DoEncryption, key, keysize, iv, callback, auxdata);
+
+#if FREEARC_HAVE_AESNI_BUILD
+    static int s_aes_cipher_idx = -2;
+    if (s_aes_cipher_idx == -2)
+        s_aes_cipher_idx = find_cipher ("aes");
+    if (mode == ENC_MODE_CTR && cipher == s_aes_cipher_idx &&
+        (keysize == 16 || keysize == 24 || keysize == 32) &&
+        (rounds == 0 || rounds == 10 + (keysize - 16) / 4) &&
+        fa_cpu_has_aesni ())
+    {
+        fa_aesni_ctr_ctx ni_ctr;
+        fa_aesni_ctr_le_start (&ni_ctr, key, keysize, iv);
+        int InSize = FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
+        int RemainderSize = 0;
+        BYTE* Buf = (BYTE*)malloc(LARGE_BUFFER_SIZE);
+        if (!Buf) {
+            mc_secure_zero (&ni_ctr, sizeof(ni_ctr));
+            return InSize;
+        }
+        while ( (InSize = callback ("read", Buf+RemainderSize, LARGE_BUFFER_SIZE-RemainderSize, auxdata)) >= 0 )
+        {
+            if ((InSize+=RemainderSize)==0)     break;
+            fa_aesni_ctr_le_crypt (&ni_ctr, Buf, Buf, (size_t)InSize);
+            int OutSize = InSize, x;
+            if( (x=callback("write",Buf,OutSize,auxdata))<0 )   {InSize=x; break;}
+            RemainderSize = InSize-OutSize;
+            if (RemainderSize>0)                memmove (Buf, Buf+OutSize, RemainderSize);
+        }
+        mc_secure_zero (&ni_ctr, sizeof(ni_ctr));
+        mc_secure_zero (Buf, LARGE_BUFFER_SIZE);
+        free (Buf);
+        return InSize;
+    }
+#endif
 
     EncryptionMode encryptor(mode);
     encryptor.start (cipher, iv, key, keysize, rounds);
