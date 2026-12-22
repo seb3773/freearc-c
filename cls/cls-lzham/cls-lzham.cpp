@@ -452,6 +452,11 @@ static int cls_compress(CLS_CALLBACK callback, void *instance, const LzhamOpts *
   if (!comp)
     return CLS_ERROR_NOT_ENOUGH_MEMORY;
 
+  struct CompGuard {
+    lzham_compress_state_ptr p;
+    ~CompGuard() { if (p) lzham::lzham_lib_compress_deinit(p); }
+  } comp_guard{comp};
+
   uint8_t hdr[LZH1_HDR_LEN];
   hdr[0] = LZH1_MAGIC_0;
   hdr[1] = LZH1_MAGIC_1;
@@ -465,10 +470,8 @@ static int cls_compress(CLS_CALLBACK callback, void *instance, const LzhamOpts *
   write_le16(hdr + 10, 0u);
 
   int rc = write_exact(callback, instance, hdr, sizeof(hdr));
-  if (rc != CLS_OK) {
-    lzham::lzham_lib_compress_deinit(comp);
+  if (rc != CLS_OK)
     return rc;
-  }
 
   std::vector<uint8_t> in_buf(LZH_IO_BUF);
   std::vector<uint8_t> out_buf(LZH_IO_BUF);
@@ -511,7 +514,6 @@ static int cls_compress(CLS_CALLBACK callback, void *instance, const LzhamOpts *
     }
   }
 
-  lzham::lzham_lib_compress_deinit(comp);
   return rc;
 }
 
@@ -547,6 +549,11 @@ static int cls_decompress(CLS_CALLBACK callback, void *instance, const LzhamOpts
   lzham_decompress_state_ptr dec = lzham::lzham_lib_decompress_init(&dp);
   if (!dec)
     return CLS_ERROR_NOT_ENOUGH_MEMORY;
+
+  struct DecGuard {
+    lzham_decompress_state_ptr p;
+    ~DecGuard() { if (p) lzham::lzham_lib_decompress_deinit(p); }
+  } dec_guard{dec};
 
   std::vector<uint8_t> in_buf(LZH_IO_BUF);
   std::vector<uint8_t> out_buf(LZH_IO_BUF);
@@ -612,7 +619,6 @@ static int cls_decompress(CLS_CALLBACK callback, void *instance, const LzhamOpts
     }
   }
 
-  lzham::lzham_lib_decompress_deinit(dec);
   return rc;
 }
 
@@ -625,43 +631,49 @@ static int clamp_mem_mb(uint64_t bytes) {
 } /* namespace */
 
 CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
-  LzhamOpts opts;
-  switch (op) {
-  case CLS_INIT:
-    callback(instance, CLS_ID, (void *)"lzham.1.1", 0);
-    callback(instance, CLS_VERSION, (void *)"1.0.0", 0);
-    callback(instance, CLS_THREAD_SAFE, NULL, 1);
-    return CLS_OK;
-  case CLS_DONE:
-  case CLS_FLUSH:
-    return CLS_OK;
-  case CLS_PREPARE_METHOD: {
-    int rc = load_params(callback, instance, &opts);
-    if (rc != CLS_OK)
-      return rc;
-    uint64_t dict_bytes = 1ULL << opts.dict_log2;
-    uint64_t comp_mem = dict_bytes * 6ULL + 16ULL * 1024ULL * 1024ULL;
-    uint64_t dec_mem = dict_bytes + 4ULL * 1024ULL * 1024ULL;
-    callback(instance, CLS_MEMORY, NULL, clamp_mem_mb(comp_mem));
-    callback(instance, CLS_DECOMPRESSION_MEMORY, NULL, clamp_mem_mb(dec_mem));
-    callback(instance, CLS_BLOCK, NULL, clamp_mem_mb(dict_bytes));
-    callback(instance, CLS_EXPAND_DATA, NULL, 1);
-    return CLS_OK;
-  }
-  case CLS_COMPRESS: {
-    int rc = load_params(callback, instance, &opts);
-    if (rc != CLS_OK)
-      return rc;
-    return cls_compress(callback, instance, &opts);
-  }
-  case CLS_DECOMPRESS: {
-    int rc = load_params(callback, instance, &opts);
-    if (rc != CLS_OK)
-      return rc;
-    return cls_decompress(callback, instance, &opts);
-  }
-  default:
-    return CLS_ERROR_NOT_IMPLEMENTED;
+  try {
+    LzhamOpts opts;
+    switch (op) {
+    case CLS_INIT:
+      callback(instance, CLS_ID, (void *)"lzham.1.1", 0);
+      callback(instance, CLS_VERSION, (void *)"1.0.0", 0);
+      callback(instance, CLS_THREAD_SAFE, NULL, 1);
+      return CLS_OK;
+    case CLS_DONE:
+    case CLS_FLUSH:
+      return CLS_OK;
+    case CLS_PREPARE_METHOD: {
+      int rc = load_params(callback, instance, &opts);
+      if (rc != CLS_OK)
+        return rc;
+      uint64_t dict_bytes = 1ULL << opts.dict_log2;
+      uint64_t comp_mem = dict_bytes * 6ULL + 16ULL * 1024ULL * 1024ULL;
+      uint64_t dec_mem = dict_bytes + 4ULL * 1024ULL * 1024ULL;
+      callback(instance, CLS_MEMORY, NULL, clamp_mem_mb(comp_mem));
+      callback(instance, CLS_DECOMPRESSION_MEMORY, NULL, clamp_mem_mb(dec_mem));
+      callback(instance, CLS_BLOCK, NULL, clamp_mem_mb(dict_bytes));
+      callback(instance, CLS_EXPAND_DATA, NULL, 1);
+      return CLS_OK;
+    }
+    case CLS_COMPRESS: {
+      int rc = load_params(callback, instance, &opts);
+      if (rc != CLS_OK)
+        return rc;
+      return cls_compress(callback, instance, &opts);
+    }
+    case CLS_DECOMPRESS: {
+      int rc = load_params(callback, instance, &opts);
+      if (rc != CLS_OK)
+        return rc;
+      return cls_decompress(callback, instance, &opts);
+    }
+    default:
+      return CLS_ERROR_NOT_IMPLEMENTED;
+    }
+  } catch (const std::bad_alloc &) {
+    return CLS_ERROR_NOT_ENOUGH_MEMORY;
+  } catch (...) {
+    return CLS_ERROR_GENERAL;
   }
 }
 

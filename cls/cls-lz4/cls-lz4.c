@@ -36,11 +36,16 @@ static int parse_block_size(const char *s, LZ4F_blockSizeID_t *out_id,
     return 0;
   while (*endp == ' ')
     endp++;
-  if (*endp == 'k' || *endp == 'K')
+  if (*endp == 'k' || *endp == 'K') {
     v *= 1024ULL;
-  else if (*endp == 'm' || *endp == 'M')
+    endp++;
+  } else if (*endp == 'm' || *endp == 'M') {
     v *= 1024ULL * 1024ULL;
-  else if (*endp != '\0' && *endp != 'b' && *endp != 'B')
+    endp++;
+  } else if (*endp == 'b' || *endp == 'B') {
+    endp++;
+  }
+  if (*endp != '\0')
     return 0;
 
   if (v <= 65536ULL) {
@@ -275,6 +280,7 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     return CLS_OK;
   case CLS_DONE:
+  case CLS_FLUSH:
     return CLS_OK;
   case CLS_PREPARE_METHOD: {
     char params[256];

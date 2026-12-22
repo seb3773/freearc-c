@@ -247,7 +247,18 @@ static int cls_brotli_decompress(CLS_CALLBACK callback, void *instance) {
     }
 
     if (res == BROTLI_DECODER_RESULT_SUCCESS) {
-      rc = CLS_OK;
+      if (avail_in > 0) {
+        rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+      } else {
+        uint8_t extra = 0;
+        int er = callback(instance, CLS_PARTIAL_READ, &extra, 1);
+        if (er < 0)
+          rc = er;
+        else if (er > 0)
+          rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+        else
+          rc = CLS_OK;
+      }
       break;
     } else if (res == BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT) {
       continue;

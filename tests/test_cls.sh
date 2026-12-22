@@ -4555,7 +4555,8 @@ if [ ! -f "$ROOT_DIR/cls/build/linux/cls-cso.so" ]; then
 fi
 cp "$ROOT_DIR/cls/build/linux/cls-cso.so" "$TMP/lin_bin/cls-cso.so"
 mkdir -p "$TMP/cso_in" "$TMP/cso_out" "$TMP/cso_out_opt" "$TMP/cso_out_4x4" "$TMP/cso_out_sub"
-python3 - <<'PY' "$TMP/cso_in" "$ROOT_DIR/cls/build/linux/cls-lz4.so"
+gcc -shared -O2 -fPIC "$ROOT_DIR/cls/third_party/lz4/lz4.c" -o "$TMP/liblz4_cso_test.so"
+python3 - <<'PY' "$TMP/cso_in" "$TMP/liblz4_cso_test.so"
 import ctypes, pathlib, struct, sys, zlib
 root = pathlib.Path(sys.argv[1])
 liblz4 = ctypes.CDLL(sys.argv[2])

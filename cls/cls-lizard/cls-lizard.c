@@ -305,11 +305,23 @@ static int cls_lizard_decompress(CLS_CALLBACK callback, void *instance) {
           goto cleanup;
         }
       }
-      if (ret == 0)
+      if (ret == 0) {
+        if (src_off < src_total) {
+          rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+          goto cleanup;
+        }
         break;
+      }
     }
     if (next_hint == 0) {
-      rc = CLS_OK;
+      uint8_t extra = 0;
+      int er = callback(instance, CLS_PARTIAL_READ, &extra, 1);
+      if (er < 0)
+        rc = er;
+      else if (er > 0)
+        rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+      else
+        rc = CLS_OK;
       break;
     }
   }

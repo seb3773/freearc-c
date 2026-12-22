@@ -523,6 +523,7 @@ extern "C" CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback,
     callback(instance, CLS_THREAD_SAFE, nullptr, 1);
     return CLS_OK;
   case CLS_DONE:
+  case CLS_FLUSH:
     return CLS_OK;
   case CLS_PREPARE_METHOD: {
     char params[256];

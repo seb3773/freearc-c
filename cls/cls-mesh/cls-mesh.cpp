@@ -693,12 +693,9 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
         const uint64_t lzma_trial = 128ull << 20; /* 8 MiB dict + BT4 tables */
         callback(instance, CLS_BLOCK, NULL, meshlp::clamp_mem_i32(blk));
         callback(instance, CLS_MEMORY, NULL,
-                 meshlp::clamp_mem_i32(blk + 3u * meshlp::kMaxFileBytes +
-                                       meshlp::kMaxPayloadBytes + slack +
-                                       lzma_trial));
+                 meshlp::clamp_mem_i32(blk * 4u + slack + lzma_trial));
         callback(instance, CLS_DECOMPRESSION_MEMORY, NULL,
-                 meshlp::clamp_mem_i32(meshlp::kMaxPayloadBytes +
-                                       3u * meshlp::kMaxFileBytes + slack));
+                 meshlp::clamp_mem_i32(blk * 3u + slack));
         callback(instance, CLS_EXPAND_DATA, NULL, 1);
         return CLS_OK;
       }

@@ -162,7 +162,7 @@ static int do_init(CLS_CALLBACK cb, void* inst) {
   r = cb(inst, CLS_VERSION, const_cast<char*>("0.84-cls1"), 9);
   if (r < 0) return r;
   r = cb(inst, CLS_THREAD_SAFE, nullptr, 1);
-  if (r < 0) return r;
+  if (r < 0 && r != CLS_ERROR_NOT_IMPLEMENTED) return r;
   r = cb(inst, CLS_STREAM_MODE, nullptr,
          CLS_MODE_STREAMING | CLS_MODE_BLOCK_SAFE | CLS_MODE_DETERMINISTIC);
   if (r < 0 && r != CLS_ERROR_NOT_IMPLEMENTED) return r;

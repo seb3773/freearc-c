@@ -58,7 +58,49 @@ fn read_repeatedly<R: Read + ?Sized>(source: &mut R, buf: &mut [u8]) -> io::Resu
     Ok(result)
 }
 
-fn orz_encode_slice(input: &[u8], cfg: &LZCfg) -> io::Result<Vec<u8>> {
+struct OrzEncScratch {
+    sbvec_buf: Vec<u8>,
+    tbvec_buf: Vec<u8>,
+}
+
+impl OrzEncScratch {
+    fn new() -> io::Result<Self> {
+        let mut sbvec_buf = Vec::new();
+        sbvec_buf
+            .try_reserve_exact(LZ_BLOCK_SIZE + SBVEC_SENTINEL_LEN * 2)
+            .map_err(|_| io::Error::new(io::ErrorKind::OutOfMemory, "oom"))?;
+        sbvec_buf.resize(LZ_BLOCK_SIZE + SBVEC_SENTINEL_LEN * 2, 0);
+        let mut tbvec_buf = Vec::new();
+        tbvec_buf
+            .try_reserve_exact(SBVEC_PREMATCH_LEN * 3)
+            .map_err(|_| io::Error::new(io::ErrorKind::OutOfMemory, "oom"))?;
+        tbvec_buf.resize(SBVEC_PREMATCH_LEN * 3, 0);
+        Ok(Self { sbvec_buf, tbvec_buf })
+    }
+}
+
+struct OrzDecScratch {
+    sbvec_buf: Vec<u8>,
+    tbvec_buf: Vec<u8>,
+}
+
+impl OrzDecScratch {
+    fn new() -> io::Result<Self> {
+        let mut sbvec_buf = Vec::new();
+        sbvec_buf
+            .try_reserve_exact(LZ_BLOCK_SIZE * 2 + SBVEC_SENTINEL_LEN * 2)
+            .map_err(|_| io::Error::new(io::ErrorKind::OutOfMemory, "oom"))?;
+        sbvec_buf.resize(LZ_BLOCK_SIZE * 2 + SBVEC_SENTINEL_LEN * 2, 0);
+        let mut tbvec_buf = Vec::new();
+        tbvec_buf
+            .try_reserve_exact(SBVEC_PREMATCH_LEN * 3)
+            .map_err(|_| io::Error::new(io::ErrorKind::OutOfMemory, "oom"))?;
+        tbvec_buf.resize(SBVEC_PREMATCH_LEN * 3, 0);
+        Ok(Self { sbvec_buf, tbvec_buf })
+    }
+}
+
+fn orz_encode_slice(input: &[u8], cfg: &LZCfg, scratch: &mut OrzEncScratch) -> io::Result<Vec<u8>> {
     let mut source = CountRead::new(Cursor::new(input));
     let mut out = Vec::with_capacity(input.len() / 2 + 64);
     {
@@ -67,10 +109,10 @@ fn orz_encode_slice(input: &[u8], cfg: &LZCfg) -> io::Result<Vec<u8>> {
         let mut lzenc = LZEncoder::new();
         logger.set_is_encode(true);
 
-        let mut sbvec_buf = vec![0u8; LZ_BLOCK_SIZE + SBVEC_SENTINEL_LEN * 2];
-        let mut tbvec_buf = vec![0u8; SBVEC_PREMATCH_LEN * 3];
-        let sbvec = &mut sbvec_buf[SBVEC_SENTINEL_LEN..][..LZ_BLOCK_SIZE];
-        let tbvec = &mut tbvec_buf;
+        // Reset prematch window so every record is encoded identically & bit-exact
+        scratch.sbvec_buf[..SBVEC_SENTINEL_LEN + SBVEC_PREMATCH_LEN].fill(0);
+        let sbvec = &mut scratch.sbvec_buf[SBVEC_SENTINEL_LEN..][..LZ_BLOCK_SIZE];
+        let tbvec = &mut scratch.tbvec_buf;
 
         while let sbvec_read_size = read_repeatedly(&mut source, &mut sbvec[SBVEC_PREMATCH_LEN..])?
             && sbvec_read_size > 0
@@ -94,7 +136,7 @@ fn orz_encode_slice(input: &[u8], cfg: &LZCfg) -> io::Result<Vec<u8>> {
     Ok(out)
 }
 
-fn orz_decode_slice(payload: &[u8], expected_raw_len: usize) -> io::Result<Vec<u8>> {
+fn orz_decode_slice(payload: &[u8], expected_raw_len: usize, scratch: &mut OrzDecScratch) -> io::Result<Vec<u8>> {
     let mut target = CountRead::new(Cursor::new(payload));
     let mut out = Vec::new();
     out.try_reserve_exact(expected_raw_len)
@@ -105,10 +147,9 @@ fn orz_decode_slice(payload: &[u8], expected_raw_len: usize) -> io::Result<Vec<u
         let mut lzdec = LZDecoder::new();
         logger.set_is_encode(false);
 
-        let mut sbvec_buf = vec![0u8; LZ_BLOCK_SIZE * 2 + SBVEC_SENTINEL_LEN * 2];
-        let mut tbvec_buf = vec![0u8; SBVEC_PREMATCH_LEN * 3];
-        let sbvec = &mut sbvec_buf[SBVEC_SENTINEL_LEN..][..LZ_BLOCK_SIZE];
-        let tbvec = &mut tbvec_buf;
+        scratch.sbvec_buf[..SBVEC_SENTINEL_LEN + SBVEC_PREMATCH_LEN].fill(0);
+        let sbvec = &mut scratch.sbvec_buf[SBVEC_SENTINEL_LEN..][..LZ_BLOCK_SIZE];
+        let tbvec = &mut scratch.tbvec_buf;
 
         let mut spos = SBVEC_PREMATCH_LEN;
         let mut written = 0usize;
@@ -378,8 +419,8 @@ impl ClsPlugin for OrzPlugin {
             Ok(()) | Err(ClsError::NotImplemented) => {}
             Err(e) => return Err(e),
         }
-        let mem = opts.block_size.saturating_mul(3).saturating_add(96 << 20);
-        let dmem = opts.block_size.saturating_mul(2).saturating_add(96 << 20);
+        let mem = opts.block_size.saturating_mul(3).max(80 << 20).saturating_add(32 << 20);
+        let dmem = opts.block_size.saturating_mul(2).max(112 << 20).saturating_add(32 << 20);
         host.set_block_size(clamped_i32(opts.block_size))?;
         host.set_memory(clamped_i32(mem))?;
         host.set_decompression_memory(clamped_i32(dmem))?;
@@ -391,6 +432,7 @@ impl ClsPlugin for OrzPlugin {
         let opts = parse_options(params)?;
         let cfg = cfg_for_level(opts.level);
         write_stream_header(host)?;
+        let mut enc_scratch: Option<OrzEncScratch> = None;
         loop {
             let chunk = read_up_to(host, opts.block_size as usize)?;
             if chunk.is_empty() {
@@ -398,7 +440,10 @@ impl ClsPlugin for OrzPlugin {
             }
             let rlen = u32::try_from(chunk.len()).map_err(|_| ClsError::Write)?;
             let rcrc = crc32(&chunk);
-            if let Ok(comp) = orz_encode_slice(&chunk, &cfg) {
+            if enc_scratch.is_none() {
+                enc_scratch = Some(OrzEncScratch::new().map_err(|_| ClsError::NotEnoughMemory)?);
+            }
+            if let Ok(comp) = orz_encode_slice(&chunk, &cfg, enc_scratch.as_mut().unwrap()) {
                 if comp.len() < chunk.len() {
                     write_record(host, REC_ORZ, rlen, rcrc, &comp)?;
                     continue;
@@ -413,16 +458,17 @@ impl ClsPlugin for OrzPlugin {
         let opts = parse_options(params)?;
         let shdr = read_exact_arr::<ORZ1_HEADER_LEN>(host)?;
         if shdr[0..4] != ORZ1_MAGIC || shdr[4] != ORZ1_VERSION || shdr[5] != 0 || shdr[6] != 0 || shdr[7] != 0 {
-            return Err(ClsError::Read);
+            return Err(ClsError::BadCompressedData);
         }
         if u32::from_le_bytes(shdr[8..12].try_into().unwrap()) != crc32(&shdr[0..8]) {
-            return Err(ClsError::Read);
+            return Err(ClsError::BadCompressedData);
         }
+        let mut dec_scratch: Option<OrzDecScratch> = None;
         loop {
             let rhdr = read_exact_arr::<REC_HEADER_LEN>(host)?;
             let kind = rhdr[0];
             if rhdr[1] != 0 || rhdr[2] != 0 || rhdr[3] != 0 {
-                return Err(ClsError::Read);
+                return Err(ClsError::BadCompressedData);
             }
             let rlen = u32::from_le_bytes(rhdr[4..8].try_into().unwrap());
             let plen = u32::from_le_bytes(rhdr[8..12].try_into().unwrap());
@@ -432,21 +478,21 @@ impl ClsPlugin for OrzPlugin {
             match kind {
                 REC_END => {
                     if rlen != 0 || plen != 0 || rcrc != 0 || pcrc != 0 {
-                        return Err(ClsError::Read);
+                        return Err(ClsError::BadCompressedData);
                     }
                     let mut extra = [0u8; 1];
                     if host.partial_read(&mut extra)? != 0 {
-                        return Err(ClsError::Read);
+                        return Err(ClsError::BadCompressedData);
                     }
                     return Ok(());
                 }
                 REC_RAW => {
                     if rlen != plen || rcrc != pcrc || (rlen as u64) > opts.maxout {
-                        return Err(ClsError::Read);
+                        return Err(ClsError::BadCompressedData);
                     }
                     let raw = read_exact_vec(host, rlen as usize)?;
                     if opts.verify && crc32(&raw) != rcrc {
-                        return Err(ClsError::Read);
+                        return Err(ClsError::BadCompressedData);
                     }
                     if !raw.is_empty() {
                         host.full_write(&raw)?;
@@ -454,27 +500,30 @@ impl ClsPlugin for OrzPlugin {
                 }
                 REC_ORZ => {
                     if (rlen as u64) > opts.maxout || (plen as u64) > opts.maxout || plen == 0 {
-                        return Err(ClsError::Read);
+                        return Err(ClsError::BadCompressedData);
                     }
                     let pay = read_exact_vec(host, plen as usize)?;
                     if crc32(&pay) != pcrc {
-                        return Err(ClsError::Read);
+                        return Err(ClsError::BadCompressedData);
                     }
-                    let decoded = orz_decode_slice(&pay, rlen as usize).map_err(|e| {
+                    if dec_scratch.is_none() {
+                        dec_scratch = Some(OrzDecScratch::new().map_err(|_| ClsError::NotEnoughMemory)?);
+                    }
+                    let decoded = orz_decode_slice(&pay, rlen as usize, dec_scratch.as_mut().unwrap()).map_err(|e| {
                         if e.kind() == io::ErrorKind::OutOfMemory {
                             ClsError::NotEnoughMemory
                         } else {
-                            ClsError::Read
+                            ClsError::BadCompressedData
                         }
                     })?;
                     if opts.verify && crc32(&decoded) != rcrc {
-                        return Err(ClsError::Read);
+                        return Err(ClsError::BadCompressedData);
                     }
                     if !decoded.is_empty() {
                         host.full_write(&decoded)?;
                     }
                 }
-                _ => return Err(ClsError::Read),
+                _ => return Err(ClsError::BadCompressedData),
             }
         }
     }
@@ -595,7 +644,7 @@ mod tests {
         let mut bad_tr = empty;
         bad_tr.push(0x99);
         let (rc, _) = run_op(freearc_cls::CLS_DECOMPRESS, bad_tr, "", 7, None);
-        assert_eq!(rc, freearc_cls::CLS_ERROR_READ);
+        assert_eq!(rc, freearc_cls::CLS_ERROR_BAD_COMPRESSED_DATA);
 
         // -9 propagation + bitflip + forged huge header
         let (rc, comp) = run_op(freearc_cls::CLS_COMPRESS, text.clone(), "l=0", usize::MAX, None);
@@ -606,7 +655,7 @@ mod tests {
         let mid = flipped.len() / 2;
         flipped[mid] ^= 0xFF;
         let (rc, _) = run_op(freearc_cls::CLS_DECOMPRESS, flipped, "", usize::MAX, None);
-        assert_eq!(rc, freearc_cls::CLS_ERROR_READ);
+        assert_eq!(rc, freearc_cls::CLS_ERROR_BAD_COMPRESSED_DATA);
 
         // Concurrent 4 threads
         let handles: Vec<_> = (0..4)

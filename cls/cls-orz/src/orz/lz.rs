@@ -364,21 +364,34 @@ impl LZDecoder {
     }
 
     pub fn decode(&mut self, tbuf: &[u8], sbuf: &mut [u8], spos: usize) -> Result<usize> {
-        let roid_decoding_array = unchecked!(&LZ_ROID_DECODING_ARRAY);
+        if spos < 3 || spos > sbuf.len() {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        let roid_decoding_array = &LZ_ROID_DECODING_ARRAY;
         let mut decoder: Decoder = Decoder::new(tbuf, 0);
         let mut spos = spos;
 
         // init symrank array
         if self.ctx.first_block {
-            let mut num_counted_symbols = decoder.decode_varint() as usize;
-            let mut vs = [0; SYMRANK_NUM_SYMBOLS];
+            let mut num_counted_symbols = decoder.decode_varint()? as usize;
+            if num_counted_symbols > SYMRANK_NUM_SYMBOLS {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            let mut vs = [0u16; SYMRANK_NUM_SYMBOLS];
             let mut set = [false; SYMRANK_NUM_SYMBOLS];
             for i in 0..num_counted_symbols {
-                vs[i] = decoder.decode_raw_bits(9) as u16;
-                set[vs[i] as usize] = true;
+                let sym = decoder.decode_raw_bits(9)? as usize;
+                if sym >= SYMRANK_NUM_SYMBOLS || set[sym] {
+                    return Err(std::io::ErrorKind::InvalidData.into());
+                }
+                vs[i] = sym as u16;
+                set[sym] = true;
             }
             for i in 0..SYMRANK_NUM_SYMBOLS {
                 if !set[i] {
+                    if num_counted_symbols >= SYMRANK_NUM_SYMBOLS {
+                        return Err(std::io::ErrorKind::InvalidData.into());
+                    }
                     vs[num_counted_symbols] = i as u16;
                     num_counted_symbols += 1;
                 }
@@ -392,26 +405,32 @@ impl LZDecoder {
         }
 
         // decode sbuf_len/match_items_len
-        // let sbuf = std::slice::from_raw_parts_mut(sbuf.as_ptr() as *mut u8, 0);
-        let sbuf_len = decoder.decode_varint() as usize;
-        let match_items_len = decoder.decode_varint() as usize;
+        let sbuf_len = decoder.decode_varint()? as usize;
+        let match_items_len = decoder.decode_varint()? as usize;
+        if sbuf_len < spos || sbuf_len > sbuf.len() {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        if match_items_len > sbuf_len - spos + 1 {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
 
         // start decoding
         let huff_table1 = [
-            decoder.decode_huffman_table(),
-            decoder.decode_huffman_table(),
+            decoder.decode_huffman_table(SYMRANK_NUM_SYMBOLS)?,
+            decoder.decode_huffman_table(SYMRANK_NUM_SYMBOLS)?,
         ];
-        let huff_table2 = decoder.decode_huffman_table();
+        let huff_table2 = decoder.decode_huffman_table(LZ_MATCH_MAX_LEN)?;
         let huff1 = [
-            HuffmanDecoding::from_huffman_table(&huff_table1[0]),
-            HuffmanDecoding::from_huffman_table(&huff_table1[1]),
+            HuffmanDecoding::try_from_huffman_table(&huff_table1[0])?,
+            HuffmanDecoding::try_from_huffman_table(&huff_table1[1])?,
         ];
-        let huff2 = HuffmanDecoding::from_huffman_table(&huff_table2);
+        let huff2 = HuffmanDecoding::try_from_huffman_table(&huff_table2)?;
 
+        let sbuf_cap = sbuf.len();
         for _ in 0..match_items_len {
-            let symbol = decoder.decode_huffman_sym(&huff1[self.ctx.after_literal as usize]);
-            if !(0..=SYMRANK_NUM_SYMBOLS as u16).contains(&symbol) {
-                return Err(std::io::Error::from(std::io::ErrorKind::InvalidData).into());
+            let symbol = decoder.decode_huffman_sym(&huff1[self.ctx.after_literal as usize])?;
+            if symbol >= SYMRANK_NUM_SYMBOLS as u16 {
+                return Err(std::io::ErrorKind::InvalidData.into());
             }
 
             let cur_bucket = &mut self.ctx.buckets[hash1(sbuf, spos - 1)];
@@ -423,12 +442,18 @@ impl LZDecoder {
 
             match symrank.decode(symbol, symrank_unlikely as u16) {
                 WORD_SYMBOL => {
+                    if spos + 2 > sbuf_cap {
+                        return Err(std::io::ErrorKind::InvalidData.into());
+                    }
                     cur_bucket.update(spos, 0, 0);
                     self.ctx.after_literal = false;
                     sbuf.as_mut_ptr().put(spos, last_word_expected);
                     spos += 2;
                 }
                 symbol @ 0..=255 => {
+                    if spos + 1 > sbuf_cap {
+                        return Err(std::io::ErrorKind::InvalidData.into());
+                    }
                     cur_bucket.update(spos, 0, 0);
                     self.ctx.after_literal = true;
                     sbuf.as_mut_ptr().put(spos, symbol as u8);
@@ -437,22 +462,28 @@ impl LZDecoder {
                 }
                 encoded_roid_lenid => {
                     let (roid, lenid) = (
-                        ((encoded_roid_lenid - 256) / LZ_LENID_SIZE as u16) as u8,
-                        ((encoded_roid_lenid - 256) % LZ_LENID_SIZE as u16) as u8,
+                        ((encoded_roid_lenid - 256) / LZ_LENID_SIZE as u16) as usize,
+                        ((encoded_roid_lenid - 256) % LZ_LENID_SIZE as u16) as usize,
                     );
+                    if roid >= LZ_ROID_SIZE || lenid >= LZ_LENID_SIZE {
+                        return Err(std::io::ErrorKind::InvalidData.into());
+                    }
 
                     // get match position and lengths
-                    let (robase, robitlen) = roid_decoding_array[roid as usize];
+                    let (robase, robitlen) = roid_decoding_array[roid];
                     let reduced_offset =
-                        robase as usize + decoder.decode_raw_bits(robitlen) as usize;
+                        robase as usize + decoder.decode_raw_bits(robitlen)? as usize;
+                    if reduced_offset >= LZ_MF_BUCKET_ITEM_SIZE {
+                        return Err(std::io::ErrorKind::InvalidData.into());
+                    }
                     let node = cur_bucket.get_match_node_index(reduced_offset);
                     let match_pos_and_len_min = cur_bucket.get_match_pos_and_len_min(node);
                     let match_len_expected = cur_bucket.get_match_len_expected(node);
 
-                    let encoded_match_len = if lenid == LZ_LENID_SIZE as u8 - 1 {
-                        decoder.decode_huffman_sym(&huff2) as usize
+                    let encoded_match_len = if lenid == LZ_LENID_SIZE - 1 {
+                        decoder.decode_huffman_sym(&huff2)? as usize
                     } else {
-                        lenid as usize
+                        lenid
                     };
 
                     let match_pos = match_pos_and_len_min.pos();
@@ -465,6 +496,9 @@ impl LZDecoder {
                         l if l > 0 => l + match_len_min - 1,
                         _ => match_len_expected,
                     };
+                    if match_pos >= spos || match_len == 0 || match_len > sbuf_cap - spos {
+                        return Err(std::io::ErrorKind::InvalidData.into());
+                    }
                     cur_bucket.update(spos, reduced_offset, match_len);
                     self.ctx.after_literal = false;
 

@@ -74,7 +74,7 @@ begin
           Exit;
         end;
         rc := ClsSetThreadSafe(callback, instance, True);
-        if rc <> CLS_OK then
+        if (rc <> CLS_OK) and (rc <> CLS_ERROR_NOT_IMPLEMENTED) then
         begin
           Result := rc;
           Exit;

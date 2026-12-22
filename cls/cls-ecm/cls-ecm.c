@@ -567,7 +567,8 @@ static int check_params(CLS_CALLBACK callback, void *instance) {
   int rc;
   buf[0] = '\0';
   rc = callback(instance, CLS_GET_PARAMSTR, buf, (int)sizeof(buf));
-  if (rc < 0) return CLS_OK; /* host did not implement CLS_GET_PARAMSTR -> empty params */
+  if (rc == CLS_ERROR_NOT_IMPLEMENTED) return CLS_OK;
+  if (rc < 0) return rc;
   for (const char *p = buf; *p != '\0'; p++) {
     if (!isspace((unsigned char)*p) && *p != ':' && *p != ',') {
       return CLS_ERROR_INVALID_COMPRESSOR;

@@ -577,8 +577,17 @@ static int cls_uharc_decompress(CLS_CALLBACK callback, void *instance) {
     }
 
     uint32_t usize = read_le32(size_word);
-    if (usize == 0)
-      break;
+    if (usize == 0) {
+      uint8_t extra = 0;
+      int er = callback(instance, CLS_PARTIAL_READ, &extra, 1);
+      free(pk_buf);
+      free(out_buf);
+      if (er < 0)
+        return er;
+      if (er > 0)
+        return CLS_ERROR_BAD_COMPRESSED_DATA;
+      return CLS_OK;
+    }
     if (usize > UHAC_MAX_BLK) {
       free(pk_buf);
       free(out_buf);

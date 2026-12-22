@@ -760,7 +760,7 @@ static int load_opts(CLS_CALLBACK cb, void* inst, BalzOpts* opts) {
   char param[CLS_MAX_PARAMSTR_SIZE];
   memset(param, 0, sizeof(param));
   int rc = cb(inst, CLS_GET_PARAMSTR, param, sizeof(param));
-  if (rc < 0) return rc;
+  if (rc < 0 && rc != CLS_ERROR_NOT_IMPLEMENTED) return rc;
   return parse_opts(param, opts);
 }
 
@@ -792,9 +792,13 @@ CLS_EXPORT int __cdecl ClsMain(int operation, CLS_CALLBACK callback, void* insta
         std::string canon = format_canon(opts);
         int sp = callback(instance, CLS_SET_PARAMSTR, (void*)canon.c_str(), 0);
         if (sp < 0 && sp != CLS_ERROR_NOT_IMPLEMENTED) return sp;
+        uint64_t comp_mem = (uint64_t)opts.block_size * 2ULL + (32ULL << 20);
+        uint64_t dec_mem = (uint64_t)opts.block_size + (32ULL << 20);
+        if (comp_mem > (uint64_t)INT_MAX) comp_mem = (uint64_t)INT_MAX;
+        if (dec_mem > (uint64_t)INT_MAX) dec_mem = (uint64_t)INT_MAX;
         callback(instance, CLS_BLOCK, NULL, (int)opts.block_size);
-        callback(instance, CLS_MEMORY, NULL, 96 * 1024 * 1024);
-        callback(instance, CLS_DECOMPRESSION_MEMORY, NULL, 68 * 1024 * 1024);
+        callback(instance, CLS_MEMORY, NULL, (int)comp_mem);
+        callback(instance, CLS_DECOMPRESSION_MEMORY, NULL, (int)dec_mem);
         callback(instance, CLS_EXPAND_DATA, NULL, 1);
         return CLS_OK;
       }

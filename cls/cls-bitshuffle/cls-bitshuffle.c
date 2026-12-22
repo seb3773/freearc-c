@@ -304,7 +304,14 @@ static int cls_bshf_decompress(CLS_CALLBACK callback, void *instance) {
 
     uint32_t chunk_len = read_le32(len_le);
     if (chunk_len == 0) {
-      rc = CLS_OK;
+      uint8_t extra = 0;
+      int er = callback(instance, CLS_PARTIAL_READ, &extra, 1);
+      if (er < 0)
+        rc = er;
+      else if (er > 0)
+        rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+      else
+        rc = CLS_OK;
       break;
     }
     if (chunk_len > blk_size) {

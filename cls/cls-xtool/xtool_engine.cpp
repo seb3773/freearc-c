@@ -1182,7 +1182,7 @@ int engine_prepare(const std::string& param_str, Prepared& p, bool for_decompres
   p.opt = Options();
   p.crypto_seeds.clear();
   if (!parse_options(param_str, p.opt)) return CLS_ERROR_INVALID_COMPRESSOR;
-  std::vector<std::string> dirs = default_plugin_dirs(p.opt);
+  std::vector<std::string> dirs = default_plugin_dirs(p.opt, false);
   bool oloaded = p.oodle.load(p.opt.oodle_path, dirs);
   p.opt.oodle_lib_available = oloaded;
   if (!p.opt.oodle_path.empty() && !oloaded) return CLS_ERROR_GENERAL;

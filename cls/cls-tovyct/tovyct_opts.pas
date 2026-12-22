@@ -108,7 +108,7 @@ begin
   blockBytes := QWord(1) shl EffectiveBlockLog(o);
   { tovyCT keeps per-worker input/scratch buffers plus the LF/SA tables
     (about 4 bytes per block byte) and the text/QLFC scratch. }
-  mem := blockBytes * 12 * QWord(o.threads) + QWord(32) * 1024 * 1024;
+  mem := blockBytes * 12 * QWord(o.threads) + o.block_size * 2 + QWord(32) * 1024 * 1024;
   Result := ClampCInt(mem);
 end;
 
@@ -118,8 +118,8 @@ var
 begin
   blockBytes := QWord(1) shl EffectiveBlockLog(o);
   { Per worker: output block, payload copy, BWT table (4 bytes/byte) and
-    inverse-BWT scratch. }
-  mem := blockBytes * 9 * QWord(o.threads) + QWord(16) * 1024 * 1024;
+    inverse-BWT scratch, plus outer chunk/payload buffers. }
+  mem := blockBytes * 9 * QWord(o.threads) + o.block_size * 2 + QWord(16) * 1024 * 1024;
   Result := ClampCInt(mem);
 end;
 

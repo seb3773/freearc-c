@@ -554,9 +554,9 @@ impl ClsPlugin for Precomp2Plugin {
         host.set_expand_data(true)?;
         host.set_block_size(u64_to_i32(opts.block_size))?;
         let eff_block = opts.block_size.min(opts.maxout).min(MAX_CHUNK_LIMIT);
-        let compress_mem = opts.maxout.saturating_add(eff_block.saturating_mul(2));
+        let compress_mem = eff_block.saturating_mul(3).saturating_add(64 << 20);
         host.set_memory(u64_to_i32(compress_mem))?;
-        let decompress_mem = opts.maxout.saturating_add(opts.maxout.min(MAX_CHUNK_LIMIT));
+        let decompress_mem = eff_block.saturating_mul(2).saturating_add(64 << 20);
         host.set_decompression_memory(u64_to_i32(decompress_mem))?;
         let canonical = canonical_params(&opts);
         if canonical.len() < CLS_MAX_PARAMSTR_SIZE {

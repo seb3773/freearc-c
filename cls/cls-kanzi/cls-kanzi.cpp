@@ -62,6 +62,13 @@ public:
 
   size_t bytes_read() const { return bytes_read_; }
   int error_code() const { return error_code_; }
+  bool has_trailing() {
+    if (gptr() < egptr())
+      return true;
+    if (eof_ || error_code_ < 0)
+      return false;
+    return underflow() != traits_type::eof();
+  }
 
 protected:
   int_type underflow() override {
@@ -559,7 +566,14 @@ int cls_kanzi_decompress(CLS_CALLBACK *callback, void *instance) {
         break;
     }
 
+    kanzi::uint64 consumed = cis.getRead();
     cis.close();
+    if (in_buf.error_code() < 0)
+      return in_buf.error_code();
+    if (consumed < (kanzi::uint64)in_buf.bytes_read() || in_buf.has_trailing())
+      return CLS_ERROR_BAD_COMPRESSED_DATA;
+    if (in_buf.error_code() < 0)
+      return in_buf.error_code();
     if (!out_buf.finish())
       return (out_buf.error_code() < 0) ? out_buf.error_code()
                                         : CLS_ERROR_WRITE;
@@ -585,40 +599,48 @@ int cls_kanzi_decompress(CLS_CALLBACK *callback, void *instance) {
 
 extern "C" CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback,
                                           void *instance) {
-  switch (op) {
-  case CLS_INIT:
-    callback(instance, CLS_ID, (void *)"cls.kanzi.v260", 0);
-    callback(instance, CLS_VERSION, (void *)"2.6.0", 0);
-    callback(instance, CLS_THREAD_SAFE, NULL, 1);
-    return CLS_OK;
+  try {
+    switch (op) {
+    case CLS_INIT:
+      callback(instance, CLS_ID, (void *)"cls.kanzi.v260", 0);
+      callback(instance, CLS_VERSION, (void *)"2.6.0", 0);
+      callback(instance, CLS_THREAD_SAFE, NULL, 1);
+      return CLS_OK;
 
-  case CLS_DONE:
-  case CLS_FLUSH:
-    return CLS_OK;
+    case CLS_DONE:
+    case CLS_FLUSH:
+      return CLS_OK;
 
-  case CLS_PREPARE_METHOD: {
-    char param_str[CLS_MAX_PARAMSTR_SIZE] = "";
-    int rc = callback(instance, CLS_GET_PARAMSTR, param_str, sizeof(param_str));
-    if (rc < 0 && rc != CLS_ERROR_NOT_IMPLEMENTED)
-      return rc;
+    case CLS_PREPARE_METHOD: {
+      char param_str[CLS_MAX_PARAMSTR_SIZE] = "";
+      int rc = callback(instance, CLS_GET_PARAMSTR, param_str, sizeof(param_str));
+      if (rc < 0 && rc != CLS_ERROR_NOT_IMPLEMENTED)
+        return rc;
 
-    KanziOpts opts;
-    if (!parse_kanzi_opts(param_str, &opts))
-      return CLS_ERROR_INVALID_COMPRESSOR;
+      KanziOpts opts;
+      if (!parse_kanzi_opts(param_str, &opts))
+        return CLS_ERROR_INVALID_COMPRESSOR;
 
-    int mem = (int)estimate_kanzi_mem(opts);
-    callback(instance, CLS_MEMORY, NULL, mem);
-    callback(instance, CLS_DECOMPRESSION_MEMORY, NULL, mem);
-    return CLS_OK;
-  }
+      int mem = (int)estimate_kanzi_mem(opts);
+      callback(instance, CLS_MEMORY, NULL, mem);
+      callback(instance, CLS_DECOMPRESSION_MEMORY, NULL, mem);
+      return CLS_OK;
+    }
 
-  case CLS_COMPRESS:
-    return cls_kanzi_compress(callback, instance);
+    case CLS_COMPRESS:
+      return cls_kanzi_compress(callback, instance);
 
-  case CLS_DECOMPRESS:
-    return cls_kanzi_decompress(callback, instance);
+    case CLS_DECOMPRESS:
+      return cls_kanzi_decompress(callback, instance);
 
-  default:
-    return CLS_ERROR_NOT_IMPLEMENTED;
+    default:
+      return CLS_ERROR_NOT_IMPLEMENTED;
+    }
+  } catch (const std::bad_alloc &) {
+    return CLS_ERROR_NOT_ENOUGH_MEMORY;
+  } catch (const std::invalid_argument &) {
+    return CLS_ERROR_INVALID_COMPRESSOR;
+  } catch (...) {
+    return CLS_ERROR_GENERAL;
   }
 }

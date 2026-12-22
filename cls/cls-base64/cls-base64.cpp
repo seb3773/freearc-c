@@ -1026,6 +1026,12 @@ int cls_b64_decompress(CLS_CALLBACK *callback, void *instance) {
     for (;;) {
       uint8_t rec = io.read_u8_req();
       if (rec == REC_EOF) {
+        uint8_t extra = 0;
+        int er = (*callback)(instance, CLS_PARTIAL_READ, &extra, 1);
+        if (er < 0)
+          return er;
+        if (er > 0)
+          return CLS_ERROR_BAD_COMPRESSED_DATA;
         io.flush();
         return CLS_OK;
       }

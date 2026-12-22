@@ -1042,7 +1042,8 @@ static int cls_webp_compress(CLS_CALLBACK callback, void *instance,
           free(buf);
           return rc;
         }
-        break;
+        if (fill < frame_bytes)
+          break;
       }
     }
     free(buf);
@@ -1440,6 +1441,7 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     return CLS_OK;
   case CLS_DONE:
+  case CLS_FLUSH:
     return CLS_OK;
   case CLS_PREPARE_METHOD: {
     char params[256];
@@ -1451,8 +1453,10 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     WebPConfig cfg;
     if (!build_webp_config(&opts, &cfg))
       return CLS_ERROR_INVALID_COMPRESSOR;
-    int comp_mem = (int)(opts.blk_size + (opts.blk_size / 2U));
-    int dec_mem = (int)opts.blk_size;
+    uint64_t comp_mem64 = (uint64_t)opts.blk_size + (uint64_t)(opts.blk_size / 2U) + (8ULL << 20);
+    uint64_t dec_mem64 = (uint64_t)opts.blk_size + (uint64_t)(opts.blk_size / 2U) + (8ULL << 20);
+    int comp_mem = (comp_mem64 > (uint64_t)INT_MAX) ? INT_MAX : (int)comp_mem64;
+    int dec_mem = (dec_mem64 > (uint64_t)INT_MAX) ? INT_MAX : (int)dec_mem64;
     callback(instance, CLS_MEMORY, NULL, comp_mem);
     callback(instance, CLS_DECOMPRESSION_MEMORY, NULL, dec_mem);
     callback(instance, CLS_BLOCK, NULL, (int)opts.blk_size);

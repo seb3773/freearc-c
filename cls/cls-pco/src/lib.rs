@@ -441,18 +441,18 @@ fn decode_typed<T: RawBits>(
     out: &mut [u8],
 ) -> Result<(), ClsError> {
     let sz = T::SIZE;
-    let expected_bytes = total_elems.checked_mul(sz).ok_or(ClsError::Read)?;
+    let expected_bytes = total_elems.checked_mul(sz).ok_or(ClsError::BadCompressedData)?;
     if out.len() != expected_bytes || cols == 0 || total_elems % cols != 0 {
-        return Err(ClsError::Read);
+        return Err(ClsError::BadCompressedData);
     }
     if cols == 1 {
         let mut vals = Vec::new();
         vals.try_reserve_exact(total_elems)
             .map_err(|_| ClsError::NotEnoughMemory)?;
         vals.resize(total_elems, T::read_raw(&vec![0u8; sz], false));
-        let progress = simple_decompress_into(payload, &mut vals).map_err(|_| ClsError::Read)?;
+        let progress = simple_decompress_into(payload, &mut vals).map_err(|_| ClsError::BadCompressedData)?;
         if !progress.finished || progress.n_processed != total_elems {
-            return Err(ClsError::Read);
+            return Err(ClsError::BadCompressedData);
         }
         for (i, v) in vals.into_iter().enumerate() {
             let off = i * sz;
@@ -469,18 +469,18 @@ fn decode_typed<T: RawBits>(
         col_vals.resize(rows, T::read_raw(&vec![0u8; sz], false));
         for c in 0..cols {
             if pos.checked_add(4).map_or(true, |end| end > payload.len()) {
-                return Err(ClsError::Read);
+                return Err(ClsError::BadCompressedData);
             }
             let clen = u32::from_le_bytes(payload[pos..pos + 4].try_into().unwrap()) as usize;
             pos += 4;
-            let end = pos.checked_add(clen).ok_or(ClsError::Read)?;
+            let end = pos.checked_add(clen).ok_or(ClsError::BadCompressedData)?;
             if end > payload.len() {
-                return Err(ClsError::Read);
+                return Err(ClsError::BadCompressedData);
             }
             let progress =
-                simple_decompress_into(&payload[pos..end], &mut col_vals).map_err(|_| ClsError::Read)?;
+                simple_decompress_into(&payload[pos..end], &mut col_vals).map_err(|_| ClsError::BadCompressedData)?;
             if !progress.finished || progress.n_processed != rows {
-                return Err(ClsError::Read);
+                return Err(ClsError::BadCompressedData);
             }
             pos = end;
             let col_off = c * sz;
@@ -490,58 +490,29 @@ fn decode_typed<T: RawBits>(
             }
         }
         if pos != payload.len() {
-            return Err(ClsError::Read);
+            return Err(ClsError::BadCompressedData);
         }
     }
     Ok(())
 }
 
-fn encode_chunk(chunk: &[u8], opts: &Options) -> Option<Vec<u8>> {
-    if chunk.is_empty() {
-        return None;
-    }
+struct NpyStreamState {
+    elem_type: ElemType,
+    big_endian: bool,
+    cols: u32,
+    remaining_bytes: u64,
+}
 
-    let (is_npy, elem_type, big_endian, hdr_len, n_elems, cols) = if opts.npy {
-        if let Some(info) = parse_npy_header(chunk) {
-            let sz = info.elem_type.byte_size() as u64;
-            let body_len = (chunk.len() - info.header_len) as u64;
-            let expected = info.num_elements.checked_mul(sz)?;
-            if expected == 0 || expected != body_len {
-                return None;
-            }
-            let cols = if opts.cols > 1 && info.num_elements % (opts.cols as u64) == 0 {
-                opts.cols
-            } else {
-                1
-            };
-            (true, info.elem_type, info.big_endian, info.header_len, info.num_elements, cols)
-        } else if let Some(ty) = opts.elem_type {
-            let hdr_len = opts.hdr_skip.min(chunk.len());
-            let body_len = chunk.len() - hdr_len;
-            let group_sz = ty.byte_size().checked_mul(opts.cols as usize)?;
-            let groups = body_len / group_sz;
-            if groups == 0 {
-                return None;
-            }
-            let n_elems = (groups as u64).checked_mul(opts.cols as u64)?;
-            (false, ty, opts.big_endian, hdr_len, n_elems, opts.cols)
-        } else {
-            return None;
-        }
-    } else if let Some(ty) = opts.elem_type {
-        let hdr_len = opts.hdr_skip.min(chunk.len());
-        let body_len = chunk.len() - hdr_len;
-        let group_sz = ty.byte_size().checked_mul(opts.cols as usize)?;
-        let groups = body_len / group_sz;
-        if groups == 0 {
-            return None;
-        }
-        let n_elems = (groups as u64).checked_mul(opts.cols as u64)?;
-        (false, ty, opts.big_endian, hdr_len, n_elems, opts.cols)
-    } else {
-        return None;
-    };
-
+fn encode_chunk_with_spec(
+    chunk: &[u8],
+    opts: &Options,
+    is_npy: bool,
+    elem_type: ElemType,
+    big_endian: bool,
+    hdr_len: usize,
+    n_elems: u64,
+    cols: u32,
+) -> Option<Vec<u8>> {
     let data_bytes = (n_elems as usize).checked_mul(elem_type.byte_size())?;
     let data_start = hdr_len;
     let data_end = data_start.checked_add(data_bytes)?;
@@ -597,15 +568,65 @@ fn encode_chunk(chunk: &[u8], opts: &Options) -> Option<Vec<u8>> {
     Some(payload)
 }
 
+#[allow(dead_code)]
+fn encode_chunk(chunk: &[u8], opts: &Options) -> Option<Vec<u8>> {
+    if chunk.is_empty() {
+        return None;
+    }
+
+    let (is_npy, elem_type, big_endian, hdr_len, n_elems, cols) = if opts.npy {
+        if let Some(info) = parse_npy_header(chunk) {
+            let sz = info.elem_type.byte_size() as u64;
+            let body_len = (chunk.len() - info.header_len) as u64;
+            let expected = info.num_elements.checked_mul(sz)?;
+            if expected == 0 || expected != body_len {
+                return None;
+            }
+            let cols = if opts.cols > 1 && info.num_elements % (opts.cols as u64) == 0 {
+                opts.cols
+            } else {
+                1
+            };
+            (true, info.elem_type, info.big_endian, info.header_len, info.num_elements, cols)
+        } else if let Some(ty) = opts.elem_type {
+            let hdr_len = opts.hdr_skip.min(chunk.len());
+            let body_len = chunk.len() - hdr_len;
+            let group_sz = ty.byte_size().checked_mul(opts.cols as usize)?;
+            let groups = body_len / group_sz;
+            if groups == 0 {
+                return None;
+            }
+            let n_elems = (groups as u64).checked_mul(opts.cols as u64)?;
+            (false, ty, opts.big_endian, hdr_len, n_elems, opts.cols)
+        } else {
+            return None;
+        }
+    } else if let Some(ty) = opts.elem_type {
+        let hdr_len = opts.hdr_skip.min(chunk.len());
+        let body_len = chunk.len() - hdr_len;
+        let group_sz = ty.byte_size().checked_mul(opts.cols as usize)?;
+        let groups = body_len / group_sz;
+        if groups == 0 {
+            return None;
+        }
+        let n_elems = (groups as u64).checked_mul(opts.cols as u64)?;
+        (false, ty, opts.big_endian, hdr_len, n_elems, opts.cols)
+    } else {
+        return None;
+    };
+
+    encode_chunk_with_spec(chunk, opts, is_npy, elem_type, big_endian, hdr_len, n_elems, cols)
+}
+
 fn decode_chunk(payload: &[u8], expected_raw_len: usize, maxout: u64) -> Result<Vec<u8>, ClsError> {
     if (expected_raw_len as u64) > maxout || payload.len() < PCO_SUBHDR_LEN {
-        return Err(ClsError::Read);
+        return Err(ClsError::BadCompressedData);
     }
     let codec_flags = payload[0];
     if (codec_flags & !(PCO_FLAG_IS_NPY | PCO_FLAG_BIG_ENDIAN | PCO_FLAG_DEINTERLEAVED)) != 0 {
-        return Err(ClsError::Read);
+        return Err(ClsError::BadCompressedData);
     }
-    let elem_type = ElemType::from_tag(payload[1]).ok_or(ClsError::Read)?;
+    let elem_type = ElemType::from_tag(payload[1]).ok_or(ClsError::BadCompressedData)?;
     let big_endian = (codec_flags & PCO_FLAG_BIG_ENDIAN) != 0;
     let deinterleaved = (codec_flags & PCO_FLAG_DEINTERLEAVED) != 0;
 
@@ -615,36 +636,36 @@ fn decode_chunk(payload: &[u8], expected_raw_len: usize, maxout: u64) -> Result<
     let tail_len = u32::from_le_bytes(payload[18..22].try_into().unwrap()) as usize;
 
     if cols == 0 || cols > MAX_COLS || (deinterleaved != (cols > 1)) {
-        return Err(ClsError::Read);
+        return Err(ClsError::BadCompressedData);
     }
     if elem_type.byte_size() == 1 && big_endian {
-        return Err(ClsError::Read);
+        return Err(ClsError::BadCompressedData);
     }
 
     let data_bytes_u64 = n_elems
         .checked_mul(elem_type.byte_size() as u64)
-        .ok_or(ClsError::Read)?;
-    let data_bytes = usize::try_from(data_bytes_u64).map_err(|_| ClsError::Read)?;
+        .ok_or(ClsError::BadCompressedData)?;
+    let data_bytes = usize::try_from(data_bytes_u64).map_err(|_| ClsError::BadCompressedData)?;
     let total_raw = hdr_len
         .checked_add(data_bytes)
         .and_then(|v| v.checked_add(tail_len))
-        .ok_or(ClsError::Read)?;
+        .ok_or(ClsError::BadCompressedData)?;
     if total_raw != expected_raw_len {
-        return Err(ClsError::Read);
+        return Err(ClsError::BadCompressedData);
     }
 
     let pay_hdr_end = PCO_SUBHDR_LEN
         .checked_add(hdr_len)
         .and_then(|v| v.checked_add(tail_len))
-        .ok_or(ClsError::Read)?;
+        .ok_or(ClsError::BadCompressedData)?;
     if pay_hdr_end > payload.len() {
-        return Err(ClsError::Read);
+        return Err(ClsError::BadCompressedData);
     }
     let hdr_bytes = &payload[PCO_SUBHDR_LEN..PCO_SUBHDR_LEN + hdr_len];
     let tail_bytes = &payload[PCO_SUBHDR_LEN + hdr_len..pay_hdr_end];
     let pco_data = &payload[pay_hdr_end..];
 
-    let n_elems_usize = usize::try_from(n_elems).map_err(|_| ClsError::Read)?;
+    let n_elems_usize = usize::try_from(n_elems).map_err(|_| ClsError::BadCompressedData)?;
     let mut out = Vec::new();
     out.try_reserve_exact(expected_raw_len)
         .map_err(|_| ClsError::NotEnoughMemory)?;
@@ -745,11 +766,104 @@ fn read_exact_arr<const N: usize>(host: &ClsHost) -> Result<[u8; N], ClsError> {
 fn compress_stream(host: &ClsHost, opts: &Options) -> Result<(), ClsError> {
     write_stream_header(host)?;
     let block_size = opts.block_size as usize;
+    let mut npy_state: Option<NpyStreamState> = None;
+    let mut first_chunk = true;
+    let mut carry: Vec<u8> = Vec::new();
+    let mut eof = false;
+
     loop {
-        let chunk = read_up_to(host, block_size)?;
+        let mut chunk = std::mem::take(&mut carry);
+        if !eof && chunk.len() < block_size {
+            let more = read_up_to(host, block_size - chunk.len())?;
+            if more.is_empty() {
+                eof = true;
+            } else {
+                chunk.extend_from_slice(&more);
+            }
+        }
         if chunk.is_empty() {
             break;
         }
+
+        if first_chunk && opts.npy {
+            first_chunk = false;
+            if let Some(info) = parse_npy_header(&chunk) {
+                let sz = info.elem_type.byte_size() as u64;
+                if let Some(expected) = info.num_elements.checked_mul(sz) {
+                    if expected > 0 {
+                        let cols = if opts.cols > 1 && info.num_elements % (opts.cols as u64) == 0 {
+                            opts.cols
+                        } else {
+                            1
+                        };
+                        let group_sz = sz * (cols as u64);
+                        let avail_body = (chunk.len() - info.header_len) as u64;
+                        let take_body = (avail_body.min(expected) / group_sz) * group_sz;
+                        let take_end = info.header_len + (take_body as usize);
+                        let slice = &chunk[..take_end];
+                        let raw_len = u32::try_from(slice.len()).map_err(|_| ClsError::Write)?;
+                        let raw_crc = crc32(slice);
+                        let n_elems = take_body / sz;
+                        if n_elems > 0 {
+                            if let Some(payload) = encode_chunk_with_spec(
+                                slice, opts, true, info.elem_type, info.big_endian,
+                                info.header_len, n_elems, cols,
+                            ) {
+                                write_record(host, REC_PCO, raw_len, raw_crc, &payload)?;
+                            } else {
+                                write_record(host, REC_RAW, raw_len, raw_crc, slice)?;
+                            }
+                        } else {
+                            write_record(host, REC_RAW, raw_len, raw_crc, slice)?;
+                        }
+                        if take_end < chunk.len() {
+                            carry = chunk[take_end..].to_vec();
+                        }
+                        let rem = expected - take_body;
+                        if rem > 0 {
+                            npy_state = Some(NpyStreamState {
+                                elem_type: info.elem_type,
+                                big_endian: info.big_endian,
+                                cols,
+                                remaining_bytes: rem,
+                            });
+                        }
+                        continue;
+                    }
+                }
+            }
+        }
+        first_chunk = false;
+
+        if let Some(mut st) = npy_state.take() {
+            let sz = st.elem_type.byte_size() as u64;
+            let group_sz = sz * (st.cols as u64);
+            let take_body = ((chunk.len() as u64).min(st.remaining_bytes) / group_sz) * group_sz;
+            if take_body > 0 {
+                let take_end = take_body as usize;
+                let slice = &chunk[..take_end];
+                let raw_len = u32::try_from(slice.len()).map_err(|_| ClsError::Write)?;
+                let raw_crc = crc32(slice);
+                let n_elems = take_body / sz;
+                if let Some(payload) = encode_chunk_with_spec(
+                    slice, opts, true, st.elem_type, st.big_endian, 0, n_elems, st.cols,
+                ) {
+                    write_record(host, REC_PCO, raw_len, raw_crc, &payload)?;
+                } else {
+                    write_record(host, REC_RAW, raw_len, raw_crc, slice)?;
+                }
+                if take_end < chunk.len() {
+                    carry = chunk[take_end..].to_vec();
+                }
+                st.remaining_bytes -= take_body;
+                if st.remaining_bytes > 0 {
+                    npy_state = Some(st);
+                }
+                continue;
+            }
+            // Less than one element group left (unexpected EOF or trailing bytes): emit raw
+        }
+
         let raw_len = u32::try_from(chunk.len()).map_err(|_| ClsError::Write)?;
         let raw_crc = crc32(&chunk);
         if let Some(payload) = encode_chunk(&chunk, opts) {
@@ -764,18 +878,18 @@ fn compress_stream(host: &ClsHost, opts: &Options) -> Result<(), ClsError> {
 fn decompress_stream(host: &ClsHost, opts: &Options) -> Result<(), ClsError> {
     let shdr = read_exact_arr::<PCO1_HEADER_LEN>(host)?;
     if shdr[0..4] != PCO1_MAGIC || shdr[4] != PCO1_VERSION || shdr[5] != 0 || shdr[6] != 0 || shdr[7] != 0 {
-        return Err(ClsError::Read);
+        return Err(ClsError::BadCompressedData);
     }
     let stored_crc = u32::from_le_bytes(shdr[8..12].try_into().unwrap());
     if stored_crc != crc32(&shdr[0..8]) {
-        return Err(ClsError::Read);
+        return Err(ClsError::BadCompressedData);
     }
 
     loop {
         let rhdr = read_exact_arr::<REC_HEADER_LEN>(host)?;
         let kind = rhdr[0];
         if rhdr[1] != 0 || rhdr[2] != 0 || rhdr[3] != 0 {
-            return Err(ClsError::Read);
+            return Err(ClsError::BadCompressedData);
         }
         let raw_len = u32::from_le_bytes(rhdr[4..8].try_into().unwrap());
         let pay_len = u32::from_le_bytes(rhdr[8..12].try_into().unwrap());
@@ -785,21 +899,21 @@ fn decompress_stream(host: &ClsHost, opts: &Options) -> Result<(), ClsError> {
         match kind {
             REC_END => {
                 if raw_len != 0 || pay_len != 0 || raw_crc != 0 || pay_crc != 0 {
-                    return Err(ClsError::Read);
+                    return Err(ClsError::BadCompressedData);
                 }
                 let mut extra = [0u8; 1];
                 if host.partial_read(&mut extra)? != 0 {
-                    return Err(ClsError::Read);
+                    return Err(ClsError::BadCompressedData);
                 }
                 return Ok(());
             }
             REC_RAW => {
                 if raw_len != pay_len || raw_crc != pay_crc || (raw_len as u64) > opts.maxout {
-                    return Err(ClsError::Read);
+                    return Err(ClsError::BadCompressedData);
                 }
                 let raw = read_exact_vec(host, raw_len as usize)?;
                 if opts.verify && crc32(&raw) != raw_crc {
-                    return Err(ClsError::Read);
+                    return Err(ClsError::BadCompressedData);
                 }
                 if !raw.is_empty() {
                     host.full_write(&raw)?;
@@ -807,21 +921,21 @@ fn decompress_stream(host: &ClsHost, opts: &Options) -> Result<(), ClsError> {
             }
             REC_PCO => {
                 if (raw_len as u64) > opts.maxout || (pay_len as u64) > opts.maxout || pay_len < PCO_SUBHDR_LEN as u32 {
-                    return Err(ClsError::Read);
+                    return Err(ClsError::BadCompressedData);
                 }
                 let payload = read_exact_vec(host, pay_len as usize)?;
                 if crc32(&payload) != pay_crc {
-                    return Err(ClsError::Read);
+                    return Err(ClsError::BadCompressedData);
                 }
                 let decoded = decode_chunk(&payload, raw_len as usize, opts.maxout)?;
                 if opts.verify && crc32(&decoded) != raw_crc {
-                    return Err(ClsError::Read);
+                    return Err(ClsError::BadCompressedData);
                 }
                 if !decoded.is_empty() {
                     host.full_write(&decoded)?;
                 }
             }
-            _ => return Err(ClsError::Read),
+            _ => return Err(ClsError::BadCompressedData),
         }
     }
 }
@@ -860,7 +974,11 @@ impl ClsPlugin for PcoPlugin {
             Err(e) => return Err(e),
         }
         let mem = opts.block_size.saturating_mul(4).saturating_add(32 << 20);
-        let dmem = opts.block_size.saturating_mul(3).saturating_add(16 << 20);
+        let dmem = opts
+            .block_size
+            .saturating_mul(2)
+            .saturating_add(opts.maxout.max(opts.block_size))
+            .saturating_add(16 << 20);
         host.set_block_size(clamped_i32(opts.block_size))?;
         host.set_memory(clamped_i32(mem))?;
         host.set_decompression_memory(clamped_i32(dmem))?;
@@ -1109,7 +1227,7 @@ mod tests {
         let mut with_extra = comp_empty;
         with_extra.push(0x42);
         let (rc, _) = run_op(freearc_cls::CLS_DECOMPRESS, with_extra, "", usize::MAX, None);
-        assert_eq!(rc, freearc_cls::CLS_ERROR_READ);
+        assert_eq!(rc, freearc_cls::CLS_ERROR_BAD_COMPRESSED_DATA);
 
         // Unrecognized data falls back to REC_RAW losslessly
         let noise = b"hello world plain text".to_vec();
@@ -1126,7 +1244,7 @@ mod tests {
         let mid = comp.len() / 2;
         comp[mid] ^= 0xFF;
         let (rc, _) = run_op(freearc_cls::CLS_DECOMPRESS, comp, "", usize::MAX, None);
-        assert_eq!(rc, freearc_cls::CLS_ERROR_READ);
+        assert_eq!(rc, freearc_cls::CLS_ERROR_BAD_COMPRESSED_DATA);
 
         // Forged huge raw_len/pay_len rejected without OOM
         let mut forged = vec![0u8; PCO1_HEADER_LEN + REC_HEADER_LEN];
@@ -1138,7 +1256,7 @@ mod tests {
         forged[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
         forged[20..24].copy_from_slice(&u32::MAX.to_le_bytes());
         let (rc, _) = run_op(freearc_cls::CLS_DECOMPRESS, forged, "", usize::MAX, None);
-        assert_eq!(rc, freearc_cls::CLS_ERROR_READ);
+        assert_eq!(rc, freearc_cls::CLS_ERROR_BAD_COMPRESSED_DATA);
 
         // Exact -9 propagation during partial/solid extract
         let raw_big = smooth_f64_bytes(10_000, false);
@@ -1175,5 +1293,18 @@ mod tests {
         for h in handles {
             h.join().unwrap();
         }
+    }
+
+    #[test]
+    fn roundtrip_multiblock_npy_streaming() {
+        // 30,000 f64 = 240 KiB > 64 KiB block -> spans 4 blocks, ALL compressed
+        let raw_f64 = smooth_f64_bytes(30_000, false);
+        let npy = make_npy("<f8", false, "30000,", &raw_f64, false);
+        let (rc, comp) = run_op(freearc_cls::CLS_COMPRESS, npy.clone(), "b=64k", 131, None);
+        assert_eq!(rc, freearc_cls::CLS_OK);
+        assert!(comp.len() * 2 < npy.len(), "multi-block .npy failed to compress: {} vs {}", comp.len(), npy.len());
+        let (rc, decomp) = run_op(freearc_cls::CLS_DECOMPRESS, comp, "b=64k", 113, None);
+        assert_eq!(rc, freearc_cls::CLS_OK);
+        assert_eq!(decomp, npy);
     }
 }

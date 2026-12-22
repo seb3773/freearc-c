@@ -125,21 +125,23 @@ static inline uint64_t ld64(const uint8_t* p) {
   return (uint64_t)ld32(p) | ((uint64_t)ld32(p + 4) << 32);
 }
 
-static uint32_t crc32_ieee_update(uint32_t crc, const uint8_t* data, size_t len) {
-  static uint32_t table[256];
-  static bool initialized = false;
-  if (!initialized) {
+struct Crc32IeeeTable {
+  uint32_t t[256];
+  Crc32IeeeTable() {
     for (uint32_t i = 0; i < 256u; i++) {
       uint32_t c = i;
       for (int b = 0; b < 8; b++)
         c = (c & 1u) ? ((c >> 1) ^ 0xEDB88320u) : (c >> 1);
-      table[i] = c;
+      t[i] = c;
     }
-    initialized = true;
   }
+};
+static const Crc32IeeeTable kCrc32IeeeTable;
+
+static uint32_t crc32_ieee_update(uint32_t crc, const uint8_t* data, size_t len) {
   uint32_t c = ~crc;
   for (size_t i = 0; i < len; i++)
-    c = table[(c ^ data[i]) & 0xFFu] ^ (c >> 8);
+    c = kCrc32IeeeTable.t[(c ^ data[i]) & 0xFFu] ^ (c >> 8);
   return ~c;
 }
 
@@ -912,8 +914,10 @@ static int do_probe(CLS_CALLBACK cb, void* inst) {
   uint32_t blk_sz = ld32(hdr + 16);
   uint8_t ver = hdr[20];
   uint8_t shift = hdr[21];
-  if ((hdr_sz != 0u && hdr_sz != 24u) || blk_sz < 512u || blk_sz > (1u << 22) ||
-      (blk_sz & (blk_sz - 1u)) != 0u || shift > 16u)
+  if ((hdr_sz != 0u && hdr_sz != 24u) ||
+      blk_sz < kMinBlockSize || blk_sz > kMaxBlockSize ||
+      ((blk_sz & (blk_sz - 1u)) != 0u && (blk_sz % 2048u) != 0u) ||
+      shift > kMaxIndexShift)
     return 0;
   if (hdr[0] == 'C') return (ver == 1u || ver == 2u) ? 100 : 0;
   return (ver == 1u) ? 100 : 0;

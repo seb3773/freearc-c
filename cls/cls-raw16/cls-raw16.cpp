@@ -128,21 +128,23 @@ static inline uint16_t ld16_e(const uint8_t* p, bool be) {
   return be ? ld16_be(p) : ld16_le(p);
 }
 
-static uint32_t crc32_ieee_update(uint32_t crc, const uint8_t* data, size_t len) {
-  static uint32_t table[256];
-  static bool initialized = false;
-  if (!initialized) {
+struct Crc32IeeeTable {
+  uint32_t t[256];
+  Crc32IeeeTable() {
     for (uint32_t i = 0; i < 256u; i++) {
       uint32_t c = i;
       for (int b = 0; b < 8; b++)
         c = (c & 1u) ? ((c >> 1) ^ 0xEDB88320u) : (c >> 1);
-      table[i] = c;
+      t[i] = c;
     }
-    initialized = true;
   }
+};
+static const Crc32IeeeTable kCrc32IeeeTable;
+
+static uint32_t crc32_ieee_update(uint32_t crc, const uint8_t* data, size_t len) {
   uint32_t c = ~crc;
   for (size_t i = 0; i < len; i++)
-    c = table[(c ^ data[i]) & 0xFFu] ^ (c >> 8);
+    c = kCrc32IeeeTable.t[(c ^ data[i]) & 0xFFu] ^ (c >> 8);
   return ~c;
 }
 
@@ -534,7 +536,8 @@ static bool probe_fits(const uint8_t* buf, size_t buf_len, size_t pos,
   }
   if (!found_end || hdr_bytes == 0 || naxis != 2) return false;
   if (bitpix != 8 && bitpix != 16) return false;
-  if (naxis1 <= 0 || naxis2 <= 0) return false;
+  if (naxis1 <= 0 || naxis2 <= 0 ||
+      naxis1 > (int64_t)UINT32_MAX || naxis2 > (int64_t)UINT32_MAX) return false;
 
   uint64_t expected = 0;
   if (!check_image_bounds((uint32_t)naxis1, (uint32_t)naxis2, 1u,

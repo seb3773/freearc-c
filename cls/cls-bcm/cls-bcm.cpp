@@ -566,6 +566,9 @@ int cls_bcm_decompress(CLS_CALLBACK *callback, void *instance) {
     if (cm->Get32() != crc->digest()) {
       return CLS_ERROR_BAD_COMPRESSED_DATA;
     }
+    if (io.get_byte_or_eof() >= 0) {
+      return CLS_ERROR_BAD_COMPRESSED_DATA;
+    }
     io.flush();
 
     return CLS_OK;

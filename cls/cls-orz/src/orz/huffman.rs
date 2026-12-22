@@ -24,6 +24,16 @@ impl HuffmanTable {
         }
     }
 
+    pub fn try_new(huffman_table: Vec<u8>, max_code_len: u8) -> std::io::Result<Self> {
+        if max_code_len > 16 || huffman_table.iter().any(|&l| l > max_code_len) {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        Ok(Self {
+            code_lens: unchecked!(huffman_table),
+            max_code_len,
+        })
+    }
+
     pub fn new_from_sym_weights(sym_weights: &[u32], max_code_len: u8) -> Self {
         #[derive(Clone, Copy, Eq, PartialEq, Ord)]
         struct HeapNode {
@@ -117,10 +127,14 @@ pub struct HuffmanEncoding {
 
 impl HuffmanEncoding {
     pub fn from_huffman_table(huffman_table: &HuffmanTable) -> Self {
+        Self::try_from_huffman_table(huffman_table).expect("invalid HuffmanTable")
+    }
+
+    pub fn try_from_huffman_table(huffman_table: &HuffmanTable) -> std::io::Result<Self> {
         let code_lens = &huffman_table.code_lens;
         let mut encodings = unchecked!(vec![(0, 0); code_lens.len()]);
-        let mut bits = 0;
-        let mut current_bits_len = 1;
+        let mut bits: u32 = 0;
+        let mut current_bits_len: u8 = 1;
 
         let mut ordered_syms = (0..code_lens.len())
             .filter(|&i| code_lens[i] > 0)
@@ -128,16 +142,23 @@ impl HuffmanEncoding {
             .collect::<Vec<_>>();
 
         ordered_syms.sort_unstable_by_key(|&sym| (code_lens[sym as usize], sym));
-        ordered_syms.iter().for_each(|&sym| {
-            let shift = code_lens[sym as usize] - current_bits_len;
-            if shift as i8 > 0 {
+        for &sym in &ordered_syms {
+            let cl = code_lens[sym as usize];
+            if cl > huffman_table.max_code_len || cl < current_bits_len {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            let shift = cl - current_bits_len;
+            if shift > 0 {
                 bits <<= shift;
                 current_bits_len += shift;
             }
-            encodings[sym as usize] = (bits, code_lens[sym as usize] as u16);
+            if bits >= (1u32 << current_bits_len) {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            encodings[sym as usize] = (bits as u16, cl as u16);
             bits += 1;
-        });
-        Self { encodings }
+        }
+        Ok(Self { encodings })
     }
 }
 
@@ -147,22 +168,38 @@ pub struct HuffmanDecoding {
 }
 
 impl HuffmanDecoding {
+    #[allow(dead_code)]
     pub fn from_huffman_table(huffman_table: &HuffmanTable) -> Self {
-        let encoding = HuffmanEncoding::from_huffman_table(huffman_table);
+        Self::try_from_huffman_table(huffman_table).expect("invalid HuffmanTable")
+    }
+
+    pub fn try_from_huffman_table(huffman_table: &HuffmanTable) -> std::io::Result<Self> {
+        let encoding = HuffmanEncoding::try_from_huffman_table(huffman_table)?;
         let encodings = &encoding.encodings;
         let max_code_len = huffman_table.max_code_len;
-        let mut decodings = unchecked!(vec![(0, 0); 1 << max_code_len]);
+        if max_code_len > 16 {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        let tbl_len = 1usize << max_code_len;
+        let mut decodings = unchecked!(vec![(0, 0); tbl_len]);
 
         for (sym, &(code, code_len)) in encodings.iter().enumerate() {
             if code_len > 0 {
+                if code_len > max_code_len as u16 {
+                    return Err(std::io::ErrorKind::InvalidData.into());
+                }
                 let rest_bits_len = max_code_len as u16 - code_len;
-                let base = (code << rest_bits_len) as usize;
-                decodings[base..][..1 << rest_bits_len].fill((sym as u16, code_len));
+                let span = 1usize << rest_bits_len;
+                let base = (code as usize) << rest_bits_len;
+                if base.checked_add(span).map_or(true, |end| end > tbl_len) {
+                    return Err(std::io::ErrorKind::InvalidData.into());
+                }
+                decodings[base..base + span].fill((sym as u16, code_len));
             }
         }
-        Self {
+        Ok(Self {
             decodings,
             max_code_len,
-        }
+        })
     }
 }

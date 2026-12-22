@@ -918,8 +918,10 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     int blk_i = (opts.block_bytes > (uint32_t)INT_MAX)
                     ? INT_MAX
                     : (int)opts.block_bytes;
+    size_t dmem_est = (size_t)opts.block_bytes + 512u * 1024u;
+    int dmem_i = (dmem_est > (size_t)INT_MAX) ? INT_MAX : (int)dmem_est;
     callback(instance, CLS_MEMORY, NULL, mem_i);
-    callback(instance, CLS_DECOMPRESSION_MEMORY, NULL, 2 * 1024 * 1024);
+    callback(instance, CLS_DECOMPRESSION_MEMORY, NULL, dmem_i);
     callback(instance, CLS_BLOCK, NULL, blk_i);
     return CLS_OK;
   }

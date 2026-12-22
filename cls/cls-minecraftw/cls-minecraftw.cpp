@@ -1155,7 +1155,7 @@ static int load_opts(CLS_CALLBACK cb, void* inst, McwOpts* opts) {
   char param[CLS_MAX_PARAMSTR_SIZE];
   memset(param, 0, sizeof(param));
   int rc = cb(inst, CLS_GET_PARAMSTR, param, sizeof(param));
-  if (rc < 0) return rc;
+  if (rc < 0 && rc != CLS_ERROR_NOT_IMPLEMENTED) return rc;
   return parse_opts(param, opts);
 }
 

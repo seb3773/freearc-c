@@ -6,7 +6,7 @@
 
 use crate::{
     huffman::{HuffmanDecoding, HuffmanEncoding, HuffmanTable},
-    mem::{BytesConstPtrExt, BytesMutPtrExt},
+    mem::BytesMutPtrExt,
 };
 
 pub struct Encoder<'a> {
@@ -103,56 +103,94 @@ impl<'a> Decoder<'a> {
         }
     }
 
-    pub fn decode_varint(&mut self) -> u32 {
+    pub fn decode_varint(&mut self) -> std::io::Result<u32> {
         let mut v = 0u32;
-        for bits_len in (0..).step_by(1) {
-            self.reserve_32bits();
+        for bits_len in 0..32u32 {
+            self.reserve_32bits()?;
             let bits = self.buffer.get(2) as u32;
             let has_next = bits > 0b01;
             v |= (bits & 0b01) << bits_len;
             if !has_next {
-                break;
+                return Ok(v);
             }
         }
-        v
+        Err(std::io::ErrorKind::InvalidData.into())
     }
 
-    pub fn decode_raw_bits(&mut self, bits_len: u8) -> u32 {
-        self.reserve_32bits();
-        self.buffer.get(bits_len) as u32
+    pub fn decode_raw_bits(&mut self, bits_len: u8) -> std::io::Result<u32> {
+        if bits_len > 32 {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        if bits_len == 0 {
+            return Ok(0);
+        }
+        self.reserve_32bits()?;
+        if self.buffer.len < bits_len {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        Ok(self.buffer.get(bits_len) as u32)
     }
 
-    pub fn decode_huffman_table(&mut self) -> HuffmanTable {
-        // read max code len
-        let max_code_len = self.decode_varint() as u8;
+    pub fn decode_huffman_table(&mut self, max_syms: usize) -> std::io::Result<HuffmanTable> {
+        let max_code_len_u32 = self.decode_varint()?;
+        if max_code_len_u32 > 16 {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        let max_code_len = max_code_len_u32 as u8;
 
-        // read huffman table
-        let mut huffman_table = vec![];
+        let mut huffman_table = Vec::new();
         loop {
-            let sym_delta = self.decode_varint();
+            let sym_delta = self.decode_varint()?;
             if sym_delta == 0 {
                 break;
             }
-            for _ in 1..sym_delta {
+            let delta = sym_delta as usize;
+            if huffman_table
+                .len()
+                .checked_add(delta)
+                .map_or(true, |n| n > max_syms)
+            {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            for _ in 1..delta {
                 huffman_table.push(0);
             }
-            huffman_table.push(max_code_len - self.decode_varint() as u8);
+            let diff = self.decode_varint()?;
+            if diff > max_code_len_u32 {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            huffman_table.push(max_code_len - diff as u8);
         }
-        HuffmanTable::new(huffman_table, max_code_len)
+        HuffmanTable::try_new(huffman_table, max_code_len)
     }
 
-    pub fn decode_huffman_sym(&mut self, decoding: &HuffmanDecoding) -> u16 {
-        self.reserve_32bits();
-        let peeked = self.buffer.peek(decoding.max_code_len);
-        let (sym, code_len) = decoding.decodings[peeked as usize];
+    #[inline]
+    pub fn decode_huffman_sym(&mut self, decoding: &HuffmanDecoding) -> std::io::Result<u16> {
+        if decoding.max_code_len == 0 {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        self.reserve_32bits()?;
+        if self.buffer.len < decoding.max_code_len {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        let peeked = self.buffer.peek(decoding.max_code_len) as usize;
+        let &(sym, code_len) = decoding
+            .decodings
+            .get(peeked)
+            .ok_or(std::io::ErrorKind::InvalidData)?;
+        if code_len == 0 || code_len > self.buffer.len as u16 {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
         self.buffer.skip(code_len as u8);
-        sym
+        Ok(sym)
     }
 
-    fn reserve_32bits(&mut self) {
+    #[inline]
+    fn reserve_32bits(&mut self) -> std::io::Result<()> {
         if self.buffer.len < 32 {
-            self.input_pos = self.buffer.load_u32(self.input, self.input_pos);
+            self.input_pos = self.buffer.load_u32(self.input, self.input_pos)?;
         }
+        Ok(())
     }
 }
 
@@ -187,12 +225,26 @@ impl BitBuffer {
     }
 
     #[inline]
-    fn load_u32(&mut self, buf: &[u8], mut pos: usize) -> usize {
+    fn load_u32(&mut self, buf: &[u8], mut pos: usize) -> std::io::Result<usize> {
         if self.len <= 32 {
-            self.put(32, buf.as_ptr().get::<u32>(pos).swap_bytes() as u64);
-            pos += 4;
+            if pos + 4 <= buf.len() {
+                let word = u32::from_be_bytes([buf[pos], buf[pos + 1], buf[pos + 2], buf[pos + 3]]);
+                self.put(32, word as u64);
+                pos += 4;
+            } else if pos < buf.len() {
+                let mut tmp = [0u8; 4];
+                let rem = buf.len() - pos;
+                tmp[..rem].copy_from_slice(&buf[pos..]);
+                self.put(32, u32::from_be_bytes(tmp) as u64);
+                pos = buf.len();
+            } else if pos <= buf.len() + 64 {
+                self.put(32, 0);
+                pos += 4;
+            } else {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
         }
-        pos
+        Ok(pos)
     }
 
     #[inline]
@@ -250,13 +302,13 @@ mod test {
         // test decoding
         let mut decoded = vec![];
         let mut decoder = Decoder::new(&encoded, 0);
-        let num_syms = decoder.decode_varint();
+        let num_syms = decoder.decode_varint().unwrap();
 
-        let huffman_table = decoder.decode_huffman_table();
-        let huff = HuffmanDecoding::from_huffman_table(&huffman_table);
+        let huffman_table = decoder.decode_huffman_table(256).unwrap();
+        let huff = HuffmanDecoding::try_from_huffman_table(&huffman_table).unwrap();
 
         for _ in 0..num_syms {
-            decoded.push(decoder.decode_huffman_sym(&huff) as u8);
+            decoded.push(decoder.decode_huffman_sym(&huff).unwrap() as u8);
         }
         assert_eq!(
             String::from_utf8(decoded),
