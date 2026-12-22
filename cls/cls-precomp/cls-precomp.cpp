@@ -520,10 +520,18 @@ int do_decompress(CLS_CALLBACK callback, void* instance) {
             if (comp_size == 0u || comp_size > kMaxPayload) return CLS_ERROR_BAD_COMPRESSED_DATA;
             if (stored && comp_size != raw_size) return CLS_ERROR_BAD_COMPRESSED_DATA;
 
-            payload.resize(comp_size);
-            rc = read_exact(callback, instance, payload.data(), comp_size, &ok);
-            if (rc != CLS_OK) return rc;
-            if (!ok) return CLS_ERROR_BAD_COMPRESSED_DATA;
+            /* Grow incrementally so forged headers cannot trigger a 1 GiB zero-fill allocation. */
+            payload.clear();
+            u32 rem = comp_size;
+            u8 slice[65536];
+            while (rem > 0u) {
+                const size_t want = (rem < sizeof(slice)) ? (size_t)rem : sizeof(slice);
+                rc = read_exact(callback, instance, slice, want, &ok);
+                if (rc != CLS_OK) return rc;
+                if (!ok) return CLS_ERROR_BAD_COMPRESSED_DATA;
+                payload.insert(payload.end(), slice, slice + want);
+                rem -= (u32)want;
+            }
 
             if (stored) {
                 if (crc_bytes(payload.data(), payload.size()) != crc) return CLS_ERROR_BAD_COMPRESSED_DATA;

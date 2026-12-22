@@ -664,8 +664,16 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     if (rc != CLS_OK)
       return rc;
     uint64_t blk = opts.chunk_size;
-    uint64_t cmem = opts.ram_mb > 0 ? ((uint64_t)opts.ram_mb << 20)
-                                    : (blk * 12ULL + (64ULL << 20));
+    /* Match GLZAcompress.c upfront RAM budget (in_size*250 + 40 MB, capped). */
+    uint64_t cmem;
+    if (opts.ram_mb > 0) {
+      cmem = ((uint64_t)opts.ram_mb << 20) + blk * 2ULL + (16ULL << 20);
+    } else {
+      uint64_t avail = blk * 250ULL + 40000000ULL;
+      uint64_t cap = 0x80000000ULL + 6ULL * blk;
+      if (avail > cap) avail = cap;
+      cmem = avail + blk * 2ULL + (64ULL << 20);
+    }
     uint64_t dmem = blk * 3ULL + (16ULL << 20);
     callback(instance, CLS_BLOCK, NULL, clamp_mem_i32(blk));
     callback(instance, CLS_MEMORY, NULL, clamp_mem_i32(cmem));

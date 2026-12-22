@@ -1053,15 +1053,23 @@ static int do_decompress(CLS_CALLBACK cb, void* inst) {
       if (raw_len < 104u || raw_len > kMaxFileBytes || pay_len < 32u ||
           pay_len > kMaxTotalUncomp + kMaxFileBytes)
         return CLS_ERROR_BAD_COMPRESSED_DATA;
-      try {
-        pay.resize(pay_len);
-      } catch (const std::bad_alloc&) {
-        return CLS_ERROR_NOT_ENOUGH_MEMORY;
+      /* Grow incrementally in bounded slices so tiny forged headers cannot force a 1 GiB allocation. */
+      pay.clear();
+      size_t rem = pay_len;
+      uint8_t slice[65536];
+      while (rem > 0) {
+        size_t want = rem < sizeof(slice) ? rem : sizeof(slice);
+        int gr = cls_read_full(cb, inst, slice, want);
+        if (gr < 0) return gr;
+        if (gr != (int)want) return CLS_ERROR_BAD_COMPRESSED_DATA;
+        try {
+          pay.insert(pay.end(), slice, slice + want);
+        } catch (const std::bad_alloc&) {
+          return CLS_ERROR_NOT_ENOUGH_MEMORY;
+        }
+        rem -= want;
       }
-      int gr = cls_read_full(cb, inst, pay.data(), pay_len);
-      if (gr < 0) return gr;
-      if (gr != (int)pay_len) return CLS_ERROR_BAD_COMPRESSED_DATA;
-      if (crc32_ieee_update(0u, pay.data(), pay_len) != want_pay_crc)
+      if (crc32_ieee_update(0u, pay.data(), pay.size()) != want_pay_crc)
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       if (!decode_ktx2_payload(pay.data(), pay.size(), raw_len, out))
         return CLS_ERROR_BAD_COMPRESSED_DATA;
@@ -1128,7 +1136,7 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
       callback(instance, CLS_MEMORY, NULL,
                clamp_mem_i32(blk * 3ULL + (64ULL << 20)));
       callback(instance, CLS_DECOMPRESSION_MEMORY, NULL,
-               clamp_mem_i32(blk * 2ULL + (64ULL << 20)));
+               clamp_mem_i32(blk * 4ULL + (128ULL << 20)));
       callback(instance, CLS_EXPAND_DATA, NULL, 1);
       return CLS_OK;
     }

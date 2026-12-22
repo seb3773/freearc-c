@@ -7670,7 +7670,8 @@ int main(int argc, char **argv) {
   /* 30. CLS v0.11 backwards-compatible CLS_STREAM_MODE, CLS_PROBE, and memory/block metadata */
   {
     static const uint8_t junk[32] = "NOT_A_KNOWN_HEADER_0123456789AB";
-    static const uint8_t ciso[24] = {'C','I','S','O', 24,0,0,0, 0,0,0,0,0,0,0,0, 0,8,0,0, 1, 0, 0,0};
+    static const uint8_t ciso[24] = {'C','I','S','O', 24,0,0,0, 0,0,1,0,0,0,0,0, 0,8,0,0, 1, 0, 0,0};
+    static const uint8_t ciso_big[24] = {'C','I','S','O', 24,0,0,0, 0,0,0,0x40,0,0,0,0, 0,8,0,0, 1, 0, 0,0};
     static const uint8_t zipm[8]  = {'P','K', 3, 4, 20, 0, 0, 0};
     static const uint8_t pngm[8]  = {0x89,'P','N','G','\r','\n',0x1a,'\n'};
     static const uint8_t pdfm[8]  = {'%','P','D','F','-','1','.','7'};
@@ -7682,6 +7683,10 @@ int main(int argc, char **argv) {
     assert(lz4(CLS_INIT, meta_cb, &mlz4) == CLS_OK);
     assert(mlz4.stream_mode == 0);
     assert(lz4(CLS_PROBE, meta_cb, &mlz4) == CLS_ERROR_NOT_IMPLEMENTED);
+
+    /* cso probe rejects ISOs above its 512 MiB cap */
+    MetaCtx mcso_big = {0,0,0,0, ciso_big, sizeof(ciso_big), 0};
+    assert(cso(CLS_PROBE, meta_cb, &mcso_big) == 0);
 
     struct { ClsMainFn fn; int req_mode; const uint8_t *hit; size_t hit_len; int min_score; } v11[] = {
       {cso,   CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC, ciso, sizeof(ciso), 100},

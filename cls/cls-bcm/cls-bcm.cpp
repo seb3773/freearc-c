@@ -28,7 +28,7 @@ namespace {
 
 #define BCM_MAGIC_ID 0x214D4342U /* "BCM!" little-endian */
 #define BCM_MIN_BLK 65536U
-#define BCM_MAX_BLK (256U * 1024U * 1024U)
+#define BCM_MAX_BLK (64U * 1024U * 1024U)
 #define BCM_DEF_BLK (16U * 1024U * 1024U)
 
 struct BcmIoAbort {
@@ -448,7 +448,8 @@ int cls_bcm_compress(CLS_CALLBACK *callback, void *instance) {
     io.write_bytes(magic, 4);
 
     std::vector<uint8_t> buf;
-    std::vector<int32_t> ptr;
+    std::unique_ptr<int32_t[]> ptr;
+    size_t ptr_cap = 0;
     uint8_t tmp[65536];
 
     for (;;) {
@@ -467,10 +468,12 @@ int cls_bcm_compress(CLS_CALLBACK *callback, void *instance) {
         break;
       crc->Update(&buf[0], n);
 
-      if (ptr.size() < n)
-        ptr.resize(n);
+      if (ptr_cap < n) {
+        ptr.reset(new int32_t[n]);
+        ptr_cap = n;
+      }
       int32_t idx =
-          libsais_bwt(&buf[0], &buf[0], &ptr[0], (int32_t)n, 0, NULL);
+          libsais_bwt(&buf[0], &buf[0], ptr.get(), (int32_t)n, 0, NULL);
       if (idx < 1) {
         return CLS_ERROR_GENERAL;
       }
@@ -510,8 +513,9 @@ int cls_bcm_decompress(CLS_CALLBACK *callback, void *instance) {
     std::unique_ptr<CRC> crc(new CRC());
     cm->InitDecoder();
 
-    std::vector<uint8_t> buf;
-    std::vector<int32_t> ptr;
+    std::unique_ptr<uint8_t[]> buf;
+    std::unique_ptr<int32_t[]> ptr;
+    size_t buf_cap = 0;
     int cnt[257];
 
     for (;;) {
@@ -521,9 +525,10 @@ int cls_bcm_decompress(CLS_CALLBACK *callback, void *instance) {
       if (n > BCM_MAX_BLK) {
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       }
-      if (buf.size() < n) {
-        buf.resize(n);
-        ptr.resize(n);
+      if (buf_cap < n) {
+        buf.reset(new uint8_t[n]);
+        ptr.reset(new int32_t[n]);
+        buf_cap = n;
       }
 
       uint32_t idx = cm->Get32();
@@ -606,11 +611,14 @@ extern "C" CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback,
     if (!parse_bcm_opts(param_str, &blk_size))
       return CLS_ERROR_INVALID_COMPRESSOR;
 
-    uint64_t mem = (uint64_t)blk_size * 5ULL + (1ULL << 20);
-    if (mem > (uint64_t)INT_MAX)
-      mem = (uint64_t)INT_MAX;
-    callback(instance, CLS_MEMORY, NULL, (int)mem);
-    callback(instance, CLS_DECOMPRESSION_MEMORY, NULL, (int)mem);
+    uint64_t cmem = (uint64_t)blk_size * 5ULL + (1ULL << 20);
+    if (cmem > (uint64_t)INT_MAX)
+      cmem = (uint64_t)INT_MAX;
+    uint64_t dmem = (uint64_t)BCM_MAX_BLK * 5ULL + (1ULL << 20);
+    if (dmem > (uint64_t)INT_MAX)
+      dmem = (uint64_t)INT_MAX;
+    callback(instance, CLS_MEMORY, NULL, (int)cmem);
+    callback(instance, CLS_DECOMPRESSION_MEMORY, NULL, (int)dmem);
     return CLS_OK;
   }
 

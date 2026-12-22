@@ -113,6 +113,8 @@ begin
       cap := newCap;
     end;
     r := cb(inst, CLS_PARTIAL_READ, @chunk[got], cint(want));
+    if r = CLS_ERROR_NOT_IMPLEMENTED then
+      r := cb(inst, CLS_FULL_READ, @chunk[got], cint(want));
     if r < 0 then
     begin
       chunk := nil;

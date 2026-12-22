@@ -284,6 +284,8 @@ begin
       end;
       extra := 0;
       r := cb(inst, CLS_PARTIAL_READ, @extra, 1);
+      if r = CLS_ERROR_NOT_IMPLEMENTED then
+        r := cb(inst, CLS_FULL_READ, @extra, 1);
       if r < 0 then
       begin
         Result := r;

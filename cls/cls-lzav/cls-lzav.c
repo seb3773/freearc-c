@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "cls.h"
+#include "../cls_crc32.h"
 #include "lzav.h"
 
 #ifdef _WIN32
@@ -23,7 +24,8 @@
 #define LZAV_CLS_MAGIC_1 'Z'
 #define LZAV_CLS_MAGIC_2 'A'
 #define LZAV_CLS_MAGIC_3 'V'
-#define LZAV_CLS_FMT_VER 1U
+#define LZAV_CLS_FMT_VER_V1 1U
+#define LZAV_CLS_FMT_VER 2U
 #define LZAV_CLS_MIN_BLK 65536U
 #define LZAV_CLS_MAX_BLK (64U * 1024U * 1024U)
 #define LZAV_CLS_STORED_BIT 0x80000000U
@@ -202,21 +204,28 @@ static int cls_lzav_compress(CLS_CALLBACK callback, void *instance) {
     if (got == 0)
       break;
 
+    uint32_t raw_crc = cls_crc32_ieee(0u, in_buf, got);
     int clen = opts.hi
                    ? lzav_compress_hi(in_buf, out_buf, (int)got, max_comp)
                    : lzav_compress_default(in_buf, out_buf, (int)got, max_comp);
 
-    uint8_t blk_hdr[8];
-    write_le32(blk_hdr, (uint32_t)got);
     if (clen > 0 && (size_t)clen < got) {
+      uint8_t blk_hdr[16];
+      uint32_t comp_crc = cls_crc32_ieee(0u, out_buf, (size_t)clen);
+      write_le32(blk_hdr, (uint32_t)got);
       write_le32(blk_hdr + 4, (uint32_t)clen);
+      write_le32(blk_hdr + 8, raw_crc);
+      write_le32(blk_hdr + 12, comp_crc);
       rc = cls_write_all(callback, instance, blk_hdr, sizeof(blk_hdr));
       if (rc != CLS_OK)
         goto cleanup;
       rc = cls_write_all(callback, instance, out_buf, (size_t)clen);
     } else {
       /* Store incompressible chunk verbatim with zero expansion */
+      uint8_t blk_hdr[12];
+      write_le32(blk_hdr, (uint32_t)got);
       write_le32(blk_hdr + 4, (uint32_t)got | LZAV_CLS_STORED_BIT);
+      write_le32(blk_hdr + 8, raw_crc);
       rc = cls_write_all(callback, instance, blk_hdr, sizeof(blk_hdr));
       if (rc != CLS_OK)
         goto cleanup;
@@ -246,8 +255,10 @@ static int cls_lzav_decompress(CLS_CALLBACK callback, void *instance) {
     return rc;
   if (got != sizeof(hdr) || hdr[0] != LZAV_CLS_MAGIC_0 ||
       hdr[1] != LZAV_CLS_MAGIC_1 || hdr[2] != LZAV_CLS_MAGIC_2 ||
-      hdr[3] != LZAV_CLS_MAGIC_3 || hdr[4] != LZAV_CLS_FMT_VER)
+      hdr[3] != LZAV_CLS_MAGIC_3 ||
+      (hdr[4] != LZAV_CLS_FMT_VER_V1 && hdr[4] != LZAV_CLS_FMT_VER))
     return CLS_ERROR_BAD_COMPRESSED_DATA;
+  const int has_crc = (hdr[4] == LZAV_CLS_FMT_VER);
 
   uint32_t blk_size = read_le32(hdr + 5);
   if (blk_size < LZAV_CLS_MIN_BLK || blk_size > LZAV_CLS_MAX_BLK)
@@ -311,6 +322,24 @@ static int cls_lzav_decompress(CLS_CALLBACK callback, void *instance) {
       goto cleanup;
     }
 
+    uint32_t expected_raw_crc = 0u;
+    uint32_t expected_comp_crc = 0u;
+    if (has_crc) {
+      uint8_t crc_bytes[8];
+      size_t crc_want = stored ? 4u : 8u;
+      size_t crc_got = 0;
+      rc = cls_read_exact(callback, instance, crc_bytes, crc_want, &crc_got);
+      if (rc != CLS_OK)
+        goto cleanup;
+      if (crc_got != crc_want) {
+        rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+        goto cleanup;
+      }
+      expected_raw_crc = read_le32(crc_bytes);
+      if (!stored)
+        expected_comp_crc = read_le32(crc_bytes + 4);
+    }
+
     size_t pgot = 0;
     rc = cls_read_exact(callback, instance, in_buf, comp_len, &pgot);
     if (rc != CLS_OK)
@@ -321,10 +350,22 @@ static int cls_lzav_decompress(CLS_CALLBACK callback, void *instance) {
     }
 
     if (stored) {
+      if (has_crc && cls_crc32_ieee(0u, in_buf, orig_len) != expected_raw_crc) {
+        rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+        goto cleanup;
+      }
       rc = cls_write_all(callback, instance, in_buf, orig_len);
     } else {
+      if (has_crc && cls_crc32_ieee(0u, in_buf, comp_len) != expected_comp_crc) {
+        rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+        goto cleanup;
+      }
       int dec = lzav_decompress(in_buf, out_buf, (int)comp_len, (int)orig_len);
       if (dec < 0 || (uint32_t)dec != orig_len) {
+        rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+        goto cleanup;
+      }
+      if (has_crc && cls_crc32_ieee(0u, out_buf, orig_len) != expected_raw_crc) {
         rc = CLS_ERROR_BAD_COMPRESSED_DATA;
         goto cleanup;
       }

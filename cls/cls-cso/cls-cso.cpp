@@ -911,10 +911,12 @@ static int do_probe(CLS_CALLBACK cb, void* inst) {
   if (got < 24) return 0;
   if (memcmp(hdr, "CISO", 4) != 0 && memcmp(hdr, "ZISO", 4) != 0) return 0;
   uint32_t hdr_sz = ld32(hdr + 4);
+  uint64_t uncomp_sz = ld64(hdr + 8);
   uint32_t blk_sz = ld32(hdr + 16);
   uint8_t ver = hdr[20];
   uint8_t shift = hdr[21];
   if ((hdr_sz != 0u && hdr_sz != 24u) ||
+      uncomp_sz == 0u || uncomp_sz > kMaxIsoBytes ||
       blk_sz < kMinBlockSize || blk_sz > kMaxBlockSize ||
       ((blk_sz & (blk_sz - 1u)) != 0u && (blk_sz % 2048u) != 0u) ||
       shift > kMaxIndexShift)

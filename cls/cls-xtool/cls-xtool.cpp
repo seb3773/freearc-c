@@ -106,6 +106,9 @@ extern "C" CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* i
       param_str[CLS_MAX_PARAMSTR_SIZE - 1] = 0;
       try {
         xtool::Prepared prep;
+        /* Keep for_decompress=true in CLS_PREPARE_METHOD because the host invokes it
+         * for both compress and extract without distinguishing them, and extract may
+         * run without external ini=/db= files. handle_compress still validates strictly. */
         int pr = xtool::engine_prepare(param_str, prep, true);
         if (pr != CLS_OK) return pr;
         uint64_t bs = prep.opt.chunk_size;

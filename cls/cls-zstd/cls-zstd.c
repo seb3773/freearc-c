@@ -4,11 +4,13 @@
  */
 
 #include <ctype.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "cls.h"
+#define ZSTD_STATIC_LINKING_ONLY
 #include "zstd.h"
 
 #ifdef _WIN32
@@ -221,8 +223,8 @@ static int cls_zstd_decompress(CLS_CALLBACK callback, void *instance) {
   ZSTD_DCtx *dctx = ZSTD_createDCtx();
   if (!dctx)
     return CLS_ERROR_NOT_ENOUGH_MEMORY;
-  /* Allow decoding up to ws=30 (1 GiB window), matching parse_zstd_opts */
-  ZSTD_DCtx_setParameter(dctx, ZSTD_d_windowLogMax, 30);
+  /* Cap decoder window at 256 MiB (ws=28), matching announced CLS_DECOMPRESSION_MEMORY. */
+  ZSTD_DCtx_setParameter(dctx, ZSTD_d_windowLogMax, 28);
 
   size_t in_cap = ZSTD_DStreamInSize();
   size_t out_cap = ZSTD_DStreamOutSize();
@@ -297,16 +299,36 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     ZstdOpts opts;
     if (!parse_zstd_opts(params, &opts))
       return CLS_ERROR_INVALID_COMPRESSOR;
-    int win_log = opts.window_log > 0 ? opts.window_log : 23;
-    size_t win_bytes = (size_t)1 << (win_log > 28 ? 28 : win_log);
-    int est_cmem = (int)(win_bytes > (size_t)(512 * 1024 * 1024)
-                             ? (512 * 1024 * 1024)
-                             : win_bytes);
-    int est_dmem = (int)(win_bytes > (size_t)(256 * 1024 * 1024)
-                             ? (256 * 1024 * 1024)
-                             : win_bytes);
-    callback(instance, CLS_MEMORY, NULL, est_cmem);
-    callback(instance, CLS_DECOMPRESSION_MEMORY, NULL, est_dmem);
+    ZSTD_compressionParameters cp = ZSTD_getCParams(opts.level, 0, 0);
+    if (opts.window_log > 0)
+      cp.windowLog = (unsigned)opts.window_log;
+    if (opts.hash_log > 0)
+      cp.hashLog = (unsigned)opts.hash_log;
+    if (opts.chain_log > 0)
+      cp.chainLog = (unsigned)opts.chain_log;
+    if (opts.strategy > 0)
+      cp.strategy = (ZSTD_strategy)opts.strategy;
+    size_t cmem_sz = ZSTD_estimateCStreamSize_usingCParams(cp);
+    if (ZSTD_isError(cmem_sz))
+      cmem_sz = (size_t)512 * 1024 * 1024;
+    unsigned long long est_cmem_ull = (unsigned long long)cmem_sz;
+    if (opts.ldm == 1)
+      est_cmem_ull += (1ULL << 20);
+    if (opts.threads > 1) {
+      unsigned w = cp.windowLog < 24u ? cp.windowLog : 24u;
+      est_cmem_ull += (unsigned long long)opts.threads * (1ULL << w);
+    }
+    if (est_cmem_ull > (unsigned long long)INT_MAX)
+      est_cmem_ull = (unsigned long long)INT_MAX;
+    unsigned win_log = opts.window_log > 0 ? (unsigned)opts.window_log : cp.windowLog;
+    if (win_log > 28u)
+      win_log = 28u;
+    unsigned long long est_dmem_ull =
+        (unsigned long long)ZSTD_estimateDCtxSize() + (1ULL << win_log);
+    if (est_dmem_ull > (unsigned long long)INT_MAX)
+      est_dmem_ull = (unsigned long long)INT_MAX;
+    callback(instance, CLS_MEMORY, NULL, (int)est_cmem_ull);
+    callback(instance, CLS_DECOMPRESSION_MEMORY, NULL, (int)est_dmem_ull);
     return CLS_OK;
   }
   case CLS_COMPRESS: {

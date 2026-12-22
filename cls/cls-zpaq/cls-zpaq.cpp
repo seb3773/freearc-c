@@ -104,8 +104,16 @@ class ClsZpaqWriter : public libzpaq::Writer {
   void *inst_;
   unsigned char buf_[65536];
   size_t used_;
+  uint64_t block_written_;
+  uint64_t max_block_out_;
 
   void write_direct(const char *src, size_t n) {
+    if (max_block_out_ > 0 && n > max_block_out_ - block_written_) {
+      ZpaqIoAbort abort_ex;
+      abort_ex.code = CLS_ERROR_BAD_COMPRESSED_DATA;
+      throw abort_ex;
+    }
+    block_written_ += (uint64_t)n;
     size_t off = 0;
     while (off < n) {
       int chunk = (n - off > (size_t)1048576) ? 1048576 : (int)(n - off);
@@ -120,7 +128,11 @@ class ClsZpaqWriter : public libzpaq::Writer {
   }
 
 public:
-  ClsZpaqWriter(CLS_CALLBACK *cb, void *inst) : cb_(cb), inst_(inst), used_(0) {}
+  ClsZpaqWriter(CLS_CALLBACK *cb, void *inst, uint64_t max_block_out = 0)
+      : cb_(cb), inst_(inst), used_(0), block_written_(0),
+        max_block_out_(max_block_out) {}
+
+  void reset_block_out() { block_written_ = 0; }
 
   void put(int c) override {
     buf_[used_++] = (unsigned char)c;
@@ -357,6 +369,8 @@ int cls_zpaq_compress(CLS_CALLBACK *callback, void *instance) {
     return (lib_ex.code == CLS_ERROR_NOT_ENOUGH_MEMORY)
                ? CLS_ERROR_NOT_ENOUGH_MEMORY
                : CLS_ERROR_INVALID_COMPRESSOR;
+  } catch (const std::bad_alloc &) {
+    return CLS_ERROR_NOT_ENOUGH_MEMORY;
   } catch (...) {
     return CLS_ERROR_GENERAL;
   }
@@ -365,16 +379,21 @@ int cls_zpaq_compress(CLS_CALLBACK *callback, void *instance) {
 int cls_zpaq_decompress(CLS_CALLBACK *callback, void *instance) {
   try {
     ClsZpaqReader reader(callback, instance);
-    ClsZpaqWriter writer(callback, instance);
+    /* Bound each decoded ZPAQ block to 256 MiB + 1 MiB to block decompression bombs
+     * (multi-block archives of any total size remain supported). */
+    const uint64_t kMaxBlockOut = (256ULL << 20) + (1ULL << 20);
+    const double kMaxBlockMem = (double)(512ULL << 20);
+    ClsZpaqWriter writer(callback, instance, kMaxBlockOut);
     libzpaq::Decompresser d;
     d.setInput(&reader);
     bool found_block = false;
     size_t last_end = 0;
     double block_mem = 0.0;
     while (d.findBlock(&block_mem)) {
-      if (block_mem > (double)(2ULL << 30))
+      if (block_mem > kMaxBlockMem)
         return CLS_ERROR_NOT_ENOUGH_MEMORY;
       found_block = true;
+      writer.reset_block_out();
       bool found_seg = false;
       while (d.findFilename()) {
         found_seg = true;
@@ -394,10 +413,9 @@ int cls_zpaq_decompress(CLS_CALLBACK *callback, void *instance) {
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       last_end = reader.logical_pos() - (size_t)d.buffered();
     }
-    if (!found_block && reader.bytes_read() > 0)
+    if (!found_block)
       return CLS_ERROR_BAD_COMPRESSED_DATA;
-    if (found_block &&
-        (reader.logical_pos() - (size_t)d.buffered()) != last_end)
+    if ((reader.logical_pos() - (size_t)d.buffered()) != last_end)
       return CLS_ERROR_BAD_COMPRESSED_DATA;
     writer.flush();
     return CLS_OK;
@@ -407,6 +425,8 @@ int cls_zpaq_decompress(CLS_CALLBACK *callback, void *instance) {
     return (lib_ex.code == CLS_ERROR_NOT_ENOUGH_MEMORY)
                ? CLS_ERROR_NOT_ENOUGH_MEMORY
                : CLS_ERROR_BAD_COMPRESSED_DATA;
+  } catch (const std::bad_alloc &) {
+    return CLS_ERROR_NOT_ENOUGH_MEMORY;
   } catch (...) {
     return CLS_ERROR_BAD_COMPRESSED_DATA;
   }
