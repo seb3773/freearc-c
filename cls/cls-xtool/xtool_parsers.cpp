@@ -94,14 +94,14 @@ void parse_unity(const uint8_t* data, size_t len, std::vector<Candidate>& out) {
       p1++; // skip NUL
       return true;
     };
-    if (p1 + 4 > len) { pos++; continue; }
+    if (p1 + 4 > len - pos) { pos++; continue; }
     uint32_t file_ver = bd32(data + pos + p1);
     p1 += 4;
     std::string sig;
     if (!read_cstr(sig) || sig != "5.x.x") { pos++; continue; }
     std::string verstr;
     if (!read_cstr(verstr)) { pos++; continue; }
-    if (p1 + 8 + 4 + 4 + 4 > len) { pos++; continue; }
+    if (p1 + 8 + 4 + 4 + 4 > len - pos) { pos++; continue; }
     uint64_t full_size = bd64(data + pos + p1);
     p1 += 8;
     uint32_t x = bd32(data + pos + p1);
@@ -111,13 +111,23 @@ void parse_unity(const uint8_t* data, size_t len, std::vector<Candidate>& out) {
     uint32_t flags = bd32(data + pos + p1);
     p1 += 4;
     if ((flags & 0x3F) != 2 && (flags & 0x3F) != 3) { pos++; continue; }
-    if (file_ver >= 7) p1 += 14;
-    if (p1 > len) { pos++; continue; }
-    if (x == 0 || y == 0 || x > len - p1 || y > kMaxStreamOut) { pos++; continue; }
+    if (full_size > len - pos) { pos++; continue; }
+    if (file_ver >= 7) p1 = (p1 + 15) & ~(size_t)15;
+    if (p1 > len - pos || p1 > full_size) { pos++; continue; }
+    if (x == 0 || y == 0 || y > kMaxStreamOut) { pos++; continue; }
+    const bool dir_at_end = (flags & 0x80u) != 0;
+    size_t meta_off = p1;
+    if (dir_at_end) {
+      if (x > full_size - p1) { pos++; continue; }
+      meta_off = (size_t)(full_size - x);
+    } else {
+      if (x > len - (pos + p1)) { pos++; continue; }
+      p1 += x;
+    }
+    if (x > len - (pos + meta_off)) { pos++; continue; }
     std::vector<uint8_t> buf(y);
-    int r = LZ4_decompress_safe((const char*)data + pos + p1, (char*)buf.data(), (int)x, (int)y);
+    int r = LZ4_decompress_safe((const char*)data + pos + meta_off, (char*)buf.data(), (int)x, (int)y);
     if (r != (int)y) { pos++; continue; }
-    p1 += x;
     if (buf.size() < 20) { pos++; continue; }
     uint32_t count = bd32(buf.data() + 16);
     if (count > (1u << 24)) { pos++; continue; }
@@ -129,20 +139,31 @@ void parse_unity(const uint8_t* data, size_t len, std::vector<Candidate>& out) {
       sum_comp += bd32(e + 4);
     }
     if (sum_comp > full_size) { pos++; continue; }
-    size_t p = p1;
-    // Original: P1 := FullSize - I64 (absolute offset from Pos)
-    if (full_size > len - pos) { pos++; continue; }
-    p = (size_t)(full_size - sum_comp);
+    size_t p = 0;
+    if (dir_at_end) {
+      if (sum_comp > meta_off || p1 > meta_off - sum_comp) { pos++; continue; }
+      p = p1;
+    } else {
+      if (file_ver >= 7 && (flags & 0x200u) != 0) {
+        size_t aligned = (p1 + 15) & ~(size_t)15;
+        if (aligned <= full_size - sum_comp) p1 = aligned;
+      }
+      if (sum_comp > full_size - p1) { pos++; continue; }
+      p = (size_t)(full_size - sum_comp);
+    }
     for (uint32_t i = 0; i < count; i++) {
       const uint8_t* e = buf.data() + 20 + (size_t)i * 10;
       uint32_t new_sz = bd32(e);
       uint32_t old_sz = bd32(e + 4);
-      if (new_sz > old_sz && old_sz > 0 && pos + p + old_sz <= len && new_sz <= kMaxStreamOut) {
+      uint16_t bflags = (uint16_t)(((uint16_t)e[8] << 8) | e[9]);
+      uint16_t bcomp = bflags & 0x3Fu;
+      if ((bcomp == 2 || bcomp == 3) && new_sz > old_sz && old_sz > 0 &&
+          p <= len - pos && old_sz <= len - (pos + p) && new_sz <= kMaxStreamOut) {
         Candidate c;
         c.offset = pos + p;
         c.old_size = old_sz;
         c.new_size = new_sz;
-        int level = ((flags & 0x3F) == 3) ? 9 : 0;
+        int level = (bcomp == 3) ? 9 : 0;
         c.stages.push_back(make_lz4b(level, (int64_t)new_sz));
         c.explicit_size = true;
         c.priority = 80;
@@ -150,7 +171,7 @@ void parse_unity(const uint8_t* data, size_t len, std::vector<Candidate>& out) {
       }
       p += old_sz;
     }
-    pos = pos + (p > 0 ? p : 1);
+    pos = pos + (full_size > 0 ? (size_t)full_size : (p > 0 ? p : 1));
   }
 }
 
