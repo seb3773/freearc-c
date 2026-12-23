@@ -146,7 +146,7 @@ FA_FUNC(lzf25_bt_getmatches)
         B25_PROLOGUE
         cmp     ecx, dword ptr [rsp + F_CMCHECK]
         jbe     .Lg_empty                       /* if (!(cmCheck < curMatch)) */
-        .p2align 4
+        .p2align 6
 .Lg_loop:
         B25_NODE
         movzx   eax, byte ptr [rbx + rdx]
@@ -200,7 +200,7 @@ FA_FUNC(lzf25_bt_skip)
         B25_PROLOGUE
         cmp     ecx, dword ptr [rsp + F_CMCHECK]
         jbe     .Ls_empty
-        .p2align 4
+        .p2align 6
 .Ls_loop:
         B25_NODE
         movzx   eax, byte ptr [rbx + rdx]
