@@ -394,7 +394,9 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
             pc=pc->Suffix.get_nn(hs);
             if (pc->Suffix.o) PrefetchData(pc->Suffix.get_nn(hs));
             if ( pc->NumStats ) {
-                if ((p=pc->Stats.get_nn(hs))->Symbol != sym)
+                p=pc->Stats.get_nn(hs);
+                PrefetchData(p);
+                if (p->Symbol != sym)
                     p = FindStateRest(p, pc->NumStats, sym);
                 tmp=(p->Freq < MAX_FREQ-9);
                 p->Freq += tmp;             pc->SummFreq += tmp;
@@ -418,7 +420,9 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
         ct.oneState().Successor.set(((BYTE*) UpBranch)+1, hs);
         ct.Flags |= 0x08*(sym >= 0x40);
         if ( pc->NumStats ) {
-            if ((p=pc->Stats.get_nn(hs))->Symbol != sym)
+            p=pc->Stats.get_nn(hs);
+            PrefetchData(p);
+            if (p->Symbol != sym)
                 p = FindStateRest(p, pc->NumStats, sym);
             s0=pc->SummFreq-pc->NumStats-(cf=p->Freq-1);
             ct.oneState().Freq=1+((2*cf <= s0)?(5*cf > s0):((cf+2*s0-3)/s0));
@@ -443,7 +447,9 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
         FSuccessor=FoundState->Successor.get_at(hs); pc=MinContext->Suffix.get_at(hs);
         if (FFreq < MAX_FREQ/4 && pc) {
             if ( pc->NumStats ) {
-                if ((p=pc->Stats.get_nn(hs))->Symbol != FSymbol) {
+                p=pc->Stats.get_nn(hs);
+                PrefetchData(p);
+                if (p->Symbol != FSymbol) {
                     p = FindStateRest(p, pc->NumStats, FSymbol);
                     if (p[0].Freq >= p[-1].Freq) {
                         SWAP(p[0],p[-1]);   p--;
