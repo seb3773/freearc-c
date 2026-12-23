@@ -23,9 +23,7 @@
 #endif
 
 #define HEADER1        "FreeArc-c "
-#define HEADER2        "*** FreeArc-c - Copyright (c) Bulat Ziganshin\n" \
-                       "c-reimplementation and enhancements by seb3773\n" \
-                       "https://github.com/seb3773/freearc-c ***\n\n"
+#define HEADER2        FREEARC_C_BANNER
 
 
 /******************************************************************************
@@ -337,6 +335,7 @@ extern "C" {
 }
 #endif
 #include "ArcIni.h"
+#include "Version.h"
 
 // Register external compressors declared in arc.ini
 void RegisterExternalCompressors (char *progname)
@@ -401,6 +400,16 @@ COMMAND::COMMAND (int argc, char *argv[])
   win_init_utf8_argv(argc, argv);
 #endif
 // Register external compressors using arc.ini in the same dir as argv[0]
+#ifndef FREEARC_LIBRARY
+  for (int i = 1; i < argc; i++) {
+    if (strequ(argv[i], "--version")) {
+      fputs(FREEARC_C_VERSION_LINE, stdout);
+      fflush(stdout);
+      exit(0);
+    }
+  }
+#endif
+
   // Scan for config options
   ArcIni::ConfigScanResult cfg_scan = ArcIni::scan_config_options(argc, argv);
   if (cfg_scan.print_config) {

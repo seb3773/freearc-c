@@ -28,6 +28,7 @@ extern "C" {
 }
 #define FREEARC_WIN_POSIX_UTF8
 #include "ArcIni.h"
+#include "Version.h"
 #include "Checksum.h"
 #include "Recovery.h"
 #include "SfxEmbedCls.h"
@@ -139,9 +140,7 @@ static void err_msg(const char *fmt, ...) {
   } while (0)
 
 static const char *g_usage =
-    "*** FreeArc-c - Copyright (c) Bulat Ziganshin\n"
-    "c-reimplementation and enhancements by seb3773\n"
-    "https://github.com/seb3773/freearc-c ***\n\n"
+    FREEARC_C_BANNER
     "Usage: arc <command> [options] archive[.arc] [files...]\n"
     "Commands:\n"
     "  a, add, create     add files to archive (create = new archive)\n"
@@ -237,6 +236,7 @@ static const char *g_usage =
     "  -cfg<file>, --config=<file> use configuration file (default: arc.ini)\n"
     "  -cfg-, --no-config disable configuration file\n"
     "  --print-config     display definitions of compression methods\n"
+    "  --version          display version and codename and exit\n"
     "  --external-srep    force external [External compressor:srep] instead of "
     "built-in SREP\n"
     "  --sha256, --md5    write SHA-256 / MD5 sidecar checksum file after "
@@ -11355,6 +11355,10 @@ int main(int argc, char **argv) {
   }
 
   for (int i = 1; i < argc; i++) {
+    if (strequ(argv[i], "--version")) {
+      fputs(FREEARC_C_VERSION_LINE, stdout);
+      return 0;
+    }
     if (strequ(argv[i], "-h") || strequ(argv[i], "--help") ||
         strequ(argv[i], "--about") || strequ(argv[i], "-?") ||
         strequ(argv[i], "/?") || strequ(argv[i], "/h") ||

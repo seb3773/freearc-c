@@ -64,9 +64,10 @@ test_max_ratio_alias_banner() {
 # 3. CLI attribution banners on help / about / empty args
 test_cli_banners() {
   echo "Testing CLI attribution banners..."
-  local expected_line1="*** FreeArc-c - Copyright (c) Bulat Ziganshin"
+  local expected_line1="*** FreeArc-c  1.5.1  -  (c) Bulat Ziganshin"
   local expected_line2="c-reimplementation and enhancements by seb3773"
   local expected_line3="https://github.com/seb3773/freearc-c ***"
+  local expected_ver='version: 1.5.1 - codename: "2k27"'
 
   # arc no args
   local out_arc_noargs
@@ -87,6 +88,16 @@ test_cli_banners() {
     pass "arc --help and --about display attribution banner"
   else
     fail "arc --help/--about missing banner"
+  fi
+
+  # arc --version and unarc --version
+  local out_arc_ver out_unarc_ver
+  out_arc_ver=$("$ARC" --version)
+  out_unarc_ver=$("$UNARC" --version)
+  if [ "$out_arc_ver" = "$expected_ver" ] && [ "$out_unarc_ver" = "$expected_ver" ]; then
+    pass "arc --version and unarc --version print version and codename"
+  else
+    fail "version mismatch: arc='$out_arc_ver' unarc='$out_unarc_ver'"
   fi
 
   # Verify arc help does not contain -nocompat or --bitexact

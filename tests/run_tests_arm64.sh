@@ -81,7 +81,7 @@ echo "=== Test Group 0: ARM64 CLI Identity and Help ==="
 test_arm64_banner() {
     local out
     out=$(run_arm64 "$ARC_ARM64" --about 2>&1)
-    echo "$out" | grep -q "FreeArc-c - Copyright (c) Bulat Ziganshin" && \
+    echo "$out" | grep -qF "FreeArc-c  1.5.1  -  (c) Bulat Ziganshin" && \
     echo "$out" | grep -q "seb3773"
 }
 check "arc-arm64 --about displays official project banner" test_arm64_banner
@@ -89,10 +89,16 @@ check "arc-arm64 --about displays official project banner" test_arm64_banner
 test_arm64_unarc_banner() {
     local out
     out=$(run_arm64 "$UNARC_ARM64" --about 2>&1)
-    echo "$out" | grep -q "FreeArc-c - Copyright (c) Bulat Ziganshin" && \
+    echo "$out" | grep -qF "FreeArc-c  1.5.1  -  (c) Bulat Ziganshin" && \
     echo "$out" | grep -q "seb3773"
 }
 check "unarc-arm64 --about displays official project banner" test_arm64_unarc_banner
+
+test_arm64_version() {
+    [ "$(run_arm64 "$ARC_ARM64" --version)" = 'version: 1.5.1 - codename: "2k27"' ] && \
+    [ "$(run_arm64 "$UNARC_ARM64" --version)" = 'version: 1.5.1 - codename: "2k27"' ]
+}
+check "arc/unarc-arm64 --version prints version and codename" test_arm64_version
 
 # ------------------------------------------------------------------
 # Test Group 1: Compression Algorithms Roundtrip on ARM64
