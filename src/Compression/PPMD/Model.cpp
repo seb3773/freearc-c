@@ -759,15 +759,23 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
                 encNormalizeLocal(EncodedFile);
                 do {
                     OrderFall++;            MinContext=MinContext->Suffix.get_at(hs);
+                    PrefetchData(MinContext);
                     if ( !MinContext )      goto STOP_ENCODING;
                 } while (MinContext->NumStats == NumMasked);
                 ctx_encodeSymbol2(MinContext, c); ariEncodeSymbol();
             }
-            if (!OrderFall && (BYTE*) FoundState->Successor.get_at(hs) >= UnitsStart)
-                    PrefetchData(MaxContext=FoundState->Successor.get_nn(hs));
-            else {
-                UpdateModel(MinContext, hs); PrefetchData(MaxContext);
-                if (EscCount == 0)          ClearMask(EncodedFile,DecodedFile);
+            {
+                PPM_CONTEXT *succ = FoundState->Successor.get_at(hs);
+                PrefetchData(succ);
+                if (!OrderFall && (BYTE*) succ >= UnitsStart) {
+                    MaxContext=FoundState->Successor.get_nn(hs);
+                    if (MaxContext->NumStats) PrefetchData(MaxContext->Stats.get_nn(hs));
+                } else {
+                    if (MinContext->Suffix.o) PrefetchData(MinContext->Suffix.get_nn(hs));
+                    UpdateModel(MinContext, hs); PrefetchData(MaxContext);
+                    if (MaxContext && MaxContext->NumStats) PrefetchData(MaxContext->Stats.get_nn(hs));
+                    if (EscCount == 0)          ClearMask(EncodedFile,DecodedFile);
+                }
             }
             encNormalizeLocal(EncodedFile);
             if( _PPMD_ERROR_CODE(DecodedFile)<0 || _PPMD_ERROR_CODE(EncodedFile)<0 ) return;
