@@ -1,0 +1,7 @@
+/* Export only ClsMain from cls-zxc.so (Linux x86_64 and ARM64). */
+{
+  global:
+    ClsMain;
+  local:
+    *;
+};

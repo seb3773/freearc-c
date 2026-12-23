@@ -6200,6 +6200,56 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-lz6.so" ] && command -v qemu-aarch6
   pass_case "Bundled Linux ARM64 cls-lz6.so (QEMU roundtrip + x86_64<->ARM64 bidirectional cross-compat)"
 fi
 
+# 13aj. cls-zxc (hellobertrand/zxc v1.1.0 library only: BSD-3-Clause + rapidhash MIT, ZXC1 v1)
+cp "$ROOT_DIR/cls/build/linux/cls-zxc.so" "$TMP/lin_bin/cls-zxc.so"
+mkdir -p "$TMP/zxc_in" "$TMP/zxc_out"
+cp "$TMP/lz6_in/"* "$TMP/zxc_in/"
+for zopt in "l=1" "l=3" "l=5" "l=7" "l=3:b=64k:chk=1"; do
+  "$TMP/lin_bin/arc" a -cfg- -mzxc:"$zopt" "$TMP/zxc_t.arc" -dp"$TMP/zxc_in" -r . >/dev/null
+  rm -rf "$TMP/zxc_out" && mkdir -p "$TMP/zxc_out"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/zxc_out" "$TMP/zxc_t.arc" >/dev/null
+  diff -qr "$TMP/zxc_in" "$TMP/zxc_out"
+done
+! "$TMP/lin_bin/arc" a -cfg- -mzxc:l=8 "$TMP/zxc_bad.arc" "$TMP/zxc_in" >/dev/null 2>&1
+! "$TMP/lin_bin/arc" a -cfg- -mzxc:b=32k "$TMP/zxc_bad.arc" "$TMP/zxc_in" >/dev/null 2>&1
+"$TMP/lin_bin/arc" a -cfg- -mt4 -m4x4:b256k:zxc "$TMP/zxc_mt.arc" -dp"$TMP/zxc_in" -r . >/dev/null
+rm -rf "$TMP/zxc_out" && mkdir -p "$TMP/zxc_out"
+"$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/zxc_out" "$TMP/zxc_mt.arc" >/dev/null
+diff -qr "$TMP/zxc_in" "$TMP/zxc_out"
+"$TMP/lin_bin/arc" a -cfg- -s100m -mzxc:l=5 "$TMP/zxc_solid.arc" -dp"$TMP/zxc_in" -r . >/dev/null
+pass_case "Bundled cls-zxc.so (l=1/3/5/7, b=64k:chk=1, invalid opts, 4x4 MT, solid)"
+
+if [ -f "$ROOT_DIR/cls/build/win64/cls-zxc.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
+  cp "$ROOT_DIR/cls/build/win64/cls-zxc.dll" "$TMP/win_bin/cls-zxc.dll"
+  cp "$ROOT_DIR/cls/build/win64/cls-zxc.dll" "$TMP/win_dll_only/cls-zxc.dll"
+  mkdir -p "$TMP/win_zxc_out" "$TMP/win_from_lin_zxc" "$TMP/lin_from_win_zxc" "$TMP/win_dll_zxc_out"
+  WINEDEBUG=-all wine "$TMP/win_bin/arc.exe" a -cfg- -mzxc:l=3 "$(winepath -w "$TMP/win_zxc.arc")" -dp"$(winepath -w "$TMP/zxc_in")" -r . >/dev/null
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_zxc_out")" "$(winepath -w "$TMP/win_zxc.arc")" >/dev/null
+  diff -qr "$TMP/zxc_in" "$TMP/win_zxc_out"
+  WINEDEBUG=-all wine "$TMP/win_host_only/host_dll.exe" \
+    "$(winepath -w "$TMP/win_dll_only/unarc.dll")" "-cfg-" \
+    "-dp$(winepath -w "$TMP/win_dll_zxc_out")" "$(winepath -w "$TMP/win_zxc.arc")" >/dev/null
+  diff -qr "$TMP/zxc_in" "$TMP/win_dll_zxc_out"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_win_zxc" "$TMP/win_zxc.arc" >/dev/null
+  diff -qr "$TMP/zxc_in" "$TMP/lin_from_win_zxc"
+  WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x -cfg- -y -dp"$(winepath -w "$TMP/win_from_lin_zxc")" "$TMP/zxc_solid.arc" >/dev/null
+  diff -qr "$TMP/zxc_in" "$TMP/win_from_lin_zxc"
+  pass_case "Bundled Win64 cls-zxc.dll (Wine roundtrip, unarc.dll unarc_run, Linux<->Win64 cross-compat)"
+fi
+
+if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-zxc.so" ] && command -v qemu-aarch64 >/dev/null 2>&1 && [ -x "$ARC_ARM64" ]; then
+  cp "$ROOT_DIR/cls/build/linux-arm64/cls-zxc.so" "$TMP/arm_bin/cls-zxc.so"
+  mkdir -p "$TMP/arm_zxc_out" "$TMP/arm_from_lin_zxc" "$TMP/lin_from_arm_zxc"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/arc" a -cfg- -mzxc:l=3 "$TMP/arm_zxc.arc" -dp"$TMP/zxc_in" -r . >/dev/null
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_zxc_out" "$TMP/arm_zxc.arc" >/dev/null
+  diff -qr "$TMP/zxc_in" "$TMP/arm_zxc_out"
+  qemu-aarch64 -L /usr/aarch64-linux-gnu "$TMP/arm_bin/unarc" x -cfg- -y -dp"$TMP/arm_from_lin_zxc" "$TMP/zxc_solid.arc" >/dev/null
+  diff -qr "$TMP/zxc_in" "$TMP/arm_from_lin_zxc"
+  "$TMP/lin_bin/unarc" x -cfg- -y -dp"$TMP/lin_from_arm_zxc" "$TMP/arm_zxc.arc" >/dev/null
+  diff -qr "$TMP/zxc_in" "$TMP/lin_from_arm_zxc"
+  pass_case "Bundled Linux ARM64 cls-zxc.so (QEMU roundtrip + x86_64<->ARM64 bidirectional cross-compat)"
+fi
+
 # 14. Custom arc.groups + -nobitexact hybrid CLS/autodetect routing
 cp "$ROOT_DIR/cls/build/linux/cls-brotli.so"     "$TMP/lin_bin/cls-brotli.so"
 cp "$ROOT_DIR/cls/build/linux/cls-bitshuffle.so" "$TMP/lin_bin/cls-bitshuffle.so"
@@ -8047,7 +8097,7 @@ for arch in ("linux", "linux-arm64"):
     if not os.path.isdir(d):
         continue
     sos = sorted(f for f in os.listdir(d) if f.startswith("cls-") and f.endswith(".so"))
-    assert len(sos) >= 50, f"{arch}: expected >=50 plugins, got {len(sos)}"
+    assert len(sos) >= 51, f"{arch}: expected >=51 plugins, got {len(sos)}"
     for fn in sos:
         out = subprocess.check_output(["nm", "-D", "--defined-only", os.path.join(d, fn)], text=True)
         syms = [l.split()[-1] for l in out.strip().splitlines() if l.strip()]

@@ -457,15 +457,15 @@ PASCAL_CLS_PLUGINS ?= paia ppa tovyct
 
 all: linux
 
-linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so build/linux/cls-precomp.so build/linux/cls-xtool.so build/linux/xtool-dbgen build/linux/cls-zlib.so build/linux/cls-bsc.so build/linux/cls-lzma2.so build/linux/cls-webp.so build/linux/cls-unpackmp2.so build/linux/cls-dds.so build/linux/cls-pcap.so build/linux/cls-lzham.so build/linux/cls-ecm.so build/linux/cls-brunsli.so build/linux/cls-balrogg.so build/linux/cls-lzo.so build/linux/cls-mp12.so build/linux/cls-packpnm.so build/linux/cls-glza.so build/linux/cls-raw16.so build/linux/cls-cso.so build/linux/cls-ktx2.so build/linux/cls-wwise.so build/linux/cls-mesh.so build/linux/cls-nest.so build/linux/cls-minecraftw.so build/linux/cls-balz.so build/linux/cls-hatanaka.so build/linux/cls-mcm.so build/linux/cls-lz6.so build/linux/cls-decalpha.so
+linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so build/linux/cls-precomp.so build/linux/cls-xtool.so build/linux/xtool-dbgen build/linux/cls-zlib.so build/linux/cls-bsc.so build/linux/cls-lzma2.so build/linux/cls-webp.so build/linux/cls-unpackmp2.so build/linux/cls-dds.so build/linux/cls-pcap.so build/linux/cls-lzham.so build/linux/cls-ecm.so build/linux/cls-brunsli.so build/linux/cls-balrogg.so build/linux/cls-lzo.so build/linux/cls-mp12.so build/linux/cls-packpnm.so build/linux/cls-glza.so build/linux/cls-raw16.so build/linux/cls-cso.so build/linux/cls-ktx2.so build/linux/cls-wwise.so build/linux/cls-mesh.so build/linux/cls-nest.so build/linux/cls-minecraftw.so build/linux/cls-balz.so build/linux/cls-hatanaka.so build/linux/cls-mcm.so build/linux/cls-lz6.so build/linux/cls-decalpha.so build/linux/cls-zxc.so
 	@echo "=== Linux x86_64 CLS plugins updated in cls/build/linux/ ==="
 	@ls -lh build/linux/
 
-win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll build/win64/cls-precomp.dll build/win64/cls-xtool.dll build/win64/xtool-dbgen.exe build/win64/cls-zlib.dll build/win64/cls-bsc.dll build/win64/cls-lzma2.dll build/win64/cls-webp.dll build/win64/cls-unpackmp2.dll build/win64/cls-dds.dll build/win64/cls-pcap.dll build/win64/cls-lzham.dll build/win64/cls-ecm.dll build/win64/cls-brunsli.dll build/win64/cls-balrogg.dll build/win64/cls-lzo.dll build/win64/cls-mp12.dll build/win64/cls-packpnm.dll build/win64/cls-glza.dll build/win64/cls-raw16.dll build/win64/cls-cso.dll build/win64/cls-ktx2.dll build/win64/cls-wwise.dll build/win64/cls-mesh.dll build/win64/cls-nest.dll build/win64/cls-minecraftw.dll build/win64/cls-balz.dll build/win64/cls-hatanaka.dll build/win64/cls-mcm.dll build/win64/cls-lz6.dll build/win64/cls-decalpha.dll
+win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll build/win64/cls-precomp.dll build/win64/cls-xtool.dll build/win64/xtool-dbgen.exe build/win64/cls-zlib.dll build/win64/cls-bsc.dll build/win64/cls-lzma2.dll build/win64/cls-webp.dll build/win64/cls-unpackmp2.dll build/win64/cls-dds.dll build/win64/cls-pcap.dll build/win64/cls-lzham.dll build/win64/cls-ecm.dll build/win64/cls-brunsli.dll build/win64/cls-balrogg.dll build/win64/cls-lzo.dll build/win64/cls-mp12.dll build/win64/cls-packpnm.dll build/win64/cls-glza.dll build/win64/cls-raw16.dll build/win64/cls-cso.dll build/win64/cls-ktx2.dll build/win64/cls-wwise.dll build/win64/cls-mesh.dll build/win64/cls-nest.dll build/win64/cls-minecraftw.dll build/win64/cls-balz.dll build/win64/cls-hatanaka.dll build/win64/cls-mcm.dll build/win64/cls-lz6.dll build/win64/cls-decalpha.dll build/win64/cls-zxc.dll
 	@echo "=== Windows x64 CLS plugins updated in cls/build/win64/ ==="
 	@ls -lh build/win64/
 
-arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so build/linux-arm64/cls-precomp.so build/linux-arm64/cls-xtool.so build/linux-arm64/xtool-dbgen build/linux-arm64/cls-zlib.so build/linux-arm64/cls-bsc.so build/linux-arm64/cls-lzma2.so build/linux-arm64/cls-webp.so build/linux-arm64/cls-unpackmp2.so build/linux-arm64/cls-dds.so build/linux-arm64/cls-pcap.so build/linux-arm64/cls-lzham.so build/linux-arm64/cls-ecm.so build/linux-arm64/cls-brunsli.so build/linux-arm64/cls-balrogg.so build/linux-arm64/cls-lzo.so build/linux-arm64/cls-mp12.so build/linux-arm64/cls-packpnm.so build/linux-arm64/cls-glza.so build/linux-arm64/cls-raw16.so build/linux-arm64/cls-cso.so build/linux-arm64/cls-ktx2.so build/linux-arm64/cls-wwise.so build/linux-arm64/cls-mesh.so build/linux-arm64/cls-nest.so build/linux-arm64/cls-minecraftw.so build/linux-arm64/cls-balz.so build/linux-arm64/cls-hatanaka.so build/linux-arm64/cls-mcm.so build/linux-arm64/cls-lz6.so build/linux-arm64/cls-decalpha.so
+arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so build/linux-arm64/cls-precomp.so build/linux-arm64/cls-xtool.so build/linux-arm64/xtool-dbgen build/linux-arm64/cls-zlib.so build/linux-arm64/cls-bsc.so build/linux-arm64/cls-lzma2.so build/linux-arm64/cls-webp.so build/linux-arm64/cls-unpackmp2.so build/linux-arm64/cls-dds.so build/linux-arm64/cls-pcap.so build/linux-arm64/cls-lzham.so build/linux-arm64/cls-ecm.so build/linux-arm64/cls-brunsli.so build/linux-arm64/cls-balrogg.so build/linux-arm64/cls-lzo.so build/linux-arm64/cls-mp12.so build/linux-arm64/cls-packpnm.so build/linux-arm64/cls-glza.so build/linux-arm64/cls-raw16.so build/linux-arm64/cls-cso.so build/linux-arm64/cls-ktx2.so build/linux-arm64/cls-wwise.so build/linux-arm64/cls-mesh.so build/linux-arm64/cls-nest.so build/linux-arm64/cls-minecraftw.so build/linux-arm64/cls-balz.so build/linux-arm64/cls-hatanaka.so build/linux-arm64/cls-mcm.so build/linux-arm64/cls-lz6.so build/linux-arm64/cls-decalpha.so build/linux-arm64/cls-zxc.so
 	@echo "=== Linux ARM64 CLS plugins updated in cls/build/linux-arm64/ ==="
 	@ls -lh build/linux-arm64/
 
@@ -984,6 +984,35 @@ build/linux/cls-lz6.so: $(LZ6_DEPS) cls-lz6/lz6.map
 	$(CC_LIN) -std=c99 -fPIC -fvisibility=hidden $(LZ6_DEFS) $(LZ6_PFLAGS) -c cls-lz6/cls_lz6.c -o build/linux/obj_lz6/cls_lz6.o
 	$(CC_LIN) -shared build/linux/obj_lz6/*.o -Wl,--version-script=cls-lz6/lz6.map -Wl,-z,noexecstack -Wl,-z,relro,-z,now -s -lm -o $@
 
+# cls-zxc: hellobertrand/zxc v1.1.0 ("Helium", library only, BSD-3-Clause + rapidhash MIT).
+# Runtime SIMD dispatch: baseline SSE2 + AVX2 + AVX-512 on x86_64/Win64; baseline NEON on ARM64.
+ZXC_DIR       = third_party/zxc
+ZXC_INC       = -I$(ZXC_DIR)/include -I$(ZXC_DIR)/src/lib -I$(ZXC_DIR)/src/lib/vendors -Icls-zxc
+ZXC_CORE_SRCS = zxc_common zxc_pivco_tables zxc_dict zxc_driver zxc_dispatch zxc_pstream zxc_seekable
+ZXC_VAR_SRCS  = compress decompress huffman
+ZXC_WRAP_DEPS = cls-zxc/cls_zxc.c cls-zxc/zxc1_format.h cls-zxc/zxc1_opts.c cls-zxc/zxc1_container.c cls_crc32.h
+ZXC_DEPS      = $(ZXC_WRAP_DEPS) cls-zxc/zxc.map ../src/Compression/_CLS/cls.h \
+                $(wildcard $(ZXC_DIR)/include/*.h $(ZXC_DIR)/src/lib/*.c $(ZXC_DIR)/src/lib/*.h $(ZXC_DIR)/src/lib/vendors/*.h)
+ZXC_COMMON    = -std=c17 -O3 -DNDEBUG -DZXC_STATIC_DEFINE -fvisibility=hidden -ffunction-sections -fdata-sections -Wall -Wextra -Wshadow $(CLS_INC) $(ZXC_INC)
+ZXC_LIN_DEFS  = -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -D_FILE_OFFSET_BITS=64 -D_LARGEFILE_SOURCE
+ZXC_WIN_DEFS  = -D_WIN32_WINNT=0x0601 -DWINVER=0x0601 -D_GNU_SOURCE
+ZXC_AVX2      = -mavx2 -mbmi -mbmi2 -mlzcnt
+ZXC_AVX512    = -mavx512f -mavx512bw -mavx512vl -mavx512vbmi -mavx512vbmi2 -mbmi -mbmi2 -mlzcnt
+
+build/linux/cls-zxc.so: $(ZXC_DEPS)
+	@mkdir -p build/linux build/linux/obj_zxc
+	@rm -f build/linux/obj_zxc/*.o
+	@for f in $(ZXC_CORE_SRCS); do \
+	  $(CC_LIN) $(ZXC_COMMON) $(ZXC_LIN_DEFS) -fPIC -c $(ZXC_DIR)/src/lib/$$f.c -o build/linux/obj_zxc/core_$$f.o || exit 1; \
+	done
+	@for f in $(ZXC_VAR_SRCS); do \
+	  $(CC_LIN) $(ZXC_COMMON) $(ZXC_LIN_DEFS) -fPIC -DZXC_FUNCTION_SUFFIX=_default -c $(ZXC_DIR)/src/lib/zxc_$$f.c -o build/linux/obj_zxc/def_$$f.o || exit 1; \
+	  $(CC_LIN) $(ZXC_COMMON) $(ZXC_LIN_DEFS) -fPIC -DZXC_FUNCTION_SUFFIX=_avx2 $(ZXC_AVX2) -c $(ZXC_DIR)/src/lib/zxc_$$f.c -o build/linux/obj_zxc/avx2_$$f.o || exit 1; \
+	  $(CC_LIN) $(ZXC_COMMON) $(ZXC_LIN_DEFS) -fPIC -DZXC_FUNCTION_SUFFIX=_avx512 $(ZXC_AVX512) -c $(ZXC_DIR)/src/lib/zxc_$$f.c -o build/linux/obj_zxc/avx512_$$f.o || exit 1; \
+	done
+	$(CC_LIN) $(ZXC_COMMON) $(ZXC_LIN_DEFS) -fPIC -c cls-zxc/cls_zxc.c -o build/linux/obj_zxc/cls_zxc.o
+	$(CC_LIN) -shared build/linux/obj_zxc/*.o -Wl,--gc-sections -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-zxc/zxc.map -s -o $@
+
 NEST_INC  = -Ithird_party/xtool/preflate \
             -Ithird_party/precomp/contrib/brunsli/c/include \
             -Ithird_party/precomp/contrib/brunsli/c/common \
@@ -1431,6 +1460,20 @@ build/win64/cls-lz6.dll: $(LZ6_DEPS)
 	$(CC_WIN64) -std=gnu99 -D_WIN32_WINNT=0x0601 -DWINVER=0x0601 $(LZ6_DEFS) $(LZ6_PFLAGS) -c cls-lz6/cls_lz6.c -o build/win64/obj_lz6/cls_lz6.o
 	$(CC_WIN64) -shared build/win64/obj_lz6/*.o -static-libgcc -s -lm -Wl,--exclude-all-symbols -o $@
 
+build/win64/cls-zxc.dll: $(ZXC_DEPS)
+	@mkdir -p build/win64 build/win64/obj_zxc
+	@rm -f build/win64/obj_zxc/*.o
+	@for f in $(ZXC_CORE_SRCS); do \
+	  $(CC_WIN64) $(ZXC_COMMON) $(ZXC_WIN_DEFS) -Wa,-muse-unaligned-vector-move -c $(ZXC_DIR)/src/lib/$$f.c -o build/win64/obj_zxc/core_$$f.o || exit 1; \
+	done
+	@for f in $(ZXC_VAR_SRCS); do \
+	  $(CC_WIN64) $(ZXC_COMMON) $(ZXC_WIN_DEFS) -Wa,-muse-unaligned-vector-move -DZXC_FUNCTION_SUFFIX=_default -c $(ZXC_DIR)/src/lib/zxc_$$f.c -o build/win64/obj_zxc/def_$$f.o || exit 1; \
+	  $(CC_WIN64) $(ZXC_COMMON) $(ZXC_WIN_DEFS) -Wa,-muse-unaligned-vector-move -DZXC_FUNCTION_SUFFIX=_avx2 $(ZXC_AVX2) -c $(ZXC_DIR)/src/lib/zxc_$$f.c -o build/win64/obj_zxc/avx2_$$f.o || exit 1; \
+	  $(CC_WIN64) $(ZXC_COMMON) $(ZXC_WIN_DEFS) -Wa,-muse-unaligned-vector-move -DZXC_FUNCTION_SUFFIX=_avx512 $(ZXC_AVX512) -c $(ZXC_DIR)/src/lib/zxc_$$f.c -o build/win64/obj_zxc/avx512_$$f.o || exit 1; \
+	done
+	$(CC_WIN64) $(ZXC_COMMON) $(ZXC_WIN_DEFS) -Wa,-muse-unaligned-vector-move -c cls-zxc/cls_zxc.c -o build/win64/obj_zxc/cls_zxc.o
+	$(CC_WIN64) -shared build/win64/obj_zxc/*.o -static-libgcc -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,--exclude-all-symbols -s -o $@
+
 build/win64/cls-nest.dll: $(NEST_DEPS) $(CSO_PF_WIN_OBJS) $(BRUNSLI_WIN64_OBJS) $(BROTLI_WIN64_OBJS) build/win64/obj_xtool/zstd/zstd.o
 	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -fsigned-char -DBRUNSLI_DISABLE_LOG -ffunction-sections $(XTOOL_PCH) $(CLS_INC) $(NEST_INC) cls-nest/cls-nest.cpp \
 	  $(CSO_PF_WIN_OBJS) $(BRUNSLI_WIN64_OBJS) $(BROTLI_WIN64_OBJS) build/win64/obj_xtool/zstd/zstd.o -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
@@ -1798,6 +1841,18 @@ build/linux-arm64/cls-lz6.so: $(LZ6_DEPS) cls-lz6/lz6.map
 	done
 	$(CC_ARM64) -std=c99 -fPIC -fvisibility=hidden $(LZ6_DEFS) $(LZ6_PFLAGS) -c cls-lz6/cls_lz6.c -o build/linux-arm64/obj_lz6/cls_lz6.o
 	$(CC_ARM64) -shared build/linux-arm64/obj_lz6/*.o -Wl,--version-script=cls-lz6/lz6.map -Wl,-z,noexecstack -Wl,-z,relro,-z,now -s -lm -o $@
+
+build/linux-arm64/cls-zxc.so: $(ZXC_DEPS)
+	@mkdir -p build/linux-arm64 build/linux-arm64/obj_zxc
+	@rm -f build/linux-arm64/obj_zxc/*.o
+	@for f in $(ZXC_CORE_SRCS); do \
+	  $(CC_ARM64) $(ZXC_COMMON) $(ZXC_LIN_DEFS) -fPIC -c $(ZXC_DIR)/src/lib/$$f.c -o build/linux-arm64/obj_zxc/core_$$f.o || exit 1; \
+	done
+	@for f in $(ZXC_VAR_SRCS); do \
+	  $(CC_ARM64) $(ZXC_COMMON) $(ZXC_LIN_DEFS) -fPIC -DZXC_FUNCTION_SUFFIX=_default -c $(ZXC_DIR)/src/lib/zxc_$$f.c -o build/linux-arm64/obj_zxc/def_$$f.o || exit 1; \
+	done
+	$(CC_ARM64) $(ZXC_COMMON) $(ZXC_LIN_DEFS) -fPIC -c cls-zxc/cls_zxc.c -o build/linux-arm64/obj_zxc/cls_zxc.o
+	$(CC_ARM64) -shared build/linux-arm64/obj_zxc/*.o -Wl,--gc-sections -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-zxc/zxc.map -s -o $@
 
 build/linux-arm64/cls-nest.so: $(NEST_DEPS) $(CSO_PF_ARM_OBJS) $(BRUNSLI_ARM64_OBJS) $(BROTLI_ARM64_OBJS) build/linux-arm64/obj_xtool/zstd/zstd.o
 	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -fsigned-char -DBRUNSLI_DISABLE_LOG -ffunction-sections -fdata-sections $(XTOOL_PCH) $(CLS_INC) $(NEST_INC) cls-nest/cls-nest.cpp \

@@ -1,0 +1,23 @@
+NOTICE — cls-zxc
+================
+
+Plugin: cls-zxc (CLS v0.11, FreeArc-c)
+Wrapper: cls_zxc.c, zxc1_*.c, zxc1_format.h, zxc.map, Makefile, harnesses — BSD-3-Clause.
+
+Upstream library: zxc v1.1.0 ("Helium")
+  Repository : https://github.com/hellobertrand/zxc
+  Commit     : cee460d1b9d1d80bc590ea98826aeaca9e393b14
+  License    : BSD-3-Clause (see LICENSE; upstream LICENSE copied verbatim there)
+
+Bundled third-party component used through upstream zxc:
+  rapidhash (src/lib/vendors/rapidhash.h)
+  Copyright (C) 2025 Nicolas De Carli
+  License    : MIT (Expat) — full text in LICENSE and in upstream THIRD_PARTY_NOTICES
+
+Sources compiled: upstream src/lib/ core units (zxc_common, zxc_pivco_tables,
+zxc_dict, zxc_driver, zxc_dispatch, zxc_pstream, zxc_seekable) and the
+compress/decompress/huffman variants (_default, plus _avx2 and _avx512 on
+x86_64), with -DZXC_STATIC_DEFINE. No CLI, tests, or third-party programs are
+included. No GPL code is used or linked.
+
+Container format ZXC1 v1 and wrapper code are original to cls-zxc.

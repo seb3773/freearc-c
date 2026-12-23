@@ -173,7 +173,7 @@ make test-riscv64 # Linux RISC-V 64 CLI suite (via QEMU)
 make test-all     # Standard CLI suites (Linux, Win64, ARM64)
 
 # Run dedicated subsystem & sanitizer suites
-make test-cls      # 64-bit CLS v0.10/v0.11 host & all 50 plugins (Linux, Win64, ARM64)
+make test-cls      # 64-bit CLS v0.10/v0.11 host & all 51 plugins (Linux, Win64, ARM64)
 make test-sfx      # Self-extracting executable (SFX) & --embed-cls suite
 make test-checksum # SHA-256 / MD5 sidecar generation & verification
 make test-security # Hostile archive & path/symlink hardening suite
@@ -326,7 +326,7 @@ Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit are 
   * `[Compression methods]`: Custom compression method aliases, multi-group pipelines with `/` (e.g. `$text=ppmd / $wav=tta / lzma`), and numeric wildcard `#` (e.g. `lzma# = lzma:#m`).
   * `[External compressor:NAME]`: Registration and piping rules for external tools (`lolz`, `xtool`, etc.) across `arc`, `unarc`, and `unarc.dll` (including Inno Setup wrappers: `unarc.dll` auto-discovers `arc.ini` in its own directory and resolves relative tool binaries next to `arc.ini` or `unarc.dll` before falling back to `PATH`). For `srep`, both compression (`arc`) and decompression (`unarc` / `unarc.dll`) use the built-in engine automatically by default; pass `--external-srep` to force `[External compressor:srep]` explicitly.
   * **Native 64-Bit CLS Plugins (`cls-*.dll` / `cls-*.so`)**: FreeArc-c includes a modernized cross-platform CLS v0.10/v0.11 host (`C_CLS.cpp`) supporting **64-bit `cls-*.dll`** on Windows x64 (`LoadLibraryW`, searched alongside `unarc.dll`, the executable, and `arc.ini`) and **`cls-*.so`** on Linux x86_64/ARM64 (`dlopen`).
-    * *Why dedicated 64-bit CLS builds?* Legacy FreeArc `0.67` binaries were 32-bit, so older community `cls-*.dll` files (including 32-bit bridge DLLs like `cls-lolz.dll`) are 32-bit (`i386`) and cannot be loaded in-process by 64-bit `arc.exe` / `unarc.dll`. FreeArc-c ships open-source portable **64-bit Win64 + Linux** plugins in [`cls/`](cls/) (50 plugins in total: 44 default C/C++ plus 3 optional Rust and 3 optional Free Pascal — see [`CLS_64BITS.md`](CLS_64BITS.md) for the full table, plus [`cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp)) that build natively for both OSes and stream in-memory without temporary files:
+    * *Why dedicated 64-bit CLS builds?* Legacy FreeArc `0.67` binaries were 32-bit, so older community `cls-*.dll` files (including 32-bit bridge DLLs like `cls-lolz.dll`) are 32-bit (`i386`) and cannot be loaded in-process by 64-bit `arc.exe` / `unarc.dll`. FreeArc-c ships open-source portable **64-bit Win64 + Linux** plugins in [`cls/`](cls/) (51 plugins in total: 45 default C/C++ plus 3 optional Rust and 3 optional Free Pascal — see [`CLS_64BITS.md`](CLS_64BITS.md) for the full table, plus [`cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp)) that build natively for both OSes and stream in-memory without temporary files:
       ```bash
       make -C cls all-platforms
       # Drop cls-zstd.dll (Win64) or cls-zstd.so (Linux) beside arc / unarc / unarc.dll:
@@ -565,7 +565,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── test_parity_067.sh  # Direct 0.67 Wine parity across -m1..-m9x, multi-chunk dict, MT 4x4:lzma & sort orders
 │   ├── test_arc_ini.sh     # arc.ini configuration parity & external compressor safety suite
 │   ├── test_checksum.sh    # MD5 / SHA-256 sidecar generation & pre-extraction verification suite
-│   ├── test_cls.sh         # CLS v0.10/v0.11 cross-platform host & all 50 plugins test suite
+│   ├── test_cls.sh         # CLS v0.10/v0.11 cross-platform host & all 51 plugins test suite
 │   ├── test_srep_decoder.sh # Built-in SREP v1..v4 decoder conformance & fuzz suite
 │   ├── test_srep_encoder.sh # Built-in SREP encoder, -lc spill & 0.67 interop suite
 │   ├── test_security.sh    # Adversarial archive, path traversal & bounds-hardening suite
@@ -653,6 +653,7 @@ sudo dpkg -i freearc_1.5.0_amd64.deb
   * `cls-hatanaka`: RNXCMP ver.4.1.0 by Yuki Hatanaka, GSI Japan (via [valgur/hatanaka](https://github.com/valgur/hatanaka) `1a20699`, GSI Terms; ref. *Hatanaka 2008, Bull. GSI 55, 21–30*)
   * `cls-mcm`: [mathieuchartier/mcm](https://github.com/mathieuchartier/mcm) (v0.84, `1c44c95`, adapted C++17 in-memory CM engine, GPL-3.0; `MCM1` v1 format)
   * `cls-lz6`: [YadeWira/lz6](https://github.com/YadeWira/lz6) (v2.5.0, `fff97bf`, `lib/` only: MIT + BSD-2-Clause, no GPL `programs/`; `LZ61` v1 format)
+  * `cls-zxc`: [hellobertrand/zxc](https://github.com/hellobertrand/zxc) (v1.1.0, `cee460d`, library only: BSD-3-Clause + rapidhash MIT; `ZXC1` v1 format)
   * `cls-decalpha`: Clean-room C99 DEC Alpha `BR`/`BSR` 21-bit branch-displacement filter (`ALP1` v1, GPL-2.0)
   * *Full credit & license table:* see [**`CLS_64BITS.md#5-third-party-credits--licenses-cls`**](CLS_64BITS.md#5-third-party-credits--licenses-cls).
 * **Licensing**: The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed under **GPL-2.0**. Bundled `cls-*.so` / `cls-*.dll` plugins are optional, independently compiled dynamic libraries loaded via the CLS v0.10/v0.11 ABI (`ClsMain`), each remaining under its upstream codec license above.
