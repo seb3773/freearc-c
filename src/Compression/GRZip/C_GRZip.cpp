@@ -344,8 +344,9 @@ sint32 GRZip_CheckBlockSign(uint8 * Input,sint32 Size)
   return (GRZ_NO_ERROR);
 }
 
-sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
+static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Output,int depth)
 {
+  if (depth > 8) return (GRZ_CRC_ERROR);
   if (Size<28) return (GRZ_UNEXPECTED_EOF);
   if ((*(sint32 *)(Input+24))!=RESERVED)
     return (GRZ_CRC_ERROR);
@@ -392,7 +393,7 @@ sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
       sint32 SubOrig = *(sint32 *)(Tmp);
       if (SubComp < 0 || SubComp > RemIn - 28 || SubOrig < 0 || SubOrig > Size - OutputPos)
         {grz_slot_release(rec_slot, Buffer, RecBufSize, false); return GRZ_CRC_ERROR;}
-      sint32 SubRes = GRZip_DecompressBlock(Tmp, SubComp+28, Buffer+OutputPos);
+      sint32 SubRes = GRZip_DecompressBlock_Depth(Tmp, SubComp+28, Buffer+OutputPos, depth+1);
       if (SubRes < 0 || SubRes > Size - OutputPos)
         {grz_slot_release(rec_slot, Buffer, RecBufSize, false); return SubRes < 0 ? SubRes : GRZ_CRC_ERROR;}
       OutputPos += SubRes;
@@ -455,6 +456,11 @@ sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
 
   grz_slot_release(lzp_slot, LZPBuffer, LZPBufferSize, false);
   return (*(sint32 *)Input);
+}
+
+sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
+{
+  return GRZip_DecompressBlock_Depth(Input, Size, Output, 0);
 }
 
 #ifndef FREEARC_DECOMPRESS_ONLY
@@ -567,7 +573,8 @@ struct GRZipMTCompressor : MTCompressor<GRZipCompressionThread>
     int main_cycle()
     {
         GRZipCompressionThread *job = FreeJobs.Get();   // Acquire first compression job
-        char* RemainderPos; int RemainderSize=0;        // остаток данных с предыдущего раза - адрес и количество
+        if (job == NULL)  return errcode < 0 ? errcode : 0;
+        char* RemainderPos = NULL; int RemainderSize=0; // остаток данных с предыдущего раза - адрес и количество
         while ( (job->InSize = callback ("read", job->InBuf + RemainderSize, BlockSize - RemainderSize, auxdata)) >= 0 )
         {
           if ((job->InSize+=RemainderSize)==0)     return 0;  // Данных больше нет
@@ -582,6 +589,7 @@ struct GRZipMTCompressor : MTCompressor<GRZipCompressionThread>
           WriterJobs.Put(job);
           job->StartOperation.Signal();
           job = FreeJobs.Get();                     // Acquire next compression job
+          if (job == NULL)  return errcode < 0 ? errcode : 0;
           // Перенесём необработанный остаток данных в начало буфера
           if (RemainderSize>0)   memmove(job->InBuf, RemainderPos, RemainderSize);
         }
@@ -721,11 +729,21 @@ struct GRZipDecompressionThread : WorkerThread
                 res <  0?                     FREEARC_ERRCODE_GENERAL :
                                               res);
     }
-    int after_write()                //// done() too
+    int init()
+    {
+        InBuf = NULL;
+        OutBuf = NULL;
+        return 0;
+    }
+    int after_write()
     {
         BigFree(OutBuf);  OutBuf = NULL;
         BigFree(InBuf);   InBuf = NULL;
         return 0;
+    }
+    int done()
+    {
+        return after_write();
     }
 };
 
@@ -761,14 +779,15 @@ struct GRZipMTDecompressor : MTCompressor<GRZipDecompressionThread>
                 return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
 
             GRZipDecompressionThread *job = FreeJobs.Get();
+            if (job == NULL || errcode < 0)                          return errcode < 0 ? errcode : 0;
             job->scratch_pool = &scratch_pool;
             job->InBuf = (char*) BigAlloc ((size_t)blk_comp + LZP_MaxMatchLen + 28);
-            if (job->InBuf==NULL)                                    return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
+            if (job->InBuf==NULL)                                    { job->after_write(); return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY; }
             memcpy(job->InBuf,BlockSign,28);
             job->OutBuf = (char*) BigAlloc ((size_t)blk_orig + LZP_MaxMatchLen);
-            if (job->OutBuf==NULL)                                   return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
+            if (job->OutBuf==NULL)                                   { job->after_write(); return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY; }
             job->InSize = callback("read",job->InBuf+28,blk_comp,auxdata);
-            if (job->InSize != blk_comp)                             return job->InSize<0? job->InSize : FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+            if (job->InSize != blk_comp)                             { int r = job->InSize; job->after_write(); return r<0? r : FREEARC_ERRCODE_BAD_COMPRESSED_DATA; }
             memset(job->InBuf+28+blk_comp, 0, 16);
             WriterJobs.Put(job);
             job->StartOperation.Signal();

@@ -87,7 +87,7 @@ COMPRESSION_METHOD* parse_MM (char** parameters)
           p->is_float = 0, p->num_chan=a, p->word_size=b;
       else error=1;
     }
-    if (error)  {delete p; return NULL;}  // Îøèáêà ïðè ïàðñèíãå ïàðàìåòðîâ ìåòîäà
+    if (error || p->reorder != 0)  {delete p; return NULL;}  // Reject unrecoverable mm:rN until decoder supports unreordering
     return p;
   } else
     return NULL;   // Ýòî íå ìåòîä MM

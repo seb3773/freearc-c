@@ -46,7 +46,7 @@ const int MAX_O=128;                         /* maximum allowed model order  */
 class PRIME_STREAM {
 public:
     CALLBACK_FUNC *callback;  void *auxdata;
-    PRIME_STREAM (CALLBACK_FUNC *_callback, void *_auxdata): Error(0), StrPos(0), Count(0), p(Buf) {
+    PRIME_STREAM (CALLBACK_FUNC *_callback, void *_auxdata): Error(0), StrPos(0), Count(0), eof_reads(0), p(Buf) {
       callback = _callback;  auxdata = _auxdata;
     }
     int  get(     ) { return (--Count >= 0)?(*p++    ):( fill( )); }
@@ -109,13 +109,19 @@ public:
     }
     void setErr(int e) { if (Error >= 0) Error = e; }
 protected:
-    int Error, StrPos, Count;
+    int Error, StrPos, Count, eof_reads;
     BYTE *p, Buf[BUFFER_SIZE];
     int  fill() {                             // it must fill Buf[]
       if (Error<0) return EOF;
       Count = callback ("read", Buf, BUFFER_SIZE, auxdata);
       p = Buf;
       if (Count<0) { Error=Count; return EOF; }
+      if (Count==0) {
+        // Bound consecutive EOF reads so truncated/corrupt streams cannot loop forever.
+        if (++eof_reads > 16) Error = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+        return EOF;
+      }
+      eof_reads = 0;
       return (--Count >= 0)?(*p++):EOF;
     }
 };

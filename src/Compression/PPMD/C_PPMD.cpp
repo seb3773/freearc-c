@@ -225,6 +225,7 @@ void PPMD_METHOD::SetCompressionMem (MemSize _mem)
 {
   if (_mem==0)  return;
   order  +=  int (log(double(_mem)/mem) / log(double(2)) * 4);
+  order   =  mymin (MAX_O, mymax (2, order));
   mem = _mem;
 }
 

@@ -2,6 +2,7 @@
 // (c) Joachim Henke
 // GPL'ed code for data tables preprocessing (subtracting) which improves compression
 #include "../Compression.h"
+#include <stddef.h>
 
 // Maximum size of one table row at compression
 #define MAX_TABLE_ROW 64
@@ -107,7 +108,8 @@ static bool check_for_data_table (int N, int &type, int &items, byte *p, byte *b
         type = N; items = (lastpoint-p)/type;
         diff_table (type, p, items);
         table_end = p+type*items;
-        table_count++;  table_sumlen += type*items;
+        __atomic_fetch_add(&table_count, 1, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&table_sumlen, (uint64)type * (uint64)items, __ATOMIC_RELAXED);
         stat_only (printf("%08x-%08x %d*%d\n", int(p-buf+offset), int(p-buf+offset+type*items), type, items));
         //stat_only (printf ("\n%d: Start %x, end %x, length %d      ", type, int(p-buf+offset), int(table_end-buf+offset), items));
         return TRUE;
@@ -134,10 +136,12 @@ struct DataTables
    byte              original[MAX_TABLE_ROW_AT_DECOMPRESSION];
 
    DataTables();
-   ~DataTables()   {MidFree(tables);}
+   ~DataTables()   {if (tables) MidFree(tables);}
+
+   bool ok() const {return tables != NULL;}
 
    // Add description of one more datatable to the list
-   void add (int _table_type, BYTE *_table_start, int _table_len);
+   bool add (int _table_type, BYTE *_table_start, int _table_len);
 
    // Check that list is already filled so data should be written to outstream
    // (within frame of undiff/diff calls) prior to further processing
@@ -166,25 +170,27 @@ DataTables::DataTables()
     const int ENTRIES = 10000;   // Number of entries in the list. When list overflows, data in outbuf are processed and written to outstream
     tables     = (DataTableEntry *) MidAlloc (sizeof(DataTableEntry) * ENTRIES);
     curtable   = tables;
-    tables_end = tables + ENTRIES;
+    tables_end = tables ? tables + ENTRIES : NULL;
+    base_data_bytes = 0;
 }
 
 // Add description of one more datatable to the list
-void DataTables::add (int _table_type, BYTE *_table_start, int _table_len)
+bool DataTables::add (int _table_type, BYTE *_table_start, int _table_len)
 {
-    CHECK (curtable<tables_end,                          (s,"Fatal error: DataTables::add() called without prior filled() check"));
-    CHECK (_table_type<=MAX_TABLE_ROW_AT_DECOMPRESSION,  (s,"Fatal error: DataTables::add() called with _table_type=%d that is larger than maximum allowed %d", _table_type, MAX_TABLE_ROW_AT_DECOMPRESSION));
+    if (!tables || curtable >= tables_end)  return false;
+    if (_table_type <= 0 || _table_type > MAX_TABLE_ROW_AT_DECOMPRESSION || _table_len <= 0)  return false;
     curtable->table_type  = _table_type;
     curtable->table_start = _table_start;
     curtable->table_len   = _table_len;
     curtable++;
+    return true;
 }
 
 // Check that list is already filled so data should be written to outstream
 // (within frame of undiff/diff calls) prior to further processing
 bool DataTables::filled()
 {
-    return curtable==tables_end;
+    return !tables || curtable==tables_end;
 }
 
 enum OPERATION {DO_DIFF, DO_UNDIFF};
@@ -192,8 +198,11 @@ enum OPERATION {DO_DIFF, DO_UNDIFF};
 void DataTables::process_tables (OPERATION op, BYTE *write_start, BYTE *write_end)
 {
     for (DataTableEntry *p=tables; p<curtable; p++) {
+         ptrdiff_t avail = write_end - p->table_start;
+         if (avail <= 0 || p->table_type <= 0 || p->table_len <= 0) continue;
          // Truncate number of processed elements if table ends after output pointer
-         int len = mymin (p->table_len, 1 + (write_end - p->table_start) / p->table_type);
+         ptrdiff_t max_items = 1 + avail / p->table_type;
+         int len = (int)mymin ((ptrdiff_t)p->table_len, max_items);
          debug (if (write_start)  printf ("\n%d %x-%x, len=%d   ", p->table_type, p->table_start-write_start, p->table_start-write_start+p->table_len*p->table_type, p->table_len));
          debug (if (write_start && len!=p->table_len)  printf ("-> %d   ", len));
          if (op==DO_DIFF)   diff_table (p->table_type, p->table_start, len);
@@ -208,7 +217,9 @@ void DataTables::undiff_tables (BYTE *write_start, BYTE *write_end)
     if (curtable>tables && tables[0].table_start < write_start)  {
         // Put correct base element (saved from previous write chunk) to the beginning of first table
         // for the duration of undiffing process but then restore original bytes
-        base_data_bytes = mymin (tables[0].table_type, write_start-tables[0].table_start);
+        base_data_bytes = (int)mymin ((ptrdiff_t)tables[0].table_type, write_start - tables[0].table_start);
+        if (base_data_bytes < 0) base_data_bytes = 0;
+        if (base_data_bytes > MAX_TABLE_ROW_AT_DECOMPRESSION) base_data_bytes = MAX_TABLE_ROW_AT_DECOMPRESSION;
         memcpy (original,               tables[0].table_start,  base_data_bytes);
         memcpy (tables[0].table_start,  base_data,              base_data_bytes);
         process_tables (DO_UNDIFF, write_start, write_end);
@@ -224,26 +235,29 @@ void DataTables::diff_tables (BYTE *write_start, BYTE *write_end)
 {
     if (curtable > tables) {
         DataTableEntry p = curtable[-1];
-        // Number of elements in last datatable that entirely belongs to current write chunk
-        int processed = (write_end - p.table_start) / p.table_type;
-        // If the datatable continues after the end of write chunk then we need to process rest of table data when writing next chunk
-        if (processed < p.table_len) {
-            // Keep two more elements - one as base for undiffing and another because it may be divided between two write chunks
-            processed = mymax (processed-2, 0);
-            // Make the table entry shorter by number of elements already processed
-            p.table_start += processed * p.table_type;
-            p.table_len   -= processed;
-            // Save base element contents of the table before diffing
-            memcpy (base_data, p.table_start, p.table_type);
-            // Diff buffer data in order to return them to their original state and empty the list
-            process_tables (DO_DIFF, NULL, write_end);
-            // Restore bytes at the beginning of first table
-            if (curtable>tables && tables[0].table_start < write_start)
-                memcpy (tables[0].table_start,  original, base_data_bytes);
-            // Put unprocessed tail of last datatable into start of the list
-            curtable = tables;
-            *curtable++ = p;
-            return;
+        if (p.table_type > 0 && write_end > p.table_start) {
+            // Number of elements in last datatable that entirely belongs to current write chunk
+            ptrdiff_t processed_pt = (write_end - p.table_start) / p.table_type;
+            // If the datatable continues after the end of write chunk then we need to process rest of table data when writing next chunk
+            if (processed_pt < (ptrdiff_t)p.table_len) {
+                int processed = (int)processed_pt;
+                // Keep two more elements - one as base for undiffing and another because it may be divided between two write chunks
+                processed = mymax (processed-2, 0);
+                // Make the table entry shorter by number of elements already processed
+                p.table_start += (ptrdiff_t)processed * p.table_type;
+                p.table_len   -= processed;
+                // Save base element contents of the table before diffing
+                memcpy (base_data, p.table_start, p.table_type);
+                // Diff buffer data in order to return them to their original state and empty the list
+                process_tables (DO_DIFF, NULL, write_end);
+                // Restore bytes at the beginning of first table
+                if (curtable>tables && tables[0].table_start < write_start)
+                    memcpy (tables[0].table_start,  original, base_data_bytes);
+                // Put unprocessed tail of last datatable into start of the list
+                curtable = tables;
+                *curtable++ = p;
+                return;
+            }
         }
     }
     // Default route - we don't need to keep tails, so just diff and empty the list
@@ -258,15 +272,15 @@ void DataTables::diff_tables (BYTE *write_start, BYTE *write_end)
 // list entries also need to be shifted
 void DataTables::shift (BYTE *old_pos, BYTE *new_pos)
 {
-    CHECK (old_pos > new_pos,    (s,"Fatal error: DataTables::shift() was called with reversed arguments order"));
-    CHECK (curtable <= tables+1, (s,"Fatal error: DataTables::shift() called when list of tables contains more than one entry"));
+    if (old_pos <= new_pos || curtable > tables + 1)  return;
     for (DataTableEntry *p=tables; p<curtable; p++) {
         BYTE *old = p->table_start;
         p->table_start -= old_pos-new_pos;
         // Copy a few first bytes of table that belongs to previous write chunk into place
         // *before* buffer beginning (and therefore before new write chunk) -
         // these bytes required for correct undiffing
-        memcpy (p->table_start, old, new_pos - p->table_start);
+        if (new_pos > p->table_start)
+            memcpy (p->table_start, old, new_pos - p->table_start);
     }
 }
 

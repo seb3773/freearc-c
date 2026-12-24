@@ -351,7 +351,9 @@ struct Params
   CALLBACK_FUNC*      callback;       // Original callback (function that reads data in first method and write data in last one)
   void*               auxdata;        // Original callback parameter
   BYTE*               buf;            // Buffer that points to data sent from i'th thread to i+1'th
-  int                 size;           // Amount of data in the buf
+  int                 size;           // Amount of data in the buf (atomic release/acquire)
+  int                 eof;            // Set to 1 by stage i when it finishes (no more data)
+  int                 cancelled;      // Set to 1 by stage i+1 when it aborts (stop upstream)
   CManualResetEvent*  done;           // Set when (de)compression is finished or error was found
   int*                retcode;        // Overall multi_decompress return code
   CCriticalSection*   retcode_cs;     // Ensure single-threaded access to retcode
@@ -416,6 +418,10 @@ int MultiDecompress (char *_method, CALLBACK_FUNC *callback, void *auxdata)
     param[i].retcode       = &retcode;
     param[i].retcode_cs    = &retcode_cs;
     param[i].coalesce      = NULL;
+    param[i].buf           = NULL;
+    param[i].size          = 0;
+    param[i].eof           = 0;
+    param[i].cancelled     = 0;
     param[i].block_threads = cur_block_threads;
     param[i].thread.Create (multi_decompress_thread, &param[i]);
   }
@@ -472,11 +478,11 @@ static DWORD WINAPI multi_decompress_thread (void *paramPtr)
     param->SetExitCode (ret);
   // Tell the previous thread that no more data required
   if (param->thread_num > 0)
-    param[-1].size = -1,
+    __atomic_store_n (&param[-1].cancelled, 1, __ATOMIC_RELEASE),
     param[-1].write.Release();
   // Tell the next thread that no more data will be supplied to it
   if (param->thread_num < param->threads_total-1)
-    param->size = -1,
+    __atomic_store_n (&param->eof, 1, __ATOMIC_RELEASE),
     param[+1].read.Release();
   // If the last thread finished then no more data will be output, so we can finish multi_decompress
   if (param->thread_num == param->threads_total-1)
@@ -497,43 +503,46 @@ static int multi_decompress_callback (const char *what, void *_buf, int size, vo
   // ������ ������ � ��������� ����
   if (strequ(what,"write")  &&  param->thread_num < param->threads_total-1)
   {
-    param->buf  = buf;
-    param->size = size;
-    param[+1].read.Release();   // ��� ���������� �� ������ (� ������ ��������� ������)
-    param->write.Lock();        // ������� ���������� �� ����� (����� ����, ��� ��� ������ ����� ���������)
-    //printf("\n%s %d -> %d  ", what, param->thread_num, param->size<0? -1 : size);
-    return param->size<0? FREEARC_ERRCODE_NO_MORE_DATA_REQUIRED : size;
+    if (__atomic_load_n (&param->cancelled, __ATOMIC_ACQUIRE))
+      return FREEARC_ERRCODE_NO_MORE_DATA_REQUIRED;
+    param->buf = buf;
+    __atomic_store_n (&param->size, size, __ATOMIC_RELEASE);
+    param[+1].read.Release();
+    param->write.Lock();
+    if (__atomic_load_n (&param->cancelled, __ATOMIC_ACQUIRE))
+      return FREEARC_ERRCODE_NO_MORE_DATA_REQUIRED;
+    return size;
   }
-
-  // ������ ������ �� ����������� �����
   else if (strequ(what,"read")  &&  param->thread_num > 0)
   {
     int prev=0;
 loop:
-    //if (size==0)  return prev;
-    param->read.Lock();             // ������� ���������� �� ������ (��������� ������ � ������)
-    if (param[-1].size < 0)         // ������ ������ �� ����� - ���������� ���� ��������
+    param->read.Lock();
+    int avail = __atomic_load_n (&param[-1].size, __ATOMIC_ACQUIRE);
+    if (__atomic_load_n (&param[-1].eof, __ATOMIC_ACQUIRE) && avail <= 0)
     {
-      param->read.Release();        // ���������� ���������� �� ������
-      //printf("\n%s %d -> %d  ", what, param->thread_num, prev);
+      param->read.Release();
       return prev;
     }
-    else if (size <= param[-1].size)
+    else if (size <= avail)
     {
       memcpy (buf, param[-1].buf, size);
       param[-1].buf  += size;
-      param[-1].size -= size;
-      param->read.Release();        // ���������� ���������� �� ������
-      //printf("\n%s %d -> %d  ", what, param->thread_num, prev+size);
+      __atomic_store_n (&param[-1].size, avail - size, __ATOMIC_RELEASE);
+      param->read.Release();
       return prev+size;
     }
-    else // param[-1].size < size
+    else
     {
-      memcpy (buf, param[-1].buf, param[-1].size);
-      buf  += param[-1].size;
-      size -= param[-1].size;
-      prev += param[-1].size;
-      param[-1].write.Release();    // ��� ���������� �� ����� �� ������ (����� ����)
+      if (avail > 0)
+      {
+        memcpy (buf, param[-1].buf, avail);
+        buf  += avail;
+        size -= avail;
+        prev += avail;
+      }
+      __atomic_store_n (&param[-1].size, 0, __ATOMIC_RELEASE);
+      param[-1].write.Release();
       goto loop;
     }
   }
@@ -633,6 +642,10 @@ int MultiCompress (char *_method, CALLBACK_FUNC *callback, void *auxdata)
     param[i].done          = &done;
     param[i].retcode       = &retcode;
     param[i].retcode_cs    = &retcode_cs;
+    param[i].buf           = NULL;
+    param[i].size          = 0;
+    param[i].eof           = 0;
+    param[i].cancelled     = 0;
     param[i].coalesce      = NULL;
     param[i].thread.Create (multi_compress_thread, &param[i]);
   }
@@ -702,10 +715,10 @@ static DWORD WINAPI multi_compress_thread (void *paramPtr)
   if (ret<0)
     param->SetExitCode (ret);
   if (param->thread_num > 0)
-    param[-1].size = -1,
+    __atomic_store_n (&param[-1].cancelled, 1, __ATOMIC_RELEASE),
     param[-1].write.Release();
   if (param->thread_num < param->threads_total-1)
-    param->size = -1,
+    __atomic_store_n (&param->eof, 1, __ATOMIC_RELEASE),
     param[+1].read.Release();
   if (param->thread_num == param->threads_total-1)
     param->SetExitCode(0);

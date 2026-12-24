@@ -236,11 +236,12 @@ struct Buffer
     byte*  end;
     byte*  bufend;
 
-    Buffer (uint size=64*kb) { buf=p=end= (byte*) malloc(size);  if (!buf) abort();  bufend=buf+size; }
+    Buffer (uint size=64*kb) { buf=p=end= (byte*) malloc(size);  bufend = buf ? buf+size : NULL; }
     ~Buffer()                { free(); }
-    void   free()            { ::free(buf);  buf=p=end=NULL; }
+    void   free()            { ::free(buf);  buf=p=end=bufend=NULL; }
     void   empty()           { p=end=buf; }
     int    len()             { return mymax(p,end)-buf; }
+    bool   ok() const        { return buf != NULL; }
 
     void   put8 (uint x)     { reserve(sizeof(uint8 ));  *(uint8 *)p=x;    p+=sizeof(uint8 ); }
     void   put16(uint x)     { reserve(sizeof(uint16));  *(uint16*)p=x;    p+=sizeof(uint16); }
@@ -248,18 +249,27 @@ struct Buffer
 
     void   put(void *b, int n)  { reserve(n);  memcpy(p,b,n);  p+=n; }
 
-    int    remainingSpace()  { return bufend-p; }
-    void   reserve(uint n)   {
-                               if (remainingSpace() < (int)n)
+    size_t remainingSpace()  { return bufend > p ? (size_t)(bufend - p) : 0; }
+    bool   try_reserve(size_t n) {
+                               if (remainingSpace() < n)
                                {
-                                 uint newsize = mymax(p+n-buf, (bufend-buf)*2);
+                                 size_t used = (size_t)(p - buf);
+                                 size_t cap  = (size_t)(bufend - buf);
+                                 if (n > (size_t)INT_MAX - used)  return false;
+                                 size_t need = used + n;
+                                 size_t grown = (cap <= (size_t)INT_MAX / 2) ? cap * 2 : need;
+                                 size_t newsize = mymax (need, grown);
                                  byte* newbuf = (byte*) realloc (buf, newsize);
-                                 if (!newbuf) abort();
+                                 if (!newbuf)  return false;
                                  bufend = newbuf + newsize;
-                                 p   += newbuf-buf;
-                                 end += newbuf-buf;
-                                 buf  = newbuf;
+                                 p   = newbuf + used;
+                                 end = newbuf + (end - buf);
+                                 buf = newbuf;
                                }
+                               return true;
+                             }
+    void   reserve(uint n)   {
+                               if (!try_reserve(n))  abort();
                              }
 
     void   rewind()          { end=mymax(p,end);  p=buf; }
@@ -324,7 +334,7 @@ inline static uint32 encode_type (int N, bool doDiff[], bool immutable[])
 static void decode_type (uint32 type, int &N, bool doDiff[], bool immutable[])
 {
     int i;
-    for (i=0; type>1; i++, type>>=1) {
+    for (i=0; type>1 && i<MAX_ELEMENT_SIZE; i++, type>>=1) {
         immutable[i] = type&1;
         doDiff[i]    = !immutable[i];
     }
@@ -1091,6 +1101,8 @@ int delta_decompress (MemSize BlockSize, int ExtendedTables, CALLBACK_FUNC *call
     uint64 offset = 0;                 // Current offset of buf[] contents relative to file (increased after each input block processd)
     Buffer Data, TSkip, TType, TRows,
            ReorderingBuffer;           // Buffer used in reorder_table
+    if (!Data.ok() || !TSkip.ok() || !TType.ok() || !TRows.ok() || !ReorderingBuffer.ok())
+        return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
 
     // ����, ������ �������� �������� ������������ ���� ���� ������ ������
     for (;;)
@@ -1102,10 +1114,15 @@ int delta_decompress (MemSize BlockSize, int ExtendedTables, CALLBACK_FUNC *call
             errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
             goto finished;
         }
-        TSkip.reserve(TableSize);  READ (TSkip.buf, TableSize);  // Read table descriptions (see below)
-        TType.reserve(TableSize);  READ (TType.buf, TableSize);
-        TRows.reserve(TableSize);  READ (TRows.buf, TableSize);
-        Data .reserve(DataSize);   READ (Data.buf,  DataSize);   // Finally, read block contents itself
+        if (!TSkip.try_reserve(TableSize) || !TType.try_reserve(TableSize) ||
+            !TRows.try_reserve(TableSize) || !Data.try_reserve(DataSize)) {
+            errcode = FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
+            goto finished;
+        }
+        READ (TSkip.buf, TableSize);  // Read table descriptions (see below)
+        READ (TType.buf, TableSize);
+        READ (TRows.buf, TableSize);
+        READ (Data.buf,  DataSize);   // Finally, read block contents itself
 
         // Undiff all data tables in this block (validate once per table: 0.00% loop overhead)
         BYTE *p = Data.buf;
@@ -1116,6 +1133,10 @@ int delta_decompress (MemSize BlockSize, int ExtendedTables, CALLBACK_FUNC *call
             int type = TType.get32();
             int rows = TRows.get32();
 
+            if ((uint32)type == 0 || (uint32)type >= (1u << MAX_ELEMENT_SIZE)) {
+                errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+                goto finished;
+            }
             int N; bool doDiff[MAX_ELEMENT_SIZE], immutable[MAX_ELEMENT_SIZE];
             decode_type (type, N, doDiff, immutable);
             size_t rem = (size_t)(data_end - p);

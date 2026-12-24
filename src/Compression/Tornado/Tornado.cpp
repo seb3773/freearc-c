@@ -319,6 +319,12 @@ int tor_compress_cmf (PackMethod m, CALLBACK_FUNC *callback, void *auxdata)
 // Compress data using compression method m and callback for i/o
 int tor_compress (PackMethod m, CALLBACK_FUNC *callback, void *auxdata)
 {
+    if (m.buffer == 0 || m.encoding_method < 0 || m.encoding_method > ARICODER)
+        return FREEARC_ERRCODE_INVALID_COMPRESSOR;
+    if (m.encoding_method > STORING &&
+        (m.hashsize < sizeof(PtrVal) || m.hash_row_width <= 0 || m.hash_row_width > 256 ||
+         m.hashsize < (uint)(sizeof(PtrVal) * roundup_to_power_of(m.hash_row_width, 2))))
+        return FREEARC_ERRCODE_INVALID_COMPRESSOR;
 #ifdef FA_MF_ASM
     fa_x86_64_cpu_init();
 #endif
@@ -532,6 +538,7 @@ int tor_decompress0 (CALLBACK_FUNC *callback, void *auxdata, int _bufsize, int m
     TorWriteState tws = { outbuf, outbuf, write_end, 0, 0 };
     typename Decoder::FastState fs = decoder.begin_fast();
     DataTables tables;                    // Info about data tables that should be undiffed
+    if (!tables.ok())  { errcode = FREEARC_ERRCODE_NOT_ENOUGH_MEMORY; goto finished; }
     for (;;) {
         // Check whether next input element is a literal or a match
         if (decoder.is_literal(fs)) {
@@ -555,7 +562,7 @@ int tor_decompress0 (CALLBACK_FUNC *callback, void *auxdata, int _bufsize, int m
             // Check that it's a proper match
             } else if (len<IMPOSSIBLE_LEN) {
                 // Check that compressed data are not broken
-                if (len==0 || dist==0 || dist>bufsize || len>2*_bufsize || (output-outbuf+tws.offset<dist && !tws.offset_overflow))  {errcode=FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished;}
+                if (len==0 || dist==0 || dist>bufsize || (uint64)len > 2ull*(uint64)_bufsize || (output-outbuf+tws.offset<dist && !tws.offset_overflow))  {errcode=FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished;}
                 // Slow match copying route for cases when output-dist points before buffer beginning,
                 // or p may wrap at buffer end, or output pointer may run over write point
                 BYTE *p  =  output-outbuf>=dist? output-dist : output-dist+bufsize;
@@ -567,16 +574,17 @@ int tor_decompress0 (CALLBACK_FUNC *callback, void *auxdata, int _bufsize, int m
 
             // Check for special len/dist code used to encode EOF
             } else if (len==IMPOSSIBLE_LEN && dist==IMPOSSIBLE_DIST) {
+                if (decoder.error() < 0)  goto finished;
                 WRITE_DATA_IF (TRUE);  // Flush outbuf
                 goto finished;
 
             // Otherwise it's a special code used to represent info about diffed data tables
             } else {
                 len -= IMPOSSIBLE_LEN;
-                if (len==0 || dist*len > 2*_bufsize)  {errcode=FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished;}
+                if (len==0 || len>MAX_TABLE_ROW_AT_DECOMPRESSION || dist==0 || (uint64)dist*(uint64)len > 2ull*(uint64)_bufsize)  {errcode=FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished;}
                 stat_only (printf ("\n%d: Start %x, end %x, length %d      ", len, int(output-outbuf+tws.offset), int(output-outbuf+tws.offset+len*dist), len*dist));
                 // Add new table to list: len is row length of table and dist is number of rows
-                tables.add (len, output, dist);
+                if (!tables.add (len, output, dist))  {errcode=FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished;}
                 // If list of data tables is full then flush it by preprocessing
                 // and writing to outstream already filled part of outbuf
                 WRITE_DATA_IF (tables.filled());

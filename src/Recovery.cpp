@@ -1080,6 +1080,8 @@ bool recovery_make_plan(uint64_t prot_head_len, uint64_t prot_tail_len,
   if (r.kind == kRrCount) {
     out.sector_size = (uint32_t)r.sector;
     uint64_t N = (prot_len + out.sector_size - 1) / out.sector_size;
+    if (N == 0 || N > kMaxAutoSectors)
+      return false;
     out.num_data = N;
     if (r.count > 0) {
       int m = 1;
@@ -1116,6 +1118,8 @@ bool recovery_make_plan(uint64_t prot_head_len, uint64_t prot_tail_len,
     }
   }
   uint64_t N = (prot_len + ss - 1) / ss;
+  if (N == 0 || N > kMaxAutoSectors)
+    return false;
   uint64_t S = 0;
   int m = best_parity(N, ss, budget, S);
   if (m == 0) {
@@ -1405,9 +1409,39 @@ bool recovery_repair_archive(const std::string &arcname,
   const uint64_t prot_len = d.prot_head_len + d.prot_tail_len;
   const uint64_t N = (prot_len + SS - 1) / SS;
   const uint64_t P = S * (uint64_t)m;
+  if (rec_pos < d.prot_head_len || d.rec_len > UINT64_MAX - d.rec_descr_len ||
+      rec_pos > UINT64_MAX - (d.rec_len + d.rec_descr_len)) {
+    res.error_message = "invalid recovery record offsets";
+    return false;
+  }
   const uint64_t start_pos = rec_pos - d.prot_head_len;
   const uint64_t tail_pos = rec_pos + d.rec_len + d.rec_descr_len;
+  if (tail_pos > UINT64_MAX - d.prot_tail_len) {
+    res.error_message = "invalid recovery record total size";
+    return false;
+  }
   const uint64_t expected_total_size = tail_pos + d.prot_tail_len;
+
+  // Reject forged FArr descriptors before allocating metadata or pre-filling output.
+  const uint64_t tab_len = 4ULL * S + 4ULL;
+  const uint64_t data_checks_bytes = N * (uint64_t)W;
+  const uint64_t parity_bytes = P * (uint64_t)SS;
+  const uint64_t par_checks_bytes = P * (uint64_t)W;
+  const uint64_t kMaxMetaBytes = 256ULL * 1024ULL * 1024ULL;
+  if (S > (kMaxMetaBytes / 16ULL) || P > (kMaxMetaBytes / 8ULL) ||
+      N > (kMaxMetaBytes / 8ULL) ||
+      (2ULL * tab_len + data_checks_bytes + par_checks_bytes + N + P) >
+          kMaxMetaBytes) {
+    res.error_message = "recovery record metadata exceeds safety budget";
+    return false;
+  }
+  if (d.rec_len > f.total_size + (uint64_t)SS ||
+      (expected_total_size > f.total_size &&
+       (expected_total_size - f.total_size) >
+           std::min<uint64_t>(parity_bytes, f.total_size))) {
+    res.error_message = "recovery record geometry exceeds source archive size";
+    return false;
+  }
 
   res.info.prot_head_len = d.prot_head_len;
   res.info.prot_tail_len = d.prot_tail_len;
@@ -1424,14 +1458,10 @@ bool recovery_repair_archive(const std::string &arcname,
   // Layout offsets inside RECOVERY_BLOCK payload:
   //   RecDesc A | StripeTable A | DataChecks (N*W) | Parity (P*SS)
   //   | ParityChecks (P*W) | StripeTable B | RecDesc B
-  const uint64_t tab_len = 4ULL * S + 4ULL;
   const uint64_t off_tab_a = kRecDescSize;
   const uint64_t off_data_checks = off_tab_a + tab_len;
-  const uint64_t data_checks_bytes = N * (uint64_t)W;
   const uint64_t off_parity = off_data_checks + data_checks_bytes;
-  const uint64_t parity_bytes = P * (uint64_t)SS;
   const uint64_t off_par_checks = off_parity + parity_bytes;
-  const uint64_t par_checks_bytes = P * (uint64_t)W;
   const uint64_t off_tab_b = off_par_checks + par_checks_bytes;
 
   // Read stripe tables (both copies)
@@ -1582,10 +1612,46 @@ bool recovery_repair_archive(const std::string &arcname,
 
   std::string out_base =
       output_path.empty() ? default_fixed_name(f.base_name) : output_path;
+  auto canonical_path = [](const std::string &p) -> std::string {
+#ifdef FREEARC_WIN
+    char buf[MAX_PATH];
+    if (_fullpath(buf, p.c_str(), sizeof(buf)))
+      return std::string(buf);
+#else
+    char buf[PATH_MAX];
+    if (realpath(p.c_str(), buf))
+      return std::string(buf);
+#endif
+    return p;
+  };
+  auto check_not_source = [&](const std::string &cand) -> bool {
+    std::string cc = canonical_path(cand);
+    for (size_t vi = 0; vi < f.vols.size(); vi++) {
+      if (cc == canonical_path(f.vols[vi].path))
+        return false;
+    }
+    return cc != canonical_path(f.base_name);
+  };
   MultiVolOut outp;
   auto ensure_out = [&]() -> bool {
     if (outp.opened)
       return true;
+    bool same_as_src = !check_not_source(out_base);
+    if (!same_as_src && f.is_multivol) {
+      for (size_t vi = 0; vi < f.vols.size(); vi++) {
+        char sfx[32];
+        snprintf(sfx, sizeof(sfx), ".%03zu", vi + 1);
+        if (!check_not_source(out_base + sfx)) {
+          same_as_src = true;
+          break;
+        }
+      }
+    }
+    if (same_as_src) {
+      res.error_message =
+          "refusing to overwrite source archive during repair: " + out_base;
+      return false;
+    }
     if (!outp.create_copy_from(f, out_base, expected_total_size)) {
       res.error_message = "cannot create repaired output: " + out_base;
       return false;

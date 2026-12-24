@@ -13,8 +13,8 @@
 // Selects either encoder or decoder
 enum CodecDirection {Encoder, Decoder};
 
-// Masks out higher bits of x leaving only n lower ones
-#define mask(x,n) ((x) & ((1<<(n))-1))
+// Masks out higher bits of x leaving only n lower ones (n in 0..31; maxbits is capped <= 24)
+#define mask(x,n) ((UINT)(x) & ((1u << (n)) - 1u))
 
 
 // Byte-aligned I/O streams ***********************************************************************
@@ -374,6 +374,7 @@ struct HuffmanTree
                                       //   (index[block<<shift | bits FAST_BITS..])
     int    index_maxbits;             //   Size of the blocks currently allocated in index[]
     int    long_blocks;               //   Number of first-level prefixes owned by long codes
+    bool   build_error;               //   True if decoder tree build failed (corrupt/OOM)
     uint8  seen[1<<(FAST_BITS-3)];    //   Build-time marker for those prefixes
 
     HuffmanTree (CodecDirection _type, int _n);
@@ -383,6 +384,10 @@ struct HuffmanTree
     __attribute__((noinline))
 #endif
     void build_tree (int rescale_mode);
+#if defined(__GNUC__) || defined(__clang__)
+    __attribute__((noinline))
+#endif
+    void halve_and_rebuild (int rescale_mode);
 
     // Decode value by code (todo: and return its bitsize)
     int Decode (UINT code)
@@ -419,6 +424,7 @@ HuffmanTree::HuffmanTree (CodecDirection _type, int _n)
     index = NULL;
     index_maxbits = 0;
     long_blocks = 0;
+    build_error = false;
     maxbits_so_far = 0;
     iterate_var(s,n) counter[s]=1;   // STATIC: counter[s]=0
     build_tree(0);                   // STATIC: remove this line
@@ -437,6 +443,12 @@ HuffmanTree::HuffmanTree (CodecDirection _type, int _n)
 // or two first combined nodes, or one node from each list, depending on
 // comparison of their counters. It is the main part of algorithm.
 // INT_MAX values used as fence at end of each list. Don't tell me that i'm genie :)
+void HuffmanTree::halve_and_rebuild (int rescale_mode)
+{
+    iterate_var(k, n) counter[k] = (counter[k] + 1u) >> 1;
+    build_tree (rescale_mode);
+}
+
 void HuffmanTree::build_tree (int rescale_mode)
 {
     debug (printf ("=== BUILD_TREE rescale_mode=%d ===\n", rescale_mode));
@@ -458,13 +470,20 @@ void HuffmanTree::build_tree (int rescale_mode)
         places[i + 1] += places[i];
     // code[] is reused here as a temporary buffer for better caching  (== Node0 rest[b - places[CHUNKS]])
     Node0 *rest = (Node0 *)code, *r = rest;
+    uint max_cnt = 0;
     iterate_var(i,n)                 // STATIC: add "if (counter[i])"
         if (counter[i] < CHUNKS) {
             int p = places[counter[i]]++;
             buf[p].cnt = counter[i];
             buf[p].left = i;
-        } else
+        } else {
+            max_cnt |= counter[i];
             *r++ = make_node(i, counter[i]);
+        }
+    if (__builtin_expect (max_cnt >= (1u << 19), 0)) {
+        halve_and_rebuild (rescale_mode);
+        return;
+    }
     // Stable sorting of nodes by counter (== std::sort (rest, r))
     sort_node0 (rest, (int)(r - rest));
     iterate_var(i, r - rest) {
@@ -516,7 +535,7 @@ void HuffmanTree::build_tree (int rescale_mode)
         buf [buf[i].left].bits = buf[i].bits+1;
         buf [buf[i].left].code = buf[i].code;
         buf [buf[i].right].bits = buf[i].bits+1;
-        buf [buf[i].right].code = buf[i].code+(1<<buf[i].bits);
+        buf [buf[i].right].code = buf[i].code+(1u<<(buf[i].bits & 31));
     }
     // Move bits/code values to the arrays indexed by symbol
     if (type==Encoder) {
@@ -524,6 +543,10 @@ void HuffmanTree::build_tree (int rescale_mode)
     } else {
         // Use symbol with smallest frequency to determine maximum number of bits in any code
         maxbits = buf[0].bits;
+        if (maxbits > 24) {
+            build_error = true;
+            return;
+        }
         // Decode tables.  Short codes fill their range of the 2048-entry first-level
         // table.  Long codes get a small second-level table per FAST_BITS-bit prefix,
         // sized for the current maxbits: that is n_blocks<<(maxbits-FAST_BITS) entries
@@ -531,8 +554,11 @@ void HuffmanTree::build_tree (int rescale_mode)
         // symbols and used to be the most expensive part of this function.
         if (maxbits > FAST_BITS) {
             if (maxbits > index_maxbits) {
+                size_t new_elems = (size_t)1u << maxbits;
+                uint16 *new_index = (uint16*) realloc (index, new_elems * sizeof(*index));
+                if (!new_index) { build_error = true; return; }
+                index = new_index;
                 index_maxbits = maxbits;
-                index = (uint16*) realloc (index, ((1<<FAST_BITS)<<(maxbits-FAST_BITS))*sizeof(*index));
             }
             // Assign one block per distinct prefix of a long code; -1 means "still free",
             // any other value is -(block+2) and can only be produced below.
@@ -555,10 +581,10 @@ void HuffmanTree::build_tree (int rescale_mode)
             UINT scode = buf[i].code;
             bits[s] = sbits;
             if (sbits<=FAST_BITS) {
-                iterate_var(j, 1<<(FAST_BITS-sbits))   fast_index [scode + (j<<sbits)] = s;
+                iterate_var(j, 1u<<(FAST_BITS-sbits))   fast_index [scode + (j<<sbits)] = s;
             } else {
                 int blk = -fast_index[mask(scode,FAST_BITS)]-2;
-                iterate_var(j, 1<<(maxbits-sbits))
+                iterate_var(j, 1u<<(maxbits-sbits))
                     index [(blk << (maxbits-FAST_BITS)) + (scode>>FAST_BITS) + (j<<(sbits-FAST_BITS))] = s;
             }
         }
@@ -636,6 +662,12 @@ struct HuffmanDecoder : InputBitStream
             if (x != EOB) break;
 #endif
             huf.build_tree (getbits_s(s, 3));  // Rebuild huffman tree on EOB code
+            if (__builtin_expect (huf.build_error, 0)) {
+                errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+                memset (huf.fast_index, 0, sizeof(huf.fast_index));
+                huf.bits[0] = 1;
+                return 0;
+            }
         }
         huf.Inc (x);
         return x;
@@ -698,7 +730,7 @@ private:
   unsigned int buffer;
 
 public:
-  TRangeDecoder (CALLBACK_FUNC *callback, void *auxdata, UINT bufsize) : InputByteStream (callback, auxdata, bufsize), range(0xffffffff)
+  TRangeDecoder (CALLBACK_FUNC *callback, void *auxdata, UINT bufsize) : InputByteStream (callback, auxdata, bufsize), range(0xffffffff), buffer(0)
   {
     for (int i = 0; i < 5; i++)
       buffer = (buffer << 8) + getc();
@@ -707,9 +739,9 @@ public:
 #if defined(__GNUC__) || defined(__clang__)
   __attribute__((noinline))
 #endif
-  static void bad_data()
+  void bad_data()
   {
-    fprintf(stderr, "data error\n"), exit(1);
+    errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
   }
 
   struct DecodeState {
@@ -726,9 +758,9 @@ public:
 #if defined(__GNUC__) || defined(__clang__)
     if (__builtin_expect (count >= (1u<<bits), 0))
 #else
-    if (count >= (1<<bits))
+    if (count >= (1u<<bits))
 #endif
-      bad_data();
+    { bad_data(); s.range = 0xffffffff; s.buffer = 0; return 0; }
     return (count);
   }
 
@@ -744,9 +776,11 @@ public:
 
   unsigned int GetCount(unsigned int bits)
   {
-    unsigned int count = buffer / (range >>= bits);
-    if (count >= (1<<bits))
-      bad_data();
+    unsigned int r = (range >>= bits);
+    if (r == 0) { bad_data(); return (unsigned int)-1; }
+    unsigned int count = buffer / r;
+    if (count >= (1u<<bits))
+    { bad_data(); return (unsigned int)-1; }
     return (count);
   }
 

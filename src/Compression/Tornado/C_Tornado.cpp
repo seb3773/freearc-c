@@ -37,7 +37,7 @@ void TORNADO_METHOD::SetDictionary (MemSize dict)
       m.hashsize  =  sizeof(PtrVal)  *  mymin (m.hashsize/sizeof(PtrVal), roundup_to_power_of(dict,2));
     else
       // При увеличении словаря: пропорционально увеличить размер хеша
-      if (m.hashsize > 1*mb)
+      if (m.hashsize > 1*mb && m.hash_row_width > 0 && m.buffer >= 64)
       {
         if (m.hashsize<8*mb && m.hashsize<m.buffer/2)   m.hashsize = m.buffer/2;  // Во-первых, увеличим размер хеша, если он был подогнан под кеш Core2
         uint h  =  mymin (uint64(dict) / (m.buffer/64) * (m.hashsize/64),  2*gb);  // Идеальный размер нового хеша
@@ -50,7 +50,7 @@ void TORNADO_METHOD::SetDictionary (MemSize dict)
 // Записать в buf[MAX_METHOD_STRLEN] строку, описывающую метод сжатия и его параметры (функция, обратная к parse_TORNADO)
 void TORNADO_METHOD::ShowCompressionMethod (char *buf)
 {
-    struct PackMethod defaults = std_Tornado_method[m.number];  char NumStr[100], BufferStr[100], HashSizeStr[100], TempHashSizeStr[100], RowStr[100], EncStr[100], ParserStr[100], StepStr[100], TableStr[100], TempAuxHashSizeStr[100], AuxHashSizeStr[100], AuxRowStr[100];
+    struct PackMethod defaults = std_Tornado_method[(m.number >= 0 && m.number < (int)elements(std_Tornado_method)) ? m.number : default_Tornado_method];  char NumStr[100], BufferStr[100], HashSizeStr[100], TempHashSizeStr[100], RowStr[100], EncStr[100], ParserStr[100], StepStr[100], TableStr[100], TempAuxHashSizeStr[100], AuxHashSizeStr[100], AuxRowStr[100];
     showMem (m.buffer,       BufferStr);
     showMem (m.hashsize,     TempHashSizeStr);
     showMem (m.auxhash_size, TempAuxHashSizeStr);
@@ -99,11 +99,29 @@ COMPRESSION_METHOD* parse_TORNADO (char** parameters)
       // Если этот параметр удастся разобрать как целое число (т.е. в нём - только цифры),
       // то будем считать, что это номер пресета, иначе попробуем разобрать его как buffer
       int n = parseInt (param, &error);
-      if (!error)  p->m = std_Tornado_method[n];
-      else         error=0, p->m.buffer = parseMem (param, &error);
+      if (!error) {
+        if (n < 0 || n >= (int)elements(std_Tornado_method))  error = 1;
+        else  p->m = std_Tornado_method[n];
+      } else {
+        error=0, p->m.buffer = parseMem (param, &error);
+      }
     }
 
-    if (error || p->m.buffer == 0)  {delete p; return NULL;}  // Ошибка при парсинге параметров метода
+    if (error || p->m.buffer == 0 ||
+        p->m.encoding_method < 0 || p->m.encoding_method > ARICODER ||
+        p->m.update_step < 0)
+    { delete p; return NULL; }
+    if (p->m.encoding_method > STORING) {
+      if (p->m.match_parser < 1 || p->m.match_parser > 2 ||
+          p->m.hash_row_width < 1 || p->m.hash_row_width > 256 ||
+          p->m.hashsize < 64 ||
+          p->m.hashsize < (uint)(sizeof(PtrVal) * roundup_to_power_of(p->m.hash_row_width, 2)))
+      { delete p; return NULL; }
+      if (p->m.auxhash_size != 0 &&
+          (p->m.auxhash_row_width < 1 || p->m.auxhash_row_width > 256 ||
+           p->m.auxhash_size < (uint)(sizeof(PtrVal) * roundup_to_power_of(p->m.auxhash_row_width, 2))))
+      { delete p; return NULL; }
+    }
     return p;
   } else
     return NULL;   // Это не метод TORNADO

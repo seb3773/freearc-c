@@ -577,11 +577,16 @@ int docrypt (enum TEncrypt DoEncryption, int cipher, int mode, BYTE *key, int ke
 #endif
 
     EncryptionMode encryptor(mode);
-    encryptor.start (cipher, iv, key, keysize, rounds);
-
+    bool started = false;
     int InSize = FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
     int RemainderSize = 0;
-    BYTE* Buf = (BYTE*)malloc(LARGE_BUFFER_SIZE);
+    BYTE* Buf = NULL;
+    if (encryptor.start (cipher, iv, key, keysize, rounds) != CRYPT_OK) {
+        InSize = FREEARC_ERRCODE_INVALID_COMPRESSOR;
+        goto Exit;
+    }
+    started = true;
+    Buf = (BYTE*)malloc(LARGE_BUFFER_SIZE);
     if (!Buf)   goto Exit;
 
     while ( (InSize = callback ("read", Buf+RemainderSize, LARGE_BUFFER_SIZE-RemainderSize, auxdata)) >= 0 )
@@ -599,7 +604,7 @@ int docrypt (enum TEncrypt DoEncryption, int cipher, int mode, BYTE *key, int ke
         if (RemainderSize>0)                memmove (Buf, Buf+OutSize, RemainderSize);
     }
 Exit:
-    encryptor.done();
+    if (started) encryptor.done();
     if (Buf) {
         mc_secure_zero (Buf, LARGE_BUFFER_SIZE);
         free (Buf);
@@ -946,6 +951,13 @@ COMPRESSION_METHOD* parse_ENCRYPTION (char** parameters)
       }
     }
     if (!error) {
+      int checked_ks = p->keySize;
+      if (cipher_descriptor[p->cipher].keysize == NULL ||
+          cipher_descriptor[p->cipher].keysize(&checked_ks) != CRYPT_OK ||
+          checked_ks != p->keySize)
+        error = 1;
+      if (p->rounds < 0 || p->rounds > 100)
+        error = 1;
       if (p->kdf != ENC_KDF_PBKDF2 && p->kdf != ENC_KDF_ARGON2ID)
         error = 1;
       if (p->kdf == ENC_KDF_ARGON2ID) {
