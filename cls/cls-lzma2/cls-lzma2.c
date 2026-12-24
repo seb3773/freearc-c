@@ -402,6 +402,11 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     Lzma2Opts opts;
     if (!parse_lzma2_opts(params, &opts))
       return CLS_ERROR_INVALID_COMPRESSOR;
+    if (opts.threads == 0) {
+      int th = callback(instance, CLS_THREADS, NULL, 0);
+      if (th >= 100)
+        opts.threads = th / 100;
+    }
     return cls_lzma2_compress(callback, instance, &opts);
   }
   case CLS_DECOMPRESS:

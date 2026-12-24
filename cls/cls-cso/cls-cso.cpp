@@ -269,14 +269,20 @@ static int cls_write_all(CLS_CALLBACK cb, void* inst, const uint8_t* data,
 static int cls_read_full(CLS_CALLBACK cb, void* inst, uint8_t* dst,
                          size_t len) {
   size_t off = 0;
+  int use_partial = 0;
   while (off < len) {
     size_t chunk = len - off;
     if (chunk > (size_t)INT_MAX) chunk = (size_t)INT_MAX;
-    int rc = cb(inst, CLS_FULL_READ, dst + off, (int)chunk);
+    int rc = cb(inst, use_partial ? CLS_PARTIAL_READ : CLS_FULL_READ,
+                dst + off, (int)chunk);
+    if (rc == CLS_ERROR_NOT_IMPLEMENTED && !use_partial) {
+      use_partial = 1;
+      rc = cb(inst, CLS_PARTIAL_READ, dst + off, (int)chunk);
+    }
     if (rc < 0) return rc;
     if (rc == 0) break;
     off += (size_t)rc;
-    if ((size_t)rc < chunk) break;
+    if (!use_partial && (size_t)rc < chunk) break;
   }
   if (off > (size_t)INT_MAX) return CLS_ERROR_READ;
   return (int)off;

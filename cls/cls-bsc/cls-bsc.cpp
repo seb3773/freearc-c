@@ -538,7 +538,8 @@ extern "C" CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback,
                                             void *instance) {
   switch (op) {
   case CLS_INIT:
-    (void)ensure_bsc_init();
+    /* Lazy init: defer ensure_bsc_init() until first compress/decompress
+     * so load-only/probe processes avoid touching the ~5 MiB QLFC .bss tables. */
     callback(instance, CLS_ID, (void *)"bsc.libbsc.com", 0);
     callback(instance, CLS_VERSION, (void *)LIBBSC_VERSION_STRING, 0);
     callback(instance, CLS_THREAD_SAFE, nullptr, 1);
@@ -555,9 +556,10 @@ extern "C" CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback,
     BscOpts opts;
     if (!parse_bsc_opts(params, &opts))
       return CLS_ERROR_INVALID_COMPRESSOR;
-    int mem = (int)((uint64_t)opts.block_bytes * 6ULL > (uint64_t)std::numeric_limits<int>::max()
+    uint64_t mem_u64 = (uint64_t)opts.block_bytes * 6ULL + (6ULL * 1024ULL * 1024ULL);
+    int mem = (int)(mem_u64 > (uint64_t)std::numeric_limits<int>::max()
                         ? std::numeric_limits<int>::max()
-                        : (uint64_t)opts.block_bytes * 6ULL);
+                        : mem_u64);
     callback(instance, CLS_MEMORY, nullptr, mem);
     callback(instance, CLS_DECOMPRESSION_MEMORY, nullptr, mem);
     callback(instance, CLS_BLOCK, nullptr, (int)opts.block_bytes);

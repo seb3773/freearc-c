@@ -1874,7 +1874,7 @@ static int do_probe(CLS_CALLBACK callback, void *instance) {
     opts.allow[i] = 1;
   opts.blk_size = DDSP_DEF_BLK;
   int kind = inspect_dds(buf, (size_t)got, &opts, &info);
-  return (kind == DDS_XFORM || kind == DDS_NEED) ? 95 : 0;
+  return ((kind == DDS_XFORM || kind == DDS_NEED) && info.bc >= 0) ? 95 : 0;
 }
 
 CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
@@ -1900,8 +1900,14 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     rc = load_params(callback, instance, &opts);
     if (rc != CLS_OK)
       return rc;
-    callback(instance, CLS_MEMORY, NULL, (int)(opts.blk_size * 2u));
-    callback(instance, CLS_DECOMPRESSION_MEMORY, NULL, (int)(opts.blk_size * 2u));
+    {
+      uint64_t cmem_u = (uint64_t)opts.blk_size * 6ULL;
+      uint64_t dmem_u = (uint64_t)opts.blk_size * 5ULL;
+      int cmem_i = cmem_u > (uint64_t)INT_MAX ? INT_MAX : (int)cmem_u;
+      int dmem_i = dmem_u > (uint64_t)INT_MAX ? INT_MAX : (int)dmem_u;
+      callback(instance, CLS_MEMORY, NULL, cmem_i);
+      callback(instance, CLS_DECOMPRESSION_MEMORY, NULL, dmem_i);
+    }
     callback(instance, CLS_BLOCK, NULL, (int)opts.blk_size);
     callback(instance, CLS_EXPAND_DATA, NULL, 1);
     return CLS_OK;

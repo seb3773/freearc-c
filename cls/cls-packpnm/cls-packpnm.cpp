@@ -229,14 +229,20 @@ static int cls_write_all(CLS_CALLBACK cb, void* inst, const uint8_t* data,
 static int cls_read_full(CLS_CALLBACK cb, void* inst, uint8_t* dst,
                          size_t len) {
   size_t off = 0;
+  int use_partial = 0;
   while (off < len) {
     size_t chunk = len - off;
     if (chunk > (size_t)INT_MAX) chunk = (size_t)INT_MAX;
-    int rc = cb(inst, CLS_FULL_READ, dst + off, (int)chunk);
+    int rc = cb(inst, use_partial ? CLS_PARTIAL_READ : CLS_FULL_READ,
+                dst + off, (int)chunk);
+    if (rc == CLS_ERROR_NOT_IMPLEMENTED && !use_partial) {
+      use_partial = 1;
+      rc = cb(inst, CLS_PARTIAL_READ, dst + off, (int)chunk);
+    }
     if (rc < 0) return rc;
     if (rc == 0) break;
     off += (size_t)rc;
-    if ((size_t)rc < chunk) break;
+    if (!use_partial && (size_t)rc < chunk) break;
   }
   if (off > (size_t)INT_MAX) return CLS_ERROR_READ;
   return (int)off;
@@ -630,10 +636,47 @@ static int do_probe(CLS_CALLBACK cb, void* inst) {
         (dib == 40u || dib == 108u || dib == 124u))
       return 90;
   }
-  if (got >= 3 && buf[0] == 'P' &&
+  if (got >= 7 && buf[0] == 'P' &&
       (buf[1] == '4' || buf[1] == '5' || buf[1] == '6') &&
-      (buf[2] == '\n' || buf[2] == ' ' || buf[2] == '\t' || buf[2] == '\r'))
-    return 85;
+      (buf[2] == '\n' || buf[2] == ' ' || buf[2] == '\t' || buf[2] == '\r')) {
+    int need = (buf[1] == '4') ? 2 : 3;
+    uint64_t vals[3] = {0, 0, 0};
+    int parsed = 0;
+    int i = 2;
+    bool in_comment = false;
+    while (i < got && parsed < need) {
+      uint8_t c = buf[i];
+      if (in_comment) {
+        if (c == '\n' || c == '\r') in_comment = false;
+        i++;
+        continue;
+      }
+      if (c == '#') {
+        in_comment = true;
+        i++;
+        continue;
+      }
+      if (c == ' ' || c == '\n' || c == '\r' || c == '\t') {
+        i++;
+        continue;
+      }
+      if (c < '0' || c > '9') return 0;
+      uint64_t v = 0;
+      while (i < got && buf[i] >= '0' && buf[i] <= '9') {
+        v = v * 10u + (uint64_t)(buf[i] - '0');
+        if (v > 65536u) return 0;
+        i++;
+      }
+      if (i >= got) return 0;
+      uint8_t sep = buf[i];
+      if (sep != ' ' && sep != '\n' && sep != '\r' && sep != '\t') return 0;
+      vals[parsed++] = v;
+      i++;
+    }
+    if (parsed == need && vals[0] > 0u && vals[1] > 0u &&
+        (need == 2 || (vals[2] >= 1u && vals[2] <= 65535u)))
+      return 85;
+  }
   return 0;
 }
 

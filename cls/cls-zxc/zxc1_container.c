@@ -419,6 +419,8 @@ int zxc1_decompress_stream(CLS_CALLBACK cb, void *inst)
                 goto done;
             }
             pr = cb(inst, CLS_PARTIAL_READ, &extra, 1);
+            if (pr == CLS_ERROR_NOT_IMPLEMENTED)
+                pr = cb(inst, CLS_FULL_READ, &extra, 1);
             if (pr < 0) {
                 rc = pr;
                 goto done;

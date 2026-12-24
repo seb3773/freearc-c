@@ -799,7 +799,7 @@ static int cls_lzo_decompress(CLS_CALLBACK callback, void *instance) {
       uint32_t expected_comp_crc = get_le32(meta + 13);
 
       if (algo_id >= LZO_ALGO_COUNT || raw_len == 0u || raw_len > max_block ||
-          comp_len == 0u || (size_t)comp_len > lzo_worst_comp_bound(raw_len)) {
+          comp_len == 0u || comp_len >= raw_len) {
         rc = CLS_ERROR_BAD_COMPRESSED_DATA;
         goto cleanup;
       }
@@ -910,7 +910,7 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     int blk_i = (opts.block_bytes > (uint32_t)INT_MAX)
                     ? INT_MAX
                     : (int)opts.block_bytes;
-    size_t dmem_est = (size_t)opts.block_bytes + 512u * 1024u;
+    size_t dmem_est = (size_t)opts.block_bytes * 2u + 512u * 1024u;
     int dmem_i = (dmem_est > (size_t)INT_MAX) ? INT_MAX : (int)dmem_est;
     callback(instance, CLS_MEMORY, NULL, mem_i);
     callback(instance, CLS_DECOMPRESSION_MEMORY, NULL, dmem_i);
