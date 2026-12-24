@@ -89,7 +89,13 @@ int rnx_memout_reserve(RnxMemOut *o, size_t extra)
     need = o->len + extra;
     if (need <= o->cap)
         return 0;
-    ncap = o->cap + 262144u;               /* grow at most 256 KiB at a time */
+    /* Geometric growth (2x once >= 256 KiB) to avoid O(n^2) realloc copies. */
+    if (o->cap < 262144u)
+        ncap = o->cap + 262144u;
+    else if (o->cap > o->max / 2u)
+        ncap = o->max;
+    else
+        ncap = o->cap * 2u;
     if (ncap < need)
         ncap = need;
     if (ncap > o->max)

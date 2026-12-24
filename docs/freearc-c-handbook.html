@@ -1247,12 +1247,13 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="general"><td><code>cls-uharc</code></td><td>General</td><td>Legacy UHARC 0.6b ALZ/PPM-II/LZP (<code>m1..m3</code>, <code>mx</code>, <code>mz</code>)</td><td>MIT (pure C99 reimplementation) · TS=0</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-zlib</code></td><td>General</td><td>Classic RFC 1950 zlib <strong>compressor</strong> (NOT inflater! Use <code>reflate</code> to unfold)</td><td>zlib · v1.4 · TS=1</td></tr>
 
-            <!-- Fast-Decode (6) -->
+            <!-- Fast-Decode (7) -->
             <tr class="cls-row" data-cat="fast"><td><code>cls-lz4</code></td><td>Fast-Decode</td><td>Real-time / multi-GB/s unpack (<code>hc</code>, <code>l=1..12</code>)</td><td>BSD-2 · v1.11.1 · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lzav</code></td><td>Fast-Decode</td><td>Tiny fast LZ with raw fallback (<code>default</code>/<code>hi</code>)</td><td>MIT · v7.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lizard</code></td><td>Fast-Decode</td><td>Stronger-than-LZ4 fast LZ+Huffman (<code>10..49</code>)</td><td>BSD-2 · v1.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lz6</code></td><td>Fast-Decode</td><td>LZMA-class ratio with ~1–3 GB/s decode (<code>seq/hc2/lz</code>, byte-exact cross-arch)</td><td>MIT / BSD-2 · v2.5.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lzham</code></td><td>Fast-Decode</td><td>Legacy fast-decode game archives (<code>l=0..4</code>, <code>d=15..29</code>)</td><td>PD / MIT · v1.1 · TS=1</td></tr>
+            <tr class="cls-row" data-cat="fast"><td><code>cls-zxc</code></td><td>Fast-Decode</td><td>Asymmetric fast-decode compressor (runtime SSE2/AVX2/AVX-512/NEON; <code>ZXC1</code> dual CRC-32)</td><td>BSD-3 · v1.1.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lzo</code></td><td>Fast-Decode</td><td>LZO 2.10 all 9 algos (<code>lzo1..lzo2a</code>) &amp; legacy compat</td><td>GPL-2.0+ · v2.10 · TS=1</td></tr>
 
             <!-- Containers / Precomp (7) -->
@@ -1283,7 +1284,7 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="niche"><td><code>cls-pcap</code></td><td>Niche</td><td>Classic PCAP &amp; PCAPNG packet capture precompressor (<code>CLS_PROBE</code>)</td><td>GPL-2.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="niche"><td><code>cls-minecraftw</code></td><td>Niche</td><td>Minecraft Anvil/McRegion <code>.mca</code>/<code>.mcr</code> (Hilbert 32×32 + preflate/LZ4; <code>CLS_PROBE</code>)</td><td>GPL-2.0 · Apache-2.0 / BSD-2 · TS=1</td></tr>
             <tr class="cls-row" data-cat="niche"><td><code>cls-hatanaka</code></td><td>Scientific</td><td>GNSS Compact RINEX 2/3/4 observation files (<code>CLS_PROBE</code>)</td><td>GSI Terms · v4.1.0 · TS=1</td></tr>
-            <tr class="cls-row" data-cat="niche"><td><code>cls-decalpha</code></td><td>Niche</td><td>Bijective DEC Alpha <code>BR</code>/<code>BSR</code> 21-bit branch filter (18 KiB Linux!)</td><td>GPL-2.0 (clean-room C99) · TS=1</td></tr>
+            <tr class="cls-row" data-cat="niche"><td><code>cls-decalpha</code></td><td>Niche</td><td>Bijective DEC Alpha <code>BR</code>/<code>BSR</code> 21-bit branch filter (26 KiB Linux)</td><td>GPL-2.0 (clean-room C99) · TS=1</td></tr>
 
             <!-- Optional Rust / Free Pascal (6) -->
             <tr class="cls-row" data-cat="opt"><td><code>cls-precomp2</code></td><td>Opt. Rust</td><td>Rust <code>precomp2</code>: PNG alpha=0→WebP, PDF, JPEG/Lepton, Base64, bzip2, UnityFS (<code>CLS_PROBE</code>)</td><td>Apache-2.0 · <code>make cls-rust</code></td></tr>

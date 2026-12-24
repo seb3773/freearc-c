@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
+#include "../cls_crc32.h"
 
 #if defined(__GNUC__)
 #pragma GCC diagnostic push
@@ -33,35 +34,12 @@ struct CbAbort {
 // ---------------------------------------------------------------------------
 // CRC-32 (IEEE, reflected 0xEDB88320)
 // ---------------------------------------------------------------------------
-struct Crc32Table {
-  uint32_t t[256];
-  Crc32Table() {
-    for (uint32_t i = 0; i < 256; ++i) {
-      uint32_t c = i;
-      for (int k = 0; k < 8; ++k) {
-        c = (c & 1u) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
-      }
-      t[i] = c;
-    }
-  }
-};
-
-static const Crc32Table& crc_table() {
-  // Immutable table initialized once; thread-safe static initialization.
-  static const Crc32Table table;
-  return table;
-}
-
 static uint32_t crc_update(uint32_t crc, const uint8_t* p, size_t n) {
-  const Crc32Table& tb = crc_table();
-  for (size_t i = 0; i < n; ++i) {
-    crc = tb.t[(crc ^ p[i]) & 0xFFu] ^ (crc >> 8);
-  }
-  return crc;
+  return cls_crc32_acc(crc, p, n);
 }
 
 static uint32_t crc32_buf(const uint8_t* p, size_t n) {
-  return crc_update(0xFFFFFFFFu, p, n) ^ 0xFFFFFFFFu;
+  return cls_crc32_ieee(0u, p, n);
 }
 
 static uint32_t ld32(const uint8_t* p) {

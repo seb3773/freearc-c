@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "cls.h"
+#include "../cls_crc32.h"
 #include "packpnmlib.h"
 
 #ifdef _WIN32
@@ -96,21 +97,7 @@ static inline uint16_t ld16(const uint8_t* p) {
 }
 
 static uint32_t crc32_ieee_update(uint32_t crc, const uint8_t* data, size_t len) {
-  static uint32_t table[256];
-  static bool initialized = false;
-  if (!initialized) {
-    for (uint32_t i = 0; i < 256; i++) {
-      uint32_t c = i;
-      for (int b = 0; b < 8; b++)
-        c = (c & 1u) ? ((c >> 1) ^ 0xEDB88320u) : (c >> 1);
-      table[i] = c;
-    }
-    initialized = true;
-  }
-  uint32_t c = ~crc;
-  for (size_t i = 0; i < len; i++)
-    c = table[(c ^ data[i]) & 0xFFu] ^ (c >> 8);
-  return ~c;
+  return cls_crc32_ieee(crc, data, len);
 }
 
 static bool ascii_ieq(const char* a, const char* b) {

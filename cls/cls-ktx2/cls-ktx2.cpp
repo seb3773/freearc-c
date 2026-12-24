@@ -38,6 +38,10 @@
 #include <vector>
 
 #include "cls.h"
+#include "../cls_crc32.h"
+#ifndef ZSTD_STATIC_LINKING_ONLY
+#define ZSTD_STATIC_LINKING_ONLY
+#endif
 #include "zstd.h"
 #include "zlib.h"
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
@@ -146,24 +150,8 @@ static void append_u64(std::vector<uint8_t>& v, uint64_t x) {
   append_u32(v, (uint32_t)(x >> 32));
 }
 
-struct Crc32IeeeTable {
-  uint32_t t[256];
-  Crc32IeeeTable() {
-    for (uint32_t i = 0; i < 256u; i++) {
-      uint32_t c = i;
-      for (int b = 0; b < 8; b++)
-        c = (c & 1u) ? ((c >> 1) ^ 0xEDB88320u) : (c >> 1);
-      t[i] = c;
-    }
-  }
-};
-static const Crc32IeeeTable kCrc32IeeeTable;
-
 static uint32_t crc32_ieee_update(uint32_t crc, const uint8_t* data, size_t len) {
-  uint32_t c = ~crc;
-  for (size_t i = 0; i < len; i++)
-    c = kCrc32IeeeTable.t[(c ^ data[i]) & 0xFFu] ^ (c >> 8);
-  return ~c;
+  return cls_crc32_ieee(crc, data, len);
 }
 
 static bool ascii_ieq(const char* a, const char* b) {
@@ -598,6 +586,9 @@ static bool encode_ktx2(const uint8_t* file, const KtxFile& kf,
     const uint8_t* orig = file + lv.offset;
     bool matched = false;
     if (kf.scheme == kSchemeZstd) {
+      ZSTD_frameHeader fh;
+      bool have_fh = (ZSTD_getFrameHeader(&fh, orig, (size_t)lv.byte_length) == 0);
+      bool single_seg = have_fh && (lv.byte_length >= 5) && (((orig[4] >> 5) & 1) != 0);
       if (cached_zstd_level > 0 &&
           zstd_match_level(cctx, inflated[i].data(), inflated[i].size(), orig,
                            (size_t)lv.byte_length, cached_zstd_level, tmp)) {
@@ -608,6 +599,11 @@ static bool encode_ktx2(const uint8_t* file, const KtxFile& kf,
       for (int li = 0; li < zn && !matched; li++) {
         int level = ztrials[li];
         if (level == cached_zstd_level) continue;
+        if (have_fh && !single_seg && fh.windowSize > 0) {
+          ZSTD_compressionParameters cp = ZSTD_getCParams(level, inflated[i].size(), 0);
+          if (cp.windowLog < 64 && (1ULL << cp.windowLog) < fh.windowSize)
+            continue;
+        }
         if (zstd_match_level(cctx, inflated[i].data(), inflated[i].size(), orig,
                              (size_t)lv.byte_length, level, tmp)) {
           modes[i] = kModeZstd;

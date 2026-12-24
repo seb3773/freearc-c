@@ -2,6 +2,9 @@
 #ifndef NEST_ENCODE_HPP
 #define NEST_ENCODE_HPP
 
+#ifndef ZSTD_STATIC_LINKING_ONLY
+#define ZSTD_STATIC_LINKING_ONLY
+#endif
 #include <zstd.h>
 
 #include <algorithm>
@@ -655,6 +658,8 @@ static bool try_zstd(EncCtx& c, const uint8_t* p, size_t n, int depth,
   int fcs_flag = (fhd >> 6) & 3;
   int single_seg = (fhd >> 5) & 1;
   bool has_fcs = (fcs_flag != 0) || single_seg;
+  ZSTD_frameHeader fh;
+  bool have_fh = (ZSTD_getFrameHeader(&fh, p, fsz) == 0);
   Bytes plain;
   if (!zstd_decompress_bounded(p, fsz, c.remaining_budget(), plain))
     return false;
@@ -670,11 +675,21 @@ static bool try_zstd(EncCtx& c, const uint8_t* p, size_t n, int depth,
   int matched_flags = 0;
   int cs_opts[2];
   int ncs = 0;
-  cs_opts[ncs++] = has_fcs ? 1 : 0;
-  cs_opts[ncs++] = has_fcs ? 0 : 1;
+  if (!single_seg) {
+    /* For multi-segment frames, fcs_flag uniquely determines contentSizeFlag. */
+    cs_opts[ncs++] = (fcs_flag != 0) ? 1 : 0;
+  } else {
+    cs_opts[ncs++] = has_fcs ? 1 : 0;
+    cs_opts[ncs++] = has_fcs ? 0 : 1;
+  }
   for (size_t li = 0; li < sizeof(levels) / sizeof(levels[0]) && !matched_level;
        li++) {
     int lv = levels[li];
+    if (have_fh && !single_seg && fh.windowSize > 0) {
+      ZSTD_compressionParameters cp = ZSTD_getCParams(lv, plain.size(), 0);
+      if (cp.windowLog < 64 && (1ULL << cp.windowLog) < fh.windowSize)
+        continue;
+    }
     for (int ci = 0; ci < ncs && !matched_level; ci++) {
       if (ZSTD_isError(
               ZSTD_CCtx_reset(cctx, ZSTD_reset_session_and_parameters)))

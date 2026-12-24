@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "cls.h"
+#include "../cls_crc32.h"
 
 #ifdef _WIN32
 #define CLS_EXPORT extern "C" __declspec(dllexport)
@@ -114,24 +115,8 @@ static inline void st32sle(uint8_t* p, int32_t v) {
   st32le(p, u);
 }
 
-struct Crc32IeeeTable {
-  uint32_t t[256];
-  Crc32IeeeTable() {
-    for (uint32_t i = 0; i < 256u; i++) {
-      uint32_t c = i;
-      for (int b = 0; b < 8; b++)
-        c = (c & 1u) ? ((c >> 1) ^ 0xEDB88320u) : (c >> 1);
-      t[i] = c;
-    }
-  }
-};
-static const Crc32IeeeTable kCrc32IeeeTable;
-
 static uint32_t crc32_ieee_update(uint32_t crc, const uint8_t* data, size_t len) {
-  uint32_t c = ~crc;
-  for (size_t i = 0; i < len; i++)
-    c = kCrc32IeeeTable.t[(c ^ data[i]) & 0xFFu] ^ (c >> 8);
-  return ~c;
+  return cls_crc32_ieee(crc, data, len);
 }
 
 struct Counter {

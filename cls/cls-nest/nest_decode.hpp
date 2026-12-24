@@ -2,6 +2,9 @@
 #ifndef NEST_DECODE_HPP
 #define NEST_DECODE_HPP
 
+#ifndef ZSTD_STATIC_LINKING_ONLY
+#define ZSTD_STATIC_LINKING_ONLY
+#endif
 #include <zstd.h>
 
 #include <algorithm>

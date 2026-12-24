@@ -28,6 +28,7 @@
 #endif
 
 #include "cls.h"
+#include "../cls_crc32.h"
 #include "wavpack.h"
 #include "wem_export.h"
 #include "blr_inproc.h"
@@ -96,21 +97,7 @@ static void append64(std::vector<uint8_t>& v, uint64_t x) {
 }
 
 static uint32_t crc32(uint32_t crc, const uint8_t* data, size_t len) {
-  static uint32_t table[256];
-  static int init = 0;
-  if (!init) {
-    for (uint32_t i = 0; i < 256; i++) {
-      uint32_t c = i;
-      for (int b = 0; b < 8; b++)
-        c = (c & 1u) ? (c >> 1) ^ 0xEDB88320u : (c >> 1);
-      table[i] = c;
-    }
-    init = 1;
-  }
-  uint32_t c = ~crc;
-  for (size_t i = 0; i < len; i++)
-    c = table[(c ^ data[i]) & 0xFFu] ^ (c >> 8);
-  return ~c;
+  return cls_crc32_ieee(crc, data, len);
 }
 
 static int cls_write(CLS_CALLBACK cb, void* inst, const void* data, size_t len) {

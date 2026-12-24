@@ -38,6 +38,7 @@
 #endif
 
 #include "cls.h"
+#include "../cls_crc32.h"
 #include "blr_inproc.h"
 
 #ifdef _WIN32
@@ -107,26 +108,7 @@ inline uint32_t ld32(const uint8_t* p) {
 }
 
 uint32_t crc32_ieee_update(uint32_t crc, const uint8_t* data, size_t len) {
-  static uint32_t table[256];
-  static volatile int ready = 0;
-  if (!ready) {
-    MutexGuard lk;
-    if (!ready) {
-      for (uint32_t i = 0; i < 256u; i++) {
-        uint32_t c = i;
-        for (int b = 0; b < 8; b++) {
-          c = (c & 1u) ? ((c >> 1) ^ 0xEDB88320u) : (c >> 1);
-        }
-        table[i] = c;
-      }
-      ready = 1;
-    }
-  }
-  uint32_t c = ~crc;
-  for (size_t i = 0; i < len; i++) {
-    c = (c >> 8) ^ table[(c ^ data[i]) & 0xFFu];
-  }
-  return ~c;
+  return cls_crc32_ieee(crc, data, len);
 }
 
 bool ascii_ieq(const char* a, const char* b) {

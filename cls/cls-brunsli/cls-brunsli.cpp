@@ -435,7 +435,7 @@ static int handle_compress(CLS_CALLBACK* cb, void* inst) {
 
   while (!eof || !win.empty()) {
     size_t target = (win.empty()) ? (size_t)opt.chunk_size
-                                  : std::min<size_t>(std::max<size_t>(win.size() + kIoReadQuantum,
+                                  : std::min<size_t>(std::max<size_t>(win.size() * 2u,
                                                                       opt.chunk_size),
                                                      kMaxSingleJpeg);
     while (!eof && win.size() < target) {
@@ -530,8 +530,10 @@ static int handle_compress(CLS_CALLBACK* cb, void* inst) {
     }
 
     if (keep_tail > 0) {
-      memmove(win.data(), win.data() + flush_end, keep_tail);
-      win.resize(keep_tail);
+      if (flush_end > 0) {
+        memmove(win.data(), win.data() + flush_end, keep_tail);
+        win.resize(keep_tail);
+      }
     } else {
       win.clear();
     }
