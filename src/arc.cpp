@@ -320,12 +320,30 @@ static bool read_binary_file_bytes(const std::string &path, std::string &out) {
 #endif
   if (!f)
     return false;
+  const size_t MAX_KEYFILE_BYTES = 1024u * 1024u;
   char buf[4096];
   size_t n;
-  while ((n = fread(buf, 1, sizeof(buf), f)) > 0)
+  bool ok = true;
+  while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
+    if (n > MAX_KEYFILE_BYTES - out.size()) {
+      ok = false;
+      errno = EFBIG;
+      break;
+    }
     out.append(buf, n);
-  bool ok = (ferror(f) == 0);
+  }
+  volatile char *vb = (volatile char *)buf;
+  for (size_t i = 0; i < sizeof(buf); i++)
+    vb[i] = 0;
+  if (ok)
+    ok = (ferror(f) == 0);
   fclose(f);
+  if (!ok && !out.empty()) {
+    volatile char *vo = (volatile char *)&out[0];
+    for (size_t i = 0; i < out.size(); i++)
+      vo[i] = 0;
+    out.clear();
+  }
   return ok;
 }
 
@@ -11354,18 +11372,32 @@ int main(int argc, char **argv) {
     return argc == 1 ? 0 : FREEARC_EXIT_ERROR;
   }
 
-  for (int i = 1; i < argc; i++) {
-    if (strequ(argv[i], "--version")) {
-      fputs(FREEARC_C_VERSION_LINE, stdout);
-      return 0;
-    }
-    if (strequ(argv[i], "-h") || strequ(argv[i], "--help") ||
-        strequ(argv[i], "--about") || strequ(argv[i], "-?") ||
-        strequ(argv[i], "/?") || strequ(argv[i], "/h") ||
-        strequ(argv[i], "/help") || strequ(argv[i], "help") ||
-        strequ(argv[i], "about")) {
-      fputs(g_usage, stdout);
-      return 0;
+  {
+    bool seen_positional = false;
+    for (int i = 1; i < argc; i++) {
+      if (strequ(argv[i], "--"))
+        break;
+      if (strequ(argv[i], "--version")) {
+        if (!seen_positional) {
+          fputs(FREEARC_C_VERSION_LINE, stdout);
+          return 0;
+        }
+        break;
+      }
+      if (strequ(argv[i], "-h") || strequ(argv[i], "--help") ||
+          strequ(argv[i], "--about") || strequ(argv[i], "-?") ||
+          strequ(argv[i], "/?") || strequ(argv[i], "/h") ||
+          strequ(argv[i], "/help")) {
+        fputs(g_usage, stdout);
+        return 0;
+      }
+      if (!seen_positional &&
+          (strequ(argv[i], "help") || strequ(argv[i], "about"))) {
+        fputs(g_usage, stdout);
+        return 0;
+      }
+      if (argv[i][0] != '-')
+        seen_positional = true;
     }
   }
 
@@ -11966,13 +11998,17 @@ int main(int argc, char **argv) {
         arcprefix = argv[++argi];
       else if (start_with(a, "-ap"))
         arcprefix = a + 3;
-      else if (strequ(a, "-hp") && argi + 1 < argc) {
+      else if (strequ(a, "-hp")) {
+        CHECK(argi + 1 < argc,
+              (s, "ERROR: missing password after '-hp' (use -hp<password> or -kf <file>)"));
         hp_password = argv[++argi];
         enc_specified = true;
       } else if (start_with(a, "-hp")) {
         hp_password = a + 3;
         enc_specified = true;
-      } else if (strequ(a, "-p") && argi + 1 < argc) {
+      } else if (strequ(a, "-p")) {
+        CHECK(argi + 1 < argc,
+              (s, "ERROR: missing password after '-p' (use -p<password> or -kf <file>)"));
         password = argv[++argi];
         enc_specified = true;
       } else if (start_with(a, "-p")) {
@@ -12136,10 +12172,8 @@ int main(int argc, char **argv) {
   }
   g_old_decrypt_secret = g_decrypt_secret;
   g_has_old_decrypt_secret = g_has_decrypt_secret;
-  if (!keyfile_bytes.empty())
-    memset(&keyfile_bytes[0], 0, keyfile_bytes.size());
-  if (!old_keyfile_bytes.empty())
-    memset(&old_keyfile_bytes[0], 0, old_keyfile_bytes.size());
+  secure_wipe_string(keyfile_bytes);
+  secure_wipe_string(old_keyfile_bytes);
   if (g_opt_lock || cmd == 'k')
     g_opt_locked_write = 1;
 
@@ -12627,8 +12661,8 @@ int main(int argc, char **argv) {
 
   const bool allow_verbatim_copy =
       !g_opt_recompress && !method_specified && !solid_specified &&
-      !enc_specified && filters.empty() && limit_decomp_mem == 0 &&
-      limit_comp_mem == 0;
+      !enc_specified && !g_has_decrypt_secret && filters.empty() &&
+      limit_decomp_mem == 0 && limit_comp_mem == 0;
 
   if (cmd == 'j') {
     std::vector<std::string> temp_dirs;
@@ -12736,6 +12770,10 @@ int main(int argc, char **argv) {
     }
     CHECK(total_join_files > 0,
           (s, "ERROR: no files found in joined archives"));
+    if (archive_exists && vol_size == 0 && existing_info.is_multivol) {
+      vol_size = existing_info.first_vol_size;
+      vol_rest_size = existing_info.rest_vol_size;
+    }
     std::string out_path = archive_exists ? (arcname + ".tmp_join") : arcname;
     std::vector<std::string> out_vols;
     uint64 total_w = 0;

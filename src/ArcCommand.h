@@ -306,14 +306,26 @@ public:
 #ifdef FREEARC_LIBRARY
   std::vector<char*> dll_alloc_argv;
   ~COMMAND() {
-    for (size_t i = 0; i < dll_alloc_argv.size(); i++) free(dll_alloc_argv[i]);
-    if (!combined_password_bytes.empty())
-      memset(&combined_password_bytes[0], 0, combined_password_bytes.size());
+    for (size_t i = 0; i < dll_alloc_argv.size(); i++) {
+      if (dll_alloc_argv[i]) {
+        volatile char *vp = (volatile char *)dll_alloc_argv[i];
+        for (size_t k = 0; vp[k]; k++) vp[k] = 0;
+        free(dll_alloc_argv[i]);
+      }
+    }
+    if (!combined_password_bytes.empty()) {
+      volatile char *vp = (volatile char *)&combined_password_bytes[0];
+      for (size_t k = 0; k < combined_password_bytes.size(); k++) vp[k] = 0;
+    }
+    SetArchivePassword(NULL);
   }
 #else
   ~COMMAND() {
-    if (!combined_password_bytes.empty())
-      memset(&combined_password_bytes[0], 0, combined_password_bytes.size());
+    if (!combined_password_bytes.empty()) {
+      volatile char *vp = (volatile char *)&combined_password_bytes[0];
+      for (size_t k = 0; k < combined_password_bytes.size(); k++) vp[k] = 0;
+    }
+    SetArchivePassword(NULL);
   }
 #endif
 
@@ -402,11 +414,13 @@ COMMAND::COMMAND (int argc, char *argv[])
 // Register external compressors using arc.ini in the same dir as argv[0]
 #ifndef FREEARC_LIBRARY
   for (int i = 1; i < argc; i++) {
+    if (strequ(argv[i], "--")) break;
     if (strequ(argv[i], "--version")) {
       fputs(FREEARC_C_VERSION_LINE, stdout);
       fflush(stdout);
       exit(0);
     }
+    if (argv[i][0] != '-') break;
   }
 #endif
 
@@ -429,8 +443,7 @@ COMMAND::COMMAND (int argc, char *argv[])
   // Load arc.ini and register external compressors
   ArcIni g_unarc_ini;
   std::string ini_path = ArcIni::find_arc_ini(argv[0], cfg_scan.custom_cfg, cfg_scan.cfg_disabled);
-  if (!ini_path.empty()) {
-    g_unarc_ini.load(ini_path);
+  if (!ini_path.empty() && g_unarc_ini.load(ini_path)) {
     g_unarc_ini.register_external_compressors();
   }
 
@@ -513,12 +526,21 @@ COMMAND::COMMAND (int argc, char *argv[])
     is_help = TRUE;
   }
 #endif
-  for (int i = 1; i < argc; i++) {
-    if (strequ(argv[i], "-h") || strequ(argv[i], "--help") || strequ(argv[i], "--about") ||
-        strequ(argv[i], "-?") || strequ(argv[i], "/?") || strequ(argv[i], "/h") ||
-        strequ(argv[i], "/help") || strequ(argv[i], "help") || strequ(argv[i], "about")) {
-      is_help = TRUE;
-      break;
+  {
+    bool seen_positional = false;
+    for (int i = 1; i < argc; i++) {
+      if (strequ(argv[i], "--")) break;
+      if (strequ(argv[i], "-h") || strequ(argv[i], "--help") || strequ(argv[i], "--about") ||
+          strequ(argv[i], "-?") || strequ(argv[i], "/?") || strequ(argv[i], "/h") ||
+          strequ(argv[i], "/help")) {
+        is_help = TRUE;
+        break;
+      }
+      if (!seen_positional && (strequ(argv[i], "help") || strequ(argv[i], "about"))) {
+        is_help = TRUE;
+        break;
+      }
+      if (argv[i][0] != '-') seen_positional = true;
     }
   }
 #ifdef FREEARC_SFX
@@ -603,6 +625,8 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (strncasecmp(argv[0],"-okf",4)==0 && argv[0][4]) {
           keyfile_path = clean_option_path(argv[0]+4); has_keyfile = true;
         }
+        else if (strncasecmp(argv[0],"-di", 3) == 0 || strncasecmp(argv[0],"-ds", 3) == 0 ||
+                 strncasecmp(argv[0],"-ed", 3) == 0) {}
         else if (strequ(argv[0],"-d") && argv[1]) {
           clean_outpath_storage = clean_option_path(*++argv);
           outpath.setname((char*)clean_outpath_storage.c_str());
@@ -752,11 +776,7 @@ COMMAND::COMMAND (int argc, char *argv[])
     to_stdout = FALSE;
     for (ok=TRUE; ok && *++argv; )
     {
-#ifdef FREEARC_LIBRARY
       if (!nooptions && argv[0][0]=='-')
-#else
-      if (argv[0][0]=='-')
-#endif
       {
         std::string dp_val;
         bool dp_next = false;
@@ -796,6 +816,8 @@ COMMAND::COMMAND (int argc, char *argv[])
         }
         else if (strequ(argv[0],"-op") && argv[1]) { if (!password) password = *++argv; else ++argv; }
         else if (start_with(argv[0],"-op") && argv[0][3]) { if (!password) password = argv[0]+3; }
+        else if (strncasecmp(argv[0],"-di", 3) == 0 || strncasecmp(argv[0],"-ds", 3) == 0 ||
+                 strncasecmp(argv[0],"-ed", 3) == 0) {}
         else if (strequ(argv[0],"-d") && argv[1]) {
           clean_outpath_storage = clean_option_path(*++argv);
           outpath.setname((char*)clean_outpath_storage.c_str());
@@ -951,11 +973,25 @@ void COMMAND::Prepare()
     FILE *kf = fopen(keyfile_path.c_str(), "rb");
 #endif
     CHECK(kf != NULL, (s, "ERROR: cannot open keyfile '%s': %s", keyfile_path.c_str(), strerror(errno)));
+    const size_t MAX_KEYFILE_BYTES = 1024u * 1024u;
     std::string kdata;
     char kbuf[4096];
     size_t kn;
-    while ((kn = fread(kbuf, 1, sizeof(kbuf), kf)) > 0)
+    while ((kn = fread(kbuf, 1, sizeof(kbuf), kf)) > 0) {
+      if (kn > MAX_KEYFILE_BYTES - kdata.size()) {
+        volatile char *vb = (volatile char *)kbuf;
+        for (size_t i = 0; i < sizeof(kbuf); i++) vb[i] = 0;
+        if (!kdata.empty()) {
+          volatile char *vd = (volatile char *)&kdata[0];
+          for (size_t i = 0; i < kdata.size(); i++) vd[i] = 0;
+        }
+        fclose(kf);
+        CHECK(false, (s, "ERROR: keyfile '%s' exceeds maximum allowed size (1 MiB)", keyfile_path.c_str()));
+      }
       kdata.append(kbuf, kn);
+    }
+    volatile char *vb = (volatile char *)kbuf;
+    for (size_t i = 0; i < sizeof(kbuf); i++) vb[i] = 0;
     bool kerr = ferror(kf) != 0;
     fclose(kf);
     CHECK(!kerr, (s, "ERROR: failed reading keyfile '%s'", keyfile_path.c_str()));
@@ -963,7 +999,10 @@ void COMMAND::Prepare()
     if (password && *password && !strequ(password, "-"))
       combined_password_bytes.append(password);
     combined_password_bytes.append(kdata);
-    if (!kdata.empty()) memset(&kdata[0], 0, kdata.size());
+    if (!kdata.empty()) {
+      volatile char *vd = (volatile char *)&kdata[0];
+      for (size_t i = 0; i < kdata.size(); i++) vd[i] = 0;
+    }
     SetArchivePasswordBytes(combined_password_bytes.data(), combined_password_bytes.size());
   } else {
     SetArchivePassword (password);

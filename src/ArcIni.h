@@ -284,7 +284,8 @@ public:
       return exe_ini;
     }
 
-    // 2. Current working directory
+#if !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+    // 2. Current working directory (disabled in SFX and library builds to avoid untrusted cwd ini RCE)
     std::string cwd_ini = "arc.ini";
     f = open_rb(cwd_ini);
     if (f) {
@@ -292,6 +293,7 @@ public:
       arcini_set_tool_dirs(make_abs_dir("").c_str(), exe_dir.c_str());
       return cwd_ini;
     }
+#endif
 
     // 3. /etc/arc.ini on Unix
 #ifndef _WIN32
@@ -484,8 +486,8 @@ public:
       return (c == 'a' || c == 'u' || c == 'f' || c == 'm' || c == 'd' || c == 's' || c == 'c');
     }
     if (rc == "unarc") {
-      // Matches extractor commands in unarc: x, e, t, l, v, lt, p
-      return (c == 'x' || c == 'e' || c == 't' || c == 'l' || c == 'v' || cmd == 'L' || c == 'p');
+      // Matches extractor commands in unarc: x, e, t, l, v, lt, lb, p
+      return (c == 'x' || c == 'e' || c == 't' || c == 'l' || c == 'v' || cmd == 'L' || c == 'b' || c == 'p');
     }
     if (c == 'a' && (rc == "a" || rc == "add" || rc == "create")) return true;
     if (c == 'x' && (rc == "x" || rc == "extract")) return true;

@@ -306,6 +306,7 @@ public:
 
   ~AsyncWriterPool() { stop(); }
 
+  bool is_started() const { return started; }
   void start (int num_workers)
   {
     if (started || num_workers <= 0) return;
@@ -313,9 +314,16 @@ public:
     started = true;
     shutdown = false;
     threads.resize(num_workers);
+    int created = 0;
     for (int i = 0; i < num_workers; i++) {
-      if (!threads[i].Create(worker_entry, this))
+      if (threads[i].Create(worker_entry, this))
+        created++;
+      else
         threads[i].Close();
+    }
+    if (created == 0) {
+      threads.clear();
+      started = false;
     }
   }
 
@@ -741,9 +749,32 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
           }
 #ifndef _WIN32
           if (!dir_exists(fullpath)) {
-            dir_cache->invalidate(fullpath);
-            unlink(fullpath);
-            symlink(dir->symlink_target[curfile], fullpath);
+            if (!cmd->yes && (file_exists(fullpath) || is_link_path(fullpath))) {
+              if (cmd->no) included = FALSE;
+              else {
+                char answer = UI->AskOverwrite(fullpath, dir->size[curfile], dir->time[curfile]);
+                switch (answer) {
+                  case 'y': break;
+                  case 'n': included = FALSE; break;
+                  case 'a': cmd->yes = TRUE;  break;
+                  case 's': cmd->no  = TRUE;  included = FALSE; break;
+                  case 'q':
+                    if (in_callback || threaded_ui) {
+                      return fail_open(FREEARC_ERRCODE_OPERATION_TERMINATED, "ERROR: operation terminated by user");
+                    }
+                    CurrentProcess->quit(FREEARC_ERRCODE_OPERATION_TERMINATED);
+                }
+              }
+            }
+            if (included) {
+              dir_cache->invalidate(fullpath);
+              if (unlink(fullpath) != 0 && errno != ENOENT) {
+                return fail_open(FREEARC_ERRCODE_WRITE, std::string("ERROR: cannot replace path for symlink ") + fullpath + ": " + strerror(errno));
+              }
+              if (symlink(dir->symlink_target[curfile], fullpath) != 0) {
+                return fail_open(FREEARC_ERRCODE_WRITE, std::string("ERROR: cannot create symlink ") + fullpath + ": " + strerror(errno));
+              }
+            }
           }
 #endif
         }
@@ -769,7 +800,7 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
           }
         }
         if (included) {
-          if (use_async_writer && writer_pool && bytes_to_write <= AsyncWriterPool::MAX_ASYNC_FILE_SIZE) {
+          if (use_async_writer && writer_pool && writer_pool->is_started() && bytes_to_write <= AsyncWriterPool::MAX_ASYNC_FILE_SIZE) {
             if (bytes_to_write == 0) {
               staging_async = true;
               async_pos = 0;
@@ -1518,9 +1549,18 @@ void PROCESS::ExtractDirBlockParallel (DIRECTORY_BLOCK *dirblock, bool use_async
   st.remaining_tasks = (int)st.tasks.size();
   int num_workers = mymin(st.max_threads, (int)st.tasks.size());
   std::vector<NWindows::CThread> workers((size_t)num_workers);
+  int created = 0;
   for (int i = 0; i < num_workers; i++) {
-    if (!workers[i].Create(parallel_block_worker, &st))
+    if (workers[i].Create(parallel_block_worker, &st))
+      created++;
+    else
       workers[i].Close();
+  }
+  if (created == 0) {
+    // Fall back to serial extraction when no worker thread could be spawned.
+    iterate_array(b, dirblock->data_block)
+      ExtractFiles(dirblock, b);
+    return;
   }
   for (int i = 0; i < num_workers; i++) {
     workers[i].Wait();
@@ -1535,6 +1575,11 @@ void PROCESS::ExtractDirBlockParallel (DIRECTORY_BLOCK *dirblock, bool use_async
       st.error_code = wcode;
       st.error_msg = werr;
     }
+  }
+  if (!st.has_error && st.remaining_tasks > 0) {
+    st.has_error = true;
+    st.error_code = FREEARC_ERRCODE_GENERAL;
+    st.error_msg = "ERROR: parallel extraction ended with unfinished tasks";
   }
   if (st.has_error) {
 #ifdef FREEARC_LIBRARY
@@ -1638,6 +1683,10 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
     int nwriters = (threads >= 4) ? 4 : mymax(2, threads);
     writer_pool = new AsyncWriterPool(&dir_cache);
     writer_pool->start(nwriters);
+    if (!writer_pool->is_started()) {
+      delete writer_pool;
+      writer_pool = NULL;
+    }
   }
 
   iterate_array (i, arcinfo.control_blocks_descriptors) {

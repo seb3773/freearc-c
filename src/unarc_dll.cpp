@@ -171,32 +171,47 @@ static int infer_errcode_from_message(const char *msg) {
   return UNARC_ERR_GENERAL;
 }
 
+static void dll_secure_zero(void *ptr, size_t n) {
+  volatile unsigned char *p = (volatile unsigned char *)ptr;
+  while (n--) *p++ = 0;
+}
+
 static BASEUI *g_active_ui = NULL;
-static std::string *g_active_pwd_storage = NULL;
+static char *g_active_pwd_buf = NULL;
+static size_t g_active_pwd_cap = 0;
 
 extern "C" void freearc_dll_on_check_fail(void) {
   if (!tl_is_owner_thread) return;
   if (CurrentProcess) {
+    if (CurrentProcess->writer_pool) {
+      CurrentProcess->writer_pool->stop();
+      delete CurrentProcess->writer_pool;
+      CurrentProcess->writer_pool = NULL;
+    }
     if (CurrentProcess->outfile.isopen()) {
       CurrentProcess->outfile.close();
       CurrentProcess->outfile.remove();
     }
     CurrentProcess->arcinfo.arcfile.tryClose();
+    CurrentProcess = NULL;
   }
+  SetArchivePassword(NULL);
   compressionLib_cleanup();
 }
 
 int freearc_dll_ask_password(int attempt) {
-  if (!g_active_ui || !g_active_pwd_storage) return 'n';
+  if (!g_active_ui || !g_active_pwd_buf || g_active_pwd_cap == 0) return 'n';
   char buf[1024];
   buf[0] = '\0';
   int act = g_active_ui->AskPassword(buf, (int)sizeof(buf), attempt);
   if (act == 'y') {
     buf[sizeof(buf) - 1] = '\0';
-    *g_active_pwd_storage = buf;
-    SetArchivePassword((char *)g_active_pwd_storage->c_str());
+    copy_cstr(g_active_pwd_buf, g_active_pwd_cap, buf);
+    dll_secure_zero(buf, sizeof(buf));
+    SetArchivePassword(g_active_pwd_buf);
     return 'y';
   }
+  dll_secure_zero(buf, sizeof(buf));
   return (act == 'q') ? 'q' : 'n';
 }
 
@@ -590,12 +605,13 @@ public:
   uint64 total_files;
   uint64 total_bytes;
   uint64 total_packed;
-  std::string password_storage;
+  char password_storage[1024];
 
   DLLUI(bool legacy, unarc_legacy_callback lcb, unarc_callback mcb, void *ud, LegacyEventRelay *r)
     : is_legacy(legacy), legacy_cb(lcb), modern_cb(mcb), userdata(ud), relay(r),
       last_cb_err(0), err_sent(false), cur_cmd(' '),
       total_files(0), total_bytes(0), total_packed(0) {
+    password_storage[0] = '\0';
     outdir[0] = '\0';
   }
 
@@ -774,7 +790,8 @@ static int execute_unarc_frame(UnarcCallFrame *frame) {
   tl_is_owner_thread = true;
   CurrentProcess = NULL;
   g_active_ui = &frame->ui;
-  g_active_pwd_storage = &frame->ui.password_storage;
+  g_active_pwd_buf = frame->ui.password_storage;
+  g_active_pwd_cap = sizeof(frame->ui.password_storage);
   SetArchivePassword(NULL);
 
   if (frame->relay) frame->relay->start_timer();
@@ -799,8 +816,8 @@ static int execute_unarc_frame(UnarcCallFrame *frame) {
                                  : "ERROR: invalid command syntax or missing archive name");
     } else {
       if (frame->cmd->password && frame->cmd->password[0]) {
-        frame->ui.password_storage = frame->cmd->password;
-        SetArchivePassword((char *)frame->ui.password_storage.c_str());
+        copy_cstr(frame->ui.password_storage, sizeof(frame->ui.password_storage), frame->cmd->password);
+        SetArchivePassword(frame->ui.password_storage);
       }
       frame->proc = new PROCESS(frame->cmd, &frame->ui);
       if (!frame->cmd->ok) {
@@ -845,7 +862,8 @@ static int execute_unarc_frame(UnarcCallFrame *frame) {
   }
   SetArchivePassword(NULL);
   compressionLib_cleanup();
-  g_active_pwd_storage = NULL;
+  g_active_pwd_buf = NULL;
+  g_active_pwd_cap = 0;
   g_active_ui = NULL;
   CurrentProcess = NULL;
   tl_is_owner_thread = false;
@@ -958,6 +976,11 @@ static int unarc_run_internal(
     final_rc = execute_unarc_frame(frame);
   }
 
+  SetArchivePassword(NULL);
+  g_active_pwd_buf = NULL;
+  g_active_pwd_cap = 0;
+  g_active_ui = NULL;
+  dll_secure_zero(frame->ui.password_storage, sizeof(frame->ui.password_storage));
   delete frame;
   delete relay;
   return final_rc;

@@ -108,7 +108,7 @@ bool CUI::AllowProcessing (char cmd, int silent, FILENAME arcname, char* comment
   if (cmd != 'p') {
     if (g_logfile) {
       fprintf(g_logfile, ". %s archive: %s\n",
-        (cmd=='l'||cmd=='v'||cmd=='L')? "Listing" : cmd=='t' ? "Testing" : "Extracting", drop_dirname(arcname));
+        (cmd=='l'||cmd=='v'||cmd=='L'||cmd=='b')? "Listing" : cmd=='t' ? "Testing" : "Extracting", drop_dirname(arcname));
       if (cmtsize > 0) {
         fprintf(g_logfile, "%*.*s\n", cmtsize, cmtsize, comment);
       }
@@ -116,7 +116,7 @@ bool CUI::AllowProcessing (char cmd, int silent, FILENAME arcname, char* comment
     }
     if (silent == 0) {
       printf (". %s archive: %s\n",
-        (cmd=='l'||cmd=='v'||cmd=='L')? "Listing" : cmd=='t' ? "Testing" : "Extracting", drop_dirname(arcname));
+        (cmd=='l'||cmd=='v'||cmd=='L'||cmd=='b')? "Listing" : cmd=='t' ? "Testing" : "Extracting", drop_dirname(arcname));
       if (cmtsize>0)
 #ifdef FREEARC_WIN
       {
