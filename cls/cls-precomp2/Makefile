@@ -20,6 +20,7 @@ all: linux win64 arm64
 
 linux:
 	@mkdir -p "$(dir $(OUT_LIN))"
+	RUSTFLAGS="$${RUSTFLAGS} -C link-arg=-Wl,-z,nodelete" \
 	$(CARGO) build --release --locked
 	cp "$(CARGO_TARGET_DIR)/release/libcls_precomp2.so" "$(OUT_LIN)"
 
@@ -33,6 +34,7 @@ win64:
 
 arm64:
 	@mkdir -p "$(dir $(OUT_ARM))"
+	RUSTFLAGS="$${RUSTFLAGS} -C link-arg=-Wl,-z,nodelete" \
 	CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=$(ARM_LINKER) \
 	CC_aarch64_unknown_linux_gnu=$(ARM_CC) \
 	AR_aarch64_unknown_linux_gnu=$(ARM_AR) \

@@ -180,6 +180,61 @@ static int io_write_all(CLS_CALLBACK cb, void *inst, const uint8_t *buf, size_t 
 
 /* Read exactly n bytes. EOF before n -> CLS_ERROR_BAD_COMPRESSED_DATA.
  * Negative callback codes are returned unchanged. */
+static int io_read_exact_incremental(CLS_CALLBACK cb, void *inst,
+                                     uint8_t **buf_out, size_t n)
+{
+    size_t cap = (n < 65536u) ? n : 65536u;
+    uint8_t *buf;
+    size_t got = 0;
+
+    if (cap == 0) {
+        *buf_out = NULL;
+        return CLS_OK;
+    }
+    buf = (uint8_t *)malloc(cap);
+    if (!buf)
+        return CLS_ERROR_NOT_ENOUGH_MEMORY;
+
+    while (got < n) {
+        size_t want, space;
+        int r;
+        if (got == cap) {
+            size_t ncap = (cap > n / 2u) ? n : cap * 2u;
+            uint8_t *nb = (uint8_t *)realloc(buf, ncap);
+            if (!nb) {
+                free(buf);
+                return CLS_ERROR_NOT_ENOUGH_MEMORY;
+            }
+            buf = nb;
+            cap = ncap;
+        }
+        want = n - got;
+        space = cap - got;
+        if (want > space)
+            want = space;
+        if (want > 65536u)
+            want = 65536u;
+        r = cb(inst, CLS_PARTIAL_READ, buf + got, (int)want);
+        if (r == CLS_ERROR_NOT_IMPLEMENTED)
+            r = cb(inst, CLS_FULL_READ, buf + got, (int)want);
+        if (r < 0) {
+            free(buf);
+            return r;
+        }
+        if (r == 0) {
+            free(buf);
+            return CLS_ERROR_BAD_COMPRESSED_DATA;
+        }
+        if ((size_t)r > want) {
+            free(buf);
+            return CLS_ERROR_READ;
+        }
+        got += (size_t)r;
+    }
+    *buf_out = buf;
+    return CLS_OK;
+}
+
 static int io_read_exact(CLS_CALLBACK cb, void *inst, uint8_t *buf, size_t n)
 {
     size_t got = 0;
@@ -799,14 +854,9 @@ static int decode_raw_record(CLS_CALLBACK cb, void *inst, const Lz6Opts *o,
     if (!rec_limits_ok(raw_len, pay_len, o))
         return CLS_ERROR_BAD_COMPRESSED_DATA;
 
-    buf = (uint8_t *)malloc(raw_len);
-    if (!buf)
-        return CLS_ERROR_NOT_ENOUGH_MEMORY;
-    rc = io_read_exact(cb, inst, buf, raw_len);
-    if (rc != CLS_OK) {
-        free(buf);
+    rc = io_read_exact_incremental(cb, inst, &buf, raw_len);
+    if (rc != CLS_OK)
         return rc;
-    }
     crc = crc32_buf(buf, raw_len);
     if (crc != raw_crc) {
         free(buf);
@@ -834,15 +884,11 @@ static int decode_lz6_record(CLS_CALLBACK cb, void *inst, const Lz6Opts *o,
     if (!rec_limits_ok(raw_len, pay_len, o))
         return CLS_ERROR_BAD_COMPRESSED_DATA;
 
-    /* Read payload in bounded slices and verify pay_crc BEFORE any LZ6 decode. */
-    pay = (uint8_t *)malloc(pay_len);
-    if (!pay)
-        return CLS_ERROR_NOT_ENOUGH_MEMORY;
-    rc = io_read_exact(cb, inst, pay, pay_len);
-    if (rc != CLS_OK) {
-        free(pay);
+    /* Read payload incrementally and verify pay_crc BEFORE any LZ6 decode
+     * or raw allocation, so forged headers cannot force a 256 MiB malloc. */
+    rc = io_read_exact_incremental(cb, inst, &pay, pay_len);
+    if (rc != CLS_OK)
         return rc;
-    }
     crc = crc32_buf(pay, pay_len);
     if (crc != pay_crc) {
         free(pay);

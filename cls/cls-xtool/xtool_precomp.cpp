@@ -386,6 +386,13 @@ bool precomp_resolve(PrecompExeConfig& cfg, const Options& opt,
   return precomp_resolve_impl(cfg, opt, ini_dirs, true);
 }
 
+bool has_unsafe_stream_args(const std::string& args) {
+  if (args.empty()) return false;
+  if (args.find("..") != std::string::npos) return true;
+  if (args.find('/') != std::string::npos || args.find('\\') != std::string::npos) return true;
+  return false;
+}
+
 void precomp_exec(const PrecompExeConfig& cfg, bool decode, const uint8_t* in, size_t in_len,
                   std::vector<uint8_t>& out, int64_t outsize_hint) {
   int di = decode ? 1 : 0;
@@ -401,16 +408,27 @@ void precomp_exec(const PrecompExeConfig& cfg, bool decode, const uint8_t* in, s
     if (!ok) fail(CLS_ERROR_GENERAL);
     return;
   }
-  // File mode: write input file, invoke Exec (CommandLine + WorkDir), read output.
+  // File mode: always stage data.in/data.out in a private per-call temp dir
+  // so concurrent threads (CLS_THREAD_SAFE = 1) never clobber each other.
   std::string fin = cfg.file_in[di].empty() ? (decode ? "data.out" : "data.in") : cfg.file_in[di];
   std::string fout = cfg.file_out[di].empty() ? (decode ? "data.in" : "data.out") : cfg.file_out[di];
   args = replace_all(args, "@@IN@@", fin);
   args = replace_all(args, "@@OUT@@", fout);
-  std::string pin = path_is_abs(fin) ? fin : path_join(workdir, fin);
-  std::string pout = path_is_abs(fout) ? fout : path_join(workdir, fout);
+  ScopedTempWorkdir tmp;
+  std::string run_dir = workdir;
+  if (!path_is_abs(fin) || !path_is_abs(fout)) {
+    if (!tmp.create()) fail(CLS_ERROR_GENERAL);
+    run_dir = tmp.dir;
+  }
+  std::string pin = path_is_abs(fin) ? fin : path_join(run_dir, fin);
+  std::string pout = path_is_abs(fout) ? fout : path_join(run_dir, fout);
+  if (!tmp.dir.empty()) {
+    if (!path_is_abs(fin)) tmp.cleanup_files.push_back(pin);
+    if (!path_is_abs(fout)) tmp.cleanup_files.push_back(pout);
+  }
   if (!write_file_local(pin, in, in_len)) fail(CLS_ERROR_GENERAL);
   remove_file_local(pout);
-  bool ok = host_exec_call(cfg.exe_path, args, workdir);
+  bool ok = host_exec_call(cfg.exe_path, args, run_dir);
   if (!ok) {
     remove_file_local(pin);
     remove_file_local(pout);
@@ -486,6 +504,8 @@ bool precomp_stage_reconstruct(const StageRecord& rec, const std::vector<uint8_t
     cfg.exe_path.clear();
     cfg.resolved = false;
     cfg.source_dir.clear();
+    if (has_unsafe_stream_args(cfg.args[1]))
+      fail(CLS_ERROR_BAD_COMPRESSED_DATA);
     if (!precomp_resolve_impl(cfg, opt, ini ? ini->ini_dirs : std::vector<std::string>{}, false))
       fail(CLS_ERROR_GENERAL);
     if (cfg.mode[1] == 1) {

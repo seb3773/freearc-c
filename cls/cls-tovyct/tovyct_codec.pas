@@ -157,10 +157,103 @@ begin
   if not Result then pay := nil;
 end;
 
+  { Growable write-only buffer stream capped at maxCap, so a forged rawLen
+    cannot trigger an upfront 256 MiB SetLength before DecompressStream runs. }
+type
+  TGrowBufferStream = class(TStream)
+  private
+    FBuf: TBytes;
+    FCap, FLen, FPos: SizeInt;
+  public
+    constructor Create(AMaxCap: SizeInt);
+    function Read(var Buffer; Count: LongInt): LongInt; override;
+    function Write(const Buffer; Count: LongInt): LongInt; override;
+    function Seek(const Offset: Int64; Origin: TSeekOrigin): Int64; override;
+    function GetSize: Int64; override;
+    function TakeBytes: TBytes;
+    property Len: SizeInt read FLen;
+  end;
+
+constructor TGrowBufferStream.Create(AMaxCap: SizeInt);
+var
+  InitCap: SizeInt;
+begin
+  inherited Create;
+  FCap := AMaxCap;
+  FLen := 0;
+  FPos := 0;
+  InitCap := AMaxCap;
+  if InitCap > 65536 then InitCap := 65536;
+  if InitCap > 0 then
+    SetLength(FBuf, InitCap);
+end;
+
+function TGrowBufferStream.Read(var Buffer; Count: LongInt): LongInt;
+begin
+  Result := 0;
+end;
+
+function TGrowBufferStream.Write(const Buffer; Count: LongInt): LongInt;
+var
+  Need, NewCap: SizeInt;
+begin
+  if Count <= 0 then Exit(0);
+  if (FPos > FCap) or (Count > FCap - FPos) then Exit(0);
+  Need := FPos + Count;
+  if Need > Length(FBuf) then
+  begin
+    NewCap := Length(FBuf);
+    if NewCap < 65536 then NewCap := 65536;
+    while NewCap < Need do
+    begin
+      if NewCap > FCap div 2 then
+        NewCap := FCap
+      else
+        NewCap := NewCap * 2;
+    end;
+    SetLength(FBuf, NewCap);
+  end;
+  Move(Buffer, FBuf[FPos], Count);
+  Inc(FPos, Count);
+  if FPos > FLen then FLen := FPos;
+  Result := Count;
+end;
+
+function TGrowBufferStream.Seek(const Offset: Int64; Origin: TSeekOrigin): Int64;
+var
+  NewPos: Int64;
+begin
+  case Origin of
+    soBeginning: NewPos := Offset;
+    soCurrent: NewPos := FPos + Offset;
+    soEnd: NewPos := FLen + Offset;
+  else
+    NewPos := FPos;
+  end;
+  if NewPos < 0 then NewPos := 0;
+  if NewPos > FCap then NewPos := FCap;
+  FPos := SizeInt(NewPos);
+  Result := FPos;
+end;
+
+function TGrowBufferStream.GetSize: Int64;
+begin
+  Result := FLen;
+end;
+
+function TGrowBufferStream.TakeBytes: TBytes;
+begin
+  if Length(FBuf) <> FLen then
+    SetLength(FBuf, FLen);
+  Result := FBuf;
+  FBuf := nil;
+end;
+
 function TvctDecompressChunk(const payload: TBytes; rawLen: SizeInt;
   const o: TTovyctOpts; out decoded: TBytes): Boolean;
 var
-  inS, outS: TBufferStream;
+  inS: TBufferStream;
+  outS: TGrowBufferStream;
   st: TCodecStats;
   decl: Int64;
   plen: SizeInt;
@@ -186,13 +279,14 @@ begin
   end;
   if decl <> Int64(rawLen) then Exit;
 
-  SetLength(decoded, rawLen);
   inS := TBufferStream.Create(@payload[0], plen, True, plen);
-  outS := TBufferStream.Create(@decoded[0], rawLen, False, 0);
+  outS := TGrowBufferStream.Create(rawLen);
   try
     try
       Result := DecompressStream(inS, outS, o.threads, st) and
                 (outS.Len = rawLen);
+      if Result then
+        decoded := outS.TakeBytes;
     except
       on E: EOutOfMemory do raise;
       on E: Exception do Result := False;

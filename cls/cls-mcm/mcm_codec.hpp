@@ -24,10 +24,11 @@ namespace mcm_cls {
 template <size_t kInputs, bool kUseSSE>
 static void encode_impl(uint32_t mem_level, bool lzp, Detector::Profile profile,
                         Stream* in, Stream* out) {
-  cm::CM<kInputs, kUseSSE> comp(mem_level, lzp, profile);
-  comp.setOpt(0);
+  std::unique_ptr<cm::CM<kInputs, kUseSSE>> comp(
+      new cm::CM<kInputs, kUseSSE>(mem_level, lzp, profile));
+  comp->setOpt(0);
   // max_count = unlimited: force_profile_ path stops at the input stream EOF.
-  comp.compress(in, out, 0xFFFFFFFFFFFFFFFFULL);
+  comp->compress(in, out, 0xFFFFFFFFFFFFFFFFULL);
 }
 
 static void encode_dispatch(int mode, int mem_level, bool lzp, Detector::Profile profile,
@@ -48,9 +49,10 @@ template <size_t kInputs, bool kUseSSE>
 static void decode_impl(uint32_t mem_level, bool lzp, Detector::Profile profile,
                         Stream* in, Stream* out, uint64_t max_filtered,
                         uint32_t* filtered_len) {
-  cm::CM<kInputs, kUseSSE> comp(mem_level, lzp, profile);
-  comp.setOpt(0);
-  comp.decompressPrefixed(in, out, max_filtered, filtered_len);
+  std::unique_ptr<cm::CM<kInputs, kUseSSE>> comp(
+      new cm::CM<kInputs, kUseSSE>(mem_level, lzp, profile));
+  comp->setOpt(0);
+  comp->decompressPrefixed(in, out, max_filtered, filtered_len);
 }
 
 static void decode_dispatch(int mode, int mem_level, bool lzp, Detector::Profile profile,

@@ -258,6 +258,44 @@ int read_up_to(CLS_CALLBACK callback, void* instance, u8* dst, std::size_t need,
 
 // Returns CLS_OK with *ok=true if all `need` bytes were read; *ok=false on EOF
 // before `need` bytes (truncation). Negative callback errors propagate.
+int read_exact_incremental(CLS_CALLBACK callback, void* instance,
+                           std::vector<u8>& dst, std::size_t need, bool* ok) {
+    dst.clear();
+    *ok = false;
+    std::size_t cap = (need < 65536u) ? need : 65536u;
+    if (cap == 0u) {
+        *ok = true;
+        return CLS_OK;
+    }
+    dst.reserve(cap);
+    std::size_t got = 0u;
+    while (got < need) {
+        if (got == dst.capacity()) {
+            std::size_t ncap = (dst.capacity() > need / 2u) ? need : dst.capacity() * 2u;
+            dst.reserve(ncap);
+        }
+        std::size_t want = need - got;
+        std::size_t space = dst.capacity() - got;
+        if (want > space) want = space;
+        if (want > 65536u) want = 65536u;
+        dst.resize(got + want);
+        const int r = callback(instance, CLS_PARTIAL_READ, dst.data() + got,
+                               static_cast<int>(want));
+        if (r < 0) {
+            dst.resize(got);
+            return r;
+        }
+        if (r == 0) {
+            dst.resize(got);
+            return CLS_OK;
+        }
+        got += static_cast<std::size_t>(r);
+        dst.resize(got);
+    }
+    *ok = true;
+    return CLS_OK;
+}
+
 int read_exact(CLS_CALLBACK callback, void* instance, u8* dst, std::size_t need, bool* ok) {
     std::size_t got = 0;
     const int rc = read_up_to(callback, instance, dst, need, &got);
@@ -416,8 +454,7 @@ int do_decompress(CLS_CALLBACK callback, void* instance) {
                     return CLS_ERROR_BAD_COMPRESSED_DATA;
             }
 
-            payload.resize(comp_size);
-            rc = read_exact(callback, instance, payload.data(), comp_size, &ok);
+            rc = read_exact_incremental(callback, instance, payload, comp_size, &ok);
             if (rc != CLS_OK) return rc;
             if (!ok) return CLS_ERROR_BAD_COMPRESSED_DATA;
 

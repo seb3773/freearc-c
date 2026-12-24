@@ -331,6 +331,38 @@ int cls_write_all(CLS_CALLBACK* cb, void* inst, const uint8_t* buf, size_t len) 
   return CLS_OK;
 }
 
+int cls_read_exact_incremental(CLS_CALLBACK* cb, void* inst,
+                               std::vector<uint8_t>& buf, size_t need) {
+  buf.clear();
+  if (need == 0) return CLS_OK;
+  size_t cap = (need < 65536u) ? need : 65536u;
+  if (buf.capacity() < cap) buf.reserve(cap);
+  size_t got = 0;
+  while (got < need) {
+    if (got == buf.capacity()) {
+      size_t ncap = (buf.capacity() > need / 2u) ? need : buf.capacity() * 2u;
+      buf.reserve(ncap);
+    }
+    size_t want = need - got;
+    size_t space = buf.capacity() - got;
+    if (want > space) want = space;
+    if (want > 65536u) want = 65536u;
+    buf.resize(got + want);
+    int r = cb(inst, CLS_PARTIAL_READ, buf.data() + got, (int)want);
+    if (r < 0) {
+      buf.resize(got);
+      return r;
+    }
+    if (r == 0) {
+      buf.resize(got);
+      return CLS_ERROR_BAD_COMPRESSED_DATA;
+    }
+    got += (size_t)r;
+    buf.resize(got);
+  }
+  return CLS_OK;
+}
+
 int cls_read_exact(CLS_CALLBACK* cb, void* inst, uint8_t* buf, size_t len) {
   size_t off = 0;
   while (off < len) {
@@ -719,8 +751,7 @@ int handle_decompress(CLS_CALLBACK* cb, void* inst) {
       if (raw_len == 0 || payload_len != raw_len || raw_len > kMaxChunkSize) {
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       }
-      in_buf.resize(payload_len);
-      rc = cls_read_exact(cb, inst, in_buf.data(), payload_len);
+      rc = cls_read_exact_incremental(cb, inst, in_buf, payload_len);
       if (rc < 0) return rc;
       if (crc32_ieee_update(0u, in_buf.data(), payload_len) != expected_crc) {
         return CLS_ERROR_BAD_COMPRESSED_DATA;
@@ -737,8 +768,7 @@ int handle_decompress(CLS_CALLBACK* cb, void* inst) {
           payload_len > kMaxSingleAudio) {
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       }
-      in_buf.resize(payload_len);
-      rc = cls_read_exact(cb, inst, in_buf.data(), payload_len);
+      rc = cls_read_exact_incremental(cb, inst, in_buf, payload_len);
       if (rc < 0) return rc;
 
       uint8_t* dec_ptr = nullptr;

@@ -3150,7 +3150,7 @@ deflate_init_offset_slot_fast(struct libdeflate_compressor *c)
 	}
 }
 
-/* Initialize deflate_length_slot. */
+/* Initialize deflate_length_slot (thread-safe 3-state atomic init). */
 static void
 deflate_init_length_slot(void)
 {
@@ -3158,28 +3158,34 @@ deflate_init_length_slot(void)
 	unsigned length;
 	unsigned length_end;
 
-	if (deflate_length_slot_inited > 0)
+	if (__atomic_load_n(&deflate_length_slot_inited, __ATOMIC_ACQUIRE) == 2)
 		return;
 
-	for (length_slot = 1;
-		length_slot < ARRAY_LEN(deflate_length_slot_base);
-		length_slot++)
-	{
-		length = deflate_length_slot_base[length_slot];
-		length_end = length + (1 << deflate_extra_length_bits[length_slot]);
+	u8 expected = 0;
+	if (__atomic_compare_exchange_n(&deflate_length_slot_inited, &expected, 1,
+					0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+		for (length_slot = 1;
+			length_slot < ARRAY_LEN(deflate_length_slot_base);
+			length_slot++)
+		{
+			length = deflate_length_slot_base[length_slot];
+			length_end = length + (1 << deflate_extra_length_bits[length_slot]);
 #ifdef DEFLATE64
-		/* the last slot is a special case in deflate64 */
-		if (length_slot == ARRAY_LEN(deflate_length_slot_base) - 1) {
-			length = 258;
-			length_end = DEFLATE_MAX_MATCH_LEN + 1;
-		}
+			/* the last slot is a special case in deflate64 */
+			if (length_slot == ARRAY_LEN(deflate_length_slot_base) - 1) {
+				length = 258;
+				length_end = DEFLATE_MAX_MATCH_LEN + 1;
+			}
 #endif
-		do {
-			deflate_length_slot[length] = length_slot;
-		} while (++length != length_end);
+			do {
+				deflate_length_slot[length] = length_slot;
+			} while (++length != length_end);
+		}
+		__atomic_store_n(&deflate_length_slot_inited, 2, __ATOMIC_RELEASE);
+	} else {
+		while (__atomic_load_n(&deflate_length_slot_inited, __ATOMIC_ACQUIRE) != 2) {
+		}
 	}
-
-	deflate_length_slot_inited = 1;
 }
 
 #ifndef HIDE_INTERFACE

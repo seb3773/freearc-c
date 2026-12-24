@@ -244,6 +244,46 @@ cleanup:
   return rc;
 }
 
+static int cls_read_exact_incremental(CLS_CALLBACK callback, void *instance,
+                                      uint8_t **buf_out, size_t need) {
+  size_t cap = (need < 65536u) ? need : 65536u;
+  if (cap == 0)
+    cap = 1u;
+  uint8_t *buf = (uint8_t *)malloc(cap);
+  if (!buf)
+    return CLS_ERROR_NOT_ENOUGH_MEMORY;
+  size_t total = 0;
+  while (total < need) {
+    if (total == cap) {
+      size_t ncap = (cap > need / 2u) ? need : cap * 2u;
+      uint8_t *nb = (uint8_t *)realloc(buf, ncap);
+      if (!nb) {
+        free(buf);
+        return CLS_ERROR_NOT_ENOUGH_MEMORY;
+      }
+      buf = nb;
+      cap = ncap;
+    }
+    size_t rem = need - total;
+    size_t space = cap - total;
+    size_t want = rem < space ? rem : space;
+    if (want > 65536u)
+      want = 65536u;
+    int r = callback(instance, CLS_PARTIAL_READ, buf + total, (int)want);
+    if (r < 0) {
+      free(buf);
+      return r;
+    }
+    if (r == 0) {
+      free(buf);
+      return CLS_ERROR_BAD_COMPRESSED_DATA;
+    }
+    total += (size_t)r;
+  }
+  *buf_out = buf;
+  return CLS_OK;
+}
+
 static int cls_bzip3_decompress(CLS_CALLBACK callback, void *instance) {
   uint8_t hdr[9];
   size_t got = 0;
@@ -257,17 +297,11 @@ static int cls_bzip3_decompress(CLS_CALLBACK callback, void *instance) {
   if (blk_u < (uint32_t)BZ3_MIN_BLOCK || blk_u > (uint32_t)BZ3_MAX_BLOCK)
     return CLS_ERROR_BAD_COMPRESSED_DATA;
   int32_t block_size = (int32_t)blk_u;
-
-  struct bz3_state *state = bz3_new(block_size);
-  if (!state)
-    return CLS_ERROR_NOT_ENOUGH_MEMORY;
-
   size_t buf_cap = bz3_bound((size_t)block_size);
-  uint8_t *buf = (uint8_t *)malloc(buf_cap);
-  if (!buf) {
-    bz3_free(state);
-    return CLS_ERROR_NOT_ENOUGH_MEMORY;
-  }
+
+  struct bz3_state *state = NULL;
+  uint8_t *buf = NULL;
+  int first = 1;
 
   for (;;) {
     uint8_t blk_hdr[8];
@@ -300,13 +334,38 @@ static int cls_bzip3_decompress(CLS_CALLBACK callback, void *instance) {
       goto cleanup;
     }
 
-    size_t payload_got = 0;
-    rc = cls_read_exact(callback, instance, buf, (size_t)comp_u, &payload_got);
-    if (rc != CLS_OK)
-      goto cleanup;
-    if (payload_got != (size_t)comp_u) {
-      rc = CLS_ERROR_BAD_COMPRESSED_DATA;
-      goto cleanup;
+    if (first) {
+      /* Read first block payload incrementally BEFORE allocating bz3_state,
+       * so a forged 9-byte/17-byte header claiming 511 MiB cannot OOM. */
+      uint8_t *first_buf = NULL;
+      rc = cls_read_exact_incremental(callback, instance, &first_buf,
+                                      (size_t)comp_u);
+      if (rc != CLS_OK)
+        goto cleanup;
+      state = bz3_new(block_size);
+      if (!state) {
+        free(first_buf);
+        rc = CLS_ERROR_NOT_ENOUGH_MEMORY;
+        goto cleanup;
+      }
+      buf = (uint8_t *)malloc(buf_cap);
+      if (!buf) {
+        free(first_buf);
+        rc = CLS_ERROR_NOT_ENOUGH_MEMORY;
+        goto cleanup;
+      }
+      memcpy(buf, first_buf, (size_t)comp_u);
+      free(first_buf);
+      first = 0;
+    } else {
+      size_t payload_got = 0;
+      rc = cls_read_exact(callback, instance, buf, (size_t)comp_u, &payload_got);
+      if (rc != CLS_OK)
+        goto cleanup;
+      if (payload_got != (size_t)comp_u) {
+        rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+        goto cleanup;
+      }
     }
     if (comp_u < 17U)
       memset(buf + comp_u, 0, 17U - (size_t)comp_u);
@@ -324,7 +383,8 @@ static int cls_bzip3_decompress(CLS_CALLBACK callback, void *instance) {
 
 cleanup:
   free(buf);
-  bz3_free(state);
+  if (state)
+    bz3_free(state);
   return rc;
 }
 
