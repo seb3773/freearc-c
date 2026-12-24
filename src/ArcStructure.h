@@ -421,7 +421,8 @@ public:
       open (file, pos, size);
       CHECK (size >= (FILESIZE)sizeof(CRC), (s,"ERROR: archive structure corrupted (descriptor too small)"));
       bufend -= sizeof(CRC);
-      CRC right_crc = *(CRC*)bufend;
+      CRC right_crc;
+      memcpy (&right_crc, bufend, sizeof(CRC));
       CRC crc = CalcCRC (buf, size-sizeof(CRC));
       CHECK (crc==right_crc, (s,"ERROR: archive structure corrupted (descriptor failed CRC check)"))
       return *this;
@@ -595,6 +596,8 @@ void ARCHIVE::read_structure()
   buffer.read (&control_blocks_descriptors);
   CHECK (control_blocks_descriptors.size > 0, (s,"ERROR: archive structure corrupted (no control blocks)"));
   iterate_array (i, control_blocks_descriptors) {
+    CHECK (control_blocks_descriptors[i].pos >= 0 && control_blocks_descriptors[i].pos <= arcFooter.pos,
+           (s,"ERROR: archive structure corrupted (bad control block offset)"));
     control_blocks_descriptors[i].pos  =  arcFooter.pos - control_blocks_descriptors[i].pos;
   }
   SFXSize = control_blocks_descriptors[0].pos;
@@ -686,8 +689,9 @@ DIRECTORY_BLOCK::DIRECTORY_BLOCK (ARCHIVE &arc, BLOCK &block_info) : arcfile (ar
 
   // ��������� ����� ���-�� ������ � ���� �������� � ������� num_of_files[block_num] ���, ����� ���� ������ ����� ���� ������������ ��� ����������� ������, ������������� ����� ������ block_num
   total_files = 0;
+  int max_files_in_block = (int)((size_t)(buffer.bufend - buffer.buf) / 8);
   for (int i = 0; i < num_of_blocks; i++) {
-    CHECK (num_of_files[i] >= 0 && num_of_files[i] <= (int)(buffer.bufend - buffer.buf) - total_files,
+    CHECK (num_of_files[i] >= 0 && num_of_files[i] <= max_files_in_block - total_files,
            (s,"ERROR: archive structure corrupted (bad block file count)"));
     total_files += num_of_files[i];
     num_of_files[i] = total_files;

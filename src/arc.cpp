@@ -10867,6 +10867,7 @@ static bool inspect_archive(const std::string &arcname, const char *password,
   }
 
   char namebuf[MY_FILENAME_MAX * 4];
+  int b_cursor = 0;
   for (int i = 0; i < dir.total_files; i++) {
     ExistingFile ef;
     ef.fullname = dir.fullname(i, namebuf);
@@ -10879,13 +10880,9 @@ static bool inspect_archive(const std::string &arcname, const char *password,
     ef.symlink_target = (dir.symlink_target[i] && dir.symlink_target[i][0])
                             ? dir.symlink_target[i]
                             : "";
-    ef.block_idx = 0;
-    for (int b = 0; b < dir.num_of_blocks; b++) {
-      if (i >= dir.block_start(b) && i < dir.block_end(b)) {
-        ef.block_idx = b;
-        break;
-      }
-    }
+    while (b_cursor + 1 < dir.num_of_blocks && i >= dir.block_end(b_cursor))
+      b_cursor++;
+    ef.block_idx = (dir.num_of_blocks > 0) ? b_cursor : 0;
     info.files.push_back(ef);
   }
   arc.arcfile.close();

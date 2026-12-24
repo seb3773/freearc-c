@@ -110,7 +110,9 @@ int dict_compress (MemSize BlockSize, int MinCompression, int MinWeakChars, int 
     BYTE* Out= NULL;  // ��������� �� �������� ������
     int x;            // ��� ������������ ������
     if (BlockSize == 0) return FREEARC_ERRCODE_INVALID_COMPRESSOR;
-    while ( (x = callback ("read", (In = (BYTE*) BigAlloc(BlockSize)), BlockSize, auxdata)) > 0 )
+    In = (BYTE*) BigAlloc(BlockSize);
+    if (!In) return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
+    while ( (x = callback ("read", In, BlockSize, auxdata)) > 0 )
     {
         unsigned InSize, OutSize;     // ���������� ���� �� ������� � �������� ������, ��������������
         InSize=x;                     // impossible: In = (BYTE*) realloc(In,InSize=x);
@@ -118,7 +120,7 @@ int dict_compress (MemSize BlockSize, int MinCompression, int MinWeakChars, int 
             int WrSize = -(int)InSize;
             checked_write (&WrSize, sizeof(WrSize));
             checked_write (In, InSize);
-            BigFreeAndNil(In);
+            /* reused across blocks */
             continue;
         }
         x = DictEncode(In,InSize,&Out,&OutSize,MinWeakChars,MinLargeCnt,MinMediumCnt,MinSmallCnt,MinRatio);
@@ -129,11 +131,11 @@ int dict_compress (MemSize BlockSize, int MinCompression, int MinWeakChars, int 
             // �������� �������� ���� � �����, ���� ��� ������ ��������� ������/������ ������ �� �����
             checked_write (&WrSize, sizeof(WrSize));
             checked_write (In, InSize);
-            BigFreeAndNil(In);
+            /* reused across blocks */
         } else {
             // ������ ������� ���������, ����� ���������� ������� ����� ������ ��� ���������� ��
             // (����� ���������� ������ ������ ��� ���������� ��������� � ������� ���������� ������)
-            BigFreeAndNil(In);
+            /* reused across blocks */
             // �������� ������ ���� � �����, ���� ��� ������ ��������� ������/������ ������ �� �����
             checked_write (&OutSize, sizeof(OutSize));
             checked_write (Out, OutSize);

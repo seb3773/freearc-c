@@ -1062,7 +1062,9 @@ static bool match_one_pattern(const std::string &pat, const char *full, const ch
 BOOL COMMAND::accept_file (DIRECTORY_BLOCK *dirblock, int i)
 {
 #ifdef FREEARC_LIBRARY
-  std::vector<char> fullname_vec(MY_FILENAME_MAX * 4);
+  static thread_local std::vector<char> fullname_vec;
+  if (fullname_vec.size() < MY_FILENAME_MAX * 4)
+    fullname_vec.resize(MY_FILENAME_MAX * 4);
   char *fullname_buf = &fullname_vec[0];
 #else
   char fullname_buf[MY_FILENAME_MAX * 4];

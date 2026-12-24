@@ -2,6 +2,9 @@
 
 #ifdef _WIN32
 #include "WinCompat.h"
+#else
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 #include <cctype>
@@ -678,6 +681,41 @@ static bool write_sidecar_file(const std::string &sidecar_path,
                                const std::vector<std::string> &target_names,
                                const std::vector<std::string> &hexes,
                                std::string &err_out) {
+#ifndef _WIN32
+  std::string tmp_path = sidecar_path + ".tmp." + std::to_string((unsigned long)getpid());
+  int fd = ::open(tmp_path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0644);
+  if (fd < 0) {
+    err_out = std::string("ERROR: can't create checksum file ") + sidecar_path;
+    return false;
+  }
+  FILE *f = fdopen(fd, "wb");
+  if (!f) {
+    close(fd);
+    unlink(tmp_path.c_str());
+    err_out = std::string("ERROR: can't create checksum file ") + sidecar_path;
+    return false;
+  }
+  for (size_t i = 0; i < target_names.size(); i++) {
+    std::string bname = basename_of(target_names[i]);
+    if (fprintf(f, "%s  %s\n", hexes[i].c_str(), bname.c_str()) < 0) {
+      fclose(f);
+      unlink(tmp_path.c_str());
+      err_out = std::string("ERROR: write error on checksum file ") + sidecar_path;
+      return false;
+    }
+  }
+  if (fflush(f) != 0 || fclose(f) != 0) {
+    unlink(tmp_path.c_str());
+    err_out = std::string("ERROR: failed to flush checksum file ") + sidecar_path;
+    return false;
+  }
+  if (rename(tmp_path.c_str(), sidecar_path.c_str()) != 0) {
+    unlink(tmp_path.c_str());
+    err_out = std::string("ERROR: failed to finalize checksum file ") + sidecar_path;
+    return false;
+  }
+  return true;
+#else
   FILE *f = open_file_bin(sidecar_path, "wb");
   if (!f) {
     err_out = std::string("ERROR: can't create checksum file ") + sidecar_path;
@@ -696,6 +734,7 @@ static bool write_sidecar_file(const std::string &sidecar_path,
     return false;
   }
   return true;
+#endif
 }
 
 static bool is_hex_digest(const std::string &s, size_t expected_len, std::string &lower_out) {

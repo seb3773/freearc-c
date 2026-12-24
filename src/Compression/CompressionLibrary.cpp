@@ -780,6 +780,11 @@ int ApplyPasswordBytesToCompressor (char *compressor, const char *password, size
     return InjectDecryptionKeyEx (compressor, password, pwd_len, out_compressor);
 
   char *copy = strdup_msg (compressor);
+  size_t copy_len = strlen (copy);
+  auto wipe_buf = [](char *p, size_t n) {
+    volatile char *vp = (volatile char *)p;
+    for (size_t k = 0; k < n; k++) vp[k] = 0;
+  };
   CMETHOD arr[MAX_METHODS_IN_COMPRESSOR];
   int N = split (copy, COMPRESSION_METHODS_DELIMITER, arr, MAX_METHODS_IN_COMPRESSOR);
   out_compressor[0] = 0;
@@ -788,13 +793,25 @@ int ApplyPasswordBytesToCompressor (char *compressor, const char *password, size
   {
     char part[MAX_METHOD_STRLEN];
     int rc = InjectDecryptionKeyEx (arr[i], password, pwd_len, part);
-    if (rc < 0) { free (copy); return rc; }
+    if (rc < 0) {
+      wipe_buf (part, sizeof(part));
+      wipe_buf (copy, copy_len);
+      free (copy);
+      return rc;
+    }
     int need = (int) strlen (part) + (i ? 1 : 0);
-    if (need >= remaining) { free (copy); return FREEARC_ERRCODE_INVALID_COMPRESSOR; }
+    if (need >= remaining) {
+      wipe_buf (part, sizeof(part));
+      wipe_buf (copy, copy_len);
+      free (copy);
+      return FREEARC_ERRCODE_INVALID_COMPRESSOR;
+    }
     if (i) strcat (out_compressor, "+");
     strcat (out_compressor, part);
+    wipe_buf (part, sizeof(part));
     remaining -= need;
   }
+  wipe_buf (copy, copy_len);
   free (copy);
   return FREEARC_OK;
 }
