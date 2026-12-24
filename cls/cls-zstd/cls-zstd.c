@@ -21,7 +21,7 @@
 
 typedef struct {
   int level;      /* 1..22 (default 3) */
-  int window_log; /* 0 (auto) or 10..30 */
+  int window_log; /* 0 (auto) or 10..28 (matches CLS_DECOMPRESSION_MEMORY cap) */
   int hash_log;   /* 0 (auto) or 6..30 */
   int chain_log;  /* 0 (auto) or 6..29 */
   int strategy;   /* 0 (auto) or ZSTD_strategy 1..9 */
@@ -100,7 +100,7 @@ static int parse_zstd_opts(const char *param_str, ZstdOpts *opts) {
       if (!parse_int_in_range(tok, 1, 22, &opts->level))
         return 0;
     } else if (strncmp(tok, "ws=", 3) == 0) {
-      if (!parse_int_in_range(tok + 3, 10, 30, &opts->window_log))
+      if (!parse_int_in_range(tok + 3, 10, 28, &opts->window_log))
         return 0;
     } else if (strncmp(tok, "hs=", 3) == 0) {
       if (!parse_int_in_range(tok + 3, 6, 30, &opts->hash_log))

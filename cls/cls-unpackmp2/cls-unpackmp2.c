@@ -2,9 +2,10 @@
  * cls-unpackmp2.c - 64-bit FreeArc CLS v0.10 streaming MP2 Layer II filter
  * (Windows x64 & Linux x86_64/ARM64).
  *
- * Byte-exact C99 port by seb3773, reconstructed from Shegorat's cls-unpackmp2 (.um2 format,
- * BSD-3-Clause), adapted for bounded-memory streaming CLS_PARTIAL_READ /
- * CLS_FULL_WRITE I/O and thread-safe execution (CLS_THREAD_SAFE = 1).
+ * Byte-exact C99 port by seb3773, reconstructed from Shegorat's cls-unpackmp2
+ * (.um2 format, BSD-3-Clause), adapted for bounded-memory streaming
+ * CLS_PARTIAL_READ / CLS_FULL_WRITE I/O and thread-safe execution
+ * (CLS_THREAD_SAFE = 1).
  */
 
 #include <ctype.h>
@@ -26,7 +27,7 @@
 #endif
 
 #define UM2_IO_WIN_INIT (256U * 1024U)
-#define UM2_LIT_BUF_SZ  (64U * 1024U)
+#define UM2_LIT_BUF_SZ (64U * 1024U)
 #define UM2_MAX_DEC_BUF (192U * 1024U * 1024U)
 
 typedef struct {
@@ -106,10 +107,81 @@ static int write_exact(CLS_CALLBACK callback, void *instance, const void *buf,
   return CLS_OK;
 }
 
+static int scan_um2_magic_conflict(const uint8_t *tail, size_t *tail_len,
+                                   const uint8_t *data, size_t len,
+                                   unsigned fpb, uint8_t new_tail[5]) {
+  static const uint8_t um2_magic[4] = {'u', 'm', '2', 2};
+  size_t tl = *tail_len;
+  /* Check spans crossing the previous 5-byte carry-over tail and data. */
+  if (tl > 0) {
+    uint8_t bridge[10];
+    size_t head = len < 5U ? len : 5U;
+    memcpy(bridge, tail, tl);
+    memcpy(bridge + tl, data, head);
+    size_t blen = tl + head;
+    for (size_t i = 0; i < tl && i + 6U <= blen; i++) {
+      if (memcmp(bridge + i, um2_magic, 4) == 0) {
+        unsigned count =
+            (unsigned)bridge[i + 4] | ((unsigned)bridge[i + 5] << 8);
+        if (count >= 1U && count <= fpb)
+          return 1;
+      }
+    }
+  }
+  /* Fast scan within data using memchr for 'u'. */
+  if (len >= 6U) {
+    size_t pos = 0;
+    size_t end = len - 5U;
+    while (pos < end) {
+      const uint8_t *hit = (const uint8_t *)memchr(data + pos, 'u', end - pos);
+      if (!hit)
+        break;
+      size_t idx = (size_t)(hit - data);
+      if (memcmp(hit, um2_magic, 4) == 0) {
+        unsigned count = (unsigned)hit[4] | ((unsigned)hit[5] << 8);
+        if (count >= 1U && count <= fpb)
+          return 1;
+      }
+      pos = idx + 1U;
+    }
+  }
+  /* Update trailing 5-byte window. */
+  if (len >= 5U) {
+    memcpy(new_tail, data + len - 5U, 5U);
+    *tail_len = 5U;
+  } else {
+    uint8_t tmp[10];
+    memcpy(tmp, tail, tl);
+    memcpy(tmp + tl, data, len);
+    size_t total = tl + len;
+    if (total > 5U) {
+      memcpy(new_tail, tmp + total - 5U, 5U);
+      *tail_len = 5U;
+    } else {
+      memcpy(new_tail, tmp, total);
+      *tail_len = total;
+    }
+  }
+  return 0;
+}
+
 static int flush_literals(CLS_CALLBACK callback, void *instance,
-                          uint8_t *lit_buf, size_t *lit_len) {
+                          uint8_t *lit_buf, size_t *lit_len,
+                          uint8_t magic_tail[5], size_t *magic_tail_len,
+                          unsigned fpb) {
   if (*lit_len == 0)
     return CLS_OK;
+  if (magic_tail && magic_tail_len) {
+    uint8_t next_tail[5];
+    size_t next_len = *magic_tail_len;
+    if (scan_um2_magic_conflict(magic_tail, &next_len, lit_buf, *lit_len, fpb,
+                                next_tail)) {
+      *lit_len = 0;
+      return CLS_ERROR_GENERAL;
+    }
+    memcpy(magic_tail, next_tail, next_len);
+    *magic_tail_len = next_len;
+  }
   int rc = write_exact(callback, instance, lit_buf, *lit_len);
   *lit_len = 0;
   return rc;
@@ -155,6 +227,8 @@ static int cls_unpackmp2_compress(CLS_CALLBACK callback, void *instance,
   um2_bytebuf out_blk = {NULL, 0, 0};
 
   size_t pos = 0, avail = 0, lit_len = 0;
+  uint8_t magic_tail[5] = {0, 0, 0, 0, 0};
+  size_t magic_tail_len = 0;
   int eof = 0;
   int rc = CLS_OK;
 
@@ -213,8 +287,7 @@ static int cls_unpackmp2_compress(CLS_CALLBACK callback, void *instance,
           ncap = (size_t)fpb;
         if (ncap <= count)
           ncap = (size_t)count + 1U;
-        um2_frame *nf =
-            (um2_frame *)realloc(frames, ncap * sizeof(um2_frame));
+        um2_frame *nf = (um2_frame *)realloc(frames, ncap * sizeof(um2_frame));
         if (!nf) {
           rc = CLS_ERROR_NOT_ENOUGH_MEMORY;
           goto cleanup;
@@ -238,9 +311,12 @@ static int cls_unpackmp2_compress(CLS_CALLBACK callback, void *instance,
     }
 
     if (count > 0) {
-      rc = flush_literals(callback, instance, lit_buf, &lit_len);
+      rc = flush_literals(callback, instance, lit_buf, &lit_len, magic_tail,
+                          &magic_tail_len, fpb);
       if (rc != CLS_OK)
         goto cleanup;
+      /* Coded block breaks literal adjacency. */
+      magic_tail_len = 0;
       out_blk.len = 0;
       if (!um2_block_encode(&out_blk, frames, count)) {
         rc = CLS_ERROR_NOT_ENOUGH_MEMORY;
@@ -253,14 +329,16 @@ static int cls_unpackmp2_compress(CLS_CALLBACK callback, void *instance,
     } else if (pos < avail) {
       lit_buf[lit_len++] = in_win[pos++];
       if (lit_len == UM2_LIT_BUF_SZ) {
-        rc = flush_literals(callback, instance, lit_buf, &lit_len);
+        rc = flush_literals(callback, instance, lit_buf, &lit_len, magic_tail,
+                            &magic_tail_len, fpb);
         if (rc != CLS_OK)
           goto cleanup;
       }
     }
   }
 
-  rc = flush_literals(callback, instance, lit_buf, &lit_len);
+  rc = flush_literals(callback, instance, lit_buf, &lit_len, magic_tail,
+                      &magic_tail_len, fpb);
 
 cleanup:
   um2_buf_free(&out_blk);
@@ -285,6 +363,8 @@ static int cls_unpackmp2_decompress(CLS_CALLBACK callback, void *instance,
 
   um2_bytebuf dec_out = {NULL, 0, 0};
   size_t pos = 0, avail = 0, lit_len = 0;
+  uint8_t magic_tail[5] = {0, 0, 0, 0, 0};
+  size_t magic_tail_len = 0;
   int eof = 0;
   int rc = CLS_OK;
   char err[256];
@@ -310,7 +390,8 @@ static int cls_unpackmp2_decompress(CLS_CALLBACK callback, void *instance,
         if (skip == 0)
           skip = 1U;
         if (lit_len + skip > UM2_LIT_BUF_SZ) {
-          rc = flush_literals(callback, instance, lit_buf, &lit_len);
+          rc = flush_literals(callback, instance, lit_buf, &lit_len, NULL, NULL,
+                              fpb);
           if (rc != CLS_OK)
             goto cleanup;
         }
@@ -325,7 +406,8 @@ static int cls_unpackmp2_decompress(CLS_CALLBACK callback, void *instance,
         pos += skip;
       }
       if (lit_len == UM2_LIT_BUF_SZ) {
-        rc = flush_literals(callback, instance, lit_buf, &lit_len);
+        rc = flush_literals(callback, instance, lit_buf, &lit_len, NULL, NULL,
+                            fpb);
         if (rc != CLS_OK)
           goto cleanup;
       }
@@ -337,14 +419,15 @@ static int cls_unpackmp2_decompress(CLS_CALLBACK callback, void *instance,
     if (count == 0U) {
       lit_buf[lit_len++] = in_win[pos++];
       if (lit_len == UM2_LIT_BUF_SZ) {
-        rc = flush_literals(callback, instance, lit_buf, &lit_len);
+        rc = flush_literals(callback, instance, lit_buf, &lit_len, NULL, NULL,
+                            fpb);
         if (rc != CLS_OK)
           goto cleanup;
       }
       continue;
     }
 
-    rc = flush_literals(callback, instance, lit_buf, &lit_len);
+    rc = flush_literals(callback, instance, lit_buf, &lit_len, NULL, NULL, fpb);
     if (rc != CLS_OK)
       goto cleanup;
 
@@ -483,4 +566,3 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     return CLS_ERROR_NOT_IMPLEMENTED;
   }
 }
-

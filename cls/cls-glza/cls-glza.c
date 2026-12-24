@@ -603,7 +603,8 @@ static int do_decompress(CLS_CALLBACK cb, void *inst) {
         dec_cap = dec_need;
       }
       size_t out_sz = 0;
-      uint8_t *ret = GLZAdecode(pay_len, paybuf, &out_sz, decbuf, NULL, &gp);
+      uint8_t *ret = GLZAdecode_bounded(pay_len, paybuf, &out_sz, decbuf,
+                                        dec_need, NULL, &gp);
       if (!ret || out_sz != (size_t)raw_len) {
         free(decbuf);
         free(paybuf);

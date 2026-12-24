@@ -23,28 +23,34 @@ int ilog(unsigned int v){
 }
 
 unsigned int _book_maptype1_quantvals(unsigned int entries, unsigned int dimensions){
+  if(entries==0 || dimensions==0) return 0;
   /* get us a starting hint, we'll polish it below */
   int bits=ilog(entries);
-  int vals=entries>>((bits-1)*(dimensions-1)/dimensions);
+  int shift=(bits>0)?(int)((uint64_t)(bits-1)*(dimensions-1)/dimensions):0;
+  unsigned int vals=(shift>=32)?0:(entries>>shift);
 
-  while(1){
-    unsigned long acc=1;
-    unsigned long acc1=1;
-    unsigned int i;
-    for(i=0;i<dimensions;i++){
-      acc*=vals;
-      acc1*=vals+1;
+  for(unsigned int iter=0; iter<65536; iter++){
+    uint64_t acc=1;
+    uint64_t acc1=1;
+    bool ovf=false, ovf1=false;
+    for(unsigned int i=0;i<dimensions;i++){
+      if(vals==0){ acc=0; }
+      else if(acc>(uint64_t)entries/vals){ ovf=true; }
+      else { acc*=vals; }
+      if(acc1>(uint64_t)entries/(vals+1)){ ovf1=true; }
+      else { acc1*=vals+1; }
     }
-    if(acc<=entries && acc1>entries){
-      return(vals);
+    if(!ovf && acc<=entries && (ovf1 || acc1>entries)){
+      return vals;
+    }else if(ovf || acc>entries){
+      if(vals==0) return 0;
+      vals--;
     }else{
-      if(acc>entries){
-        vals--;
-      }else{
-        vals++;
-      }
+      if(vals>=entries) return entries;
+      vals++;
     }
   }
+  return 0;
 }
 
 }

@@ -950,7 +950,7 @@ bool parse_precomp_config(const IniText& ini, const std::string& sec, const std:
 // ============================================================================
 // IniDB
 // ============================================================================
-bool IniDB::load(Options& opt) {
+bool IniDB::load(Options& opt, bool include_cwd) {
   std::vector<std::string> files;
   std::vector<bool> explicitly_included;
   auto add_file = [&](const std::string& p, bool expl) {
@@ -972,7 +972,7 @@ bool IniDB::load(Options& opt) {
     else if (file_exists(p)) add_file(p, true);
     else return false; // explicit ini= path does not exist
   }
-  std::vector<std::string> dirs = default_plugin_dirs(opt);
+  std::vector<std::string> dirs = default_plugin_dirs(opt, include_cwd);
   for (const auto& d : dirs) scan_dir_for_inis(d, false);
 
   for (size_t fi = 0; fi < files.size(); fi++) {

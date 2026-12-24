@@ -267,6 +267,11 @@ fn parse_options(params: &str) -> Result<Options, ClsError> {
             _ => return Err(ClsError::InvalidCompressor),
         }
     }
+    if let Some(ty) = opts.elem_type {
+        if ty.byte_size() == 1 && opts.big_endian {
+            return Err(ClsError::InvalidCompressor);
+        }
+    }
     Ok(opts)
 }
 
@@ -521,6 +526,7 @@ fn encode_chunk_with_spec(
     }
     let tail_len = chunk.len() - data_end;
 
+    let big_endian = if elem_type.byte_size() == 1 { false } else { big_endian };
     let mut codec_flags = 0u8;
     if is_npy {
         codec_flags |= PCO_FLAG_IS_NPY;

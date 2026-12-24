@@ -50,6 +50,8 @@ uint8_t queue_offset_az, queue_offset_space, queue_offset_other;
 uint8_t queue_az[0x100], queue_space[0x100], queue_other[0x100], queue_data_free_list[0x100];
 uint8_t out_char0[0x40064], out_char1[0x40064];
 uint8_t *out_char_ptr, *start_char_ptr, *end_outbuf, *outbuf, *symbol_strings;
+static uint8_t *glza_outbuf_limit = 0;
+static int glza_has_outbuf_limit = 0;
 static uint8_t UTF8_compliant, cap_encoded, prior_is_cap, prior_end, use_mtf, max_code_length;
 static uint8_t cap_symbol_defined, cap_lock_symbol_defined;
 static uint8_t symbol_lengths[0x100], max_regular_code_length, bin_code_length[0x100];
@@ -1439,6 +1441,9 @@ void transpose4(uint8_t * buffer, uint32_t len) {
 
 void write_output_buffer() {
   uint32_t chars_to_write = out_char_ptr - start_char_ptr;
+  if (fd == 0 && glza_has_outbuf_limit) {
+    longjmp(glza_oom_jmp, 2);
+  }
   if (fd != 0) {
     fflush(fd);
     fwrite(start_char_ptr, 1, chars_to_write, fd);
@@ -1460,6 +1465,9 @@ void write_output_buffer() {
 
 
 void write_output_buffer_delta() {
+  if (fd == 0 && glza_has_outbuf_limit) {
+    longjmp(glza_oom_jmp, 2);
+  }
   uint32_t chars_to_write = out_char_ptr - start_char_ptr;
   uint32_t len = out_char_ptr - start_char_ptr;
   if (stride == 4) {
@@ -1498,7 +1506,7 @@ void write_output_buffer_delta() {
 
 
 #define write_string(len) { \
-  while (out_char_ptr + len >= end_outbuf) { \
+  while ((size_t)(end_outbuf - out_char_ptr) <= (size_t)(len)) { \
     uint32_t temp_len = end_outbuf - out_char_ptr; \
     len -= temp_len; \
     memcpy(out_char_ptr, symbol_string_ptr, temp_len); \
@@ -1512,7 +1520,7 @@ void write_output_buffer_delta() {
 
 
 #define write_string_cap_encoded(len) { \
-  while (out_char_ptr + len >= end_outbuf) { \
+  while ((size_t)(end_outbuf - out_char_ptr) <= (size_t)(len)) { \
     uint32_t temp_len = end_outbuf - out_char_ptr; \
     len -= temp_len; \
     while (temp_len-- != 0) { \
@@ -1595,7 +1603,7 @@ void write_output_buffer_delta() {
 
 
 #define write_string_delta(len) { \
-  while (out_char_ptr + len >= end_outbuf) { \
+  while ((size_t)(end_outbuf - out_char_ptr) <= (size_t)(len)) { \
     uint32_t temp_len = end_outbuf - out_char_ptr; \
     len -= temp_len; \
     memcpy(out_char_ptr, symbol_string_ptr, temp_len); \
@@ -1655,12 +1663,14 @@ void *write_output_thread(void * outbuf) {
   uint32_t *buffer_ptr, *buffer_end_ptr;
 
   next_buffer = write_cap_on = write_cap_lock_on = skip_space_on = 0;
-  if (fd != 0)
+  if (fd != 0) {
     out_char_ptr = out_char0 + 100;
-  else
+    end_outbuf = out_char_ptr + CHARS_TO_WRITE;
+  } else {
     out_char_ptr = outbuf;
+    end_outbuf = glza_has_outbuf_limit ? glza_outbuf_limit : (out_char_ptr + CHARS_TO_WRITE);
+  }
   start_char_ptr = out_char_ptr;
-  end_outbuf = out_char_ptr + CHARS_TO_WRITE;
   buffer_ptr = (uint32_t *)&symbol_buffer[0];
   buffer_end_ptr = buffer_ptr + 0x800;
 
@@ -1740,8 +1750,8 @@ void *write_output_thread(void * outbuf) {
 }
 
 
-uint8_t * GLZAdecode(size_t in_size, uint8_t * inbuf, size_t * outsize_ptr, uint8_t * outbuf, FILE * fd_out,
-    struct param_data * params) {
+static uint8_t * GLZAdecode_impl(size_t in_size, uint8_t * inbuf, size_t * outsize_ptr, uint8_t * outbuf,
+    size_t outbuf_cap, int has_cap, FILE * fd_out, struct param_data * params) {
   uint8_t sym_type, next_write_buffer, i, j;
   uint32_t new_string_index;
   struct sym_data * sym_data_ptr;
@@ -1749,6 +1759,8 @@ uint8_t * GLZAdecode(size_t in_size, uint8_t * inbuf, size_t * outsize_ptr, uint
 
   if (!inbuf || in_size < 5) { if (outsize_ptr) *outsize_ptr = 0; return(0); }
   fd = fd_out;
+  glza_has_outbuf_limit = has_cap && (fd_out == 0);
+  glza_outbuf_limit = (glza_has_outbuf_limit && outbuf) ? (outbuf + outbuf_cap) : 0;
   glza_oom_cleanup_ready = 0;
   if (setjmp(glza_oom_jmp) != 0) {
     if (glza_oom_cleanup_ready) {
@@ -1822,11 +1834,12 @@ uint8_t * GLZAdecode(size_t in_size, uint8_t * inbuf, size_t * outsize_ptr, uint
     i = 0xFF;
   }
 
+  memset(bin_data, 0, sizeof(bin_data));
   if (0 == (symbol_strings = (uint8_t *)malloc(dictionary_size))) {
     fprintf(stderr, "ERROR - memory allocation failed\n");
-  glza_oom_cleanup_ready = 1;
     return(0);
   }
+  glza_oom_cleanup_ready = 1;
 
   do {
     for (j = max_code_length + 1 ; j >= min_code_length ; j--) {
@@ -1834,7 +1847,7 @@ uint8_t * GLZAdecode(size_t in_size, uint8_t * inbuf, size_t * outsize_ptr, uint
       bin_data[i][j].sym_list_size = 4;
       if (0 == (bin_data[i][j].symbol_data = (struct sym_data *)malloc(sizeof(struct sym_data) * 4))) {
         fprintf(stderr, "ERROR - memory allocation failed\n");
-        return(0);
+        longjmp(glza_oom_jmp, 1);
       }
     }
     sum_nbob[i] = 0;
@@ -1864,12 +1877,14 @@ uint8_t * GLZAdecode(size_t in_size, uint8_t * inbuf, size_t * outsize_ptr, uint
     pthread_create(&output_thread, NULL, write_output_thread, (void *)outbuf);
   } else {
     write_cap_on = write_cap_lock_on = skip_space_on = 0;
-    if (fd != 0)
+    if (fd != 0) {
       out_char_ptr = out_char0 + 100;
-    else
+      end_outbuf = out_char_ptr + CHARS_TO_WRITE;
+    } else {
       out_char_ptr = outbuf;
+      end_outbuf = glza_has_outbuf_limit ? glza_outbuf_limit : (out_char_ptr + CHARS_TO_WRITE);
+    }
     start_char_ptr = out_char_ptr;
-    end_outbuf = out_char_ptr + CHARS_TO_WRITE;
   }
 
   sym_data_ptr = bin_data[0][min_code_length].symbol_data;
@@ -2079,4 +2094,14 @@ uint8_t * GLZAdecode(size_t in_size, uint8_t * inbuf, size_t * outsize_ptr, uint
   free(symbol_strings);
   *outsize_ptr = outbuf_index;
   return(outbuf);
+}
+
+uint8_t * GLZAdecode(size_t in_size, uint8_t * inbuf, size_t * outsize_ptr, uint8_t * outbuf, FILE * fd_out,
+    struct param_data * params) {
+  return GLZAdecode_impl(in_size, inbuf, outsize_ptr, outbuf, 0, 0, fd_out, params);
+}
+
+uint8_t * GLZAdecode_bounded(size_t in_size, uint8_t * inbuf, size_t * outsize_ptr, uint8_t * outbuf,
+    size_t outbuf_cap, FILE * fd_out, struct param_data * params) {
+  return GLZAdecode_impl(in_size, inbuf, outsize_ptr, outbuf, outbuf_cap, 1, fd_out, params);
 }

@@ -1209,7 +1209,7 @@ int engine_prepare(const std::string& param_str, Prepared& p, bool for_decompres
                          return !file_exists(path) && !dir_exists(path);
                        }),
         decomp_opt.ini_paths.end());
-    p.ini.load(decomp_opt);
+    p.ini.load(decomp_opt, false);
     p.plugins.load(decomp_opt, &p.oodle, true);
     for (const auto& tok : decomp_opt.selected_names) {
       bool m1 = false, m3 = false;

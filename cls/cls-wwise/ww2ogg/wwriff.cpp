@@ -413,10 +413,9 @@ Wwise_RIFF_Vorbis::Wwise_RIFF_Vorbis(
     {
         case 0x28:
         case 0x2C:
-            // ok to leave _uid, _blocksize_0_pow and _blocksize_1_pow unset
-            _header_triad_present = true;
-            _old_packet_headers = true;
-            break;
+            /* Old header-triad WEMs (hdr==8) are rejected by cls-wwise anyway;
+             * fail fast before invoking triad codebook parsing. */
+            throw Parse_error_str("unsupported header triad");
 
         case -1:
         case 0x2A:

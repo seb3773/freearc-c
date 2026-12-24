@@ -171,6 +171,8 @@ void codebook_library::copy(Bit_stream &bis, Bit_oggstream& bos)
         bis >> min >> max >> value_length >> sequence_flag;
         bos << min << max << value_length << sequence_flag;
 
+        if (dimensions == 0 || entries == 0)
+            throw Parse_error_str("invalid codebook dimensions/entries");
         unsigned int quantvals = _book_maptype1_quantvals(entries, dimensions);
         for (unsigned int i = 0; i < quantvals; i++)
         {
@@ -309,6 +311,8 @@ void codebook_library::rebuild(Bit_stream &bis, unsigned long cb_size, Bit_oggst
         bis >> min >> max >> value_length >> sequence_flag;
         bos << min << max << value_length << sequence_flag;
 
+        if (dimensions == 0 || entries == 0)
+            throw Parse_error_str("invalid codebook dimensions/entries");
         unsigned int quantvals = _book_maptype1_quantvals(entries, dimensions);
         for (unsigned int i = 0; i < quantvals; i++)
         {

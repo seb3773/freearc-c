@@ -1074,16 +1074,128 @@ static int do_decompress(CLS_CALLBACK cb, void* inst) {
 }
 
 static int do_probe(CLS_CALLBACK cb, void* inst) {
-  uint8_t buf[64];
-  int got = cls_read_full(cb, inst, buf, sizeof(buf));
+  std::vector<uint8_t> buf;
+  try {
+    buf.resize(65536u);
+  } catch (const std::bad_alloc&) {
+    return 0;
+  }
+  int got = cls_read_full(cb, inst, buf.data(), buf.size());
   if (got < 0) return got;
-  if (got >= 4 && ((buf[0] == 'I' && buf[1] == 'I' && buf[2] == 42 && buf[3] == 0) ||
-                   (buf[0] == 'M' && buf[1] == 'M' && buf[2] == 0 && buf[3] == 42)))
-    return 95;
-  if (got >= 9 && memcmp(buf, "SIMPLE  =", 9) == 0) return 95;
-  if (got >= 3 && buf[0] == 'P' && (buf[1] == '5' || buf[1] == '6') &&
-      (buf[2] == '\n' || buf[2] == ' ' || buf[2] == '\t' || buf[2] == '\r'))
-    return 85;
+  size_t avail = (size_t)got;
+  const uint8_t* p = buf.data();
+
+  /* TIFF: validate magic, IFD bounds, and basic uncompressed image tags. */
+  if (avail >= 8u && ((p[0] == 'I' && p[1] == 'I') || (p[0] == 'M' && p[1] == 'M'))) {
+    bool be = (p[0] == 'M');
+    if (ld16_e(p + 2, be) == 42u) {
+      uint32_t ifd_off = ld32_e(p + 4, be);
+      if (ifd_off >= 8u && (uint64_t)ifd_off + 2u <= avail) {
+        uint16_t nent = ld16_e(p + ifd_off, be);
+        if (nent >= 1u && nent <= 256u &&
+            (uint64_t)ifd_off + 2u + (uint64_t)nent * 12u <= avail) {
+          uint32_t width = 0, height = 0, bps = 0, comp = 1, planar = 1, spp = 1;
+          bool ok = true;
+          for (uint16_t i = 0; i < nent && ok; i++) {
+            const uint8_t* e = p + ifd_off + 2u + (size_t)i * 12u;
+            uint16_t tag = ld16_e(e, be);
+            switch (tag) {
+            case 256u: ok = tiff_read_u32_tag(p, avail, e, be, &width); break;
+            case 257u: ok = tiff_read_u32_tag(p, avail, e, be, &height); break;
+            case 258u: ok = tiff_read_u32_tag(p, avail, e, be, &bps); break;
+            case 259u: ok = tiff_read_u32_tag(p, avail, e, be, &comp); break;
+            case 277u: ok = tiff_read_u32_tag(p, avail, e, be, &spp); break;
+            case 284u: ok = tiff_read_u32_tag(p, avail, e, be, &planar); break;
+            default: break;
+            }
+          }
+          uint64_t expected = 0;
+          if (ok && comp == 1u && planar == 1u &&
+              check_image_bounds(width, height, spp, bps, &expected))
+            return 95;
+        }
+      }
+    }
+    return 0;
+  }
+
+  /* FITS: require SIMPLE=T, valid BITPIX/NAXIS/NAXIS1/NAXIS2, and END card. */
+  static const char kFitsSig[] = "SIMPLE  =                    T";
+  if (avail >= 80u && memcmp(p, kFitsSig, sizeof(kFitsSig) - 1u) == 0) {
+    int64_t bitpix = 0, naxis = 0, naxis1 = 0, naxis2 = 0;
+    bool found_end = false;
+    size_t max_hdr = std::min<size_t>(avail, 2880u * 32u);
+    for (size_t off = 0; off + 80u <= max_hdr; off += 80u) {
+      const uint8_t* card = p + off;
+      int64_t val = 0;
+      if (fits_parse_card_int(card, "BITPIX", &val)) bitpix = val;
+      else if (fits_parse_card_int(card, "NAXIS", &val)) naxis = val;
+      else if (fits_parse_card_int(card, "NAXIS1", &val)) naxis1 = val;
+      else if (fits_parse_card_int(card, "NAXIS2", &val)) naxis2 = val;
+      else if (memcmp(card, "END     ", 8u) == 0) {
+        found_end = true;
+        break;
+      }
+    }
+    uint64_t expected = 0;
+    if (found_end && naxis == 2 && (bitpix == 8 || bitpix == 16) &&
+        naxis1 > 0 && naxis2 > 0 &&
+        naxis1 <= (int64_t)UINT32_MAX && naxis2 <= (int64_t)UINT32_MAX &&
+        check_image_bounds((uint32_t)naxis1, (uint32_t)naxis2, 1u,
+                           (uint32_t)bitpix, &expected))
+      return 95;
+    return 0;
+  }
+
+  /* PNM (P5/P6): validate header and claim ONLY 16-bit (maxval 256..65535),
+   * letting 8-bit PGM/PPM fall through to cls-packpnm. */
+  if (avail >= 9u && p[0] == 'P' && (p[1] == '5' || p[1] == '6') &&
+      (p[2] == '\n' || p[2] == ' ' || p[2] == '\t' || p[2] == '\r')) {
+    uint32_t ch = (p[1] == '6') ? 3u : 1u;
+    size_t max_hdr = std::min<size_t>(avail, 1024u);
+    uint64_t vals[3] = {0, 0, 0};
+    int parsed = 0;
+    size_t i = 2;
+    bool in_comment = false;
+    while (i < max_hdr && parsed < 3) {
+      uint8_t c = p[i];
+      if (in_comment) {
+        if (c == '\n' || c == '\r') in_comment = false;
+        i++;
+        continue;
+      }
+      if (c == '#') {
+        in_comment = true;
+        i++;
+        continue;
+      }
+      if (c == ' ' || c == '\n' || c == '\r' || c == '\t') {
+        i++;
+        continue;
+      }
+      if (c < '0' || c > '9') return 0;
+      uint64_t v = 0;
+      while (i < max_hdr && p[i] >= '0' && p[i] <= '9') {
+        v = v * 10u + (uint64_t)(p[i] - '0');
+        if (v > 65536u) return 0;
+        i++;
+      }
+      if (i >= max_hdr) return 0;
+      uint8_t sep = p[i];
+      if (sep != ' ' && sep != '\n' && sep != '\r' && sep != '\t') return 0;
+      vals[parsed++] = v;
+      i++;
+    }
+    uint64_t expected = 0;
+    if (parsed == 3 && vals[2] >= 256u && vals[2] <= 65535u &&
+        vals[0] > 0u && vals[1] > 0u &&
+        vals[0] <= UINT32_MAX && vals[1] <= UINT32_MAX &&
+        check_image_bounds((uint32_t)vals[0], (uint32_t)vals[1], ch, 16u,
+                           &expected))
+      return 85;
+    return 0;
+  }
+
   return 0;
 }
 

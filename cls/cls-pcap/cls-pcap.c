@@ -303,6 +303,8 @@ static int parse_opts(const char *param_str, PcapOpts *opts) {
       return 0;
     }
   }
+  if (!opts->allow_pcap && !opts->allow_pcapng)
+    return 0;
   return 1;
 }
 

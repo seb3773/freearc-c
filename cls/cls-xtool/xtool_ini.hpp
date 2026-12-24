@@ -102,7 +102,8 @@ struct IniDB {
   std::vector<std::string> ini_dirs;
   // Load all relevant .ini files. Mutates opt.plugin_dirs (adds ini directories)
   // and resolves/activates streams according to selected names/ini= options.
-  bool load(Options& opt);
+  // include_cwd MUST be false on decompression so untrusted cwd .ini files are never auto-loaded.
+  bool load(Options& opt, bool include_cwd = true);
   // Parse codec chains for enabled streams and resolve PrecompEXE paths.
   // Returns false when an enabled/selected PrecompEXE executable is missing
   // or unusable (hard error, no silent literal fallback).
