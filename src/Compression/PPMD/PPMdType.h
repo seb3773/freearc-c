@@ -107,6 +107,7 @@ public:
       p = Buf;
       Count = BUFFER_SIZE;
     }
+    void setErr(int e) { if (Error >= 0) Error = e; }
 protected:
     int Error, StrPos, Count;
     BYTE *p, Buf[BUFFER_SIZE];

@@ -101,24 +101,28 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
         while (p <= pe) { CharMask[p->Symbol]=esc; p++; }
     }
 
-    void StartModelRare(int _MaxOrder,MR_METHOD _MRMethod)
+    bool StartModelRare(int _MaxOrder,MR_METHOD _MRMethod)
     {
         UINT i, k, m;
         (DWORD&) DummySEE2Cont=PPMdSignature;
         memset(CharMask,0,sizeof(CharMask)); EscCount=PrintCount=1;
         if (_MaxOrder < 2) {                // we are in solid mode
+            if ( !MaxContext ) return false;
             OrderFall=MaxOrder;
             for (PPM_CONTEXT* pc=MaxContext;pc->Suffix.o != 0;pc=pc->Suffix.get_nn(HeapStart))
                     OrderFall--;
-            return;
+            return true;
         }
         OrderFall=MaxOrder=_MaxOrder;       MRMethod=_MRMethod;
         InitSubAllocator();
         RunLength=InitRL=-((MaxOrder < 12)?MaxOrder:12)-1;
         MaxContext = (PPM_CONTEXT*) AllocContext();
+        if ( !MaxContext ) return false;
+        void* root_units = AllocUnits(256/2);
+        if ( !root_units ) { MaxContext = NULL; return false; }
         MaxContext->Suffix.set(NULL, HeapStart);
         MaxContext->SummFreq=(MaxContext->NumStats=255)+2;
-        MaxContext->Stats.set(AllocUnits(256/2), HeapStart);
+        MaxContext->Stats.set(root_units, HeapStart);
         PPM_CONTEXT::STATE *root_stats = MaxContext->Stats.get_nn(HeapStart);
         for (PrevSuccess=i=0;i < 256;i++) {
             root_stats[i].Symbol=i;         root_stats[i].Freq=1;
@@ -137,6 +141,7 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
             SEE2Cont[m][0].init(2*i+5);
             for (k=1;k < 32;k++)            SEE2Cont[m][k]=SEE2Cont[m][0];
         }
+        return true;
     }
 
     void ctx_refresh(PPM_CONTEXT* ctx, int OldNU, BOOL Scale)
@@ -751,7 +756,11 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
     void EncodeFile(_PPMD_FILE* EncodedFile,_PPMD_FILE* DecodedFile,
                     int _MaxOrder,MR_METHOD _MRMethod)
     {
-        ariInitEncoder();                   StartModelRare(_MaxOrder,_MRMethod);
+        ariInitEncoder();
+        if (!StartModelRare(_MaxOrder,_MRMethod)) {
+            EncodedFile->setErr(FREEARC_ERRCODE_NOT_ENOUGH_MEMORY);
+            return;
+        }
         const BYTE * const hs = HeapStart;
         for (PPM_CONTEXT* MinContext; ; ) {
             BYTE ns=(MinContext=MaxContext)->NumStats;
@@ -798,7 +807,10 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
         for (UINT i = 0; i < 4; i++)
             l_code = (l_code << 8) | _PPMD_D_GETC(EncodedFile);
         SUBRANGE sr;
-        StartModelRare(_MaxOrder,_MRMethod);
+        if (!StartModelRare(_MaxOrder,_MRMethod)) {
+            DecodedFile->setErr(FREEARC_ERRCODE_NOT_ENOUGH_MEMORY);
+            return;
+        }
         const BYTE * const hs = HeapStart;
         PPM_CONTEXT* MinContext=MaxContext;
         for (BYTE ns=MinContext->NumStats; ; ) {

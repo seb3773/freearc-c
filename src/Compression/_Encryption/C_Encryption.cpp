@@ -639,6 +639,27 @@ int ENCRYPTION_METHOD::doit (char *what, int param, void *data, CALLBACK_FUNC *c
     else                                      return COMPRESSION_METHOD::doit (what, param, data, callback);
 }
 
+static int decode16_hex_val (char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static size_t decode16_bounded (const char *src, BYTE *dst, size_t dst_cap)
+{
+    size_t n = 0;
+    for ( ; src[0] && src[1] && n < dst_cap; src += 2) {
+        int hi = decode16_hex_val(src[0]);
+        int lo = decode16_hex_val(src[1]);
+        if (hi < 0 || lo < 0) return (size_t)-1;
+        dst[n++] = (BYTE)((hi << 4) | lo);
+    }
+    if (src[0] != '\0') return (size_t)-1;
+    return n;
+}
+
 static void decode16 (char *src, BYTE *dst)
 {
     for( ; src[0] && src[1]; src+=2)
@@ -982,8 +1003,12 @@ extern "C" int InjectDecryptionKeyEx (char *method, const char *password, size_t
         return FREEARC_ERRCODE_INVALID_COMPRESSOR;
     }
 
-    BYTE salt[MAXKEYSIZE], material[MAXKEYSIZE + 8], code[8];
-    decode16 (e->salt, salt);
+    BYTE salt[MAXKEYSIZE], material[MAXKEYSIZE + 8], code[2];
+    if (decode16_bounded (e->salt, salt, sizeof(salt)) != (size_t)saltSize)
+    {
+        delete cm;
+        return FREEARC_ERRCODE_INVALID_COMPRESSOR;
+    }
     if (pwd_len > (size_t)INT_MAX)
     {
         delete cm;
@@ -1037,7 +1062,12 @@ extern "C" int InjectDecryptionKeyEx (char *method, const char *password, size_t
 
     if (e->code[0])
     {
-        decode16 (e->code, code);
+        if (decode16_bounded (e->code, code, sizeof(code)) != sizeof(code))
+        {
+            mc_secure_zero (material, sizeof(material));
+            delete cm;
+            return FREEARC_ERRCODE_INVALID_COMPRESSOR;
+        }
         if (mc_ct_memcmp (material + keySize, code, 2) != 0)
         {
             mc_secure_zero (material, sizeof(material));

@@ -31,6 +31,7 @@
 #endif
 
 #include "unarc.h"
+#include "Version.h"
 #include "ArcStructure.h"
 #include "ArcCommand.h"
 #include "ArcProcess.h"
@@ -993,7 +994,7 @@ UNARC_API int UNARC_CALL unarc_run(
 }
 
 UNARC_API const char * UNARC_CALL unarc_version(void) {
-  return "1.5.0";
+  return FREEARC_C_VERSION;
 }
 
 UNARC_API const char * UNARC_CALL unarc_last_error(void) {

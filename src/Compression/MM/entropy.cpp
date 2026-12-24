@@ -84,6 +84,8 @@ init_bit_array_read (TtaBitArray *br, unsigned long size) {
 // of word 0, so the two words at the current position hold the next 64 bits.
 static __inline uint64
 peek_bits64 (const TtaBitArray *br, unsigned long bitpos) {
+    unsigned long maxbits = br->size << 3;
+    if (bitpos >= maxbits) return 0;
     const uint32 *s = ((const uint32 *) br->data) + (bitpos >> 5);
     return (((uint64) s[1] << 32) | (uint64) s[0]) >> (bitpos & 31);
 }
@@ -138,6 +140,12 @@ put_unary (TtaBitArray *bw, uint32 value) {
 
 __inline void
 get_binary (TtaBitArray *br, uint32 *value, uint32 bits) {
+    unsigned long maxbits = br->size << 3;
+    if (bits > 32 || br->bits >= maxbits) {
+        *value = 0;
+        br->bits = maxbits + 1;
+        return;
+    }
     uint64 w = peek_bits64 (br, br->bits);
 
     *value = (uint32) w & bit_mask32[bits];
@@ -147,7 +155,13 @@ get_binary (TtaBitArray *br, uint32 *value, uint32 bits) {
 
 __inline void
 get_unary (TtaBitArray *br, uint32 *value) {
+    unsigned long maxbits = br->size << 3;
     unsigned long b = br->bits;
+    if (b >= maxbits) {
+        *value = 0;
+        br->bits = maxbits + 1;
+        return;
+    }
     uint64 w = peek_bits64 (br, b);
     uint32 avail = 64 - (uint32) (b & 31);
     uint64 inv = ~w;
@@ -159,6 +173,8 @@ get_unary (TtaBitArray *br, uint32 *value) {
 
         ones = avail;
         for (;;) {
+            if (bitpos >= maxbits)
+                break;
             uint64 w2 = peek_bits64 (br, bitpos);
             if (w2 != (uint64) -1) {
                 ones += (uint32) __builtin_ctzll (~w2);
@@ -196,7 +212,7 @@ encode_frame (TtaBitArray *bw, int32 *data, unsigned long len) {
         sum0 += value - (sum0 >> 4);
         if (k0 > 0 && sum0 < shift_16[k0])
             k0--;
-        else if (sum0 > shift_16[k0 + 1])
+        else if (k0 < 31 && sum0 > shift_16[k0 + 1])
             k0++;
 
         if (value >= bit_shift[k]) {
@@ -206,7 +222,7 @@ encode_frame (TtaBitArray *bw, int32 *data, unsigned long len) {
             sum1 += value - (sum1 >> 4);
             if (k1 > 0 && sum1 < shift_16[k1])
             	k1--;
-            else if (sum1 > shift_16[k1 + 1])
+            else if (k1 < 31 && sum1 > shift_16[k1 + 1])
             	k1++;
 
             unary = 1 + (value >> k);
@@ -265,13 +281,13 @@ rice_decode (TtaBitArray *br, rice_state *rs) {
     case 1:
         rs->sum1 += value - (rs->sum1 >> 4);
         if (rs->k1 > 0 && rs->sum1 < shift_16[rs->k1])   rs->k1--;
-        else if (rs->sum1 > shift_16[rs->k1 + 1])        rs->k1++;
+        else if (rs->k1 < 31 && rs->sum1 > shift_16[rs->k1 + 1]) rs->k1++;
         value += bit_shift[rs->k0];
         // no break!
     default:
         rs->sum0 += value - (rs->sum0 >> 4);
         if (rs->k0 > 0 && rs->sum0 < shift_16[rs->k0])   rs->k0--;
-        else if (rs->sum0 > shift_16[rs->k0 + 1])        rs->k0++;
+        else if (rs->k0 < 31 && rs->sum0 > shift_16[rs->k0 + 1]) rs->k0++;
     }
 
     return DEC(value);

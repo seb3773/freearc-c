@@ -483,6 +483,7 @@ COMMAND::COMMAND (int argc, char *argv[])
 
   // Default options
   is_help   = FALSE;
+  to_stdout = FALSE;
   noarcext  = FALSE;
   nooptions = FALSE;
   outpath.setname("");

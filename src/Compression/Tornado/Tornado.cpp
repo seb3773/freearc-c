@@ -547,15 +547,15 @@ int tor_decompress0 (CALLBACK_FUNC *callback, void *auxdata, int _bufsize, int m
             UINT dist = decoder.getdist(fs);
             print_match (output-outbuf+tws.offset, len, dist);
 
-            // Check for simple match (i.e. match not requiring any special handling, >99% of matches fail to this category)
-            if (output-outbuf>=dist && write_end-output>len) {
+            // Check for simple match (dist==0 rejected in 1 sub+cmp via unsigned wrap)
+            if ((size_t)(dist - 1u) < (size_t)(output - outbuf) && write_end - output > len) {
                 tor_copy_match (output, output-dist, len, dist);
                 output += len;
 
             // Check that it's a proper match
             } else if (len<IMPOSSIBLE_LEN) {
                 // Check that compressed data are not broken
-                if (len==0 || dist>bufsize || len>2*_bufsize || (output-outbuf+tws.offset<dist && !tws.offset_overflow))  {errcode=FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished;}
+                if (len==0 || dist==0 || dist>bufsize || len>2*_bufsize || (output-outbuf+tws.offset<dist && !tws.offset_overflow))  {errcode=FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished;}
                 // Slow match copying route for cases when output-dist points before buffer beginning,
                 // or p may wrap at buffer end, or output pointer may run over write point
                 BYTE *p  =  output-outbuf>=dist? output-dist : output-dist+bufsize;

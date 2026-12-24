@@ -263,7 +263,7 @@ COMPRESSION_METHOD* parse_PPMD (char** parameters)
       if (!error) p->order = n;
       else        error=0, p->mem = parseMem (param, &error);
     }
-    if (error || p->order < 2 || p->order > MAX_O)  {delete p; return NULL;}
+    if (error || p->order < 2 || p->order > MAX_O || p->mem < 16*kb)  {delete p; return NULL;}
     return p;
   } else
     return NULL;   // Ýòî íå ìåòîä ppmd

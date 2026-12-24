@@ -406,6 +406,7 @@ sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
 
   sint32 LZPOrig = *(sint32 *)(Input+8);
   if (LZPOrig < 0 || LZPOrig > GRZ_MaxBlockSize) return (GRZ_CRC_ERROR);
+  if (!LZP_Enabled(Mode) && LZPOrig != OrigSize) return (GRZ_CRC_ERROR);
   sint32 LZPAligned = (LZPOrig + 7) & ~7;
   size_t LZPBufferSize = (size_t)LZPAligned + LZP_MaxMatchLen;
   GRZipWorkSlot *lzp_slot = GRZ_SLOT_PTR(lzp_buf);

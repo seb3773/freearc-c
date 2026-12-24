@@ -12377,8 +12377,9 @@ int main(int argc, char **argv) {
   }
 
   ExistingArchiveInfo existing_info;
+  // On modify/join commands, read existing destination with -op/decrypt secret (not new -p secret).
   const std::string *dest_inspect_sec =
-      (cmd == 'j' && g_has_data_secret) ? &g_data_secret : NULL;
+      (cmd == 'j' && g_has_decrypt_secret) ? &g_decrypt_secret : NULL;
   bool archive_exists = inspect_archive(
       arcname, password ? password : hp_password, existing_info,
       dest_inspect_sec);
