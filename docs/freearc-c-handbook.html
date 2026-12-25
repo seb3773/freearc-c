@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The FreeArc-c Handbook — From First Archive to Expert Repacking</title>
-<meta name="description" content="Complete, didactic, single-page HTML handbook for FreeArc-c (arc, unarc, arc.sfx, built-in codecs, SREP, Reed-Solomon recovery, encryption, and all 50 native 64-bit CLS plugins).">
+<meta name="description" content="Complete, didactic, single-page HTML handbook for FreeArc-c (arc, unarc, arc.sfx, built-in codecs, SREP, Reed-Solomon recovery, encryption, and all 51 native 64-bit CLS plugins).">
 <style>
   :root {
     --bg: #fafaf9;
@@ -771,12 +771,12 @@
       <span class="hero-eyebrow">Beginner → Power User → Repacker</span>
       <h1>The FreeArc-c Handbook</h1>
       <p class="lead">
-        A complete, practical, offline guide to <strong>FreeArc-c</strong> — the modern 64-bit C/C++ port of the legendary FreeArc archiver. Learn how to create your first archive in 30 seconds, understand solid compression and <code>-nobitexact</code>, chain filters like a pro, and navigate all <strong>50 native 64-bit CLS plugins</strong>.
+        A complete, practical, offline guide to <strong>FreeArc-c</strong> — the modern 64-bit C/C++ port of the legendary FreeArc archiver. Learn how to create your first archive in 30 seconds, understand solid compression and <code>-nobitexact</code>, chain filters like a pro, and navigate all <strong>51 native 64-bit CLS plugins</strong>.
       </p>
       <div class="stat-strip">
         <div class="stat"><strong>64-bit</strong><span>Linux x64 / ARM64 / RV64 &amp; Win64</span></div>
         <div class="stat"><strong>13 Built-in</strong><span>Codecs &amp; filters (incl. SREP v1–v4)</span></div>
-        <div class="stat"><strong>50 CLS</strong><span>44 default C/C++ + 6 Rust / FPC</span></div>
+        <div class="stat"><strong>51 CLS</strong><span>45 default C/C++ + 6 Rust / FPC</span></div>
         <div class="stat"><strong>0.67 Parity</strong><span>Bit-exact default, <code>-nobitexact</code> boost</span></div>
       </div>
     </header>
@@ -795,14 +795,14 @@
       <div class="grid-3">
         <div class="card">
           <h4>Why C/C++ instead of legacy 0.67?</h4>
-          <p>Original FreeArc 0.67 was a 32-bit Windows/Haskell codebase stuck on 2–3 GiB memory limits. FreeArc-c drops the Haskell runtime, compiles to lean static 64-bit binaries (~1.2–1.5 MB for <code>arc</code>!), runs natively on <strong>Linux, ARM64, RISC-V 64, and Windows x64</strong>, and unlocks modern RAM budgets and multi-core speed.</p>
+          <p>Original FreeArc 0.67 was a 32-bit Windows/Haskell codebase stuck on 2–3 GiB memory limits. FreeArc-c drops the Haskell runtime, compiles to lean static 64-bit binaries (~1.6 MiB for <code>arc</code>!), runs natively on <strong>Linux, ARM64, RISC-V 64, and Windows x64</strong>, and unlocks modern RAM budgets and multi-core speed.</p>
         </div>
         <div class="card">
           <h4>What sets it apart from 7-Zip / RAR?</h4>
           <ul>
             <li>Arbitrary <strong>filter + codec chains</strong> (<code>+</code>) and <strong>file-group routing</strong> (<code>/</code>).</li>
             <li>Built-in <strong>SREP huge-dictionary deduplication</strong> (<code>v1</code>–<code>v4</code>) — no external binary required.</li>
-            <li><strong>50 native 64-bit CLS plugins</strong> (media, textures, meshes, Wwise, KTX2, Minecraft, scientific data, modern codecs).</li>
+            <li><strong>51 native 64-bit CLS plugins</strong> (media, textures, meshes, Wwise, KTX2, Minecraft, scientific data, modern codecs).</li>
             <li><strong>Reed–Solomon recovery</strong>, <strong>AES-256-GCM + Argon2id</strong>, native <strong>multi-volume splitting</strong>, and <strong>cross-platform SFX</strong>.</li>
           </ul>
         </div>
@@ -1215,7 +1215,7 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
         <code>--auto-cls</code>, <code>--auto-cls-copy</code>, and <code>--copy-cls</code> are strictly <strong>opt-in</strong>. Omit <code>--auto-cls</code> (or pass <code>--auto-cls-</code>) when running an explicit manual chain such as <code>-mktx2+dds+wwise+srep+lzma:max</code> so no probing happens; when <code>--auto-cls</code> <em>is</em> passed alongside a backend like <code>-mlzma:max</code>, it probes installed v0.11 plugins and feeds them into that backend. A precompressor can also leave a small file slightly larger than plain <code>lzma</code>, because of its frame. <code>cls-mesh</code> on <code>Box.glb</code> wrote 831 bytes against 800 for <code>-mlzma</code>. A 112-byte fake <code>.wem</code> with <code>-mwwise+lzma</code> wrote 286 bytes against 253.
       </div>
 
-      <h3>Complete Interactive Catalog — All 50 CLS Plugins</h3>
+      <h3>Complete Interactive Catalog — All 51 CLS Plugins</h3>
       <div class="cls-toolbar">
         <input type="search" id="clsFilter" placeholder="Filter 50 plugins by name, format, license… (e.g. wwise, rust, ktx2, bwt)">
         <button class="pill active" data-cat="all">All (50)</button>
@@ -1391,7 +1391,7 @@ unarc x --verify-checksum release.arc   # fails explicitly on missing or mismatc
 
       <div class="grid-2">
         <div class="card"><h4><code>arc.sfx</code> / <code>arc.sfx.exe</code></h4><p>Full CLI stub: all built-in codecs, encryption, CLS (external or embedded), checksum verification.</p></div>
-        <div class="card"><h4><code>arc-mini.sfx</code> / <code>arc-mini.sfx.exe</code></h4><p>Smaller stub: about 180 KiB vs 425 KiB for Linux <code>arc.sfx</code>, and about 402 KiB vs 696 KiB on Win64. Keeps <code>storing</code>, <code>lzma</code>, <code>bcj</code>, <code>rep</code>, <code>delta</code>, <code>srep</code>, <code>4x4</code>, and CLS.</p></div>
+        <div class="card"><h4><code>arc-mini.sfx</code> / <code>arc-mini.sfx.exe</code></h4><p>Smaller stub: about 184 KiB vs 457 KiB for Linux <code>arc.sfx</code>, and about 421 KiB vs 739 KiB on Win64. Keeps <code>storing</code>, <code>lzma</code>, <code>bcj</code>, <code>rep</code>, <code>delta</code>, <code>srep</code>, <code>4x4</code>, and CLS.</p></div>
         <div class="card"><h4><code>arc-gui.sfx</code> / <code>arc-gui.sfx.exe</code></h4><p>Minimalist extraction dialog (Win32 native on Windows; zero-link-dep <code>dlopen("libX11.so.6")</code> on Linux, auto-falls back to CLI without <code>$DISPLAY</code>).</p></div>
         <div class="card"><h4><code>arc-inst.sfx</code> / <code>arc-inst.sfx.exe</code></h4><p>Extracts to a private temp dir, runs your <code>Run=</code> installer (passed via <code>-z</code> comment file), forwards exit code, wipes temp dir.</p></div>
       </div>
@@ -1433,7 +1433,7 @@ arc s --sha256 backup.arc backup.sfx</code></pre></div>
             </select>
           </label>
           <label>Archive Name
-            <input type="text" id="bArc" value="backup.arc">
+            <input type="text" id="bArc" value="backup">
           </label>
           <label>Input Folder
             <input type="text" id="bSrc" value="my_folder/">

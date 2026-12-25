@@ -3,7 +3,7 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PKG_DIR="${SCRIPT_DIR}/pkg_root"
-VERSION="1.5.0"
+VERSION="1.5.1"
 ARCH="amd64"
 DEB_NAME="freearc_${VERSION}_${ARCH}.deb"
 
@@ -15,6 +15,9 @@ make -C cls -j$(nproc) linux
 
 echo "=== Running test suite before packaging ==="
 make test
+
+echo "=== Verifying handbook ==="
+make handbook-check
 
 echo "=== Packaging DEB ==="
 rm -rf "${PKG_DIR}"

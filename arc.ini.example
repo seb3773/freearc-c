@@ -3,6 +3,7 @@
 ; ==============================================================================
 ; Discovery paths:
 ;   1. Explicit CLI flag: -cfg<path> or --config <path>
+;      (Note: if the specified file cannot be opened, FreeArc-c silently falls back to defaults.)
 ;   2. Executable directory: arc.ini located alongside arc / unarc
 ;   3. Current working directory: ./arc.ini
 ;   4. System-wide configuration: /etc/arc.ini (Unix/Linux)

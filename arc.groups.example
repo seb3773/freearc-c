@@ -32,7 +32,8 @@
 ; (queries CLS_PROBE on installed v0.11 plugins).
 ;
 ; Note: formats without a dedicated FreeArc-c CLS plugin yet (e.g. .flac)
-; are intentionally omitted here.
+; are intentionally omitted here. Note also that $pnm below includes *.bmp,
+; which can override the built-in $bmp (mm+grzip) routing if combined with defaults.
 ; =============================================================================
 
 ; Game / GPU textures (cls-dds: BC1-BC7 / DXT1-DXT5 / ATI1-ATI2)

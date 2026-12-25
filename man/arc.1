@@ -1,4 +1,4 @@
-.TH ARC 1 "December 2026" "FreeArc-c 1.5.0" "User Commands"
+.TH ARC 1 "December 2026" "FreeArc-c 1.5.1" "User Commands"
 .SH NAME
 arc \- FreeArc high-compression archive manager
 .SH SYNOPSIS
@@ -197,7 +197,9 @@ Set auto-detection level (\fB\-ma0\fR..\fB\-ma9\fR / \fB\-ma-\fR), load custom \
 .B \-\-sha256\fR[\fB-\fR],\ \fB\-\-md5\fR[\fB-\fR],\ \fB\-\-checksum= ALG\fR,\ \fB\-\-checksum\-stem\fR[\fB-\fR]
 Generate standard \fI<archive>.sha256\fR / \fI.md5\fR sidecar checksums (\fB\-\-checksum\-stem\fR strips trailing archive extension).
 .TP
-.B \-\-verify\-checksum\fR,\ \fB\-\-verify\-sha256\fR,\ \fB\-\-verify\-md5\fR,\ \fB\-\-verify\-hash\fR,\ \fB\-\-check\-sidecar
+.nh
+.B \-\-verify\-checksum\fR, \fB\-\-verify\-sha256\fR, \fB\-\-verify\-md5\fR, \fB\-\-verify\-hash\fR, \fB\-\-check\-sidecar
+.hy
 Verify matching \fI.sha256\fR / \fI.md5\fR sidecar before extracting or testing (\fBt\fR/\fBx\fR/\fBe\fR/\fBp\fR). Negate with \fB\-\-verify\-checksum\-\fR or \fB\-\-no\-verify\-checksum\fR.
 .TP
 .BI \-ld \ MEM
@@ -218,7 +220,9 @@ Enable quiet mode (\fB-q\fR) or avoid appending \fB.arc\fR to the archive name (
 .BI \-cfg FILE\fR,\ \fB\-\-config= FILE\fR,\ \fB\-cfg-\fR,\ \fB\-\-no-config\fR,\ \fB\-\-print-config
 Specify or disable \fBarc.ini\fR configuration, or print built-in \fB[Compression methods]\fR definitions (plus custom aliases and loaded external compressor count).
 .TP
-.B \-\-auto\-cls\fR[\fB-\fR],\ \fB\-\-no\-auto\-cls\fR,\ \fB\-\-copy\-cls\fR[\fB-\fR],\ \fB\-\-no\-copy\-cls\fR,\ \fB\-\-auto\-cls\-copy\fR[\fB-\fR],\ \fB\-\-list\-cls
+.nh
+.B \-\-auto\-cls\fR[\fB-\fR], \fB\-\-no\-auto\-cls\fR, \fB\-\-copy\-cls\fR[\fB-\fR], \fB\-\-no\-copy\-cls\fR, \fB\-\-auto\-cls\-copy\fR[\fB-\fR], \fB\-\-list\-cls
+.hy
 Opt-in content-based \fBCLS_PROBE\fR routing across installed plugins (\fB--auto-cls\fR), copy used CLS libraries beside the output archive (\fB--copy-cls\fR / \fB--auto-cls-copy\fR, skipped with \fB--embed-cls\fR), or list all detected CLS plugins and exit (\fB--list-cls\fR).
 .TP
 .B \-nobitexact\fR[\fB-\fR],\ \fB\-\-nobitexact\fR[\fB-\fR],\ \fB\-\-max-ratio
@@ -228,7 +232,10 @@ Maximize compression ratio while remaining format-compatible with legacy \fBunar
 Override LZMA match finder search cycles (\fB1..10000\fR; \fB16..1000\fR recommended) and fast bytes (\fB32..273\fR). \fB-mc\fR applies to \fB-nobitexact\fR presets, Bit-Exact presets, and explicit LZMA chains; \fB-fb\fR applies only to \fB-nobitexact\fR presets \fB-m4\fR..\fB-m9\fR and \fB-m lzma\fR.
 .TP
 .B \-y\fR,\ \fB\-o+\fR,\ \fB\-o-\fR,\ \fB\-n
-Overwrite/skip policy (active in \fBunarc\fR and delegated \fBarc l/t/e/x/p\fR; compatibility no-ops in \fBarc\fR creation commands). Note: \fB-n\fR\fIMASK\fR is not an include filter in \fBarc\fR; use \fB-i\fR\fIMASK\fR.
+Overwrite/skip policy (active in \fBunarc\fR and delegated \fBarc l/t/e/x/p\fR; compatibility no-ops in \fBarc\fR creation commands). Note: \fB-n\fR\fIMASK\fR is an include filter in \fBarc\fR (same as \fB-i\fR\fIMASK\fR), matching FreeArc 0.67; bare \fB-n\fR is a no-op in \fBarc\fR creation commands and never-overwrite in \fBunarc\fR.
+.TP
+.B \-\-version
+Print version and codename on stdout and exit 0.
 .TP
 .BI @ LIST
 Read file paths from \fILIST\fR (one path per line).

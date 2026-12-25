@@ -1,4 +1,4 @@
-.TH UNARC 1 "December 2026" "FreeArc-c 1.5.0" "User Commands"
+.TH UNARC 1 "December 2026" "FreeArc-c 1.5.1" "User Commands"
 .SH NAME
 unarc \- FreeArc high-compression archive unpacker
 .SH SYNOPSIS
@@ -75,7 +75,9 @@ Set number of worker threads.
 .BI \-lo \ FILE\fR,\ \fB\-\-logfile= FILE
 Mirror console output, progress, and errors to \fIFILE\fR.
 .TP
-.B \-\-verify\-checksum\fR,\ \fB\-\-verify\-sha256\fR,\ \fB\-\-verify\-md5\fR,\ \fB\-\-verify\-hash\fR,\ \fB\-\-check\-sidecar
+.nh
+.B \-\-verify\-checksum\fR, \fB\-\-verify\-sha256\fR, \fB\-\-verify\-md5\fR, \fB\-\-verify\-hash\fR, \fB\-\-check\-sidecar
+.hy
 Verify matching \fI.sha256\fR / \fI.md5\fR sidecar before unpacking or testing. Negate with \fB\-\-verify\-checksum\-\fR or \fB\-\-no\-verify\-checksum\fR.
 .TP
 .B \-\-external-srep
@@ -86,6 +88,9 @@ Specify or disable (\fB-cfg-\fR / \fB--no-config\fR) \fBarc.ini\fR configuration
 .TP
 .B \-h\fR,\ \fB\-\-help\fR,\ \fB/?\fR,\ \fB/help
 Print usage summary and exit (running \fBunarc\fR with no arguments also prints help).
+.TP
+.B \-\-version
+Print version and codename on stdout and exit 0.
 .TP
 .B \-\-
 Stop option parsing.

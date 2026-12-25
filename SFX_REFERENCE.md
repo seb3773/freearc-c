@@ -19,7 +19,7 @@ Four variants are built per platform into `build/<platform>/` *(RISC-V 64 stubs 
 
 ## 2. Creating & Cross-Creating SFX Packages
 
-Both `arc a -sfx[=ALIAS|PATH]` (direct creation) and `arc s` (converting an existing `.arc`) work on any host OS, including generating Windows `.exe` or ARM64/RISC-V ELF executables from Linux x86_64:
+Both `arc a -sfx[=ALIAS|PATH]` (direct creation) and `arc s` (converting an existing `.arc`) work on any host OS, including generating Windows `.exe` or ARM64/RISC-V ELF executables from Linux x86_64. Pass a basename **without** `.arc` (e.g. `Setup`, not `Setup.arc`) so the output receives `.sfx`/`.exe`; an explicit `.arc` suffix is kept and produces an executable file named `.arc`:
 
 ```bash
 # 1. Native standard SFX (outputs app.sfx on Linux, app.exe on Windows)

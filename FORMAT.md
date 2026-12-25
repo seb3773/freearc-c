@@ -39,6 +39,8 @@ A standard FreeArc archive contains:
 | - Per-file sizes, timestamps, CRC32, POSIX modes, symlinks   |
 | - List of DATA_BLOCK descriptors                            |
 +-------------------------------------------------------------+
+| [Optional RECOVERY_BLOCK (type 5; Reed-Solomon "FArr" v1)]  |
++-------------------------------------------------------------+
 | FOOTER BLOCK (FOOTER_BLOCK)                                 |
 | - References to control blocks                              |
 | - Archive comments & lock flag                              |

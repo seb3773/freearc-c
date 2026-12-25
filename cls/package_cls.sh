@@ -8,7 +8,7 @@ set -euo pipefail
 
 CLS_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$CLS_DIR/.." && pwd)"
-VERSION="${1:-1.5.0}"
+VERSION="${1:-1.5.1}"
 OUT_DIR="${2:-$CLS_DIR/dist}"
 
 mkdir -p "$OUT_DIR"

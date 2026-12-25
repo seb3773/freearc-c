@@ -68,7 +68,7 @@ arc.sfx         [options]               [filenames | @listfile ...]
 ```
 
 * **A `<command>` is required in `arc`:** omitting it fails with `ERROR: unknown command '<arg>'`. Note that bare `-d...` is an extraction option in `unarc`, whereas `d` as first positional word in `arc` is the `delete` command.
-* `.arc` is automatically appended to `archive` unless it already has `.arc` (or `.sfx`/`.run` with `-sfx`), or `--noarcext` is passed.
+* `.arc` is automatically appended to `archive` unless it already has `.arc` (or `.sfx`/`.run` with `-sfx`), or `--noarcext` is passed. With `-sfx`, pass a basename without `.arc` (e.g. `Setup`, not `Setup.arc`) so the output gets `.sfx`/`.exe`; an explicit `.arc` name is kept and produces an executable file named `.arc`.
 * Use `--` to stop option parsing so filenames or archive names starting with `-` are treated as literal paths.
 * Use `@listfile` among file arguments (or inside `-x@file` / `-i@file`) to read patterns/paths one per line.
 
@@ -292,7 +292,7 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
 | `-s0`, `-s1` (`-s`), `-s2` | `unarc`, `arc.sfx` | `0` (`-s1` in `arc.sfx`) | `unarc` / `arc.sfx` verbosity/silent level (`-s0` normal, `-s` / `-s1` / `-q` quiet, `-s2` silent + machine/list output). Note: in `arc` creation commands, `-s` means **solid**, NOT silent! |
 | `-so` | `arc`, `unarc` | Off | Write extracted output to `stdout` (in `arc`, triggers delegation to `unarc`). |
 | `--` | `arc`, `unarc`, `arc.sfx` | Off | Stop option parsing; all remaining arguments are treated as archive/file paths or patterns. |
-| `-h`, `--help`, `--about`, `-?`, `/?`, `/h`, `/help`, `help`, `about` | `arc`, `unarc`, `arc.sfx` | — | Display command-line usage summary and exit (`unarc` prints help on no args / `-h` / `--help` / `/?` / `/help`). |
+| `-h`, `--help`, `--about`, `--version`, `-?`, `/?`, `/h`, `/help`, `help`, `about` | `arc`, `unarc`, `arc.sfx` | — | Display command-line usage summary (`--version` prints `version: <ver> - codename: "<name>"` on stdout) and exit (`unarc` prints help on no args / `-h` / `--help` / `/?` / `/help`). |
 
 ### F. Standalone `arc.sfx` / `arc.sfx.exe` Options
 
@@ -348,7 +348,7 @@ When migrating existing `.bat`/`.sh` scripts from FreeArc `0.67` to FreeArc-c:
 * **Use `r` / `repair`**, not `recover` (unknown command). Command `y` is not implemented.
 * **Attach values to `-s`, `-se` (no arg), and `unarc -w`:** `-s 64m` creates `64m.arc`, and `unarc -w /tmp` fails; use `-s64m` and `-w/tmp`.
 * **Non-interactive `unarc x`:** Always pass `-o+` (overwrite) or `-o-` (skip). On stdin EOF without either flag, `unarc` aborts with exit code `2` on the first filename collision.
-* **Include/exclude collision (`-n<mask>` & `-i<num>`):** `-n<mask>` is supported as an include filter in `arc` (matching legacy FreeArc 0.67 and `-i<mask>`, including `@listfile`; bare `-n` remains an overwrite compatibility no-op in `arc` and the active never-overwrite policy in `unarc`/SFX). Note that `-i0`/`-i1`/`-i2` are filename include patterns, **not** legacy progress-display switches.
+* **Include/exclude collision (`-n<mask>`, `-nocompat`, & `-i<num>`):** `-n<mask>` is supported as an include filter in `arc` (matching legacy FreeArc 0.67 and `-i<mask>`, including `@listfile`; bare `-n` remains an overwrite compatibility no-op in `arc` and the active never-overwrite policy in `unarc`/SFX). **Warning:** any legacy token starting with `-n` (such as `-nocompat` or `-nodata`) is parsed as an include mask (`ocompat`, `odata`) rather than ignored — drop `-nocompat` from scripts. Note that `-i0`/`-i1`/`-i2` are filename include patterns, **not** legacy progress-display switches.
 * **Fatal attached forms (`-sfxMODULE`, `-scCHARSETS`):** Because `arc` parses `-s...` as solid-mode flags, attached `-sfxMODULE` and `-scCHARSETS` fail with `ERROR: invalid -s solid specification`; use `-sfx=STUB` for SFX creation.
-* **Unsupported legacy switches:** Unrecognized flags such as `-df`, `-t`, `-tp`, `-tl`, `--crconly`, `--nodata`, `-tb*`, `-ta*`, `-tn*`, `-to*`, `-ac`, `-ao`, `-ad`, `-ba`, `-env`, `-nocompat`, `--bitexact`, `--append`, `--archive-comment`, and `--create-in-workdir` emit `WARNING: unrecognized legacy option '...' ignored` and do **not** fail the command. Use `arc m` / `arc mf` instead of `-df`, `-nobitexact-` instead of `--bitexact`, and `-z` for comments.
+* **Unsupported legacy switches:** Unrecognized flags such as `-df`, `-t`, `-tp`, `-tl`, `--crconly`, `--nodata`, `-tb*`, `-ta*`, `-tn*`, `-to*`, `-ac`, `-ao`, `-ad`, `-ba`, `-env`, `--bitexact`, `--append`, `--archive-comment`, and `--create-in-workdir` emit `WARNING: unrecognized legacy option '...' ignored` and do **not** fail the command. Use `arc m` / `arc mf` instead of `-df`, `-nobitexact-` instead of `--bitexact`, and `-z` for comments.
 * **RISC-V 64 SFX stubs:** `-sfx=riscv64` requires building the stubs first with `make riscv64` (only `libunarc.{so,a}` + `unarc.h` are prebuilt in `build/linux-riscv64/`).
