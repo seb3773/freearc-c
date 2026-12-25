@@ -1165,12 +1165,31 @@ static void MatchFinder_MovePos(CMatchFinder *p)
 
 
 
+#if defined(MY_CPU_LE_UNALIGN_64) && (defined(__GNUC__) || defined(__clang__))
+/* Extend a short hash match with 8-byte compares. Same length as the scalar
+   loop, and never reads at or past lenLimit. Little-endian unaligned 64-bit
+   only: the first differing byte is the trailing-zero count of the XOR. */
+#define UPDATE_maxLen { \
+    const ptrdiff_t diff = (ptrdiff_t)0 - (ptrdiff_t)d2; \
+    unsigned len_ = maxLen; \
+    int done_ = 0; \
+    while (lenLimit - len_ >= 8) { \
+      const UInt64 x = GetUi64(cur + len_) ^ GetUi64(cur + len_ + diff); \
+      if (x) { len_ += (unsigned)(__builtin_ctzll(x) >> 3); done_ = 1; break; } \
+      len_ += 8; \
+    } \
+    if (!done_) { \
+      while (len_ < lenLimit && cur[len_ + diff] == cur[len_]) len_++; \
+    } \
+    maxLen = len_; }
+#else
 #define UPDATE_maxLen { \
     const ptrdiff_t diff = (ptrdiff_t)0 - (ptrdiff_t)d2; \
     const Byte *c = cur + maxLen; \
     const Byte *lim = cur + lenLimit; \
     for (; c != lim; c++) if (*(c + diff) != *c) break; \
     maxLen = (unsigned)(c - cur); }
+#endif
 
 static UInt32* Bt2_MatchFinder_GetMatches(void *_p, UInt32 *distances)
 {
