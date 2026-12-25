@@ -376,6 +376,9 @@ static int multi_decompress_callback (const char *what, void *buf, int size, voi
 // Stage-to-stage transport is one rendezvous per write. Gathering small writes into 1 MB
 // pieces keeps the byte stream identical and cuts the futex wake-ups between stages.
 const int MULTI_COMPRESS_COALESCE_SIZE = 1*mb;
+// LZMA decode emits 256 KB writes. Passing those through avoids a second copy;
+// smaller writes still gather so REP-style literal runs do not wake the next stage.
+const int MULTI_DECOMPRESS_PASSTHRU = 128*kb;
 struct CoalesceBuffer
 {
   BYTE *buf;
@@ -573,7 +576,7 @@ static int multi_coalesce_callback (const char *what, void *_buf, int size, void
   CoalesceBuffer *cb = param->coalesce;
   if (cb && strequ(what,"write") && param->thread_num < param->threads_total-1)
   {
-    if (size >= MULTI_COMPRESS_COALESCE_SIZE/2)
+    if (size >= MULTI_DECOMPRESS_PASSTHRU)
     {
       int ret = multi_coalesce_flush (param);
       if (ret<0)  return ret;

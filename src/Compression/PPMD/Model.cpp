@@ -89,6 +89,7 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
     int  InitEsc, OrderFall, RunLength, InitRL, MaxOrder;
     BYTE CharMask[256], NumMasked, PrevSuccess, EscCount, PrintCount;
     WORD BinSumm[25][64];                // binary SEE-contexts
+    UINT EscBlk[32];                     // prefix sums for ctx_decodeSymbol2
     MR_METHOD MRMethod;
 
     inline void MaskStates(PPM_CONTEXT::STATE* p, PPM_CONTEXT::STATE* pe, BYTE esc)
@@ -685,14 +686,14 @@ struct PpmdEngine : PpmdCoder, PpmdSubAlloc {
     }
 #endif
 
-    inline uint64_t ctx_decodeSymbol2(PPM_CONTEXT* ctx, const BYTE *hs, DWORD l_diff, DWORD l_range)
+    inline __attribute__((always_inline)) uint64_t ctx_decodeSymbol2(PPM_CONTEXT* ctx, const BYTE *hs, DWORD l_diff, DWORD l_range)
     {
         SUBRANGE sr;
         PrefetchData(ctx->Suffix.get_at(hs));
         SEE2_CONTEXT* psee2c=ctx_makeEscFreq2(ctx, hs, sr);
         PPM_CONTEXT::STATE* const ps=ctx->Stats.get_nn(hs), * pe=ps+ctx->NumStats;
         const BYTE Esc=EscCount;
-        UINT blk[32], * bp=blk;
+        UINT *blk=EscBlk, * bp=blk;
         UINT Tot=0;
         PPM_CONTEXT::STATE* p=ps;
         #define PPMD_MASKED_FREQ(q) ((UINT)(q)->Freq * (UINT)(CharMask[(q)->Symbol] != Esc))

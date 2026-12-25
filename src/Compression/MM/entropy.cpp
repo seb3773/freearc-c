@@ -189,6 +189,104 @@ get_unary (TtaBitArray *br, uint32 *value) {
     br->bits = b + ones + 1;
 }
 
+/* Hot-path reader: the caller guarantees at least 128 bits remain, and
+   init_bit_array_read pads eight zero bytes past the payload. */
+static __inline uint64
+peek_bits64_fast (const TtaBitArray *br, unsigned long bitpos) {
+    const uint32 *s = ((const uint32 *) br->data) + (bitpos >> 5);
+    return (((uint64) s[1] << 32) | (uint64) s[0]) >> (bitpos & 31);
+}
+
+static __inline void
+get_binary_fast (TtaBitArray *br, uint32 *value, uint32 bits) {
+    uint64 w = peek_bits64_fast (br, br->bits);
+    *value = (uint32) w & bit_mask32[bits];
+    br->bits += bits;
+}
+
+static __inline void
+get_unary_fast (TtaBitArray *br, uint32 *value) {
+    unsigned long b = br->bits;
+    uint64 w = peek_bits64_fast (br, b);
+    uint32 avail = 64 - (uint32) (b & 31);
+    uint64 inv = ~w;
+    uint32 ones = inv ? (uint32) __builtin_ctzll (inv) : 64;
+
+    if (ones >= avail) {
+        unsigned long maxbits = br->size << 3;
+        unsigned long bitpos = b + avail;
+        ones = avail;
+        for (;;) {
+            if (bitpos >= maxbits)
+                break;
+            uint64 w2 = peek_bits64_fast (br, bitpos);
+            if (w2 != (uint64) -1) {
+                ones += (uint32) __builtin_ctzll (~w2);
+                break;
+            }
+            ones += 64;
+            bitpos += 64;
+        }
+    }
+
+    *value = ones;
+    br->bits = b + ones + 1;
+}
+
+static __inline int32
+rice_decode_fast (TtaBitArray *br, rice_state *rs) {
+    int32 value;
+    uint32 unary, binary;
+    uint32 k;
+    int depth;
+
+    unsigned long maxbits = br->size << 3;
+    get_unary_fast (br, &unary);
+    if (br->bits >= maxbits) {
+        br->bits = maxbits + 1;
+        return 0;
+    }
+    if (unary==50) {
+        get_binary_fast (br, &unary, 32);
+        if (br->bits >= maxbits) {
+            br->bits = maxbits + 1;
+            return 0;
+        }
+    }
+
+    switch (unary) {
+    case 0:  depth = 0; k = rs->k0; break;
+
+    default: depth = 1; k = rs->k1;
+             unary--;
+    }
+
+    if (k) {
+        if (br->bits + k > maxbits) {
+            br->bits = maxbits + 1;
+            return 0;
+        }
+        get_binary_fast(br, &binary, k);
+        value = (unary << k) + binary;
+    } else {
+        value = unary;
+    }
+
+    switch (depth) {
+    case 1:
+        rs->sum1 += value - (rs->sum1 >> 4);
+        if (rs->k1 > 0 && rs->sum1 < shift_16[rs->k1])   rs->k1--;
+        else if (rs->k1 < 31 && rs->sum1 > shift_16[rs->k1 + 1]) rs->k1++;
+        value += bit_shift[rs->k0];
+    default:
+        rs->sum0 += value - (rs->sum0 >> 4);
+        if (rs->k0 > 0 && rs->sum0 < shift_16[rs->k0])   rs->k0--;
+        else if (rs->k0 < 31 && rs->sum0 > shift_16[rs->k0 + 1]) rs->k0++;
+    }
+
+    return DEC(value);
+}
+
 void
 encode_frame (TtaBitArray *bw, int32 *data, unsigned long len) {
     int32 *p;

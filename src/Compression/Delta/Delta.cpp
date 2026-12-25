@@ -580,6 +580,36 @@ inline static void diff_table (int N, BYTE *table_start, int table_len, bool doD
 // Process data table adding to each element contents of previous one
 static void undiff_table (int N, BYTE *table_start, int table_len, bool doDiff[])
 {
+#ifdef FREEARC_INTEL_BYTE_ORDER
+    int ndiff = 0;
+    for (int i=0; i<N; i++)  ndiff += doDiff[i];
+    if (ndiff == N && (N == 2 || N == 4 || N == 8)) {
+        BYTE *r = table_start + N;
+        BYTE *end = table_start + N*table_len;
+        if (N == 2) {
+            for (; r < end; r += 2) {
+                uint16 a, b;
+                memcpy (&a, r, 2); memcpy (&b, r-2, 2);
+                a = (uint16)(a + b); memcpy (r, &a, 2);
+            }
+            return;
+        }
+        if (N == 4) {
+            for (; r < end; r += 4) {
+                uint32 a, b;
+                memcpy (&a, r, 4); memcpy (&b, r-4, 4);
+                a += b; memcpy (r, &a, 4);
+            }
+            return;
+        }
+        for (; r < end; r += 8) {
+            uint64 a, b;
+            memcpy (&a, r, 8); memcpy (&b, r-8, 8);
+            a += b; memcpy (r, &a, 8);
+        }
+        return;
+    }
+#endif
     for (BYTE *r = table_start + N; r < table_start + N*table_len; r+=N)
         for (int i=0,carry=0; i<N; i++)
             if (doDiff[i]) {
