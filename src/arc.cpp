@@ -11378,6 +11378,16 @@ static void emit_fpm_file_rec(const FileRec &f, int32_t block_index,
   ei.symlink_target =
       f.symlink_target.empty() ? NULL : f.symlink_target.c_str();
   ei.compressor = (compressor && *compressor) ? compressor : NULL;
+#ifndef _WIN32
+  if (!f.path.empty()) {
+    struct stat st;
+    if (lstat(f.path.c_str(), &st) == 0) {
+      ei.flags |= FPM_ENTRY_HAS_UID_GID;
+      ei.uid = (uint32_t)st.st_uid;
+      ei.gid = (uint32_t)st.st_gid;
+    }
+  }
+#endif
   int erc = fpm_host_entry(&ei);
   CHECK(erc == 0, (s, "ERROR: FPM entry hook failed (%d)", erc));
 }

@@ -286,7 +286,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
               (unsigned long long)info->entry_count,
               (unsigned long long)info->archive_size);
     } else {
-      fputs("stage,type,status,path,size,mtime,crc32,mode,block,compressor,symlink_target\n",
+      fputs("stage,type,status,path,size,mtime,crc32,mode,block,compressor,symlink_target,block_compsize,uid,gid,first_volume\n",
             g_state.fp);
     }
     g_state.header_written = true;
@@ -317,8 +317,14 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       if (e->flags & FPM_ENTRY_HAS_MODE)
         fprintf(g_state.fp, ",\"mode\":\"%04o\"", (unsigned)(e->mode & 07777u));
       if (e->flags & FPM_ENTRY_HAS_COMPSIZE)
-        fprintf(g_state.fp, ",\"compsize\":%llu",
+        fprintf(g_state.fp, ",\"block_compsize\":%llu",
                 (unsigned long long)e->compsize);
+      if (e->flags & FPM_ENTRY_HAS_UID_GID)
+        fprintf(g_state.fp, ",\"uid\":%u,\"gid\":%u",
+                (unsigned)e->uid, (unsigned)e->gid);
+      if (e->flags & FPM_ENTRY_HAS_VOL_INDEX)
+        fprintf(g_state.fp, ",\"first_volume\":%u",
+                (unsigned)e->first_volume_index);
       if (e->block_index >= 0)
         fprintf(g_state.fp, ",\"block\":%d", (int)e->block_index);
       if (e->compressor && e->compressor[0]) {
@@ -348,6 +354,17 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       write_csv_str(g_state.fp, e->compressor ? e->compressor : "");
       fputc(',', g_state.fp);
       write_csv_str(g_state.fp, e->symlink_target ? e->symlink_target : "");
+      fputc(',', g_state.fp);
+      if (e->flags & FPM_ENTRY_HAS_COMPSIZE)
+        fprintf(g_state.fp, "%llu", (unsigned long long)e->compsize);
+      fputc(',', g_state.fp);
+      if (e->flags & FPM_ENTRY_HAS_UID_GID)
+        fprintf(g_state.fp, "%u,%u", (unsigned)e->uid, (unsigned)e->gid);
+      else
+        fputc(',', g_state.fp);
+      fputc(',', g_state.fp);
+      if (e->flags & FPM_ENTRY_HAS_VOL_INDEX)
+        fprintf(g_state.fp, "%u", (unsigned)e->first_volume_index);
       fputc('\n', g_state.fp);
     }
     return FPM_OK;

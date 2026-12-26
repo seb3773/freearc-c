@@ -29,6 +29,9 @@ fpm/
 └── fpm-pathcheck/       # Cross-platform path & collision validator (pre_add + audit)
     ├── fpm-pathcheck.cpp
     └── README.md
+└── fpm-probe/           # Pre-flight entropy, duplicate & CLS recommender (dry_run)
+    ├── fpm-probe.cpp
+    └── README.md
 ```
 
 ## Bundled Plugins
@@ -40,6 +43,7 @@ fpm/
 | [`fpm-notify`](fpm-notify/) | `FPM_CAP_HOOK` | Completion/error alerts (`on=always\|ok\|error`) via `cmd=` (`FPM_*` env vars), JSON webhook (`curl`), POSIX `libnotify.so.4` (fallback `notify-send`), or `syslog`. Guaranteed on `rc != 0`; returns `FPM_ERROR_SOFT` by default. |
 | [`fpm-hash`](fpm-hash/) | `FPM_CAP_HOOK`, `FPM_CAP_ARC_TAP` | In-flight streaming BLAKE3 (`.b3`) and/or XXH3-128 (`.xxh128`) sidecars via `FPM_ARC_BYTES` (zero second disk read, multi-volume aware). |
 | [`fpm-pathcheck`](fpm-pathcheck/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Detects invalid UTF-8, Windows reserved/forbidden names, trailing dots/spaces, case collisions, long paths, and escaping symlinks (`warn`/`skip`/`abort` before writing on `arc`, audit on `unarc`). |
+| [`fpm-probe`](fpm-probe/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Fast sampled pre-flight analyzer (Shannon entropy, categories, duplicates, `-m`/`--auto-cls`/CLS recommendations, `dry_run=1` clean stop). |
 
 ## Building
 

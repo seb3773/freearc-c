@@ -34,7 +34,7 @@ Options follow `--fpm=manifest:` separated by `,` or `;`:
 ## Output Schema
 
 - **JSONL**: one JSON object per line (`"record":"archive"`, `"record":"entry"`, and optional `"record":"summary"`).
-- **CSV**: header row `stage,type,status,path,size,mtime,crc32,mode,block,compressor,symlink_target` followed by one row per entry.
+- **CSV**: header row `stage,type,status,path,size,mtime,crc32,mode,block,compressor,symlink_target,block_compsize,uid,gid,first_volume` followed by one row per entry.
 
 ## Build
 

@@ -23,7 +23,7 @@ This guide explains **FPM (FreeArc Plugin Modules)** — FreeArc-c's lightweight
 - **`FPM_CAP_STORAGE`** *(reserved)* — Virtual/remote archive I/O backends (SFTP, S3, WebDAV).
 - **`FPM_CAP_KEY`** *(reserved)* — External key/secret providers (OS keyring, SSH agent, vault).
 - **`FPM_CAP_ARC_TAP`** *(active in v1)* — Streaming write-tap (`FPM_ARC_BYTES`) receiving archive bytes in-flight as volumes are written. Exercised by [`fpm-hash`](fpm/fpm-hash/).
-- **`FPM_CAP_PRE_ADD`** *(active in v1)* — Opt-in pre-write entry hook (`FPM_STAGE_PRE_ADD`) returning `ALLOW`/`SKIP`/`ABORT`/`STOP` before `write_archive`. Exercised by [`fpm-pathcheck`](fpm/fpm-pathcheck/).
+- **`FPM_CAP_PRE_ADD`** *(active in v1)* — Opt-in pre-write entry hook (`FPM_STAGE_PRE_ADD`) returning `ALLOW`/`SKIP`/`ABORT`/`STOP` before `write_archive`. Exercised by [`fpm-pathcheck`](fpm/fpm-pathcheck/) and [`fpm-probe`](fpm/fpm-probe/).
 
 ---
 
@@ -142,7 +142,7 @@ All structures use `#pragma pack(push, FPM, 1)` and begin with `uint32_t struct_
 
 ### Event Structs
 - **`FpmArchiveInfo`**: `struct_size`, `flags` (`SOLID`, `MULTIVOL`, `ENCRYPTED`, `SFX`, `STEM_NAME`), `cmd`, `volume_count`, `entry_count`, `archive_size`, `archive_path`, `method`.
-- **`FpmEntryInfo`**: `struct_size`, `flags` (`IS_DIR`, `IS_SYMLINK`, `HAS_CRC`, `HAS_MODE`, `HAS_COMPSIZE`), `stage` (`ADD`, `LIST`, `TEST`, `EXTRACT`), `status` (`OK`, `SKIPPED`, `ERROR`), `block_index`, `crc32`, `mode`, `reserved`, `mtime`, `size`, `compsize`, `rel_path`, `disk_path`, `symlink_target`, `compressor`.
+- **`FpmEntryInfo`**: `struct_size`, `flags` (`IS_DIR`, `IS_SYMLINK`, `HAS_CRC`, `HAS_MODE`, `HAS_COMPSIZE`, `HAS_UID_GID`, `HAS_VOL_INDEX`), `stage` (`ADD`, `LIST`, `TEST`, `EXTRACT`, `PRE_ADD`), `status` (`OK`/`EXTRACTED`, `SKIPPED`, `ERROR`, `OVERWRITTEN`), `block_index`, `crc32`, `mode`, `reserved`, `mtime`, `size`, `compsize` *(solid-block packed size)*, `rel_path`, `disk_path`, `symlink_target`, `compressor`, `uid`, `gid`, `first_volume_index` *(1-based starting volume)*.
 - **`FpmArchiveSummary`**: `struct_size`, `cmd`, `exit_code`, `elapsed_ms`, `entry_count`, `file_count`, `dir_count`, `skipped_count`, `error_count`, `total_orig_bytes`, `total_packed_bytes`, `volume_count`, `archive_path`, `first_volume_path`.
 - **`FpmArcBytes`**: `struct_size`, `volume_index` (1-based), `offset` (in volume), `len`, `data` (read-only chunk).
 
@@ -240,4 +240,5 @@ arc a --fpm-dir=fpm/build/linux --fpm=hello test.arc ./some_dir
 | `fpm-notify` | [`fpm/fpm-notify/README.md`](fpm/fpm-notify/README.md) | Completion/error notifications (`FPM_ARCHIVE_END` guaranteed on `rc != 0`) via `cmd=`, webhook, `libnotify.so.4`/`notify-send`, or `syslog` (`FPM_ERROR_SOFT` default) |
 | `fpm-hash` | [`fpm/fpm-hash/README.md`](fpm/fpm-hash/README.md) | Streaming in-flight BLAKE3 (`.b3`) and XXH3-128 (`.xxh128`) sidecars via `FPM_ARC_BYTES` (zero re-read, multi-volume aware) |
 | `fpm-pathcheck` | [`fpm/fpm-pathcheck/README.md`](fpm/fpm-pathcheck/README.md) | Cross-platform path & collision validator (`FPM_CAP_PRE_ADD` `warn`/`skip`/`abort` before writing + `unarc` audit) |
+| `fpm-probe` | [`fpm/fpm-probe/README.md`](fpm/fpm-probe/README.md) | Sampled pre-flight corpus analyzer (entropy, duplicates, CLS recommendations, `dry_run=1` clean stop, JSON output) |
 

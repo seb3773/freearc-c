@@ -136,8 +136,10 @@ enum FpmEntryFlags {
   FPM_ENTRY_IS_DIR       = 1 << 0,
   FPM_ENTRY_IS_SYMLINK   = 1 << 1,
   FPM_ENTRY_HAS_CRC      = 1 << 2,
-  FPM_ENTRY_HAS_MODE     = 1 << 3,
-  FPM_ENTRY_HAS_COMPSIZE = 1 << 4
+  FPM_ENTRY_HAS_MODE      = 1 << 3,
+  FPM_ENTRY_HAS_COMPSIZE  = 1 << 4, /* compsize is solid-block packed size */
+  FPM_ENTRY_HAS_UID_GID   = 1 << 5, /* uid/gid populated (POSIX) */
+  FPM_ENTRY_HAS_VOL_INDEX = 1 << 6  /* first_volume_index populated (1-based) */
 };
 
 /* Passed on FPM_ARCHIVE_BEGIN */
@@ -169,6 +171,9 @@ typedef struct FpmEntryInfo {
   const char *disk_path;      /* UTF-8 source/dest disk path (may be NULL) */
   const char *symlink_target; /* UTF-8 symlink target (may be NULL) */
   const char *compressor;     /* UTF-8 solid-block compressor (may be NULL) */
+  uint32_t    uid;            /* POSIX owner uid (if FPM_ENTRY_HAS_UID_GID) */
+  uint32_t    gid;            /* POSIX owner gid (if FPM_ENTRY_HAS_UID_GID) */
+  uint32_t    first_volume_index; /* 1-based starting volume (if FPM_ENTRY_HAS_VOL_INDEX) */
 } FpmEntryInfo;
 
 /* Passed on FPM_ARCHIVE_END */
