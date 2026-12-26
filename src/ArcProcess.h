@@ -762,6 +762,14 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
             return fail_open(FREEARC_ERRCODE_GENERAL, std::string("ERROR: unsafe symlink parent path: ") + fullpath);
           }
 #ifndef _WIN32
+          {
+            std::string base_root = (base_dir_len > 0) ? std::string(fullpath, base_dir_len) : std::string(".");
+            if (!is_symlink_target_resolved_under_base(base_root.c_str(), fullpath, dir->symlink_target[curfile], true)) {
+              return fail_open(FREEARC_ERRCODE_GENERAL, std::string("ERROR: unsafe chained symlink target for ") + xname);
+            }
+          }
+#endif
+#ifndef _WIN32
           if (!dir_exists(fullpath)) {
             bool sym_exists = (file_exists(fullpath) || is_link_path(fullpath));
             if (!cmd->yes && sym_exists) {
@@ -1749,6 +1757,9 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
     }
   }
 
+#ifndef _WIN32
+  std::vector<std::pair<std::string, std::string> > created_symlinks;
+#endif
   iterate_array (i, arcinfo.control_blocks_descriptors) {
     BLOCK& block_descriptor = arcinfo.control_blocks_descriptors[i];
     if (block_descriptor.type == DIR_BLOCK) {
@@ -1782,6 +1793,26 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
             ExtractFiles (&dirblock, b);
           writer_pool = saved_pool;
         }
+#ifndef _WIN32
+        if (cmd->cmd != 't' && cmd->cmd != 'e' && !cmd->to_stdout) {
+          const char *out_base_sym = UI->GetOutDir();
+          char sym_rel[MY_FILENAME_MAX * 4];
+          for (int fi = 0; fi < dirblock.total_files; fi++) {
+            if (!dirblock.issymlink[fi] || !cmd->accept_file(&dirblock, fi))
+              continue;
+            if (!dirblock.copy_fullname(fi, sym_rel, sizeof(sym_rel)) || !sym_rel[0])
+              continue;
+            std::string full_sym = (out_base_sym && out_base_sym[0]) ? std::string(out_base_sym) : std::string();
+            if (!full_sym.empty()) {
+              char last = full_sym[full_sym.size() - 1];
+              if (last != '/' && last != '\\')
+                full_sym.push_back(PATH_DELIMITER);
+            }
+            full_sym += sym_rel;
+            created_symlinks.push_back(std::make_pair(full_sym, std::string(dirblock.symlink_target[fi])));
+          }
+        }
+#endif
       }
 #if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
       if (fpm_active) {
@@ -1872,6 +1903,38 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
 #endif
     CHECK(ok, (s, "%s", werr.empty() ? "ERROR: async write failed" : werr.c_str()));
   }
+
+#ifndef _WIN32
+  // Re-validate extracted symlinks after all entries exist (catches reverse-order chains).
+  if (!created_symlinks.empty()) {
+    const char *out_base_sym = UI->GetOutDir();
+    std::string bad_sym;
+    for (size_t si = 0; si < created_symlinks.size(); si++) {
+      const std::string &sym_path = created_symlinks[si].first;
+      const std::string &sym_tgt  = created_symlinks[si].second;
+      struct stat lst;
+      if (lstat(sym_path.c_str(), &lst) != 0 || !S_ISLNK(lst.st_mode))
+        continue;
+      char actual[PATH_MAX];
+      ssize_t alen = readlink(sym_path.c_str(), actual, sizeof(actual) - 1);
+      if (alen <= 0) continue;
+      actual[alen] = '\0';
+      if (strcmp(actual, sym_tgt.c_str()) != 0)
+        continue; // Pre-existing link skipped by -n / user prompt
+      if (!is_symlink_target_resolved_under_base(out_base_sym, sym_path.c_str(), actual, true)) {
+        unlink(sym_path.c_str());
+        if (bad_sym.empty()) bad_sym = sym_path;
+      }
+    }
+    if (!bad_sym.empty()) {
+#ifdef FREEARC_LIBRARY
+      freearc_dll_set_errcode(FREEARC_ERRCODE_GENERAL);
+      cmd->ok = FALSE;
+#endif
+      CHECK(false, (s, "ERROR: unsafe chained symlink target for %s", bad_sym.c_str()));
+    }
+  }
+#endif
 
   if (cmd->list_cmd())  UI->ListFooter (*cmd);
   else                  UI->EndProgress (cmd);

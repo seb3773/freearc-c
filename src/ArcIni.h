@@ -294,7 +294,7 @@ public:
     if (f) {
       fclose(f);
       if (out_from_cwd) *out_from_cwd = true;
-      arcini_set_tool_dirs(make_abs_dir("").c_str(), exe_dir.c_str());
+      arcini_set_tool_dirs("", exe_dir.c_str());
       return cwd_ini;
     }
 #endif
@@ -467,6 +467,13 @@ public:
   }
 
   void register_external_compressors() const {
+    if (loaded_from_cwd) {
+      if (!external_compressor_sections.empty()) {
+        fprintf(stderr, "WARNING: ignoring %u [External compressor] section(s) from untrusted CWD arc.ini (use -cfg ./arc.ini to trust)\n",
+                (unsigned)external_compressor_sections.size());
+      }
+      return;
+    }
     if (!filepath.empty()) {
       arcini_set_tool_dirs(make_abs_dir(dir_from_path(filepath.c_str())).c_str(), NULL);
     }

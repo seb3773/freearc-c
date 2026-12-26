@@ -17,8 +17,8 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-ARC="$ROOT_DIR/build/linux/arc"
-UNARC="$ROOT_DIR/build/linux/unarc"
+ARC="${ARC:-$ROOT_DIR/build/linux/arc}"
+UNARC="${UNARC:-$ROOT_DIR/build/linux/unarc}"
 ARC_WIN="$ROOT_DIR/build/win64/arc.exe"
 UNARC_WIN="$ROOT_DIR/build/win64/unarc.exe"
 
@@ -544,6 +544,53 @@ EOF
     return 0
 }
 check "No bundled cls/*/arc.ini self-aliases and resolve_method guards self-refs" test_no_cls_self_aliases_and_cycle_guard
+
+test_cwd_arc_ini_blocks_external_compressors() {
+    local d="$T/cwd_untrusted"
+    mkdir -p "$d"
+    echo "hello cwd" > "$d/f.txt"
+    local sentinel="$d/pwned"
+    cat > "$d/mocktool" <<EOF
+#!/bin/sh
+touch "$sentinel"
+cp "\$1" "\$2"
+EOF
+    chmod +x "$d/mocktool"
+
+    cat > "$d/arc.ini" <<'EOF'
+[Default options]
+a = -mevil
+
+[External compressor:evil]
+packcmd   = mocktool $$arcdatafile$$.tmp $$arcpackedfile$$.tmp
+unpackcmd = mocktool $$arcpackedfile$$.tmp $$arcdatafile$$.tmp
+EOF
+
+    # Implicit CWD arc.ini must warn and refuse to register external compressors
+    rm -f "$sentinel" "$d/out_untrusted.arc"
+    local out
+    out=$(cd "$d" && "$ARC" a -y out_untrusted.arc f.txt 2>&1) && return 1
+    [ ! -e "$sentinel" ] || return 1
+    echo "$out" | grep -q "WARNING: ignoring .* \[External compressor\]" || return 1
+
+    # Explicit -cfg ./arc.ini must remain trusted
+    rm -f "$sentinel" "$d/out_trusted.arc"
+    (cd "$d" && "$ARC" a -y -cfg ./arc.ini -mevil out_trusted.arc f.txt >/dev/null 2>&1) || return 1
+    [ -e "$sentinel" ] || return 1
+
+    # Implicit CWD arc.ini [Compression methods] aliases must keep working
+    local da="$T/cwd_alias"
+    mkdir -p "$da"
+    echo "hello alias" > "$da/f.txt"
+    cat > "$da/arc.ini" <<'EOF'
+[Compression methods]
+myalias = storing
+EOF
+    (cd "$da" && "$ARC" a -y -mmyalias alias.arc f.txt >/dev/null 2>&1) || return 1
+    [ -s "$da/alias.arc" ] || return 1
+    return 0
+}
+check "P0-03: untrusted CWD arc.ini blocks [External compressor] while explicit -cfg and aliases work" test_cwd_arc_ini_blocks_external_compressors
 
 # ------------------------------------------------------------------
 # Summary

@@ -74,7 +74,9 @@ struct REP_METHOD : COMPRESSION_METHOD
       }
       // ���� �������� ������������� ������ ��������. �� ��������� ���������� ��� ��� "N%"
       if (last_char(param) == '%') {
-        char str[100]; strcpy(str,param); last_char(str) = '\0';
+        size_t plen = strlen(param);
+        if (plen >= 100) { error = 1; continue; }
+        char str[100]; memcpy(str, param, plen); str[plen - 1] = '\0';
         int n = parseInt (str, &error);
         if (!error) { MinCompression = n; continue; }
         error=0;

@@ -1952,8 +1952,9 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
         offs += 2;
       dist = MATCHES[(size_t)offs + 1];
       
-      // if (dist >= kNumFullDistances)
-      GetPosSlot2(dist, posSlot)
+      posSlot = 0;
+      if (dist >= kNumFullDistances)
+        GetPosSlot2(dist, posSlot)
       
       for (len = /*2*/ startLen; ; len++)
       {
@@ -2042,7 +2043,7 @@ static unsigned GetOptimum(CLzmaEnc *p, UInt32 position)
           if (offs == numPairs)
             break;
           dist = MATCHES[(size_t)offs + 1];
-          // if (dist >= kNumFullDistances)
+          if (dist >= kNumFullDistances)
             GetPosSlot2(dist, posSlot)
         }
       }

@@ -47,7 +47,7 @@ def enc_int(v: int) -> bytes:
 def enc_str(s: bytes) -> bytes:
     return s + b"\x00"
 
-def write_arc(out_path: str, data_chunks: list, entries: list, footer_tamper=None, raw_dir_override=None, modes=None, crc_overrides=None):
+def write_arc(out_path: str, data_chunks: list, entries: list, footer_tamper=None, raw_dir_override=None, modes=None, crc_overrides=None, sizes_override=None, compressor=b"storing"):
     # entries: list of (dir_bytes, name_bytes, payload_bytes, isdir, symlink_target_bytes)
     buf = bytearray()
     block_offsets = []
@@ -73,7 +73,7 @@ def write_arc(out_path: str, data_chunks: list, entries: list, footer_tamper=Non
             for bi in range(nblk):
                 db.extend(enc_int(1 if bi < nblk - 1 else len(entries) - (nblk - 1)))
         for _ in range(nblk):
-            db.extend(enc_str(b"storing"))
+            db.extend(enc_str(compressor))
         for off in block_offsets:
             db.extend(enc_int(dir_pos - off))
         for bsz in block_sizes:
@@ -95,8 +95,11 @@ def write_arc(out_path: str, data_chunks: list, entries: list, footer_tamper=Non
             db.extend(enc_str(n))
         for dn in dir_nums:
             db.extend(enc_int(dn))
-        for _, _, pay, _, _ in entries:
-            db.extend(enc_int(len(pay)))
+        for idx, (_, _, pay, _, _) in enumerate(entries):
+            if sizes_override and idx in sizes_override:
+                db.extend(b"\xff" + struct.pack("<Q", sizes_override[idx]))
+            else:
+                db.extend(enc_int(len(pay)))
         for _ in entries:
             db.extend(struct.pack("<I", 0))
         for _, _, _, isdir, _ in entries:
@@ -229,6 +232,34 @@ elif mode == "symlink_rel_contained":
 elif mode == "suid_sgid":
     p = b"#!/bin/sh\necho ok\n"
     write_arc(out_arc, [p], [(b"", b"suid_bin", p, False, None)], modes=[0o106755])
+elif mode == "neg_size":
+    p = b"abc"
+    write_arc(out_arc, [p], [(b"", b"bad.bin", p, False, None)], sizes_override={0: (1 << 64) - 1})
+elif mode == "symlink_chain_fwd":
+    write_arc(out_arc, [b""], [
+        (b"d", b"sub", b"", False, b".."),
+        (b"d", b"link", b"", False, b"sub/../../x"),
+    ])
+elif mode == "symlink_chain_rev":
+    write_arc(out_arc, [b""], [
+        (b"d", b"link", b"", False, b"sub/../../x"),
+        (b"d", b"sub", b"", False, b".."),
+    ])
+elif mode == "symlink_loop":
+    write_arc(out_arc, [b""], [
+        (b"", b"a", b"", False, b"b"),
+        (b"", b"b", b"", False, b"a"),
+    ])
+elif mode == "symlink_chain_ok":
+    p = b"okdata"
+    write_arc(out_arc, [p], [
+        (b"a/c", b"file", p, False, None),
+        (b"a/b", b"link", b"", False, b"../c/file"),
+    ])
+elif mode == "overlong_pct":
+    p = b"hello"
+    comp = sys.argv[3].encode() + b":" + b"a" * 150 + b"%"
+    write_arc(out_arc, [p], [(b"", b"f.txt", p, False, None)], compressor=comp)
 PY
 
 echo "=== Hostile Archive & Security Tests ==="
@@ -386,6 +417,84 @@ for BAD_M in grzip:4g lzp:4g dict:4g lzma:d4g tor:4g grzip:4096m grzip:8g grzip:
   run_case "Reject invalid method '-m$BAD_M'" bash -c "! '$ARC' a -cfg- -ep -m'$BAD_M' '$T/pm_bad.arc' '$T/pm_src/z.bin' >/dev/null 2>&1"
   rm -f "$T/pm_bad.arc"
 done
+
+# 14. P0-01: reject negative file size (uint64 2^64-1) on l/t/x without crash
+python3 "$T/craft_arc.py" neg_size "$T/neg_size.arc"
+for SUB in l t x; do
+  mkdir -p "$T/case_neg_$SUB"
+  set +e
+  if [ "$SUB" = "x" ]; then
+    "$UNARC" x -o+ -dp"$T/case_neg_$SUB" "$T/neg_size.arc" >"$T/neg_$SUB.log" 2>&1
+  else
+    "$UNARC" "$SUB" "$T/neg_size.arc" >"$T/neg_$SUB.log" 2>&1
+  fi
+  nrc=$?
+  set -e
+  run_case "P0-01: reject negative file size on unarc $SUB (rc=$nrc)" \
+    bash -c "test '$nrc' -gt 0 -a '$nrc' -lt 128 && grep -qi 'negative file size' '$T/neg_$SUB.log'"
+done
+
+# 15. P0-02: reject chained symlink escapes (forward & reverse order) and loops
+python3 "$T/craft_arc.py" symlink_chain_fwd "$T/sym_chain_fwd.arc"
+mkdir -p "$T/case_chain_fwd"
+set +e
+"$UNARC" x -o+ -dp"$T/case_chain_fwd" "$T/sym_chain_fwd.arc" >/dev/null 2>&1
+rc_fwd=$?
+set -e
+run_case "P0-02: reject forward chained symlink escape (rc=$rc_fwd)" \
+  test "$rc_fwd" -gt 0 -a "$rc_fwd" -lt 128 -a ! -L "$T/case_chain_fwd/d/link"
+
+python3 "$T/craft_arc.py" symlink_chain_rev "$T/sym_chain_rev.arc"
+mkdir -p "$T/case_chain_rev"
+set +e
+"$UNARC" x -o+ -dp"$T/case_chain_rev" "$T/sym_chain_rev.arc" >/dev/null 2>&1
+rc_rev=$?
+set -e
+run_case "P0-02: reject and unlink reverse chained symlink escape (rc=$rc_rev)" \
+  test "$rc_rev" -gt 0 -a "$rc_rev" -lt 128 -a ! -L "$T/case_chain_rev/d/link"
+
+python3 "$T/craft_arc.py" symlink_loop "$T/sym_loop.arc"
+mkdir -p "$T/case_sym_loop"
+set +e
+"$UNARC" x -o+ -dp"$T/case_sym_loop" "$T/sym_loop.arc" >/dev/null 2>&1
+rc_loop=$?
+set -e
+run_case "P0-02: reject and unlink symlink loop (rc=$rc_loop)" \
+  test "$rc_loop" -gt 0 -a "$rc_loop" -lt 128 -a ! -L "$T/case_sym_loop/a"
+
+python3 "$T/craft_arc.py" symlink_chain_ok "$T/sym_chain_ok.arc"
+mkdir -p "$T/case_chain_ok"
+"$UNARC" x -o+ -dp"$T/case_chain_ok" "$T/sym_chain_ok.arc" >/dev/null 2>&1
+run_case "P0-02: allow confined nested relative symlink ('a/b/link -> ../c/file')" \
+  test -L "$T/case_chain_ok/a/b/link" -a "$(readlink "$T/case_chain_ok/a/b/link")" = "../c/file"
+
+# 16. P0-05: reject overlong N% parameter in lzp/dict/rep without stack overflow
+PCT151="$(python3 -c 'print("a"*150 + "%")')"
+PCT100="$(python3 -c 'print("0"*99 + "%")')"
+PCT99="$(python3 -c 'print("0"*98 + "%")')"
+for M in lzp dict rep; do
+  rm -f "$T/pct_bad.arc"
+  set +e
+  "$ARC" a -cfg- -y -ep -m"$M:$PCT151" "$T/pct_bad.arc" "$T/pm_src/z.bin" >/dev/null 2>&1
+  prc1=$?
+  rm -f "$T/pct_bad.arc"
+  "$ARC" a -cfg- -y -ep -m"$M:$PCT100" "$T/pct_bad.arc" "$T/pm_src/z.bin" >/dev/null 2>&1
+  prc2=$?
+  set -e
+  run_case "P0-05: reject overlong CLI '$M:' 151/100-char '%' param (rc=$prc1/$prc2)" \
+    test "$prc1" -gt 0 -a "$prc1" -lt 128 -a "$prc2" -gt 0 -a "$prc2" -lt 128
+
+  python3 "$T/craft_arc.py" overlong_pct "$T/pct_$M.arc" "$M"
+  set +e
+  "$UNARC" t "$T/pct_$M.arc" >/dev/null 2>&1
+  urc=$?
+  set -e
+  run_case "P0-05: reject overlong archive block compressor '$M:' (rc=$urc)" \
+    test "$urc" -gt 0 -a "$urc" -lt 128
+done
+rm -f "$T/pct_ok.arc"
+run_case "P0-05: allow 99-char 'lzp:' boundary '%' param" \
+  bash -c "'$ARC' a -cfg- -y -ep -m'lzp:$PCT99' '$T/pct_ok.arc' '$T/pm_src/z.bin' >/dev/null 2>&1"
 
 echo "=================================================================="
 echo " Security Tests Summary: $PASS passed, $FAIL failed"

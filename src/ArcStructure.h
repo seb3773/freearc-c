@@ -15,6 +15,8 @@
 #include "Environment.h"
 #include "Compression/Compression.h"
 #include "WinCompat.h"
+#include <utility>
+#include <vector>
 
 static inline bool is_path_sep_char(char c)
 {
@@ -109,6 +111,82 @@ static inline bool is_safe_symlink_target(const char *entry_relpath, const char 
   }
   return true;
 }
+
+#ifndef FREEARC_WIN
+/* Resolve a symlink target component-by-component from parent(link_fullpath),
+ * following any already-existing symlinks on disk (bounded hop count) so
+ * chained symlinks cannot escape base_dir. Rejects absolute targets. */
+static inline bool is_symlink_target_resolved_under_base(const char *base_dir,
+                                                         const char *link_fullpath,
+                                                         const char *target,
+                                                         bool allow_equal = true)
+{
+  if (!link_fullpath || !*link_fullpath || !target || !*target) return false;
+  if (is_path_sep_char(target[0])) return false;
+
+  char rbuf[PATH_MAX];
+  const char *base_in = (base_dir && *base_dir) ? base_dir : ".";
+  if (!realpath(base_in, rbuf)) return false;
+  std::string base_real(rbuf);
+  while (base_real.size() > 1 && base_real.back() == '/') base_real.pop_back();
+
+  std::string link_s(link_fullpath);
+  while (link_s.size() > 1 && link_s.back() == '/') link_s.pop_back();
+  size_t lsl = link_s.rfind('/');
+  std::string parent_in = (lsl == std::string::npos) ? "." : (lsl == 0 ? "/" : link_s.substr(0, lsl));
+  if (!realpath(parent_in.c_str(), rbuf)) return false;
+  std::string cur(rbuf);
+  while (cur.size() > 1 && cur.back() == '/') cur.pop_back();
+
+  auto push_rev = [](std::vector<std::string> &stk, const char *s) {
+    std::vector<std::string> segs;
+    const char *p = s;
+    while (*p) {
+      while (*p && is_path_sep_char(*p)) p++;
+      if (!*p) break;
+      const char *beg = p;
+      while (*p && !is_path_sep_char(*p)) p++;
+      segs.push_back(std::string(beg, (size_t)(p - beg)));
+    }
+    for (size_t i = segs.size(); i > 0; i--)
+      stk.push_back(segs[i - 1]);
+  };
+
+  std::vector<std::string> pending;
+  push_rev(pending, target);
+  int hops = 0;
+  while (!pending.empty()) {
+    std::string seg = pending.back();
+    pending.pop_back();
+    if (seg.empty() || seg == ".") continue;
+    if (seg == "..") {
+      size_t sl = cur.rfind('/');
+      if (sl == std::string::npos || sl == 0) cur = "/";
+      else cur.resize(sl);
+      continue;
+    }
+    std::string next = (cur == "/") ? ("/" + seg) : (cur + "/" + seg);
+    struct stat st;
+    if (lstat(next.c_str(), &st) == 0 && S_ISLNK(st.st_mode)) {
+      if (++hops > 40) return false;
+      char ltgt[PATH_MAX];
+      ssize_t n = readlink(next.c_str(), ltgt, sizeof(ltgt) - 1);
+      if (n <= 0) return false;
+      ltgt[n] = '\0';
+      if (is_path_sep_char(ltgt[0])) return false;
+      push_rev(pending, ltgt);
+      continue;
+    }
+    cur = next;
+  }
+
+  if (cur.size() == base_real.size())
+    return allow_equal && (cur == base_real);
+  if (cur.size() < base_real.size()) return false;
+  if (cur.compare(0, base_real.size(), base_real) != 0) return false;
+  return base_real == "/" || cur[base_real.size()] == '/';
+}
+#endif
 
 static inline bool is_link_path(const char *path)
 {
@@ -705,6 +783,8 @@ DIRECTORY_BLOCK::DIRECTORY_BLOCK (ARCHIVE &arc, BLOCK &block_info) : arcfile (ar
   iterate_var (i, total_files)
     CHECK (dir_numbers[i] >= 0 && dir_numbers[i] < dirs.size, (s,"ERROR: archive structure corrupted (bad directory index)"));
   buffer.read  (total_files, &size);
+  iterate_var (i, total_files)
+    CHECK (size[i] >= 0, (s,"ERROR: archive structure corrupted (negative file size)"));
   buffer.read4 (total_files, &time);
   buffer.read1 (total_files, &isdir);
   buffer.read4 (total_files, &crc);
