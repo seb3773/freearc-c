@@ -11382,6 +11382,107 @@ static void emit_fpm_file_rec(const FileRec &f, int32_t block_index,
   CHECK(erc == 0, (s, "ERROR: FPM entry hook failed (%d)", erc));
 }
 
+static int run_fpm_pre_add(int cmd, const std::string &target_arc,
+                           std::vector<FileRec> &files, int solid,
+                           const char *method, bool encrypted, bool is_sfx,
+                           bool stem_naming, uint64_t start_ms) {
+  if (!fpm_host_has_plugins())
+    return FPM_ACTION_ALLOW;
+  fpm_host_set_quiet(g_quiet);
+  fpm_host_set_stem_naming(stem_naming ? 1 : 0);
+  int lrc = fpm_host_load_all();
+  CHECK(lrc == 0, (s, "ERROR: failed to initialize FPM plugin(s) (%d)", lrc));
+  if (!fpm_host_has_pre_add())
+    return FPM_ACTION_ALLOW;
+
+  FpmArchiveInfo ainfo;
+  memset(&ainfo, 0, sizeof(ainfo));
+  ainfo.struct_size = (uint32_t)sizeof(ainfo);
+  ainfo.cmd = (int32_t)cmd;
+  if (solid)
+    ainfo.flags |= FPM_ARC_FLAG_SOLID;
+  if (encrypted)
+    ainfo.flags |= FPM_ARC_FLAG_ENCRYPTED;
+  if (is_sfx)
+    ainfo.flags |= FPM_ARC_FLAG_SFX;
+  if (stem_naming)
+    ainfo.flags |= FPM_ARC_FLAG_STEM_NAME;
+  ainfo.volume_count = 1;
+  ainfo.entry_count = (uint64_t)files.size();
+  ainfo.archive_path = target_arc.c_str();
+  ainfo.method = (method && *method) ? method : "";
+
+  int brc = fpm_host_pre_add_begin(&ainfo);
+  if (brc == FPM_ACTION_STOP || brc == FPM_ACTION_ABORT || brc < 0)
+    return brc;
+
+  std::vector<FileRec> kept;
+  kept.reserve(files.size());
+  for (size_t i = 0; i < files.size(); i++) {
+    const FileRec &f = files[i];
+    std::string rel = join_stored(f.dir, f.name.c_str());
+    FpmEntryInfo ei;
+    memset(&ei, 0, sizeof(ei));
+    ei.struct_size = (uint32_t)sizeof(ei);
+    ei.stage = FPM_STAGE_PRE_ADD;
+    ei.status = FPM_STATUS_OK;
+    ei.block_index = -1;
+    if (f.isdir)
+      ei.flags |= FPM_ENTRY_IS_DIR;
+    if (f.is_symlink)
+      ei.flags |= FPM_ENTRY_IS_SYMLINK;
+    if (f.mode != 0) {
+      ei.flags |= FPM_ENTRY_HAS_MODE;
+      ei.mode = f.mode;
+    }
+    ei.mtime = (int64_t)f.mtime;
+    ei.size = (uint64_t)f.size;
+    ei.rel_path = rel.c_str();
+    ei.disk_path = f.path.empty() ? NULL : f.path.c_str();
+    ei.symlink_target =
+        f.symlink_target.empty() ? NULL : f.symlink_target.c_str();
+    ei.compressor = (method && *method) ? method : NULL;
+    int rc = fpm_host_pre_add_entry(&ei);
+    if (rc == FPM_ACTION_ABORT || rc < 0) {
+      uint64_t now_ms = fpm_host_now_ms();
+      FpmArchiveSummary sum;
+      memset(&sum, 0, sizeof(sum));
+      sum.struct_size = (uint32_t)sizeof(sum);
+      sum.cmd = (int32_t)cmd;
+      sum.exit_code = FREEARC_EXIT_ERROR;
+      sum.error_count = 1;
+      sum.elapsed_ms = (now_ms >= start_ms) ? (now_ms - start_ms) : 0;
+      sum.entry_count = (uint64_t)files.size();
+      sum.archive_path = target_arc.c_str();
+      sum.first_volume_path = target_arc.c_str();
+      (void)fpm_host_archive_end(&sum);
+      g_fpm_armed = false;
+      fpm_host_unload_all();
+      return FPM_ACTION_ABORT;
+    }
+    if (rc == FPM_ACTION_STOP) {
+      uint64_t now_ms = fpm_host_now_ms();
+      FpmArchiveSummary sum;
+      memset(&sum, 0, sizeof(sum));
+      sum.struct_size = (uint32_t)sizeof(sum);
+      sum.cmd = (int32_t)cmd;
+      sum.exit_code = 0;
+      sum.elapsed_ms = (now_ms >= start_ms) ? (now_ms - start_ms) : 0;
+      sum.entry_count = (uint64_t)files.size();
+      sum.archive_path = target_arc.c_str();
+      sum.first_volume_path = target_arc.c_str();
+      (void)fpm_host_archive_end(&sum);
+      g_fpm_armed = false;
+      fpm_host_unload_all();
+      return FPM_ACTION_STOP;
+    }
+    if (rc != FPM_ACTION_SKIP)
+      kept.push_back(f);
+  }
+  files.swap(kept);
+  return FPM_ACTION_ALLOW;
+}
+
 static void emit_fpm_after_write(
     int cmd, const std::string &target_arc, const std::vector<FileRec> &files,
     const std::vector<std::string> &out_vols, uint64 total_w, int solid,
@@ -11463,6 +11564,11 @@ static void emit_fpm_after_write(
 }
 #else
 static inline void fpm_arc_atexit_hook() {}
+static inline int run_fpm_pre_add(int, const std::string &,
+                                  std::vector<FileRec> &, int, const char *,
+                                  bool, bool, bool, uint64_t) {
+  return 0;
+}
 static inline void emit_fpm_after_write(
     int, const std::string &, const std::vector<FileRec> &,
     const std::vector<std::string> &, uint64, int, const char *, bool, bool,
@@ -13406,6 +13512,11 @@ int main(int argc, char **argv) {
       msg("Created %d volumes (%llu bytes total)\n", (int)out_vols.size(),
           (unsigned long long)total_w);
     }
+    emit_fpm_after_write(cmd, arcname, combined_files, out_vols, total_w, solid,
+                         method, (password != NULL || hp_password != NULL ||
+                                  has_keyfile),
+                         !active_sfx_stub.empty(), checksum_stem, fpm_start_ms,
+                         verbatim_blocks.empty() ? NULL : &verbatim_blocks);
     if (cmd == 'm' || cmd == 'M') {
       int moved = 0;
       for (size_t i = 0; i < disk_files.size(); i++) {
@@ -13424,11 +13535,6 @@ int main(int argc, char **argv) {
     }
     emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
                            checksum_stem);
-    emit_fpm_after_write(cmd, arcname, combined_files, out_vols, total_w, solid,
-                         method, (password != NULL || hp_password != NULL ||
-                                  has_keyfile),
-                         !active_sfx_stub.empty(), checksum_stem, fpm_start_ms,
-                         verbatim_blocks.empty() ? NULL : &verbatim_blocks);
     msg("All OK\n");
     return 0;
   }
@@ -13446,6 +13552,18 @@ int main(int argc, char **argv) {
                  includes, arcprefix, check_arc.c_str(), include_dirs);
   CHECK(!files.empty(), (s, "ERROR: no files to archive"));
 
+  {
+    int prc = run_fpm_pre_add(
+        cmd, arcname, files, solid, method,
+        (password != NULL || hp_password != NULL || has_keyfile),
+        !active_sfx_stub.empty(), checksum_stem, fpm_start_ms);
+    if (prc == FPM_ACTION_STOP)
+      return 0;
+    if (prc == FPM_ACTION_ABORT || prc < 0)
+      return FREEARC_EXIT_ERROR;
+    CHECK(!files.empty(), (s, "ERROR: no files left to archive after FPM pre-add filter"));
+  }
+
   std::vector<std::string> out_vols;
   uint64 total_w = 0;
   write_archive(arcname, vol_size, files, solid, method, password, hp_password,
@@ -13462,6 +13580,9 @@ int main(int argc, char **argv) {
     msg("Created %d volumes (%llu bytes total)\n", (int)out_vols.size(),
         (unsigned long long)total_w);
   }
+  emit_fpm_after_write(cmd, arcname, files, out_vols, total_w, solid, method,
+                       (password != NULL || hp_password != NULL || has_keyfile),
+                       !active_sfx_stub.empty(), checksum_stem, fpm_start_ms);
   if (cmd == 'm' || cmd == 'M') {
     int moved = 0;
     for (size_t i = 0; i < files.size(); i++) {
@@ -13480,9 +13601,6 @@ int main(int argc, char **argv) {
   }
   emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
                          checksum_stem);
-  emit_fpm_after_write(cmd, arcname, files, out_vols, total_w, solid, method,
-                       (password != NULL || hp_password != NULL || has_keyfile),
-                       !active_sfx_stub.empty(), checksum_stem, fpm_start_ms);
   msg("All OK\n");
   return 0;
 }

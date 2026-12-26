@@ -75,8 +75,9 @@ enum FpmCallbackOp {
 enum FpmResult {
   FPM_OK                    =  0,
   FPM_ACTION_ALLOW          =  0,  /* Continue processing entry */
-  FPM_ACTION_SKIP           =  1,  /* Reserved for pre-hooks (skip entry) */
-  FPM_ACTION_ABORT          =  2,  /* Abort archive operation */
+  FPM_ACTION_SKIP           =  1,  /* Pre-hooks: skip this entry */
+  FPM_ACTION_ABORT          =  2,  /* Abort archive operation (rc != 0) */
+  FPM_ACTION_STOP           =  3,  /* Pre-hooks: stop cleanly without error (rc == 0, e.g. dry-run) */
 
   FPM_ERROR_GENERAL         = -1,
   FPM_ERROR_NOT_IMPLEMENTED = -2,
@@ -92,7 +93,8 @@ enum FpmCaps {
   FPM_CAP_CONTAINER = 1 << 2, /* Reserved: external container read/convert */
   FPM_CAP_STORAGE   = 1 << 3, /* Reserved: remote/virtual archive I/O */
   FPM_CAP_KEY       = 1 << 4, /* Reserved: external key/secret provider */
-  FPM_CAP_ARC_TAP   = 1 << 5  /* Streaming write-tap (FPM_ARC_BYTES during archive write) */
+  FPM_CAP_ARC_TAP   = 1 << 5, /* Streaming write-tap (FPM_ARC_BYTES during archive write) */
+  FPM_CAP_PRE_ADD   = 1 << 6  /* Opt-in pre-write entry hook (FPM_STAGE_PRE_ADD: ALLOW/SKIP/ABORT/STOP) */
 };
 
 /* --- Log levels (FPM_CB_LOG) --- */
@@ -107,7 +109,8 @@ enum FpmStage {
   FPM_STAGE_ADD     = 1,
   FPM_STAGE_LIST    = 2,
   FPM_STAGE_TEST    = 3,
-  FPM_STAGE_EXTRACT = 4
+  FPM_STAGE_EXTRACT = 4,
+  FPM_STAGE_PRE_ADD = 5   /* Before write_archive (ALLOW/SKIP/ABORT/STOP) */
 };
 
 /* --- Entry status --- */

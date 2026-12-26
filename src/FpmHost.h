@@ -19,6 +19,7 @@ int  fpm_host_add_spec(const char *spec); /* "<name|path>[:<params>]" */
 void fpm_host_clear(void);
 int  fpm_host_has_plugins(void);
 int  fpm_host_has_arc_tap(void);
+int  fpm_host_has_pre_add(void);
 void fpm_host_set_quiet(int quiet);
 void fpm_host_set_stem_naming(int stem);
 
@@ -33,6 +34,8 @@ void fpm_host_unload_all(void);
 /* Lifecycle dispatch (all no-ops returning 0 when no plugins are loaded). */
 int  fpm_host_archive_begin(const FpmArchiveInfo *info);
 int  fpm_host_entry(const FpmEntryInfo *entry);
+int  fpm_host_pre_add_begin(const FpmArchiveInfo *info);
+int  fpm_host_pre_add_entry(const FpmEntryInfo *entry);
 int  fpm_host_archive_end(const FpmArchiveSummary *summary);
 int  fpm_host_arc_bytes(const void *data, uint64_t len, uint32_t volume_index,
                         uint64_t offset);
@@ -51,6 +54,7 @@ void fpm_host_notify_error_exit(int cmd, const char *archive_path,
 #define fpm_host_clear()           ((void)0)
 #define fpm_host_has_plugins()     (0)
 #define fpm_host_has_arc_tap()     (0)
+#define fpm_host_has_pre_add()     (0)
 #define fpm_host_set_quiet(q)      ((void)0)
 #define fpm_host_set_stem_naming(s) ((void)0)
 #define fpm_host_now_ms()          (0ULL)
@@ -58,6 +62,8 @@ void fpm_host_notify_error_exit(int cmd, const char *archive_path,
 #define fpm_host_unload_all()      ((void)0)
 #define fpm_host_archive_begin(i)  (0)
 #define fpm_host_entry(e)          (0)
+#define fpm_host_pre_add_begin(i)  (0)
+#define fpm_host_pre_add_entry(e)  (0)
 #define fpm_host_archive_end(s)    (0)
 #define fpm_host_arc_bytes(d, l, v, o) (0)
 #define fpm_host_notify_error_exit(c, a, t, rc) ((void)0)

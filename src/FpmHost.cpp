@@ -55,6 +55,7 @@ static int g_fpm_quiet = 0;
 static int g_fpm_stem_naming = 0;
 static int g_fpm_end_sent = 0;
 static int g_fpm_tap_count = 0;
+static int g_fpm_pre_add_count = 0;
 
 static void copy_cstr(char *dst, int64_t cap, const char *src) {
   if (!dst || cap <= 0)
@@ -338,6 +339,8 @@ int fpm_host_has_plugins(void) { return g_fpm_specs.empty() ? 0 : 1; }
 
 int fpm_host_has_arc_tap(void) { return g_fpm_tap_count > 0 ? 1 : 0; }
 
+int fpm_host_has_pre_add(void) { return g_fpm_pre_add_count > 0 ? 1 : 0; }
+
 void fpm_host_set_quiet(int quiet) { g_fpm_quiet = quiet ? 1 : 0; }
 
 void fpm_host_set_stem_naming(int stem) { g_fpm_stem_naming = stem ? 1 : 0; }
@@ -359,6 +362,7 @@ int fpm_host_load_all(void) {
   g_fpm_loaded = 1;
   g_fpm_end_sent = 0;
   g_fpm_tap_count = 0;
+  g_fpm_pre_add_count = 0;
 
   for (size_t i = 0; i < g_fpm_specs.size(); i++) {
     std::string target, params;
@@ -428,6 +432,8 @@ int fpm_host_load_all(void) {
     }
     if (p->caps & FPM_CAP_ARC_TAP)
       g_fpm_tap_count++;
+    if (p->caps & FPM_CAP_PRE_ADD)
+      g_fpm_pre_add_count++;
     g_fpm_plugins.push_back(p);
   }
   return FPM_OK;
@@ -439,6 +445,7 @@ void fpm_host_unload_all(void) {
   g_fpm_plugins.clear();
   g_fpm_loaded = 0;
   g_fpm_tap_count = 0;
+  g_fpm_pre_add_count = 0;
 }
 
 static int dispatch_event(int op, const void *payload, uint32_t size,
@@ -488,6 +495,59 @@ int fpm_host_archive_begin(const FpmArchiveInfo *info) {
 int fpm_host_entry(const FpmEntryInfo *entry) {
   return entry ? dispatch_event(FPM_ENTRY, entry, entry->struct_size, NULL)
                : FPM_OK;
+}
+
+static int dispatch_pre_add(int op, const void *payload, uint32_t size,
+                            const char *archive_path) {
+  if (g_fpm_pre_add_count <= 0 || !payload)
+    return FPM_ACTION_ALLOW;
+  int result = FPM_ACTION_ALLOW;
+  for (size_t i = 0; i < g_fpm_plugins.size(); i++) {
+    FpmLoadedPlugin *p = g_fpm_plugins[i];
+    if (!(p->caps & FPM_CAP_PRE_ADD))
+      continue;
+    if (archive_path)
+      p->archive_path = archive_path;
+    p->event_data = payload;
+    p->event_size = size;
+    int rc = p->main_fn(op, fpm_host_callback, p);
+    p->event_data = NULL;
+    p->event_size = 0;
+    if (rc == FPM_ACTION_ABORT)
+      return FPM_ACTION_ABORT;
+    if (rc == FPM_ACTION_STOP)
+      return FPM_ACTION_STOP;
+    if (rc == FPM_ACTION_SKIP)
+      result = FPM_ACTION_SKIP;
+    else if (rc == FPM_ERROR_SOFT) {
+      if (!g_fpm_quiet)
+        fprintf(stderr, "[fpm:%s] WARNING: non-fatal plugin error on op %d\n",
+                p->id.empty() ? p->spec_name.c_str() : p->id.c_str(), op);
+    } else if (rc < 0 && rc != FPM_ERROR_NOT_IMPLEMENTED) {
+      if (p->soft_fail) {
+        if (!g_fpm_quiet)
+          fprintf(stderr, "[fpm:%s] WARNING: pre-add op %d failed (%d)\n",
+                  p->id.empty() ? p->spec_name.c_str() : p->id.c_str(), op,
+                  rc);
+      } else {
+        return rc;
+      }
+    }
+  }
+  return result;
+}
+
+int fpm_host_pre_add_begin(const FpmArchiveInfo *info) {
+  if (!info)
+    return FPM_ACTION_ALLOW;
+  g_fpm_end_sent = 0;
+  return dispatch_pre_add(FPM_ARCHIVE_BEGIN, info, info->struct_size,
+                          info->archive_path);
+}
+
+int fpm_host_pre_add_entry(const FpmEntryInfo *entry) {
+  return entry ? dispatch_pre_add(FPM_ENTRY, entry, entry->struct_size, NULL)
+               : FPM_ACTION_ALLOW;
 }
 
 int fpm_host_archive_end(const FpmArchiveSummary *summary) {

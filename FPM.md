@@ -23,6 +23,7 @@ This guide explains **FPM (FreeArc Plugin Modules)** — FreeArc-c's lightweight
 - **`FPM_CAP_STORAGE`** *(reserved)* — Virtual/remote archive I/O backends (SFTP, S3, WebDAV).
 - **`FPM_CAP_KEY`** *(reserved)* — External key/secret providers (OS keyring, SSH agent, vault).
 - **`FPM_CAP_ARC_TAP`** *(active in v1)* — Streaming write-tap (`FPM_ARC_BYTES`) receiving archive bytes in-flight as volumes are written. Exercised by [`fpm-hash`](fpm/fpm-hash/).
+- **`FPM_CAP_PRE_ADD`** *(active in v1)* — Opt-in pre-write entry hook (`FPM_STAGE_PRE_ADD`) returning `ALLOW`/`SKIP`/`ABORT`/`STOP` before `write_archive`. Exercised by [`fpm-pathcheck`](fpm/fpm-pathcheck/).
 
 ---
 
@@ -135,7 +136,7 @@ All structures use `#pragma pack(push, FPM, 1)` and begin with `uint32_t struct_
 | `FPM_CB_SET_SOFT_FAIL` | `105` | (`FPM_INIT`) If `n=1`, plugin errors warn without aborting the host command. |
 
 ### Return Codes
-- `FPM_OK` / `FPM_ACTION_ALLOW` (`0`), `FPM_ACTION_SKIP` (`1`, reserved), `FPM_ACTION_ABORT` (`2`).
+- `FPM_OK` / `FPM_ACTION_ALLOW` (`0`), `FPM_ACTION_SKIP` (`1`, pre-add skip), `FPM_ACTION_ABORT` (`2`, abort `rc != 0`), `FPM_ACTION_STOP` (`3`, clean dry-run stop `rc == 0`).
 - Entry statuses (`FpmEntryInfo.status`): `FPM_STATUS_OK` / `FPM_STATUS_EXTRACTED` (`0`), `FPM_STATUS_SKIPPED` (`1`), `FPM_STATUS_ERROR` (`2`), `FPM_STATUS_OVERWRITTEN` (`3`).
 - Errors: `FPM_ERROR_GENERAL` (`-1`), `FPM_ERROR_NOT_IMPLEMENTED` (`-2`), `FPM_ERROR_INVALID_PARAM` (`-3`), `FPM_ERROR_IO` (`-4`), `FPM_ERROR_SOFT` (`-5`, non-fatal warning).
 
@@ -238,4 +239,5 @@ arc a --fpm-dir=fpm/build/linux --fpm=hello test.arc ./some_dir
 | `fpm-xattr` | [`fpm/fpm-xattr/README.md`](fpm/fpm-xattr/README.md) | Saves/restores POSIX xattrs (`user.*` default, no symlink follow) or Win32 portable attributes in `<archive>.xattr` / `<stem>.xattr` |
 | `fpm-notify` | [`fpm/fpm-notify/README.md`](fpm/fpm-notify/README.md) | Completion/error notifications (`FPM_ARCHIVE_END` guaranteed on `rc != 0`) via `cmd=`, webhook, `libnotify.so.4`/`notify-send`, or `syslog` (`FPM_ERROR_SOFT` default) |
 | `fpm-hash` | [`fpm/fpm-hash/README.md`](fpm/fpm-hash/README.md) | Streaming in-flight BLAKE3 (`.b3`) and XXH3-128 (`.xxh128`) sidecars via `FPM_ARC_BYTES` (zero re-read, multi-volume aware) |
+| `fpm-pathcheck` | [`fpm/fpm-pathcheck/README.md`](fpm/fpm-pathcheck/README.md) | Cross-platform path & collision validator (`FPM_CAP_PRE_ADD` `warn`/`skip`/`abort` before writing + `unarc` audit) |
 
