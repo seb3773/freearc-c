@@ -681,6 +681,10 @@ public:
   ARCHIVE arcinfo;
   DirCreateCache dir_cache;
   AsyncWriterPool *writer_pool;
+#ifdef FREEARC_LIBRARY
+  DIRECTORY_BLOCK *active_dirblock;
+  BLOCK_EXTRACTOR *active_extractor;
+#endif
 #if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
   std::vector<uint8_t> fpm_status_vec;
   bool fpm_track_status;
@@ -699,12 +703,20 @@ public:
   void ExtractDirBlockParallel (DIRECTORY_BLOCK *dirblock, bool use_async_writer);
 
   PROCESS (COMMAND* _cmd, BASEUI* _UI, uint64 &total_files, uint64 &origsize, uint64 &compsize);
+  PROCESS (COMMAND* _cmd, BASEUI* _UI, bool defer);
   PROCESS (COMMAND* _cmd, BASEUI* _UI);
+  void run ();
 
   ~PROCESS()
   {
     delete writer_pool;
     writer_pool = NULL;
+#ifdef FREEARC_LIBRARY
+    delete active_extractor;
+    active_extractor = NULL;
+    delete active_dirblock;
+    active_dirblock = NULL;
+#endif
   }
 
   void quit(int errcode);
@@ -1180,7 +1192,13 @@ void BLOCK_EXTRACTOR::ExtractBlock (DIRECTORY_BLOCK *dirblock, int block_num, co
 void PROCESS::ExtractFiles (DIRECTORY_BLOCK *dirblock, int block_num)
 {
   dir = dirblock;
+#ifdef FREEARC_LIBRARY
+  delete active_extractor;
+  active_extractor = new BLOCK_EXTRACTOR();
+  BLOCK_EXTRACTOR &ex = *active_extractor;
+#else
   BLOCK_EXTRACTOR ex;
+#endif
   ex.cmd = cmd;
   ex.UI  = UI;
   ex.dir_cache = &dir_cache;
@@ -1202,9 +1220,19 @@ void PROCESS::ExtractFiles (DIRECTORY_BLOCK *dirblock, int block_num)
 #ifdef FREEARC_LIBRARY
     freearc_dll_set_errcode(ex.error_code);
     cmd->ok = FALSE;
-#endif
+    char emsg[4096];
+    strncopy(emsg, (char*)ex.error_msg.c_str(), sizeof(emsg));
+    delete active_extractor;
+    active_extractor = NULL;
+    CHECK(false, (s, "%s", emsg));
+#else
     CHECK(false, (s, "%.4096s", ex.error_msg.c_str()));
+#endif
   }
+#ifdef FREEARC_LIBRARY
+  delete active_extractor;
+  active_extractor = NULL;
+#endif
 }
 
 struct ParallelBlockTask {
@@ -1636,6 +1664,9 @@ void PROCESS::ExtractDirBlockParallel (DIRECTORY_BLOCK *dirblock, bool use_async
 PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI, uint64 &total_files, uint64 &origsize, uint64 &compsize)
   : cmd(_cmd), UI(_UI),
     writer_pool(NULL),
+#ifdef FREEARC_LIBRARY
+    active_dirblock(NULL), active_extractor(NULL),
+#endif
     dir(NULL), writtenBytes(0), totalReadBytes(0)
 {
   CurrentProcess = this;
@@ -1655,7 +1686,14 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI, uint64 &total_files, uint64 &origs
   iterate_array (i, arcinfo.control_blocks_descriptors) {
     BLOCK& block_descriptor = arcinfo.control_blocks_descriptors[i];
     if (block_descriptor.type == DIR_BLOCK) {
+#ifdef FREEARC_LIBRARY
+      delete active_dirblock;
+      active_dirblock = new DIRECTORY_BLOCK (arcinfo);
+      active_dirblock->read (block_descriptor);
+      DIRECTORY_BLOCK &dirblock = *active_dirblock;
+#else
       DIRECTORY_BLOCK dirblock (arcinfo, block_descriptor);
+#endif
       iterate_var (i, dirblock.total_files)
       	origsize += dirblock.size[i];
       iterate_array (i, dirblock.data_block)
@@ -1665,12 +1703,33 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI, uint64 &total_files, uint64 &origs
   }
 }
 
-PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
+PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI, bool defer)
   : cmd(_cmd), UI(_UI),
     writer_pool(NULL),
+#ifdef FREEARC_LIBRARY
+    active_dirblock(NULL), active_extractor(NULL),
+#endif
     dir(NULL), writtenBytes(0), totalReadBytes(0)
 {
   CurrentProcess = this;
+  if (!defer)
+    run();
+}
+
+PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
+  : cmd(_cmd), UI(_UI),
+    writer_pool(NULL),
+#ifdef FREEARC_LIBRARY
+    active_dirblock(NULL), active_extractor(NULL),
+#endif
+    dir(NULL), writtenBytes(0), totalReadBytes(0)
+{
+  CurrentProcess = this;
+  run();
+}
+
+void PROCESS::run ()
+{
   cmd->Prepare();
   int threads = (cmd->custom_threads > 0 ? cmd->custom_threads : GetProcessorsCount());
   SetCompressionThreads (threads);
@@ -1763,7 +1822,14 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
   iterate_array (i, arcinfo.control_blocks_descriptors) {
     BLOCK& block_descriptor = arcinfo.control_blocks_descriptors[i];
     if (block_descriptor.type == DIR_BLOCK) {
+#ifdef FREEARC_LIBRARY
+      delete active_dirblock;
+      active_dirblock = new DIRECTORY_BLOCK (arcinfo);
+      active_dirblock->read (block_descriptor);
+      DIRECTORY_BLOCK &dirblock = *active_dirblock;
+#else
       DIRECTORY_BLOCK dirblock (arcinfo, block_descriptor);
+#endif
 #if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
       if (fpm_active && !cmd->list_cmd() && cmd->cmd != 't' && !cmd->to_stdout) {
         fpm_status_vec.assign((size_t)dirblock.total_files, (uint8_t)FPM_STATUS_SKIPPED);

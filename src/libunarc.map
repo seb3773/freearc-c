@@ -1,0 +1,13 @@
+{
+  global:
+    FreeArcExtract;
+    UnloadDLL;
+    unarc_run;
+    unarc_version;
+    unarc_last_error;
+    unarc_error_string;
+    unarc_cleanup;
+  local:
+    *;
+};
+

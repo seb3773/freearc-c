@@ -819,7 +819,8 @@ static int execute_unarc_frame(UnarcCallFrame *frame) {
         copy_cstr(frame->ui.password_storage, sizeof(frame->ui.password_storage), frame->cmd->password);
         SetArchivePassword(frame->ui.password_storage);
       }
-      frame->proc = new PROCESS(frame->cmd, &frame->ui);
+      frame->proc = new PROCESS(frame->cmd, &frame->ui, true);
+      frame->proc->run();
       if (!frame->cmd->ok) {
         final_rc = (frame->ui.last_cb_err < 0) ? frame->ui.last_cb_err : UNARC_ERR_GENERAL;
       }

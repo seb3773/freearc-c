@@ -423,17 +423,20 @@ class MEMORY_BUFFER
 {
 public:
     char *buf;         // ����� ������ ������, ��������� ��� ������������ ������
+    char *origbuf;
     char *bufend;      // ����� ����� ������, ������������ ��� �������� ������ �� ��� �������
     char *p;           // ������� ��������� ������
 
-    MEMORY_BUFFER () {buf = NULL;}
-    ~MEMORY_BUFFER() {free (buf);}
+    MEMORY_BUFFER () {buf = NULL; origbuf = NULL;}
+    ~MEMORY_BUFFER() {free (buf); free (origbuf);}
 
     // ������������ ����� ��� ������ ������ �� ����� `file` � ������� `pos` ����� `len`
     MEMORY_BUFFER& open (MYFILE &file, FILESIZE pos, FILESIZE size)
     {
       free (buf);
       buf = NULL;
+      free (origbuf);
+      origbuf = NULL;
       FILESIZE arc_sz = file.size();
       CHECK (pos >= 0 && size >= 0 && pos <= arc_sz && size <= (arc_sz - pos) && size <= (FILESIZE)(256 * mb),
              (s,"ERROR: archive structure corrupted (invalid block range)"));
@@ -450,7 +453,8 @@ public:
       open (file, pos, compsize);
       CHECK (origsize >= 0 && origsize <= (FILESIZE)(256 * mb),
              (s,"ERROR: archive structure corrupted (invalid uncompressed block size)"));
-      char *origbuf = (char*) calloc ((size_t)origsize + 8, 1);
+      free (origbuf);
+      origbuf = (char*) calloc ((size_t)origsize + 8, 1);
       CHECK (origbuf, (s,"ERROR: can't alloc %lu memory bytes", (unsigned long)(origsize+8)));
       char resolved[MAX_METHOD_STRLEN];
 #if defined(FREEARC_LIBRARY) || defined(FREEARC_GUI)
@@ -458,6 +462,7 @@ public:
 #ifdef FREEARC_LIBRARY
       if (prc < 0) {
         free(origbuf);
+        origbuf = NULL;
         freearc_dll_set_errcode (prc == FREEARC_ERRCODE_BAD_COMPRESSED_DATA ? FREEARC_ERRCODE_BAD_COMPRESSED_DATA :
                                  prc == FREEARC_ERRCODE_OPERATION_TERMINATED ? FREEARC_ERRCODE_OPERATION_TERMINATED :
                                  prc == FREEARC_ERRCODE_NOT_ENOUGH_MEMORY ? FREEARC_ERRCODE_NOT_ENOUGH_MEMORY :
@@ -479,12 +484,13 @@ public:
 #ifdef FREEARC_LIBRARY
       if (result != origsize) {
         free(origbuf);
+        origbuf = NULL;
         freearc_dll_set_errcode (result < 0 ? result : FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
       }
 #endif
       CHECK (result!=FREEARC_ERRCODE_INVALID_COMPRESSOR, (s,"ERROR: unsupported compression method \"%s\"", resolved));
       CHECK (result==origsize, (s,"ERROR: archive structure corrupted (decompression of control block failed)"));
-      free(buf), p=buf=origbuf, bufend=buf+origsize;
+      free(buf), p=buf=origbuf, origbuf=NULL, bufend=buf+origsize;
       CRC crc = CalcCRC (buf, origsize);
 #ifdef FREEARC_LIBRARY
       if (crc != right_crc) freearc_dll_set_errcode (FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
@@ -597,20 +603,24 @@ struct LOCAL_BLOCK_DESCRIPTOR : BLOCK
   MEMORY_BUFFER buffer;  // �����, ������������ ��� ������ �����������. ����������� �������� compressor ����� ��������� �� ������ � ���� ������
 
   // ��������� �� ������ ��������� ���������� �����
-  LOCAL_BLOCK_DESCRIPTOR (MYFILE &arcfile, FILESIZE descr_pos)
+  void read_into (MEMORY_BUFFER &mem_buf, MYFILE &arcfile, FILESIZE descr_pos)
   {
     FILESIZE descr_size  =  mymin (arcfile.size()-descr_pos, MAX_FOOTER_DESCRIPTOR_SIZE);
-    buffer.openWithCRCAtEnd (arcfile, descr_pos, descr_size);
+    mem_buf.openWithCRCAtEnd (arcfile, descr_pos, descr_size);
     uint32 sign;
-    buffer.read4 (&sign );
-    buffer.read  (&type );
-    buffer.read  (&compressor );
-    buffer.read  (&origsize );
-    buffer.read  (&compsize );
-    buffer.read4 (&crc );
+    mem_buf.read4 (&sign );
+    mem_buf.read  (&type );
+    mem_buf.read  (&compressor );
+    mem_buf.read  (&origsize );
+    mem_buf.read  (&compsize );
+    mem_buf.read4 (&crc );
     CHECK (sign==aSIGNATURE && origsize>0 && compsize>0 && compsize<=descr_pos, (s,"ERROR: archive structure corrupted (strange descriptor)"));
     pos = descr_pos-compsize;
-    //printf("%4.4s %d %s %u %u %08x\n", &sign, type, compressor, origsize, compsize, crc);
+  }
+  LOCAL_BLOCK_DESCRIPTOR () {}
+  LOCAL_BLOCK_DESCRIPTOR (MYFILE &arcfile, FILESIZE descr_pos)
+  {
+    read_into (buffer, arcfile, descr_pos);
   }
 };
 
@@ -618,6 +628,11 @@ struct LOCAL_BLOCK_DESCRIPTOR : BLOCK
 struct FOOTER_BLOCK_LOCAL_DESCRIPTOR : LOCAL_BLOCK_DESCRIPTOR
 {
   // ��������� ��������� ���������� ����� � ��������� �������������� ��������, ������� ����� ������ ��� FOOTER BLOCK
+  FOOTER_BLOCK_LOCAL_DESCRIPTOR (MEMORY_BUFFER &mem_buf, MYFILE &arcfile, FILESIZE descr_pos)
+  {
+    read_into (mem_buf, arcfile, descr_pos);
+    CHECK (type==FOOTER_BLOCK, (s,"ERROR: archive structure corrupted (footer block not found)"));
+  }
   FOOTER_BLOCK_LOCAL_DESCRIPTOR (MYFILE &arcfile, FILESIZE descr_pos)  :  LOCAL_BLOCK_DESCRIPTOR (arcfile, descr_pos)
   {
     CHECK (type==FOOTER_BLOCK, (s,"ERROR: archive structure corrupted (footer block not found)"));
@@ -648,7 +663,8 @@ FILESIZE FindFooterDescriptor (MYFILE &arcfile)
 class ARCHIVE
 {
 private:
-  MEMORY_BUFFER buffer;  // �����, �������� ���������� FOOTER BLOCK. ������������ ������ ��� �������� ������, ��������� �� ���������� ������ �� ���������� � ��� ������
+  MEMORY_BUFFER buffer;
+  MEMORY_BUFFER footer_descr_buf;  // �����, �������� ���������� FOOTER BLOCK. ������������ ������ ��� �������� ������, ��������� �� ���������� ������ �� ���������� � ��� ������
 public:
   MYFILE arcfile;        // ���� ������. ����������� ��� �������� ARCHIVE � ����������� ��� ��� �����������
   ARRAY <BLOCK_DESCRIPTOR> control_blocks_descriptors;   // ����������� ��������� ������ ������, �������� �� FOOTER BLOCK
@@ -668,7 +684,7 @@ public:
 void ARCHIVE::read_structure()
 {
   FILESIZE pos = FindFooterDescriptor (arcfile);            // ����� � ������ ���������� FOOTER BLOCK
-  FOOTER_BLOCK_LOCAL_DESCRIPTOR arcFooter (arcfile, pos);
+  FOOTER_BLOCK_LOCAL_DESCRIPTOR arcFooter (footer_descr_buf, arcfile, pos);
   footerPos = arcFooter.pos;   // ��������� ���� ���������� � ������������ ���
   buffer.openCompressedCheckCRC (arcFooter.compressor, arcFooter.origsize, arcfile, arcFooter.pos, arcFooter.compsize, arcFooter.crc); // ��������� � ����� ���������� FOOTER BLOCK
   int n_cb;
@@ -737,10 +753,17 @@ public:
   int block_start (int block_num)  {return block_num>0? num_of_files[block_num-1] : 0;}  // ����� ������� ����� � ����� ������ block_num
   int block_end   (int block_num)  {return num_of_files[block_num];}                     // ����� ������� ����� � ��������� ����� ������ (�.�. ���������� � ���� + 1)
 
+  DIRECTORY_BLOCK (ARCHIVE &arc) : arcfile (arc.arcfile), total_files(0), num_of_blocks(0) {}
+  void read (BLOCK &block_info);
   DIRECTORY_BLOCK (ARCHIVE &arc, BLOCK &block_info);   // ������ �� ������ ���������� ����� �������� � ���������� ��� ���, ����� ���������� ������� ������ � �������� ������ ����� � ������ ����� ������
 };
 
-DIRECTORY_BLOCK::DIRECTORY_BLOCK (ARCHIVE &arc, BLOCK &block_info) : arcfile (arc.arcfile)
+DIRECTORY_BLOCK::DIRECTORY_BLOCK (ARCHIVE &arc, BLOCK &block_info) : arcfile (arc.arcfile), total_files(0), num_of_blocks(0)
+{
+  read (block_info);
+}
+
+void DIRECTORY_BLOCK::read (BLOCK &block_info)
 {
   // �������� � ����� ���������� ��������, ��������� ��� � �������� CRC
   CHECK (block_info.type == DIR_BLOCK, (s,"INTERNAL ERROR: must be dir block"));
