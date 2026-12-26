@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -66,9 +67,28 @@ struct HashState {
   }
 };
 
-static HashState g_st;
+/* Per-instance heap-allocated state (no static C++ destructor): safe when the
+ * host invokes FPM_ARCHIVE_END from atexit() after dlopen'd __cxa_atexit
+ * handlers have run, and isolates repeated --fpm=hash:... flags. */
+static std::map<void *, HashState> *g_states = NULL;
 
-static void flush_current_volume() {
+static std::map<void *, HashState> &states() {
+  if (!g_states)
+    g_states = new std::map<void *, HashState>();
+  return *g_states;
+}
+
+static void erase_state(void *instance) {
+  if (!g_states)
+    return;
+  g_states->erase(instance);
+  if (g_states->empty()) {
+    delete g_states;
+    g_states = NULL;
+  }
+}
+
+static void flush_current_volume(HashState &g_st) {
   if (!g_st.active_vol)
     return;
   VolumeDigest vd;
@@ -231,6 +251,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
 
   switch (operation) {
   case FPM_INIT: {
+    HashState &g_st = states()[instance];
     g_st = HashState();
     callback(instance, FPM_CB_SET_ID, (void *)"hash", 0);
     callback(instance, FPM_CB_SET_VERSION, (void *)"1.0.0", 0);
@@ -246,22 +267,24 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       callback(instance, FPM_CB_LOG,
                (void *)"unknown hash algorithm (expected blake3, xxh128, or both)",
                FPM_LOG_ERROR);
+      erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
     }
     return FPM_OK;
   }
 
   case FPM_DONE:
-    g_st.reset_run();
+    erase_state(instance);
     return FPM_OK;
 
   case FPM_ARC_BYTES: {
+    HashState &g_st = states()[instance];
     const FpmArcBytes *ab = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &ab, 0);
     if (sz < (int)sizeof(FpmArcBytes) || !ab || !ab->data || ab->len == 0)
       return FPM_OK;
     if (g_st.active_vol && ab->volume_index != g_st.cur_vol_index)
-      flush_current_volume();
+      flush_current_volume(g_st);
     if (!g_st.active_vol) {
       g_st.active_vol = true;
       g_st.cur_vol_index = ab->volume_index;
@@ -279,6 +302,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     return FPM_OK;
 
   case FPM_ARCHIVE_END: {
+    HashState &g_st = states()[instance];
     const FpmArchiveSummary *s = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &s, 0);
     if (sz < (int)sizeof(FpmArchiveSummary) || !s)
@@ -287,7 +311,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       g_st.reset_run();
       return FPM_OK;
     }
-    flush_current_volume();
+    flush_current_volume(g_st);
     if (g_st.digests.empty())
       return FPM_OK;
 

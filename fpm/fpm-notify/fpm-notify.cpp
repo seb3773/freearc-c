@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <map>
 #include <string>
 
 #ifdef _WIN32
@@ -54,7 +55,26 @@ struct NotifyState {
       : when(WHEN_ALWAYS), use_desktop(false), use_syslog(false), soft(true) {}
 };
 
-static NotifyState g_st;
+/* Per-instance heap-allocated state (no static C++ destructor): safe when the
+ * host invokes FPM_ARCHIVE_END from atexit() after dlopen'd __cxa_atexit
+ * handlers have run, and isolates repeated --fpm=notify:... flags. */
+static std::map<void *, NotifyState> *g_states = NULL;
+
+static std::map<void *, NotifyState> &states() {
+  if (!g_states)
+    g_states = new std::map<void *, NotifyState>();
+  return *g_states;
+}
+
+static void erase_state(void *instance) {
+  if (!g_states)
+    return;
+  g_states->erase(instance);
+  if (g_states->empty()) {
+    delete g_states;
+    g_states = NULL;
+  }
+}
 
 static void trim_inplace(std::string &s) {
   while (!s.empty() && isspace((unsigned char)s[0]))
@@ -323,6 +343,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
 
   switch (operation) {
   case FPM_INIT: {
+    NotifyState &g_st = states()[instance];
     g_st = NotifyState();
     callback(instance, FPM_CB_SET_ID, (void *)"notify", 0);
     callback(instance, FPM_CB_SET_VERSION, (void *)"1.0.0", 0);
@@ -338,6 +359,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       callback(instance, FPM_CB_LOG,
                (void *)"invalid option (webhook URL must start with http:// or https://)",
                FPM_LOG_ERROR);
+      erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
     }
     callback(instance, FPM_CB_SET_SOFT_FAIL, NULL, g_st.soft ? 1 : 0);
@@ -345,6 +367,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
   }
 
   case FPM_DONE:
+    erase_state(instance);
     return FPM_OK;
 
   case FPM_ARCHIVE_BEGIN:
@@ -352,6 +375,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     return FPM_OK;
 
   case FPM_ARCHIVE_END: {
+    NotifyState &g_st = states()[instance];
     const FpmArchiveSummary *s = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &s, 0);
     if (sz < (int)sizeof(FpmArchiveSummary) || !s)

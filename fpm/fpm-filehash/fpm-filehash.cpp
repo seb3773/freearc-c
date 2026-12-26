@@ -110,7 +110,30 @@ struct FileHashState {
   }
 };
 
-static FileHashState g_st;
+/* Per-instance heap-allocated state (no static C++ destructor): safe when the
+ * host invokes FPM_ARCHIVE_END from atexit() after dlopen'd __cxa_atexit
+ * handlers have run, and isolates repeated --fpm=filehash:... flags. */
+static std::map<void *, FileHashState> *g_states = NULL;
+
+static std::map<void *, FileHashState> &states() {
+  if (!g_states)
+    g_states = new std::map<void *, FileHashState>();
+  return *g_states;
+}
+
+static void erase_state(void *instance) {
+  if (!g_states)
+    return;
+  std::map<void *, FileHashState>::iterator it = g_states->find(instance);
+  if (it != g_states->end()) {
+    it->second.reset_run();
+    g_states->erase(it);
+  }
+  if (g_states->empty()) {
+    delete g_states;
+    g_states = NULL;
+  }
+}
 
 static void trim_inplace(std::string &s) {
   while (!s.empty() && isspace((unsigned char)s[0]))
@@ -445,6 +468,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
 
   switch (operation) {
   case FPM_INIT: {
+    FileHashState &g_st = states()[instance];
     g_st.reset_run();
     g_st = FileHashState();
     callback(instance, FPM_CB_SET_ID, (void *)"filehash", 0);
@@ -461,16 +485,18 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       callback(instance, FPM_CB_LOG,
                (void *)"invalid option (expected alg=blake3|sha256|both, on_mismatch=error|warn|abort)",
                FPM_LOG_ERROR);
+      erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
     }
     return FPM_OK;
   }
 
   case FPM_DONE:
-    g_st.reset_run();
+    erase_state(instance);
     return FPM_OK;
 
   case FPM_ARCHIVE_BEGIN: {
+    FileHashState &g_st = states()[instance];
     const FpmArchiveInfo *info = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &info, 0);
     if (sz < (int)sizeof(FpmArchiveInfo) || !info)
@@ -533,6 +559,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
   }
 
   case FPM_ENTRY: {
+    FileHashState &g_st = states()[instance];
     const FpmEntryInfo *e = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &e, 0);
     if (sz < (int)sizeof(FpmEntryInfo) || !e)
@@ -625,6 +652,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
   }
 
   case FPM_ARCHIVE_END: {
+    FileHashState &g_st = states()[instance];
     const FpmArchiveSummary *s = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &s, 0);
     int exit_code = (sz >= (int)sizeof(FpmArchiveSummary) && s) ? s->exit_code : 0;

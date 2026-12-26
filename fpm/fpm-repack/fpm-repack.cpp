@@ -116,7 +116,26 @@ struct RepackState {
   }
 };
 
-static RepackState g_st;
+/* Per-instance heap-allocated state (no static C++ destructor): safe when the
+ * host invokes FPM_ARCHIVE_END from atexit() after dlopen'd __cxa_atexit
+ * handlers have run, and isolates repeated --fpm=repack:... flags. */
+static std::map<void *, RepackState> *g_states = NULL;
+
+static std::map<void *, RepackState> &states() {
+  if (!g_states)
+    g_states = new std::map<void *, RepackState>();
+  return *g_states;
+}
+
+static void erase_state(void *instance) {
+  if (!g_states)
+    return;
+  g_states->erase(instance);
+  if (g_states->empty()) {
+    delete g_states;
+    g_states = NULL;
+  }
+}
 
 static void trim_inplace(std::string &s) {
   while (!s.empty() && isspace((unsigned char)s[0]))
@@ -537,6 +556,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
 
   switch (operation) {
   case FPM_INIT: {
+    RepackState &g_st = states()[instance];
     g_st = RepackState();
     callback(instance, FPM_CB_SET_ID, (void *)"repack", 0);
     callback(instance, FPM_CB_SET_VERSION, (void *)"1.0.0", 0);
@@ -552,16 +572,18 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       callback(instance, FPM_CB_LOG,
                (void *)"invalid option (expected dry_run=0|1, out=<path>, emit_groups=<path>)",
                FPM_LOG_ERROR);
+      erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
     }
     return FPM_OK;
   }
 
   case FPM_DONE:
-    g_st.reset_run();
+    erase_state(instance);
     return FPM_OK;
 
   case FPM_ARCHIVE_BEGIN: {
+    RepackState &g_st = states()[instance];
     g_st.reset_run();
     const FpmArchiveInfo *info = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &info, 0);
@@ -571,6 +593,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
   }
 
   case FPM_ENTRY: {
+    RepackState &g_st = states()[instance];
     const FpmEntryInfo *e = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &e, 0);
     if (sz < (int)sizeof(FpmEntryInfo) || !e)
@@ -614,11 +637,13 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     return FPM_ACTION_ALLOW;
   }
 
-  case FPM_ARCHIVE_END:
+  case FPM_ARCHIVE_END: {
+    RepackState &g_st = states()[instance];
     if (g_st.seen_entries > 0)
       emit_report(g_st, callback, instance);
     g_st.reset_run();
     return FPM_OK;
+  }
 
   default:
     return FPM_ERROR_NOT_IMPLEMENTED;

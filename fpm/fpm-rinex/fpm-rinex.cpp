@@ -155,7 +155,26 @@ struct RinexState {
   }
 };
 
-static RinexState g_st;
+/* Per-instance heap-allocated state (no static C++ destructor): safe when the
+ * host invokes FPM_ARCHIVE_END from atexit() after dlopen'd __cxa_atexit
+ * handlers have run, and isolates repeated --fpm=rinex:... flags. */
+static std::map<void *, RinexState> *g_states = NULL;
+
+static std::map<void *, RinexState> &states() {
+  if (!g_states)
+    g_states = new std::map<void *, RinexState>();
+  return *g_states;
+}
+
+static void erase_state(void *instance) {
+  if (!g_states)
+    return;
+  g_states->erase(instance);
+  if (g_states->empty()) {
+    delete g_states;
+    g_states = NULL;
+  }
+}
 
 static void trim_inplace(std::string &s) {
   while (!s.empty() && (unsigned char)s[0] <= ' ')
@@ -1258,6 +1277,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
 
   switch (operation) {
   case FPM_INIT: {
+    RinexState &g_st = states()[instance];
     g_st = RinexState();
     callback(instance, FPM_CB_SET_ID, (void *)"rinex", 0);
     callback(instance, FPM_CB_SET_VERSION, (void *)"1.0.0", 0);
@@ -1274,16 +1294,18 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
                (void *)"invalid option (expected fmt=jsonl|csv, out=<path|none>, "
                        "body=0|1, dry_run=0|1)",
                FPM_LOG_ERROR);
+      erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
     }
     return FPM_OK;
   }
 
   case FPM_DONE:
-    g_st.reset_run();
+    erase_state(instance);
     return FPM_OK;
 
   case FPM_ARCHIVE_BEGIN: {
+    RinexState &g_st = states()[instance];
     /* On arc with PRE_ADD, the host calls FPM_ARCHIVE_BEGIN twice: once before
      * PRE_ADD and again inside emit_fpm_after_write. Keep PRE_ADD results. */
     if (!g_st.pre_add_seen) {
@@ -1297,6 +1319,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
   }
 
   case FPM_ENTRY: {
+    RinexState &g_st = states()[instance];
     const FpmEntryInfo *e = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &e, 0);
     if (sz < (int)sizeof(FpmEntryInfo) || !e)
@@ -1344,11 +1367,13 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     return FPM_ACTION_ALLOW;
   }
 
-  case FPM_ARCHIVE_END:
+  case FPM_ARCHIVE_END: {
+    RinexState &g_st = states()[instance];
     if (g_st.seen_entries > 0)
       emit_report(g_st, callback, instance);
     g_st.reset_run();
     return FPM_OK;
+  }
 
   default:
     return FPM_ERROR_NOT_IMPLEMENTED;

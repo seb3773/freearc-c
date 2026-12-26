@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <map>
 #include <string>
 
 #include "../fpm.h"
@@ -44,7 +45,30 @@ struct ManifestState {
   }
 };
 
-static ManifestState g_state;
+/* Per-instance heap-allocated state (no static C++ destructor): safe when the
+ * host invokes FPM_ARCHIVE_END from atexit() after dlopen'd __cxa_atexit
+ * handlers have run, and isolates repeated --fpm=manifest:... flags. */
+static std::map<void *, ManifestState> *g_states = NULL;
+
+static std::map<void *, ManifestState> &states() {
+  if (!g_states)
+    g_states = new std::map<void *, ManifestState>();
+  return *g_states;
+}
+
+static void erase_state(void *instance) {
+  if (!g_states)
+    return;
+  std::map<void *, ManifestState>::iterator it = g_states->find(instance);
+  if (it != g_states->end()) {
+    it->second.close();
+    g_states->erase(it);
+  }
+  if (g_states->empty()) {
+    delete g_states;
+    g_states = NULL;
+  }
+}
 
 static void trim_inplace(std::string &s) {
   while (!s.empty() && isspace((unsigned char)s[0]))
@@ -222,6 +246,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
 
   switch (operation) {
   case FPM_INIT: {
+    ManifestState &g_state = states()[instance];
     g_state.close();
     g_state = ManifestState();
     callback(instance, FPM_CB_SET_ID, (void *)"manifest", 0);
@@ -239,10 +264,11 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
   }
 
   case FPM_DONE:
-    g_state.close();
+    erase_state(instance);
     return FPM_OK;
 
   case FPM_ARCHIVE_BEGIN: {
+    ManifestState &g_state = states()[instance];
     const FpmArchiveInfo *info = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &info, 0);
     if (sz < (int)sizeof(FpmArchiveInfo) || !info)
@@ -294,6 +320,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
   }
 
   case FPM_ENTRY: {
+    ManifestState &g_state = states()[instance];
     if (!g_state.fp || g_state.failed)
       return FPM_OK;
     const FpmEntryInfo *e = NULL;
@@ -371,6 +398,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
   }
 
   case FPM_ARCHIVE_END: {
+    ManifestState &g_state = states()[instance];
     if (!g_state.fp)
       return FPM_OK;
     const FpmArchiveSummary *s = NULL;

@@ -227,6 +227,7 @@ arc a --fpm-dir=fpm/build/linux --fpm=hello test.arc ./some_dir
 ### Notes for Future Rust & Free Pascal Plugins
 - Export a single unmangled C symbol named `FpmMain` with `cdecl` calling convention (Rust: `#[no_mangle] pub extern "C" fn FpmMain(...)`, FPC: `function FpmMain(...): LongInt; cdecl; export;`).
 - Match `#pragma pack(push, FPM, 1)` (`#[repr(C, packed)]` in Rust, `packed record` in Free Pascal) and always verify `struct_size` returned by `FPM_CB_GET_EVENT_DATA`.
+- **No static C++ destructors & per-instance state**: on POSIX, `FPM_ARCHIVE_END` may run from the host's `atexit()` handler *after* `dlopen()`ed `__cxa_atexit` destructors execute in LIFO order, and repeated `--fpm=<name>:...` flags share one library mapping. All bundled C++ plugins store state in a heap-allocated `std::map<void *, State> *` keyed by `instance` and release it in `FPM_DONE`.
 - Dedicated Rust and Free Pascal templates will be added in `fpm/templates/` as FPM expands.
 
 ---

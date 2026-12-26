@@ -95,7 +95,30 @@ struct XattrState {
   }
 };
 
-static XattrState g_st;
+/* Per-instance heap-allocated state (no static C++ destructor): safe when the
+ * host invokes FPM_ARCHIVE_END from atexit() after dlopen'd __cxa_atexit
+ * handlers have run, and isolates repeated --fpm=xattr:... flags. */
+static std::map<void *, XattrState> *g_states = NULL;
+
+static std::map<void *, XattrState> &states() {
+  if (!g_states)
+    g_states = new std::map<void *, XattrState>();
+  return *g_states;
+}
+
+static void erase_state(void *instance) {
+  if (!g_states)
+    return;
+  std::map<void *, XattrState>::iterator it = g_states->find(instance);
+  if (it != g_states->end()) {
+    it->second.close();
+    g_states->erase(it);
+  }
+  if (g_states->empty()) {
+    delete g_states;
+    g_states = NULL;
+  }
+}
 
 static void trim_inplace(std::string &s) {
   while (!s.empty() && isspace((unsigned char)s[0]))
@@ -627,6 +650,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
 
   switch (operation) {
   case FPM_INIT: {
+    XattrState &g_st = states()[instance];
     g_st.close();
     g_st = XattrState();
     callback(instance, FPM_CB_SET_ID, (void *)"xattr", 0);
@@ -645,12 +669,11 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
   }
 
   case FPM_DONE:
-    g_st.close();
-    g_st.table.clear();
-    g_st.pending_dirs.clear();
+    erase_state(instance);
     return FPM_OK;
 
   case FPM_ARCHIVE_BEGIN: {
+    XattrState &g_st = states()[instance];
     const FpmArchiveInfo *info = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &info, 0);
     if (sz < (int)sizeof(FpmArchiveInfo) || !info)
@@ -692,6 +715,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
   }
 
   case FPM_ENTRY: {
+    XattrState &g_st = states()[instance];
     const FpmEntryInfo *e = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &e, 0);
     if (sz < (int)sizeof(FpmEntryInfo) || !e)
@@ -724,6 +748,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
   }
 
   case FPM_ARCHIVE_END: {
+    XattrState &g_st = states()[instance];
     if (g_st.restore_mode && !g_st.pending_dirs.empty()) {
       std::sort(g_st.pending_dirs.begin(), g_st.pending_dirs.end(), depth_desc);
       for (size_t i = 0; i < g_st.pending_dirs.size(); i++) {
