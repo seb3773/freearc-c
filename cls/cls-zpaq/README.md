@@ -2,7 +2,7 @@
 
 Native in-process **ZPAQ** (**libzpaq v7.12**, public domain by Matt Mahoney) CLS plugin for FreeArc-c (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`).
 
-- **Windows x64**: `cls-zpaq.dll` (self-contained, x86_64 ZPAQL JIT enabled, zero external runtime DLLs)
+- **Windows x64**: `cls-zpaq.dll` (imports only system DLLs `ADVAPI32.dll`, `KERNEL32.dll`, `msvcrt.dll`; x86_64 ZPAQL JIT enabled, zero MinGW runtime DLLs)
 - **Linux x86_64**: `cls-zpaq.so` (ZPAQL JIT enabled)
 - **Linux ARM64**: `cls-zpaq.so` (portable interpreter via `-DNOJIT`)
 - **Thread-safe**: `CLS_THREAD_SAFE = 1` (supports parallel `4x4:zpaq` chunking)

@@ -29,7 +29,7 @@ Outputs:
 | Parameter | Values | Default | Description |
 |---|---|---|---|
 | `l=` | `1`–`10` *(or bare `1`–`10` / `l10` / `max`)* | `6` | Compression preset level |
-| `high` | flag (`hi`, `h=1/0`) | off | Enable high-compression preset table |
+| `high` / `nohigh` | flag (`hi`, `h=1/0`) | off | Enable or disable high-compression preset table |
 | `ultra` | flag | off | Shortcut for `l=10:high` |
 | `d=` | `1m`–`1024m` *(or `dict=`, `20`–`30` log2)* | preset (`16m` at `l=6`) | Continuous LZMA2 dictionary size |
 | `t=` | `0`–`200` *(or `threads=`)* | `0` (auto physical cores) | Worker thread count inside `fast-lzma2` (`t=1` inside `-m4x4`) |

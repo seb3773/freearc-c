@@ -7,7 +7,7 @@ Uses a bounded-memory chunked framing format (`UHAC`) with per-chunk CRC-32 veri
 - **Windows x64**: `cls-uharc.dll` (self-contained, pure C99, zero external runtime DLLs)
 - **Linux x86_64 / ARM64**: `cls-uharc.so`
 - **No temporary files, no 32-bit `UHARC.EXE` wrapper**
-- **Serialization**: Reports `CLS_THREAD_SAFE = 0` so `C_CLS.cpp` safely serializes concurrent worker calls around UHARC's internal codec state.
+- **Serialization**: Reports `CLS_THREAD_SAFE = 0` so `C_CLS.cpp` safely serializes concurrent worker calls around UHARC's internal codec state (~4.5 MiB of one-time static tables retained for process lifetime).
 
 ## Build
 
@@ -33,6 +33,8 @@ Outputs:
 | `md=` / `d=` | `4096` (or auto up to `b=` if larger) | Dictionary cap in KiB `[1..32768]` (or `4m`, `16m`, `32m`) |
 | `exe+` / `exe-` | `exe+` | Enable/disable UHARC x86/PE/ELF executable filter per chunk |
 | `mm+` / `mm-` (`nomm`) | `mm+` | Enable/disable UHARC BMP/WAV/VOC multimedia delta filter per chunk |
+
+*(Aliases: `alz1`/`1` = `m1`, `alz2`/`2` = `m2`, `alz`/`alz3`/`3` = `m3`, `max` = `mx`, `exe`/`exe=1`/`exe1` = `exe+`, `noexe`/`exe=0`/`exe0` = `exe-`, `mm`/`mm=1`/`mm1` = `mm+`, `mm=0`/`mm0` = `mm-`, `filter`/`filter+` = both on, `nofilter`/`filter-` = both off.)*
 
 ## Usage
 

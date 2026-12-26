@@ -57,7 +57,9 @@ Notable flags: `-O3 -n` (ignores `/etc/fpc.cfg`), `-Cg` (PIC),
 `-k-z -knoexecstack -k-z -krelro -k-z -know` on Linux/ARM64 (Full RELRO + NX
 stack), `strip --strip-unneeded`. On Windows, `paiaheap` is listed first in
 `uses` to avoid the FPC 3.2.2 DLL heap lock; on Unix, `cthreads` is first and
-`IsMultiThread := True` is set at library init.
+`IsMultiThread := True` is set at library init. Post-strip, `cls/common/pe_harden.py`
+sets Win64 `DllCharacteristics = 0x0160` (`HIGH_ENTROPY_VA | DYNAMIC_BASE | NX_COMPAT`)
+because FPC 3.2.2 ignores those `-k` flags.
 
 ## CLS v0.11 Integration
 

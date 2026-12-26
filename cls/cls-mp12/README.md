@@ -39,7 +39,7 @@ Encode with `verify=1` (the default) decodes each modelled block before acceptin
 | `minrun=` | `3` | `1` … `16` | Consecutive same-stream Layer I/II frames required to open a run. A shorter run that ends the buffer, or that ends on an ID3v2 tag, is still accepted. |
 | `verify=` | `1` | `0` or `1` | Encode-time decode and compare. `0` skips that check; a block that does not shrink is still stored raw. |
 | `raw=` | `0` | `0` or `1` | `1` stores every block raw (still framed and CRC'd). |
-| `passthru` | — | — | Same as `raw=1`. |
+| `passthru` / `passthrough` | — | — | Same as `raw=1`. |
 
 Unknown options, `b=0`, `b=999g`, and values outside the ranges above are rejected (`CLS_ERROR_INVALID_COMPRESSOR`).
 

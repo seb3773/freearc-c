@@ -1204,6 +1204,7 @@ arc --list-cls
 # Opt-in content-based auto-routing. Probes these 18 plugins, in this order:
 # cso, minecraftw, hatanaka, pco, ecm, pcap, dds, ktx2, mesh, wwise,
 # wavpack, brunsli, ppa, paia, raw16, packpnm, precomp2, nest
+# (probe window = first 64 KiB; threshold score >= 80; files < 64 B skipped)
 # reflate, base64, balrogg and lz6 are not in that list: name them in -m.
 arc a --auto-cls -mlzma smart.arc mixed_assets/
 
@@ -1218,8 +1219,8 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
 
       <h3>Complete Interactive Catalog — All 51 CLS Plugins</h3>
       <div class="cls-toolbar">
-        <input type="search" id="clsFilter" placeholder="Filter 50 plugins by name, format, license… (e.g. wwise, rust, ktx2, bwt)">
-        <button class="pill active" data-cat="all">All (50)</button>
+        <input type="search" id="clsFilter" placeholder="Filter 51 plugins by name, format, license… (e.g. wwise, rust, ktx2, bwt)">
+        <button class="pill active" data-cat="all">All (51)</button>
         <button class="pill" data-cat="general">General</button>
         <button class="pill" data-cat="fast">Fast-Decode</button>
         <button class="pill" data-cat="precomp">Containers / Precomp</button>
@@ -1253,8 +1254,8 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lzav</code></td><td>Fast-Decode</td><td>Tiny fast LZ with raw fallback (<code>default</code>/<code>hi</code>)</td><td>MIT · v7.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lizard</code></td><td>Fast-Decode</td><td>Stronger-than-LZ4 fast LZ+Huffman (<code>10..49</code>)</td><td>BSD-2 · v1.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lz6</code></td><td>Fast-Decode</td><td>LZMA-class ratio with ~1–3 GB/s decode (<code>seq/hc2/lz</code>, byte-exact cross-arch)</td><td>MIT / BSD-2 · v2.5.0 · TS=1</td></tr>
-            <tr class="cls-row" data-cat="fast"><td><code>cls-lzham</code></td><td>Fast-Decode</td><td>Legacy fast-decode game archives (<code>l=0..4</code>, <code>d=15..29</code>)</td><td>PD / MIT · v1.1 · TS=1</td></tr>
-            <tr class="cls-row" data-cat="fast"><td><code>cls-zxc</code></td><td>Fast-Decode</td><td>Asymmetric fast-decode compressor (runtime SSE2/AVX2/AVX-512/NEON; <code>ZXC1</code> dual CRC-32)</td><td>BSD-3 · v1.1.0 · TS=1</td></tr>
+            <tr class="cls-row" data-cat="fast"><td><code>cls-lzham</code></td><td>Fast-Decode</td><td>Legacy fast-decode game archives (<code>l=0..4</code>, <code>d=15..29</code>)</td><td>PD / MIT · v1.0.0 (LZHAM 1.1) · TS=1</td></tr>
+            <tr class="cls-row" data-cat="fast"><td><code>cls-zxc</code></td><td>Fast-Decode</td><td>Asymmetric fast-decode compressor (runtime SSE2/AVX2/AVX-512/NEON; <code>ZXC1</code> dual CRC-32)</td><td>BSD-3 · v1.0.0 (zxc v1.1.0) · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lzo</code></td><td>Fast-Decode</td><td>LZO 2.10 all 9 algos (<code>lzo1..lzo2a</code>) &amp; legacy compat</td><td>GPL-2.0+ · v2.10 · TS=1</td></tr>
 
             <!-- Containers / Precomp (7) -->
@@ -1278,7 +1279,7 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="media"><td><code>cls-raw16</code></td><td>Image</td><td>Lossless JPEG-LS (<code>NEAR=0</code>) for 8/16-bit TIFF/FITS/PNM/DEM (built-in <code>swap16</code>)</td><td>BSD-3 · TS=1</td></tr>
             <tr class="cls-row" data-cat="media"><td><code>cls-dds</code></td><td>Textures</td><td><strong>DDS BC1–BC7</strong> (incl. BC6H/BC7) precompressor (<code>auto</code>/<code>delta</code>/<code>nodelta</code>/<code>bytesplit</code>; <code>CLS_PROBE</code>)</td><td>GPL-2.0 · v1.3.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="media"><td><code>cls-ktx2</code></td><td>Textures</td><td>Khronos/glTF <code>.ktx2</code> Zstd/ZLIB/miniz mip unfolder (<code>CLS_PROBE</code>)</td><td>BSD/zlib/MIT · TS=1</td></tr>
-            <tr class="cls-row" data-cat="media"><td><code>cls-mesh</code></td><td>3D</td><td>glTF 2.0 / GLB &amp; raw meshes (<code>EXT/KHR_meshopt_compression</code>, LZMA trial guard; <code>CLS_PROBE</code>). A tiny mesh can end slightly larger than plain <code>lzma</code> because of the plugin frame (<code>Box.glb</code>: 831 vs 800).</td><td>MIT · v1.3 · TS=1</td></tr>
+            <tr class="cls-row" data-cat="media"><td><code>cls-mesh</code></td><td>3D</td><td>glTF 2.0 / GLB &amp; raw meshes (<code>EXT/KHR_meshopt_compression</code>, LZMA trial guard; <code>CLS_PROBE</code>). A tiny mesh can end slightly larger than plain <code>lzma</code> because of the plugin frame (<code>Box.glb</code>: 831 vs 800).</td><td>MIT · v1.0.0 (meshoptimizer v1.3) · TS=1</td></tr>
 
             <!-- Scientific / Niche (5) -->
             <tr class="cls-row" data-cat="niche"><td><code>cls-bitshuffle</code></td><td>Scientific</td><td>Float32/64 tensor &amp; <code>.npy</code> SIMD bit transposition</td><td>MIT · TS=1</td></tr>
@@ -1288,12 +1289,12 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="niche"><td><code>cls-decalpha</code></td><td>Niche</td><td>Bijective DEC Alpha <code>BR</code>/<code>BSR</code> 21-bit branch filter (26 KiB Linux)</td><td>GPL-2.0 (clean-room C99) · TS=1</td></tr>
 
             <!-- Optional Rust / Free Pascal (6) -->
-            <tr class="cls-row" data-cat="opt"><td><code>cls-precomp2</code></td><td>Opt. Rust</td><td>Rust <code>precomp2</code>: PNG alpha=0→WebP, PDF, JPEG/Lepton, Base64, bzip2, UnityFS (<code>CLS_PROBE</code>)</td><td>Apache-2.0 · <code>make cls-rust</code></td></tr>
-            <tr class="cls-row" data-cat="opt"><td><code>cls-pco</code></td><td>Opt. Rust</td><td>Pcodec IEEE-754 bit-exact numeric / <code>.npy</code> compressor (<code>CLS_PROBE</code>)</td><td>Apache-2.0 · <code>make cls-rust</code></td></tr>
-            <tr class="cls-row" data-cat="opt"><td><code>cls-orz</code></td><td>Opt. Rust</td><td>High-speed ROLZ+MTF+Huffman (~13× faster encode than <code>zstd -19</code>)</td><td>MIT / Apache-2.0 · <code>make cls-rust</code></td></tr>
-            <tr class="cls-row" data-cat="opt"><td><code>cls-paia</code></td><td>Opt. FPC</td><td>GIF, WebP, FLI/FLC, ANI, IFF ANIM, FLIF recompressor (<code>CLS_PROBE</code>)</td><td>MIT · <code>make cls-pascal</code></td></tr>
-            <tr class="cls-row" data-cat="opt"><td><code>cls-ppa</code></td><td>Opt. FPC</td><td>PNG, APNG, MNG, JNG, Apple CgBI recompressor (<code>CLS_PROBE</code>)</td><td>MIT · <code>make cls-pascal</code></td></tr>
-            <tr class="cls-row" data-cat="opt"><td><code>cls-tovyct</code></td><td>Opt. FPC</td><td>Fast BWT+QLFC general compressor (cross-arch byte-identical <code>TVC1</code>)</td><td>MIT · <code>make cls-pascal</code></td></tr>
+            <tr class="cls-row" data-cat="opt"><td><code>cls-precomp2</code></td><td>Opt. Rust</td><td>Rust <code>precomp2</code>: PNG alpha=0→WebP, PDF, JPEG/Lepton, Base64, bzip2, UnityFS (<code>CLS_PROBE</code>)</td><td>Apache-2.0 · TS=1 · SM=11 · <code>make cls-rust</code></td></tr>
+            <tr class="cls-row" data-cat="opt"><td><code>cls-pco</code></td><td>Opt. Rust</td><td>Pcodec IEEE-754 bit-exact numeric / <code>.npy</code> compressor (<code>CLS_PROBE</code>)</td><td>Apache-2.0 · TS=1 · SM=11 · <code>make cls-rust</code></td></tr>
+            <tr class="cls-row" data-cat="opt"><td><code>cls-orz</code></td><td>Opt. Rust</td><td>High-speed ROLZ+MTF+Huffman (~13× faster encode than <code>zstd -19</code>)</td><td>MIT / Apache-2.0 · TS=1 · SM=13 · <code>make cls-rust</code></td></tr>
+            <tr class="cls-row" data-cat="opt"><td><code>cls-paia</code></td><td>Opt. FPC</td><td>GIF, WebP, FLI/FLC, ANI, IFF ANIM, FLIF recompressor (<code>CLS_PROBE</code>)</td><td>MIT · TS=1 · SM=11 · <code>make cls-pascal</code></td></tr>
+            <tr class="cls-row" data-cat="opt"><td><code>cls-ppa</code></td><td>Opt. FPC</td><td>PNG, APNG, MNG, JNG, Apple CgBI recompressor (<code>CLS_PROBE</code>)</td><td>MIT · TS=1 · SM=11 · <code>make cls-pascal</code></td></tr>
+            <tr class="cls-row" data-cat="opt"><td><code>cls-tovyct</code></td><td>Opt. FPC</td><td>Fast BWT+QLFC general compressor (cross-arch byte-identical <code>TVC1</code>)</td><td>MIT · TS=1 · SM=13 · <code>make cls-pascal</code></td></tr>
           </tbody>
         </table>
       </div>

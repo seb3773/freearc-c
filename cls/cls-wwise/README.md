@@ -39,6 +39,7 @@ unarc x -cfg- -y -dpout/ bank.arc
 ## Notes
 
 - Container `WWAV` v1, dual CRC-32, `CLS_STREAM_MODE = 11` (`STREAMING | WHOLE_FILE | DETERMINISTIC`).
+- Default memory: `160` / `448` MiB (compress / decompress; Win64 DLL statically links `libstdc++`/`libgcc` per the zero-runtime-DLL policy).
 - `CLS_THREAD_SAFE = 0`. balrogg keeps process-global tables; calls are serialized.
 - `CLS_PROBE` returns `100` for `BKHD`, `AKPK`, FSB5 PCM16, and RIFF/RIFX WAVE whose `fmt` tag is `0xFFFF`. It returns `0` for ordinary WAV.
 - Vorbis codebooks from ww2ogg (BSD, Adam Gashlin / Xiph) are embedded in the plugin: aoTuV 6.03 is tried first, with automatic fallback to classic `packed_codebooks.bin` for older Wwise titles. Decode never uses codebooks (`WWAV` v1 unchanged).

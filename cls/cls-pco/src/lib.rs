@@ -966,6 +966,10 @@ impl ClsPlugin for PcoPlugin {
             match host.partial_read(&mut buf[got..]) {
                 Ok(0) => break,
                 Ok(n) => got += n,
+                Err(ClsError::NotImplemented) if got == 0 => {
+                    got = host.full_read(&mut buf)?;
+                    break;
+                }
                 Err(e) => return Err(e),
             }
         }
@@ -1220,6 +1224,33 @@ mod tests {
         assert_eq!(score, 95);
         let (score, _) = run_op(freearc_cls::CLS_PROBE, b"not numpy data".to_vec(), "", usize::MAX, None);
         assert_eq!(score, 0);
+
+        // Probe must fall back to CLS_FULL_READ when CLS_PARTIAL_READ returns -2
+        extern "C" fn mock_cb_no_partial(
+            inst: *mut c_void,
+            op: i32,
+            ptr: *mut c_void,
+            n: i32,
+        ) -> i32 {
+            if op == freearc_cls::CLS_PARTIAL_READ {
+                return freearc_cls::CLS_ERROR_NOT_IMPLEMENTED;
+            }
+            mock_cb(inst, op, ptr, n)
+        }
+        let mut cell = RefCell::new(MockHost {
+            input: npy.clone(),
+            pos: 0,
+            output: Vec::new(),
+            params: String::new(),
+            max_read: usize::MAX,
+            stop_after: None,
+        });
+        let score_fb = ClsMain(
+            freearc_cls::CLS_PROBE,
+            Some(mock_cb_no_partial),
+            &mut cell as *mut _ as *mut c_void,
+        );
+        assert_eq!(score_fb, 95);
 
         // Empty stream
         let (rc, comp_empty) = run_op(freearc_cls::CLS_COMPRESS, Vec::new(), "", usize::MAX, None);

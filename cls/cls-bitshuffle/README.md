@@ -7,6 +7,7 @@ Designed as a preprocessor before `zstd`, `lzma`, `lzav`, or `zpaq` on typed num
 - **Windows x64 / Linux x86_64**: SSE2 accelerated (`cls-bitshuffle.dll` / `.so`)
 - **Linux ARM64**: NEON accelerated (`cls-bitshuffle.so`)
 - **Thread-safe**: `CLS_THREAD_SAFE = 1` (supports `4x4:bitshuffle`)
+- **Integrity boundary**: `BSHF` v1 validates the header magic/version/range (`b=` `64k`–`16m`, default memory `3`/`3` MiB) but carries no payload checksum — rely on the FreeArc archive-level file CRC-32.
 
 ## Build
 

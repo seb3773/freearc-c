@@ -4,6 +4,7 @@ Native in-process **Zstandard** (**v1.5.7**, BSD-3-Clause License, multi-threade
 
 - **Windows x64**: `cls-zstd.dll` (self-contained, zero external runtime DLLs)
 - **Linux x86_64 / ARM64**: `cls-zstd.so`
+- **Thread-safe**: `CLS_THREAD_SAFE = 1` (legacy v0.10, `CLS_PROBE = -2`; default `t=0` inherits `-mt`)
 
 ## Build
 

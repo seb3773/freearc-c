@@ -99,7 +99,7 @@ Reading the table:
 | `bytesplit` | flag | | Mode 2, byte planes (`byte` is an alias) |
 | `b=` | `256k`..`128m` | `16m` | Scan window. A bare `1`..`128` means mebibytes (`b=16` is 16 MiB). `k`/`m` and `kb`/`mb` are accepted. |
 | `min=` | `64`..`1m` | `256` | Minimum block-payload size before a surface is transformed |
-| `bc1`..`bc5` / `nobc1`..`nobc5` | flag | all on | Enable or skip a format. A skipped format is copied verbatim. |
+| `bc1`..`bc7` / `nobc1`..`nobc7` | flag | all on | Enable or skip a format (`bc6h`/`nobc6h` alias `bc6`/`nobc6`). A skipped format is copied verbatim. |
 | `raw=` | `bc1` `bc2` `bc3` `bc4` `bc5` | off | Treat the whole stream as headerless blocks. A short tail shorter than one block is stored as a literal. |
 
 Unknown options and out-of-range sizes return `CLS_ERROR_INVALID_COMPRESSOR`. The last of `delta`, `nodelta`, and `bytesplit` wins. `raw=bc1:nobc1` is rejected.

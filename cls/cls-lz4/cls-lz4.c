@@ -48,18 +48,20 @@ static int parse_block_size(const char *s, LZ4F_blockSizeID_t *out_id,
   if (*endp != '\0')
     return 0;
 
-  if (v <= 65536ULL) {
+  if (v == 65536ULL) {
     *out_id = LZ4F_max64KB;
     *out_bytes = 64 * 1024;
-  } else if (v <= 262144ULL) {
+  } else if (v == 262144ULL) {
     *out_id = LZ4F_max256KB;
     *out_bytes = 256 * 1024;
-  } else if (v <= 1048576ULL) {
+  } else if (v == 1048576ULL) {
     *out_id = LZ4F_max1MB;
     *out_bytes = 1024 * 1024;
-  } else {
+  } else if (v == 4194304ULL) {
     *out_id = LZ4F_max4MB;
     *out_bytes = 4 * 1024 * 1024;
+  } else {
+    return 0;
   }
   return 1;
 }

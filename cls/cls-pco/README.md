@@ -8,10 +8,10 @@ for lossless compression of numerical sequences (`u8`–`u64`, `i8`–`i64`, `f1
 ## Features
 
 - **100% bit-exact lossless** (preserves IEEE-754 signed zeros and `NaN` payloads verbatim).
-- **Auto-detects NumPy `.npy` (v1.0 / v2.0 / v3.0)** files (`CLS_PROBE` returns `95` on valid `.npy` headers) and preserves exact header bytes verbatim.
+- **Auto-detects NumPy `.npy` (v1.0 / v2.0 / v3.0)** files (`CLS_PROBE` returns `95` on a complete valid header and `90` on any valid 8-byte `.npy` prefix; falls back to `CLS_FULL_READ` if `CLS_PARTIAL_READ` returns `-2`) and preserves exact header bytes verbatim.
 - **Explicit raw typed streams** via `type=f16|f32|f64|i8..i64|u8..u64`, `be=0|1`, `hdr=<bytes>`, and `cols=<N>` (column deinterleaving for multivariate sensor/telemetry streams).
 - **Hardened `PCO1` v1 framing** with dual CRC-32 checked before decoding, `256 KiB` bounded reads, automatic raw fallback (`REC_RAW`) when input is unrecognized or incompressible, and exact `-9` (`CLS_ERROR_NO_MORE_DATA_REQUIRED`) propagation.
-- **Thread-safe & deterministic** (`CLS_THREAD_SAFE = 1`, `CLS_STREAM_MODE = 11`).
+- **Thread-safe & deterministic** (`CLS_THREAD_SAFE = 1`, `CLS_STREAM_MODE = 11`). Default memory: `96` / `304` MiB (`maxout=256m` drives decode estimate).
 
 ## Options
 

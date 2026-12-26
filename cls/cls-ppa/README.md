@@ -158,7 +158,10 @@ make clean
 
 The C layer is built with `cls/third_party/ppa/pas/build_c.sh` (generic C
 loops, libdeflate, zopfli, zlib-ng with its symbol prefix, PJA), with `-fPIC`
-for Linux x86_64 and ARM64 and without `-fPIC` for Win64. `build_c.sh` adds
+for Linux x86_64 and ARM64 and without `-fPIC` for Win64. Post-strip,
+`cls/common/pe_harden.py` sets Win64 `DllCharacteristics = 0x0160`
+(`HIGH_ENTROPY_VA | DYNAMIC_BASE | NX_COMPAT`) because FPC 3.2.2 ignores those
+`-k` flags. `build_c.sh` adds
 `-mcmodel=small` to zlib-ng on Win64 to avoid FPC linker internal error
 `200603061`. FPC flags are `-O3 -dPPA_FAST -dPJA_FAST -n`, include
 `upstream_ppa/pas` and `vendor/pja/pas`, and use `-Cg -k-z -knoexecstack` on

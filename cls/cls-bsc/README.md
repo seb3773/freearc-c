@@ -37,9 +37,9 @@ Outputs:
 | `H=` / `M=` | `10..28` / `4..255` | `15` / `72` | LZP dictionary bits (`H=`) and minimum match length (`M=`) |
 | `r` / `reorder` | flag | off | Structured record-size autodetection & reordering |
 | `s` / `seg` | flag | off | Entropy-based adaptive block segmentation |
-| `p` | flag | off | Disable all preprocessing (`nolzp`, `noreorder`, `noseg`, `cf`) |
+| `p` / `nopreproc` | flag | off | Disable all preprocessing (`nolzp`, `noreorder`, `noseg`, `cf`) |
 
-*(Tokens are `:`-separated; leading `-` and `=` are optional on short flags such as `b25m`, `m6`, `e2`.)*
+*(Tokens are `:`-separated; leading `-` and `=` are optional on short flags such as `b25m`, `m6`, `e2`. Default `CLS_MEMORY` / `CLS_DECOMPRESSION_MEMORY`: `156` / `156` MiB.)*
 
 ## Usage Examples
 

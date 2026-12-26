@@ -203,6 +203,7 @@ $(WIN64_BIN): $(WIN64_OBJ)/libtvctkern.a $(WIN64_OBJ)/libbsc.a \
 	  -k--dynamicbase -k--nxcompat -k--high-entropy-va \
 	  -o$@ $(DELIV_DIR)/cls_tovyct.lpr
 	$(WIN_STRIP) --strip-unneeded $@
+	python3 ../common/pe_harden.py $@
 
 # ===========================================================================
 # Linux ARM64 plugin

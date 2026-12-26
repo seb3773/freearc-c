@@ -103,6 +103,7 @@ $(WIN64_BIN): $(SRC) $(OPTS_UNIT) $(PROBE_UNIT) $(IO_UNIT) $(PP1_UNIT) $(CRC_UNI
 	  -k--dynamicbase -k--nxcompat -k--high-entropy-va \
 	  -o$@ $(SRC)
 	$(WIN_STRIP) --strip-unneeded $@
+	python3 ../common/pe_harden.py $@
 
 # ---------- Linux ARM64 ----------
 # The preinstalled aarch64 cross RTL has 23 units and lacks Classes (needed

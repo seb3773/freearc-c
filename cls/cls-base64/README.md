@@ -7,6 +7,7 @@ Scans incoming text or mixed asset streams (`XML`, `JSON`, `HTML`, `SVG`, `TMX`,
 - **Windows x64**: `cls-base64.dll` (self-contained, zero external runtime DLLs)
 - **Linux x86_64 / ARM64**: `cls-base64.so`
 - **Thread-safe**: `CLS_THREAD_SAFE = 1` (compatible with `4x4:base64`)
+- **Integrity boundary**: `B64P` v1 checks magic, version, record lengths, EOF, and trailing bytes (with compress-time re-encode self-verification), but stores no decoded-payload checksum — rely on the FreeArc archive-level file CRC-32.
 
 ---
 

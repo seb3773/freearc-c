@@ -202,6 +202,8 @@ SHB/IDB and unknown blocks stay literal.
   - `REC_EOF` (`0xFF`): end marker.
 - Each transformed record stores the IEEE CRC-32 of the exact raw bytes it
   reconstructs. The decoder verifies the CRC before writing the record.
+  `REC_LITERAL` spans are not checksummed by the plugin and rely on the FreeArc
+  archive-level file CRC-32. `CLS_STREAM_MODE = 9` (`STREAMING|DETERMINISTIC`).
 - The decoder rejects with `CLS_ERROR_BAD_COMPRESSED_DATA`: bad magic or
   version, unknown tags, truncated input, any trailing byte after `REC_EOF`,
   CRC mismatch (metadata, column, payload or CRC bit flips), invalid flags,

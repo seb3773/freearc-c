@@ -22,11 +22,11 @@ Outputs:
 
 | Parameter | Values | Default | Description |
 |---|---|---|---|
-| `m=` | `default`, `hc` *(or bare `fast`/`default`/`hc`)* | `default` | Compression mode (fast LZ4 vs LZ4-HC) |
+| `m=` | `default`, `hc` *(or bare `fast`/`default`/`hc`, `mdefault`/`mhc`)* | `default` | Compression mode (fast LZ4 vs LZ4-HC) |
 | `l=` | `1`–`12` | `0` (fast); `9` when `hc` is used without `l=` | Compression level (`>=2` automatically enables HC) |
-| `b=` | `64k`, `256k`, `1m`, `4m` | `4m` (`2m` est. mem) | LZ4 frame max block size |
+| `b=` | `64k`, `256k`, `1m`, `4m` | `4m` (`2m` est. mem) | LZ4 frame max block size (exact values only; others rejected with `-7`) |
 
-*(The `=` sign is optional: `hc`, `l9`, `b4m` work identically.)*
+*(The `=` sign is optional: `hc`, `mhc`, `mdefault`, `l9`, `b4m` work identically. `CLS_THREAD_SAFE = 1`; legacy v0.10, `CLS_PROBE = -2`.)*
 
 ## Usage Examples
 

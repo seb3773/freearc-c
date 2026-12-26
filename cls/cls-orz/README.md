@@ -17,6 +17,12 @@
 | `maxout=` | `256m` | Maximum decoded chunk size (`1m..512m`) |
 | `verify=` | `1` | Verify `raw_crc32` on decode (`0\|1`) |
 
+## Metadata
+
+- `CLS_ID` / `CLS_STREAM_MODE` / `CLS_THREAD_SAFE` / `CLS_PROBE`: `orz` / `13` (`STREAMING|BLOCK_SAFE|DETERMINISTIC`) / `1` / `-2` (not implemented)
+- Container: `ORZ1` v1 with dual CRC-32; default memory `128` / `144` MiB (compress / decompress)
+- Linux `NEEDED` includes `ld-linux-x86-64.so.2`; Win64 imports system DLLs (`KERNEL32`, `msvcrt`, `ntdll`, `api-ms-win-core-synch-l1-2-0`).
+
 ## Build (optional Rust target)
 
 ```bash

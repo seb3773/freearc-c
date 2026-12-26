@@ -7,6 +7,7 @@ Scans solid asset streams for **WAV (`RIFF`)**, **RF64 / BW64** (`> 4 GiB` broad
 - **Windows x64**: `cls-wavpack.dll` (self-contained, zero external runtime DLLs)
 - **Linux x86_64 / ARM64**: `cls-wavpack.so`
 - **Thread-safe**: `CLS_THREAD_SAFE = 1` (compatible with `4x4:wavpack`)
+- **Integrity boundary**: Compressed WavPack blocks are validated via `WavpackGetNumErrors()`; literal non-audio/header spans are not checksummed by the plugin and rely on the FreeArc archive-level file CRC-32. Discard partial output on negative return.
 
 ---
 
@@ -40,7 +41,7 @@ Outputs:
 
 | Parameter | Values | Default | Description |
 |---|---|---|---|
-| `f` / `d` / `h` / `hh` | `fast`, `default`, `high`, `veryhigh` | `high` (`h`) | WavPack quality/speed preset (`f` fastest, `hh` strongest) |
+| `f` / `d` / `h` / `hh` | `fast`, `default`, `high`, `veryhigh` | `high` (`h`) | WavPack quality/speed preset (`f` fastest, `hh` strongest; aliases `normal`/`def` = `d`) |
 | `x=` / `x0`..`x6` | `0`–`6` (`x` = `1`) | `0` (off) | Extra prediction search (`x2` with `hh` pushes float32/AIFF ratio, slower encode) |
 | `b=` | `256k`–`64m` (or `1`–`64` MiB) | `8m` | Container scan buffer window |
 | `min=` | `256`–`1m` bytes | `4096` | Minimum PCM payload size before invoking WavPack |

@@ -53,7 +53,7 @@ Outputs:
 | `tga` / `notga` | flag | `tga` | Enable/disable 24/32-bit uncompressed TGA container detection |
 | `raw=` | `<w>x<h>,<bgr\|bgra\|rgb\|rgba>` | off | Treat entire stream as headerless raw image frames |
 
-> **Bit-exactness notes:** `exact = 1` is always enforced so RGB bytes under zero-alpha pixels remain unmodified. 24-bit BMP scanlines with non-zero alignment pad bytes, compressed BMPs (`BI_RLE8`/`BI_RLE4`), non-standard `BI_BITFIELDS` masks, and right-to-left TGA files are passed through verbatim via literal records.
+> **Bit-exactness & integrity notes:** `exact = 1` is always enforced so RGB bytes under zero-alpha pixels remain unmodified. 24-bit BMP scanlines with non-zero alignment pad bytes, compressed BMPs (`BI_RLE8`/`BI_RLE4`), non-standard `BI_BITFIELDS` masks, and right-to-left TGA files are passed through verbatim via literal records. Transformed `REC_IMAGE` records carry a CRC-32; literal header/non-image spans are not checksummed by the plugin and rely on the FreeArc archive-level file CRC-32. Aliases: `ultra` (= `max`/`best`), `pic` (= `picture`), and `bgr24`/`bgra32`/`rgb24`/`rgba32` in `raw=`.
 
 ---
 

@@ -7,6 +7,7 @@ Scans incoming asset streams for uncompressed containers holding embedded DEFLAT
 - **Windows x64**: `cls-reflate.dll` (self-contained, zero external runtime DLLs)
 - **Linux x86_64 / ARM64**: `cls-reflate.so`
 - **Thread-safe**: `CLS_THREAD_SAFE = 1` (compatible with `4x4:reflate`)
+- **Integrity boundary**: `REC_LITERAL` and `REC_DEFLATE` records carry no outer plugin CRC-32 (gzip/zlib/PNG CRC/Adler checks run at compress time only; decode relies on structural validation and the FreeArc archive-level file CRC-32). Discard partial output on negative return.
 
 For full in-process `precomp` workflows (JPEG `Brunsli`/`PackJPG`, MP3 `PackMP3`, GIF, bzip2, PDF/zlib, etc.), see [`cls-precomp`](../cls-precomp/).
 

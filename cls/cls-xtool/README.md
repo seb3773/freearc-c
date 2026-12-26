@@ -140,9 +140,13 @@ arc a -cfg- -mxtool:rc4=00112233445566778899aabbccddeeff+lzma a.arc x.bin
 arc a -cfg- -mxtool:aes=<hex32>-<hex16>-cbc+lzma a.arc x.bin
 arc a -cfg- -mxtool:ue4:k=<hex32>+lzma a.arc ue4.bin
 
-# Explicit or auto-discovered Oodle
+# Explicit or auto-discovered Oodle (requires user-supplied liboo2core*.so / oo2core_*.dll
+# beside arc/unarc or passed via oodle=PATH; otherwise returns CLS_ERROR_INVALID_COMPRESSOR = -7)
 arc a -cfg- -mxtool:oodle=liboo2corelinux64.so+lzma a.arc oodle.bin
 arc a -cfg- -mxtool:oodle+lzma a.arc oodle.bin
+
+# Note: CLS_PREPARE_METHOD intentionally keeps for_decompress=true so extraction succeeds
+# without external ini=/db= files; unknown bare tokens are rejected at compress time (-7).
 
 # Extraction (same external libs/plugins/ini required when used, see §6)
 unarc x -cfg- -y -dpout archive.arc

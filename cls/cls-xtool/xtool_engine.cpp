@@ -1185,8 +1185,8 @@ int engine_prepare(const std::string& param_str, Prepared& p, bool for_decompres
   std::vector<std::string> dirs = default_plugin_dirs(p.opt, false);
   bool oloaded = p.oodle.load(p.opt.oodle_path, dirs);
   p.opt.oodle_lib_available = oloaded;
-  if (!p.opt.oodle_path.empty() && !oloaded) return CLS_ERROR_GENERAL;
-  if (p.opt.oodle_explicit && !oloaded) return CLS_ERROR_GENERAL;
+  if (!p.opt.oodle_path.empty() && !oloaded) return CLS_ERROR_INVALID_COMPRESSOR;
+  if (p.opt.oodle_explicit && !oloaded) return CLS_ERROR_INVALID_COMPRESSOR;
   if (!for_decompress) {
     if (!p.ini.load(p.opt)) return CLS_ERROR_INVALID_COMPRESSOR;
     if (!p.xtl.load(p.opt, p.ini)) return CLS_ERROR_INVALID_COMPRESSOR;
