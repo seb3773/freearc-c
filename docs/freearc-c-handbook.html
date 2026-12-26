@@ -756,6 +756,7 @@
 
       <span class="toc-group">Extensions &amp; Packaging</span>
       <a href="#cls">7. The 50-Plugin CLS Ecosystem</a>
+      <a href="#fpm">7b. FPM Extension Plugins (8 Plugins)</a>
       <a href="#config">8. arc.ini, Groups &amp; External Tools</a>
       <a href="#security">9. Encryption, Recovery &amp; Volumes</a>
       <a href="#sfx">10. Self-Extracting Packages (SFX)</a>
@@ -1299,6 +1300,91 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
     </section>
 
     <!-- ============================================================ -->
+    <!-- CHAPTER 7b -->
+    <!-- ============================================================ -->
+    <section class="chapter" id="fpm">
+      <header>
+        <span class="ch-num">Chapter 7b</span>
+        <h2>FPM Extension Plugins (ABI v1) <span class="badge badge-int">Intermediate</span> <span class="badge badge-exp">Expert</span></h2>
+      </header>
+
+      <p>
+        <strong>FreeArc Plugin Modules (FPM)</strong> are lightweight, archive-level extension plugins that sit <em>above</em> stream-level CLS codecs. While a <code>cls-*</code> plugin transforms bytes inside a solid block, an <code>fpm-*</code> plugin attaches to lifecycle events (inventory, sidecar hashes, extended attributes, path validation, pre-flight analysis, notifications) <strong>without changing the <code>.arc</code> container format</strong> — archives remain 100% compatible with legacy FreeArc (bit-exact or <code>-nobitexact</code>).
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Aspect</th><th>CLS (<code>cls-*.so</code> / <code>.dll</code>)</th><th>FPM (<code>fpm-*.so</code> / <code>.dll</code>)</th></tr></thead>
+          <tbody>
+            <tr><td>Layer</td><td>Byte-stream codec inside a solid block</td><td>Archive-level extension around CLI operations</td></tr>
+            <tr><td>Entry point</td><td><code>ClsMain</code> (<code>cls.h</code>)</td><td><code>FpmMain</code> (<code>fpm/fpm.h</code>, single exported symbol)</td></tr>
+            <tr><td>Discovery</td><td>Auto-scanned for <code>--auto-cls</code> / <code>-m&lt;name&gt;</code></td><td>Strict lazy-load only when <code>--fpm=</code> is passed</td></tr>
+            <tr><td>CWD lookup</td><td>Allowed for codec libraries</td><td><strong>Never</strong> auto-searched</td></tr>
+            <tr><td>Affects <code>.arc</code> bytes?</td><td>Yes (block payload)</td><td><strong>No</strong> (100% legacy-compatible)</td></tr>
+            <tr><td>SFX / <code>libunarc</code></td><td>Included when needed</td><td><strong>Excluded</strong> (<code>+0 B</code>, 0 FPM strings)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>CLI Usage &amp; Supported Commands</h3>
+      <p>Flags are repeatable so multiple plugins can run in the same invocation; pass plugin options after <code>:</code>. Unpacker commands invoked via <code>arc</code> forward <code>--fpm</code> / <code>--fpm-dir</code> / <code>--no-fpm</code> automatically to <code>unarc</code>.</p>
+      <div class="code-wrap"><pre><code># Short name (searches --fpm-dir, then &lt;exe_dir&gt;/fpm/, then &lt;exe_dir&gt;/)
+arc a --fpm=manifest backup.arc ./data
+
+# With options and explicit search directory
+arc a --fpm-dir=./fpm/build/linux --fpm=manifest:fmt=csv,out=inv.csv backup.arc ./data
+
+# Chain multiple plugins (in-flight BLAKE3 + path audit + error alert)
+arc a --fpm=pathcheck:mode=abort --fpm=hash:algo=b3 --fpm=notify:on=error backup.arc ./data
+
+# Unpacker commands (forwarded to unarc)
+arc l --fpm=manifest backup.arc
+arc x --fpm=filehash:verify=1 backup.arc -dp./out
+
+# Disable trusted arc.ini defaults for a single run (or replace them)
+arc a --no-fpm backup.arc ./data
+arc a --fpm- --fpm=manifest backup.arc ./data</code></pre></div>
+      <ul>
+        <li><strong><code>arc</code> commands:</strong> <code>a</code>, <code>m</code>, <code>M</code>, <code>u</code>, <code>f</code>, <code>d</code>, <code>j</code> (hooks run before <code>unlink()</code> on <code>m</code>/<code>M</code>, and include both new entries and verbatim blocks with per-block <code>compressor</code>).</li>
+        <li><strong><code>unarc</code> commands:</strong> <code>l</code>, <code>v</code>, <code>lt</code>, <code>lb</code>, <code>t</code>, <code>x</code>, <code>e</code>, <code>p</code> (reports real extraction status: <code>extracted</code>, <code>skipped</code>, <code>overwritten</code>, <code>error</code>).</li>
+      </ul>
+
+      <div class="callout warn">
+        <strong class="ctitle">Security Model — Zero CWD Loading &amp; Trusted <code>arc.ini</code> Only</strong>
+        Because FPM plugins perform arbitrary file I/O, notifications, or pre-write checks outside the stream sandbox, FreeArc-c <strong>never</strong> auto-loads <code>fpm-*.so</code> / <code>fpm-*.dll</code> from the current working directory. Short names search only <code>--fpm-dir=&lt;dir&gt;</code>, <code>&lt;exe_dir&gt;/fpm/</code>, and <code>&lt;exe_dir&gt;/</code> (explicit paths containing <code>/</code> or <code>\</code> load directly; Windows drive letters like <code>C:\...</code> are preserved). Default <code>--fpm</code> / <code>--fpm-dir</code> lines in <code>[Default options]</code> work from trusted configs (<code>-cfg=&lt;FILE&gt;</code>, <code>&lt;exe_dir&gt;/arc.ini</code>, <code>/etc/arc.ini</code>), while any <code>--fpm*</code> flag coming from an auto-discovered <code>./arc.ini</code> (CWD) is <strong>ignored with a warning</strong>.
+      </div>
+
+      <h3>ABI v1 Capabilities &amp; Host Footprint</h3>
+      <ul>
+        <li><strong>Active in v1:</strong> <code>FPM_CAP_HOOK</code> (<code>FPM_ARCHIVE_BEGIN</code>, <code>FPM_ENTRY</code>, <code>FPM_ARCHIVE_END</code> — guaranteed even on <code>rc != 0</code>), <code>FPM_CAP_ARC_TAP</code> (streaming in-flight <code>FPM_ARC_BYTES</code> write-tap during volume writes), and <code>FPM_CAP_PRE_ADD</code> (opt-in pre-write hook returning <code>ALLOW</code> / <code>SKIP</code> / <code>ABORT</code> / <code>STOP</code> before creating the archive).</li>
+        <li><strong>Reserved in <code>fpm/fpm.h</code>:</strong> <code>FPM_CAP_VERIFY</code> (signatures), <code>FPM_CAP_CONTAINER</code> (external formats), <code>FPM_CAP_STORAGE</code> (remote backends), and <code>FPM_CAP_KEY</code> (external key providers).</li>
+        <li><strong>Footprint &amp; zero idle cost:</strong> Compile-time toggle <code>make ENABLE_FPM=0</code> removes all FPM host code. With <code>ENABLE_FPM=1</code>, the initial host delta (ABI v1) is <code>+12 288 B</code> Linux <code>arc</code> / <code>+4 096 B</code> <code>unarc</code>, and <code>+12 800 B</code> Win64 <code>arc.exe</code> / <code>+8 192 B</code> <code>unarc.exe</code> (<code>+0 B</code> in all SFX binaries and <code>libunarc</code>). When no <code>--fpm=</code> flag is passed: zero <code>dlopen</code>, zero directory scans, zero hot-loop overhead.</li>
+      </ul>
+
+      <h3>Bundled FPM Plugins (8 Plugins)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Plugin</th><th>Capabilities</th><th>Purpose</th><th>Size (Linux / Win64)</th></tr></thead>
+          <tbody>
+            <tr><td><code>fpm-manifest</code></td><td><code>HOOK</code></td><td>JSONL / CSV sidecar inventory (<code>archive</code>, <code>entry</code>, <code>summary</code>, per-block <code>compressor</code>, <code>uid</code>/<code>gid</code>, volume index)</td><td>18.2 KB / 166.9 KB</td></tr>
+            <tr><td><code>fpm-notify</code></td><td><code>HOOK</code></td><td>Completion &amp; error alerts (<code>on=always|ok|error</code>) via <code>cmd=</code> (<code>FPM_*</code> env vars), JSON webhook (<code>curl</code>), <code>libnotify.so.4</code> / <code>notify-send</code>, or <code>syslog</code>; <code>FPM_ERROR_SOFT</code> default</td><td>22.3 KB / 166.4 KB</td></tr>
+            <tr><td><code>fpm-pathcheck</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Cross-platform path validator: invalid UTF-8, Windows reserved/forbidden names, trailing dot/space, case collisions, long paths, escaping symlinks (<code>warn</code> / <code>skip</code> / <code>abort</code> + <code>unarc</code> audit)</td><td>26.4 KB / 175.1 KB</td></tr>
+            <tr><td><code>fpm-hash</code></td><td><code>HOOK</code>, <code>ARC_TAP</code></td><td>Streaming in-flight BLAKE3 (<code>.b3</code>) and/or XXH3-128 (<code>.xxh128</code>) archive sidecars with zero second disk read (multi-volume aware)</td><td>34.6 KB / 181.8 KB</td></tr>
+            <tr><td><code>fpm-probe</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Fast sampled pre-flight corpus analyzer (Shannon entropy, categories, duplicates, <code>-m</code> / <code>--auto-cls</code> / CLS hints, <code>dry_run=1</code> clean stop)</td><td>34.6 KB / 183.8 KB</td></tr>
+            <tr><td><code>fpm-repack</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td><strong>WIP</strong> — Game-directory inventory (exe/dll, DDS/KTX2, Wwise/WAV, video, engines, nested archives, languages, redistributables), conservative gain ranges, JSON report &amp; <code>arc.groups</code> skeleton. Work in progress; contributions and game-dataset feedback are welcome.</td><td>38.7 KB / 208.9 KB</td></tr>
+            <tr><td><code>fpm-filehash</code></td><td><code>HOOK</code></td><td>Per-file BLAKE3 (<code>.files.b3</code>) and/or SHA-256 (<code>.files.sha256</code>) sidecar lists (<code>b3sum -c</code> / <code>sha256sum -c</code> compatible) with post-extract verification respecting <code>-n</code></td><td>46.8 KB / 215.0 KB</td></tr>
+            <tr><td><code>fpm-xattr</code></td><td><code>HOOK</code></td><td>Saves &amp; restores POSIX xattrs (safe <code>user.*</code> default, no symlink follow) or Win32 portable attributes in <code>&lt;archive&gt;.xattr</code> / <code>&lt;stem&gt;.xattr</code>, respecting <code>-n</code></td><td>59.1 KB / 216.1 KB</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout tip">
+        <strong class="ctitle">Building &amp; Writing Your Own FPM Plugin</strong>
+        Build all bundled plugins with <code>make -C fpm</code> (Linux <code>fpm/build/linux/*.so</code>) or <code>make -C fpm win64</code> (Win64 <code>fpm/build/win64/*.dll</code>). For the full ABI v1 spec, C SDK walkthrough, and per-plugin options, see <code>FPM.md</code>, <code>fpm/README.md</code>, and each <code>fpm/fpm-&lt;name&gt;/README.md</code>.
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
     <!-- CHAPTER 8 -->
     <!-- ============================================================ -->
     <section class="chapter" id="config">
@@ -1314,7 +1400,7 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
         <li><code>./arc.ini</code></li>
         <li><code>/etc/arc.ini</code> (Linux)</li>
       </ol>
-      <p><code>[Default options]</code> are prepended <strong>before</strong> your CLI arguments, so <strong>later flags always win</strong>. Run <code>arc --print-config</code> to inspect the built-in <code>[Compression methods]</code> reference, any custom aliases loaded from <code>arc.ini</code>, and the count of loaded external compressor sections.</p>
+      <p><code>[Default options]</code> are prepended <strong>before</strong> your CLI arguments, so <strong>later flags always win</strong>. Run <code>arc --print-config</code> to inspect the built-in <code>[Compression methods]</code> reference, any custom aliases loaded from <code>arc.ini</code>, and the count of loaded external compressor sections. For security, <code>--fpm</code> and <code>--fpm-dir</code> lines in <code>[Default options]</code> are honored only from trusted configs (<code>-cfg</code>, <code>&lt;exe_dir&gt;/arc.ini</code>, <code>/etc/arc.ini</code>) and ignored with a warning when auto-discovered from <code>./arc.ini</code> — see <a href="#fpm">Chapter 7b</a>.</p>
 
       <div class="callout warn">
         <strong class="ctitle">Classic Trap — Never redefine a bare CLS plugin name in <code>arc.ini</code></strong>
