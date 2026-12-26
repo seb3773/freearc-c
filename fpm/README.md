@@ -23,6 +23,9 @@ fpm/
 └── fpm-notify/          # Completion & error notifications (cmd/webhook/libnotify/syslog)
     ├── fpm-notify.cpp
     └── README.md
+└── fpm-hash/            # Streaming in-flight BLAKE3 & XXH3-128 sidecar hashes
+    ├── fpm-hash.cpp
+    └── README.md
 ```
 
 ## Bundled Plugins
@@ -32,6 +35,7 @@ fpm/
 | [`fpm-manifest`](fpm-manifest/) | `FPM_CAP_HOOK` | Writes a JSONL or CSV sidecar inventory (`archive`, `entry`, `summary`, including per-block `compressor`) during `arc` (`a`/`m`/`M`/`u`/`f`/`d`/`j`) and `unarc` (`l`/`v`/`lt`/`lb`/`t`/`x`/`e`/`p`). |
 | [`fpm-xattr`](fpm-xattr/) | `FPM_CAP_HOOK` | Saves and restores POSIX extended attributes (`llistxattr`/`lgetxattr`/`lsetxattr`, safe `user.*` default) or Win32 portable file attributes via a JSONL sidecar (`<archive>.xattr` / `<stem>.xattr`), respecting `-n` / skipped entries. |
 | [`fpm-notify`](fpm-notify/) | `FPM_CAP_HOOK` | Completion/error alerts (`on=always\|ok\|error`) via `cmd=` (`FPM_*` env vars), JSON webhook (`curl`), POSIX `libnotify.so.4` (fallback `notify-send`), or `syslog`. Guaranteed on `rc != 0`; returns `FPM_ERROR_SOFT` by default. |
+| [`fpm-hash`](fpm-hash/) | `FPM_CAP_HOOK`, `FPM_CAP_ARC_TAP` | In-flight streaming BLAKE3 (`.b3`) and/or XXH3-128 (`.xxh128`) sidecars via `FPM_ARC_BYTES` (zero second disk read, multi-volume aware). |
 
 ## Building
 

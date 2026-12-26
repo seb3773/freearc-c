@@ -49,7 +49,8 @@ enum FpmOperation {
   FPM_DONE          = 2,   /* Called before unload */
   FPM_ARCHIVE_BEGIN = 10,  /* Event payload: FpmArchiveInfo (via FPM_CB_GET_EVENT_DATA) */
   FPM_ENTRY         = 11,  /* Event payload: FpmEntryInfo   (via FPM_CB_GET_EVENT_DATA) */
-  FPM_ARCHIVE_END   = 12   /* Event payload: FpmArchiveSummary (via FPM_CB_GET_EVENT_DATA) */
+  FPM_ARCHIVE_END   = 12,  /* Event payload: FpmArchiveSummary (via FPM_CB_GET_EVENT_DATA) */
+  FPM_ARC_BYTES     = 13   /* Event payload: FpmArcBytes (streaming write-tap during archive write) */
 };
 
 /* --- Host callback operations --- */
@@ -90,7 +91,8 @@ enum FpmCaps {
   FPM_CAP_VERIFY    = 1 << 1, /* Reserved: archive signing/verification */
   FPM_CAP_CONTAINER = 1 << 2, /* Reserved: external container read/convert */
   FPM_CAP_STORAGE   = 1 << 3, /* Reserved: remote/virtual archive I/O */
-  FPM_CAP_KEY       = 1 << 4  /* Reserved: external key/secret provider */
+  FPM_CAP_KEY       = 1 << 4, /* Reserved: external key/secret provider */
+  FPM_CAP_ARC_TAP   = 1 << 5  /* Streaming write-tap (FPM_ARC_BYTES during archive write) */
 };
 
 /* --- Log levels (FPM_CB_LOG) --- */
@@ -183,6 +185,15 @@ typedef struct FpmArchiveSummary {
   const char *archive_path;       /* UTF-8 base archive path */
   const char *first_volume_path;  /* UTF-8 first volume or archive path */
 } FpmArchiveSummary;
+
+/* Passed on FPM_ARC_BYTES during archive creation (append-only, per volume) */
+typedef struct FpmArcBytes {
+  uint32_t    struct_size;  /* sizeof(FpmArcBytes) */
+  uint32_t    volume_index; /* 1-based volume index */
+  uint64_t    offset;       /* Byte offset within this volume */
+  uint64_t    len;          /* Number of bytes in data */
+  const void *data;         /* Read-only byte buffer for this write */
+} FpmArcBytes;
 
 #ifdef __cplusplus
 }

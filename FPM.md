@@ -22,6 +22,7 @@ This guide explains **FPM (FreeArc Plugin Modules)** — FreeArc-c's lightweight
 - **`FPM_CAP_CONTAINER`** *(reserved)* — External container read/list/extract/convert (`.7z`, `.zip`, `.tar.*`, `.rar`, `.iso`).
 - **`FPM_CAP_STORAGE`** *(reserved)* — Virtual/remote archive I/O backends (SFTP, S3, WebDAV).
 - **`FPM_CAP_KEY`** *(reserved)* — External key/secret providers (OS keyring, SSH agent, vault).
+- **`FPM_CAP_ARC_TAP`** *(active in v1)* — Streaming write-tap (`FPM_ARC_BYTES`) receiving archive bytes in-flight as volumes are written. Exercised by [`fpm-hash`](fpm/fpm-hash/).
 
 ---
 
@@ -115,6 +116,7 @@ All structures use `#pragma pack(push, FPM, 1)` and begin with `uint32_t struct_
 | `FPM_ARCHIVE_BEGIN` | `10` | `const FpmArchiveInfo *` |
 | `FPM_ENTRY` | `11` | `const FpmEntryInfo *` |
 | `FPM_ARCHIVE_END` | `12` | `const FpmArchiveSummary *` |
+| `FPM_ARC_BYTES` | `13` | `const FpmArcBytes *` (streaming write-tap during archive write, requires `FPM_CAP_ARC_TAP`) |
 
 ### Host Callbacks (`op`)
 | Callback | Value | Semantics |
@@ -141,6 +143,7 @@ All structures use `#pragma pack(push, FPM, 1)` and begin with `uint32_t struct_
 - **`FpmArchiveInfo`**: `struct_size`, `flags` (`SOLID`, `MULTIVOL`, `ENCRYPTED`, `SFX`, `STEM_NAME`), `cmd`, `volume_count`, `entry_count`, `archive_size`, `archive_path`, `method`.
 - **`FpmEntryInfo`**: `struct_size`, `flags` (`IS_DIR`, `IS_SYMLINK`, `HAS_CRC`, `HAS_MODE`, `HAS_COMPSIZE`), `stage` (`ADD`, `LIST`, `TEST`, `EXTRACT`), `status` (`OK`, `SKIPPED`, `ERROR`), `block_index`, `crc32`, `mode`, `reserved`, `mtime`, `size`, `compsize`, `rel_path`, `disk_path`, `symlink_target`, `compressor`.
 - **`FpmArchiveSummary`**: `struct_size`, `cmd`, `exit_code`, `elapsed_ms`, `entry_count`, `file_count`, `dir_count`, `skipped_count`, `error_count`, `total_orig_bytes`, `total_packed_bytes`, `volume_count`, `archive_path`, `first_volume_path`.
+- **`FpmArcBytes`**: `struct_size`, `volume_index` (1-based), `offset` (in volume), `len`, `data` (read-only chunk).
 
 ---
 
@@ -234,4 +237,5 @@ arc a --fpm-dir=fpm/build/linux --fpm=hello test.arc ./some_dir
 | `fpm-manifest` | [`fpm/fpm-manifest/README.md`](fpm/fpm-manifest/README.md) | JSONL / CSV sidecar inventory with entry metadata, block index, `compressor`, and summary |
 | `fpm-xattr` | [`fpm/fpm-xattr/README.md`](fpm/fpm-xattr/README.md) | Saves/restores POSIX xattrs (`user.*` default, no symlink follow) or Win32 portable attributes in `<archive>.xattr` / `<stem>.xattr` |
 | `fpm-notify` | [`fpm/fpm-notify/README.md`](fpm/fpm-notify/README.md) | Completion/error notifications (`FPM_ARCHIVE_END` guaranteed on `rc != 0`) via `cmd=`, webhook, `libnotify.so.4`/`notify-send`, or `syslog` (`FPM_ERROR_SOFT` default) |
+| `fpm-hash` | [`fpm/fpm-hash/README.md`](fpm/fpm-hash/README.md) | Streaming in-flight BLAKE3 (`.b3`) and XXH3-128 (`.xxh128`) sidecars via `FPM_ARC_BYTES` (zero re-read, multi-volume aware) |
 

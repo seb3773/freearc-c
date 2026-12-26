@@ -1737,6 +1737,10 @@ public:
         err_msg("ERROR: volume write failed\n");
         return false;
       }
+      if (fpm_host_has_arc_tap()) {
+        (void)fpm_host_arc_bytes(p, (uint64_t)written, (uint32_t)cur_vol_num,
+                                 (uint64_t)cur_vol_written);
+      }
       cur_vol_written += written;
       total_written += written;
       p += written;
@@ -9344,6 +9348,11 @@ static bool write_archive(
     const std::vector<VerbatimBlockSource> *verbatim_blocks = NULL) {
   bool use_auto =
       method && (is_auto_method_name(method) || strchr(method, '/'));
+  if (fpm_host_has_plugins()) {
+    fpm_host_set_quiet(g_quiet);
+    int lrc = fpm_host_load_all();
+    CHECK(lrc == 0, (s, "ERROR: failed to initialize FPM plugin(s) (%d)", lrc));
+  }
   bool nbx_hi_auto = g_opt_nobitexact && use_auto && !strchr(method, '/') &&
                      is_standard_or_x_auto(method) &&
                      auto_method_level(method) >= 6;

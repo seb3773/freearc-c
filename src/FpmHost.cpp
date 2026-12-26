@@ -54,6 +54,7 @@ static int g_fpm_loaded = 0;
 static int g_fpm_quiet = 0;
 static int g_fpm_stem_naming = 0;
 static int g_fpm_end_sent = 0;
+static int g_fpm_tap_count = 0;
 
 static void copy_cstr(char *dst, int64_t cap, const char *src) {
   if (!dst || cap <= 0)
@@ -335,6 +336,8 @@ void fpm_host_clear(void) {
 
 int fpm_host_has_plugins(void) { return g_fpm_specs.empty() ? 0 : 1; }
 
+int fpm_host_has_arc_tap(void) { return g_fpm_tap_count > 0 ? 1 : 0; }
+
 void fpm_host_set_quiet(int quiet) { g_fpm_quiet = quiet ? 1 : 0; }
 
 void fpm_host_set_stem_naming(int stem) { g_fpm_stem_naming = stem ? 1 : 0; }
@@ -355,6 +358,7 @@ int fpm_host_load_all(void) {
     return FPM_OK;
   g_fpm_loaded = 1;
   g_fpm_end_sent = 0;
+  g_fpm_tap_count = 0;
 
   for (size_t i = 0; i < g_fpm_specs.size(); i++) {
     std::string target, params;
@@ -422,6 +426,8 @@ int fpm_host_load_all(void) {
       fpm_host_unload_all();
       return rc;
     }
+    if (p->caps & FPM_CAP_ARC_TAP)
+      g_fpm_tap_count++;
     g_fpm_plugins.push_back(p);
   }
   return FPM_OK;
@@ -432,6 +438,7 @@ void fpm_host_unload_all(void) {
     close_plugin_handle(g_fpm_plugins[i - 1]);
   g_fpm_plugins.clear();
   g_fpm_loaded = 0;
+  g_fpm_tap_count = 0;
 }
 
 static int dispatch_event(int op, const void *payload, uint32_t size,
@@ -489,6 +496,34 @@ int fpm_host_archive_end(const FpmArchiveSummary *summary) {
   g_fpm_end_sent = 1;
   return dispatch_event(FPM_ARCHIVE_END, summary, summary->struct_size,
                         summary->archive_path);
+}
+
+int fpm_host_arc_bytes(const void *data, uint64_t len, uint32_t volume_index,
+                       uint64_t offset) {
+  if (g_fpm_tap_count <= 0 || !data || len == 0)
+    return FPM_OK;
+  FpmArcBytes ab;
+  ab.struct_size = (uint32_t)sizeof(ab);
+  ab.volume_index = volume_index;
+  ab.offset = offset;
+  ab.len = len;
+  ab.data = data;
+  int hard_err = FPM_OK;
+  for (size_t i = 0; i < g_fpm_plugins.size(); i++) {
+    FpmLoadedPlugin *p = g_fpm_plugins[i];
+    if (!(p->caps & FPM_CAP_ARC_TAP))
+      continue;
+    p->event_data = &ab;
+    p->event_size = ab.struct_size;
+    int rc = p->main_fn(FPM_ARC_BYTES, fpm_host_callback, p);
+    p->event_data = NULL;
+    p->event_size = 0;
+    if (rc < 0 && rc != FPM_ERROR_NOT_IMPLEMENTED && rc != FPM_ERROR_SOFT &&
+        !p->soft_fail && hard_err == FPM_OK) {
+      hard_err = rc;
+    }
+  }
+  return hard_err;
 }
 
 void fpm_host_notify_error_exit(int cmd, const char *archive_path,
