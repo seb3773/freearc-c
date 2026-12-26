@@ -32,6 +32,8 @@ void fpm_host_unload_all(void);
 int  fpm_host_archive_begin(const FpmArchiveInfo *info);
 int  fpm_host_entry(const FpmEntryInfo *entry);
 int  fpm_host_archive_end(const FpmArchiveSummary *summary);
+void fpm_host_notify_error_exit(int cmd, const char *archive_path,
+                                uint64_t start_ms, int exit_code);
 
 #ifdef __cplusplus
 }
@@ -51,6 +53,7 @@ int  fpm_host_archive_end(const FpmArchiveSummary *summary);
 #define fpm_host_archive_begin(i)  (0)
 #define fpm_host_entry(e)          (0)
 #define fpm_host_archive_end(s)    (0)
+#define fpm_host_notify_error_exit(c, a, t, rc) ((void)0)
 
 #endif
 

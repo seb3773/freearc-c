@@ -218,4 +218,5 @@ arc a --fpm-dir=fpm/build/linux --fpm=hello test.arc ./some_dir
 |---|---|---|
 | `fpm-manifest` | [`fpm/fpm-manifest/README.md`](fpm/fpm-manifest/README.md) | JSONL / CSV sidecar inventory with entry metadata, block index, `compressor`, and summary |
 | `fpm-xattr` | [`fpm/fpm-xattr/README.md`](fpm/fpm-xattr/README.md) | Saves/restores POSIX xattrs (`user.*` default, no symlink follow) or Win32 portable attributes in `<archive>.xattr` / `<stem>.xattr` |
+| `fpm-notify` | [`fpm/fpm-notify/README.md`](fpm/fpm-notify/README.md) | Completion/error notifications (`FPM_ARCHIVE_END` guaranteed on `rc != 0`) via `cmd=`, webhook, `libnotify.so.4`/`notify-send`, or `syslog` (`FPM_ERROR_SOFT` default) |
 

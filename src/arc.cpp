@@ -11320,6 +11320,20 @@ static void emit_archive_checksums(const std::string &target_arc,
 }
 
 #ifdef FREEARC_ENABLE_FPM
+static bool g_fpm_armed = false;
+static int g_fpm_armed_cmd = 'a';
+static uint64_t g_fpm_armed_start_ms = 0;
+static std::string g_fpm_armed_arcname;
+
+static void fpm_arc_atexit_hook() {
+  if (g_fpm_armed && fpm_host_has_plugins()) {
+    g_fpm_armed = false;
+    fpm_host_set_quiet(g_quiet);
+    fpm_host_notify_error_exit(g_fpm_armed_cmd, g_fpm_armed_arcname.c_str(),
+                               g_fpm_armed_start_ms, FREEARC_EXIT_ERROR);
+  }
+}
+
 static void emit_fpm_file_rec(const FileRec &f, int32_t block_index,
                               const char *compressor, uint64_t &file_count,
                               uint64_t &dir_count, uint64_t &orig_bytes) {
@@ -11433,10 +11447,12 @@ static void emit_fpm_after_write(
   sum.first_volume_path =
       out_vols.empty() ? target_arc.c_str() : out_vols[0].c_str();
   int endrc = fpm_host_archive_end(&sum);
+  g_fpm_armed = false;
   CHECK(endrc == 0, (s, "ERROR: FPM archive-end hook failed (%d)", endrc));
   fpm_host_unload_all();
 }
 #else
+static inline void fpm_arc_atexit_hook() {}
 static inline void emit_fpm_after_write(
     int, const std::string &, const std::vector<FileRec> &,
     const std::vector<std::string> &, uint64, int, const char *, bool, bool,
@@ -11451,6 +11467,9 @@ int main(int argc, char **argv) {
   g_self_argv0 = (argc > 0) ? argv[0] : NULL;
   fpm_host_set_exe_path(g_self_argv0);
   uint64_t fpm_start_ms = fpm_host_now_ms();
+#ifdef FREEARC_ENABLE_FPM
+  atexit(fpm_arc_atexit_hook);
+#endif
   char cmd = 'a';
   bool cmd_specified = false;
   int custom_threads = 0;
@@ -12230,6 +12249,14 @@ int main(int argc, char **argv) {
     fputs(g_usage, stdout);
     return FREEARC_EXIT_ERROR;
   }
+#ifdef FREEARC_ENABLE_FPM
+  if (fpm_host_has_plugins() && strchr("amMufdj", cmd) != NULL) {
+    g_fpm_armed = true;
+    g_fpm_armed_cmd = cmd;
+    g_fpm_armed_start_ms = fpm_start_ms;
+    g_fpm_armed_arcname = arcname;
+  }
+#endif
   if (cmd == 'd') {
     CHECK(!inputs.empty(), (s, "ERROR: specify files or patterns to delete"));
   } else if (cmd == 'j') {
@@ -12970,10 +12997,16 @@ int main(int argc, char **argv) {
       }
     }
     if (to_delete.empty()) {
+#ifdef FREEARC_ENABLE_FPM
+      g_fpm_armed = false;
+#endif
       msg("No matching files found to delete.\nAll OK\n");
       return 0;
     }
     if (to_preserve.empty()) {
+#ifdef FREEARC_ENABLE_FPM
+      g_fpm_armed = false;
+#endif
       unlink(arcname.c_str());
       for (int i = 1; i <= 9999; i++) {
         char vbuf[MY_FILENAME_MAX * 4];

@@ -684,6 +684,8 @@ public:
 #if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
   std::vector<uint8_t> fpm_status_vec;
   bool fpm_track_status;
+  uint64_t fpm_start_ms;
+  uint64_t fpm_entries, fpm_files, fpm_dirs, fpm_skipped, fpm_orig_bytes;
 #endif
   NWindows::NSynchronization::CCriticalSection ui_cs;
 
@@ -1713,8 +1715,8 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
   else if (!cmd->to_stdout) UI->BeginProgress (arcinfo.arcfile.size());
 
 #if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
-  uint64_t fpm_start_ms = 0;
-  uint64_t fpm_entries = 0, fpm_files = 0, fpm_dirs = 0, fpm_skipped = 0, fpm_orig_bytes = 0;
+  fpm_start_ms = fpm_host_now_ms();
+  fpm_entries = fpm_files = fpm_dirs = fpm_skipped = fpm_orig_bytes = 0;
   fpm_track_status = false;
   bool fpm_active = (fpm_host_has_plugins() != 0);
   if (fpm_active) {
@@ -1913,12 +1915,21 @@ void PROCESS::quit(int errcode)
   if (outfile.isopen())  outfile.close(), outfile.remove();
   arcinfo.arcfile.tryClose();
 #if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
-  if (fpm_host_has_plugins()) {
+  if (fpm_host_has_plugins() && fpm_host_load_all() == 0) {
+    uint64_t now_ms = fpm_host_now_ms();
     FpmArchiveSummary sum;
     memset(&sum, 0, sizeof(sum));
     sum.struct_size = (uint32_t)sizeof(sum);
     sum.cmd = (int32_t)cmd->cmd;
     sum.exit_code = errcode ? errcode : -1;
+    sum.elapsed_ms = (fpm_start_ms > 0 && now_ms >= fpm_start_ms) ? (now_ms - fpm_start_ms) : 0;
+    sum.entry_count = fpm_entries;
+    sum.file_count = fpm_files;
+    sum.dir_count = fpm_dirs;
+    sum.skipped_count = fpm_skipped;
+    sum.error_count = 1;
+    sum.total_orig_bytes = fpm_orig_bytes;
+    sum.total_packed_bytes = (uint64_t)arcinfo.arcfile.size();
     sum.archive_path = cmd->arcname;
     sum.first_volume_path = cmd->arcname;
     (void)fpm_host_archive_end(&sum);

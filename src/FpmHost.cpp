@@ -53,6 +53,7 @@ static std::vector<FpmLoadedPlugin *> g_fpm_plugins;
 static int g_fpm_loaded = 0;
 static int g_fpm_quiet = 0;
 static int g_fpm_stem_naming = 0;
+static int g_fpm_end_sent = 0;
 
 static void copy_cstr(char *dst, int64_t cap, const char *src) {
   if (!dst || cap <= 0)
@@ -349,6 +350,7 @@ int fpm_host_load_all(void) {
   if (g_fpm_loaded || g_fpm_specs.empty())
     return FPM_OK;
   g_fpm_loaded = 1;
+  g_fpm_end_sent = 0;
 
   for (size_t i = 0; i < g_fpm_specs.size(); i++) {
     std::string target, params;
@@ -446,7 +448,11 @@ static int dispatch_event(int op, const void *payload, uint32_t size,
     p->event_size = 0;
     if (rc == FPM_ACTION_ABORT)
       return FPM_ACTION_ABORT;
-    if (rc < 0 && rc != FPM_ERROR_NOT_IMPLEMENTED && rc != FPM_ERROR_SOFT) {
+    if (rc == FPM_ERROR_SOFT) {
+      if (!g_fpm_quiet)
+        fprintf(stderr, "[fpm:%s] WARNING: non-fatal plugin error on op %d\n",
+                p->id.empty() ? p->spec_name.c_str() : p->id.c_str(), op);
+    } else if (rc < 0 && rc != FPM_ERROR_NOT_IMPLEMENTED) {
       if (p->soft_fail) {
         if (!g_fpm_quiet)
           fprintf(stderr, "[fpm:%s] WARNING: hook op %d failed (%d)\n",
@@ -461,9 +467,11 @@ static int dispatch_event(int op, const void *payload, uint32_t size,
 }
 
 int fpm_host_archive_begin(const FpmArchiveInfo *info) {
-  return info ? dispatch_event(FPM_ARCHIVE_BEGIN, info, info->struct_size,
-                               info->archive_path)
-              : FPM_OK;
+  if (!info)
+    return FPM_OK;
+  g_fpm_end_sent = 0;
+  return dispatch_event(FPM_ARCHIVE_BEGIN, info, info->struct_size,
+                        info->archive_path);
 }
 
 int fpm_host_entry(const FpmEntryInfo *entry) {
@@ -472,9 +480,33 @@ int fpm_host_entry(const FpmEntryInfo *entry) {
 }
 
 int fpm_host_archive_end(const FpmArchiveSummary *summary) {
-  return summary ? dispatch_event(FPM_ARCHIVE_END, summary,
-                                  summary->struct_size, summary->archive_path)
-                 : FPM_OK;
+  if (!summary || g_fpm_end_sent)
+    return FPM_OK;
+  g_fpm_end_sent = 1;
+  return dispatch_event(FPM_ARCHIVE_END, summary, summary->struct_size,
+                        summary->archive_path);
+}
+
+void fpm_host_notify_error_exit(int cmd, const char *archive_path,
+                                uint64_t start_ms, int exit_code) {
+  if (!fpm_host_has_plugins() || g_fpm_end_sent)
+    return;
+  if (!g_fpm_loaded) {
+    if (fpm_host_load_all() != 0)
+      return;
+  }
+  uint64_t now_ms = fpm_host_now_ms();
+  FpmArchiveSummary sum;
+  memset(&sum, 0, sizeof(sum));
+  sum.struct_size = (uint32_t)sizeof(sum);
+  sum.cmd = (int32_t)cmd;
+  sum.exit_code = exit_code ? exit_code : 1;
+  sum.error_count = 1;
+  sum.elapsed_ms = (start_ms > 0 && now_ms >= start_ms) ? (now_ms - start_ms) : 0;
+  sum.archive_path = archive_path ? archive_path : "";
+  sum.first_volume_path = sum.archive_path;
+  (void)fpm_host_archive_end(&sum);
+  fpm_host_unload_all();
 }
 
 } /* extern "C" */
