@@ -467,6 +467,22 @@ problem-4 : performace:
 
 #ifdef MY_CPU_LE_UNALIGN
 
+#if defined(__GNUC__) || defined(__clang__)
+static __inline__ UInt16 z7_get_ui16(const void *p) { UInt16 v; __builtin_memcpy(&v, p, 2); return v; }
+static __inline__ UInt32 z7_get_ui32(const void *p) { UInt32 v; __builtin_memcpy(&v, p, 4); return v; }
+static __inline__ void   z7_set_ui16(void *p, UInt16 v) { __builtin_memcpy(p, &v, 2); }
+static __inline__ void   z7_set_ui32(void *p, UInt32 v) { __builtin_memcpy(p, &v, 4); }
+#define GetUi16(p) z7_get_ui16(p)
+#define GetUi32(p) z7_get_ui32(p)
+#define SetUi16(p, v) { z7_set_ui16((p), (UInt16)(v)); }
+#define SetUi32(p, v) { z7_set_ui32((p), (UInt32)(v)); }
+#ifdef MY_CPU_LE_UNALIGN_64
+static __inline__ UInt64 z7_get_ui64(const void *p) { UInt64 v; __builtin_memcpy(&v, p, 8); return v; }
+static __inline__ void   z7_set_ui64(void *p, UInt64 v) { __builtin_memcpy(p, &v, 8); }
+#define GetUi64(p) z7_get_ui64(p)
+#define SetUi64(p, v) { z7_set_ui64((p), (UInt64)(v)); }
+#endif
+#else
 #define GetUi16(p) (*(const UInt16 *)(const void *)(p))
 #define GetUi32(p) (*(const UInt32 *)(const void *)(p))
 #ifdef MY_CPU_LE_UNALIGN_64
@@ -476,6 +492,7 @@ problem-4 : performace:
 
 #define SetUi16(p, v) { *(UInt16 *)(void *)(p) = (v); }
 #define SetUi32(p, v) { *(UInt32 *)(void *)(p) = (v); }
+#endif
 
 #else
 

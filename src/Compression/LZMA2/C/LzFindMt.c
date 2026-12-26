@@ -160,7 +160,7 @@ static void GetHeadsHt4(const Byte *p, UInt32 pos, UInt32 *hash, UInt32 hashMask
   int shiftBits = 32 - lb(hashMask+1);
   for (; numHeads != 0; numHeads--)
   {
-    const UInt32 value = (*(UInt32*)p * 1234567891) >> shiftBits;
+    const UInt32 value = (lzf_read_u32(p) * 1234567891) >> shiftBits;
     p++;
 #ifdef FREEARC_64BIT
     *heads++ = (UInt32) (value*cutValue);          // First entry in hash table to check, index

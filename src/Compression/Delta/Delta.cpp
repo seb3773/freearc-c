@@ -244,7 +244,7 @@ struct Buffer
     bool   ok() const        { return buf != NULL; }
 
     void   put8 (uint x)     { reserve(sizeof(uint8 ));  *(uint8 *)p=x;    p+=sizeof(uint8 ); }
-    void   put16(uint x)     { reserve(sizeof(uint16));  *(uint16*)p=x;    p+=sizeof(uint16); }
+    void   put16(uint x)     { reserve(sizeof(uint16));  setvalue16(p,x);  p+=sizeof(uint16); }
     void   put32(uint x)     { reserve(sizeof(uint32));  setvalue32(p,x);  p+=sizeof(uint32); }
 
     void   put(void *b, int n)  { reserve(n);  memcpy(p,b,n);  p+=n; }
@@ -274,7 +274,7 @@ struct Buffer
 
     void   rewind()          { end=mymax(p,end);  p=buf; }
     uint   get8 ()           { uint x = *(uint8 *)p;  p+=sizeof(uint8 );  return x; }
-    uint   get16()           { uint x = *(uint16*)p;  p+=sizeof(uint16);  return x; }
+    uint   get16()           { uint x = value16(p);   p+=sizeof(uint16);  return x; }
     uint   get32()           { uint x = value32(p);   p+=sizeof(uint32);  return x; }
     bool   eof()             { return p>=end; }
 };
@@ -881,13 +881,14 @@ static void analyze_table (int N, BYTE *table_start, int table_len, bool doDiff[
 // ��������� ������� �������, �������������� � ��� ������, ����� ������� ������������ ���������� ������� ���� (�����<4)
 static BYTE* search_for_table_boundary_legacy (int N, BYTE *t, byte *bufstart, byte *bufend, int &_useless)
 {
-    int dir = (*(int16*)(t+N) - *(int16*)t < 0)? -1:1,  len=0, omit=0, useless=_useless=0, bad=0;
+    int dir = ((int16)value16(t+N) - (int16)value16(t) < 0)? -1:1,  len=0, omit=0, useless=_useless=0, bad=0;
     BYTE* lastpoint=t;  bool first_time=TRUE;
     for (t+=N; bufstart<=t+N && t+N+sizeof(int16)<=bufend; t+=N) {
         stat_only ((slow_iterations_by[abs(N)]++,  N<0 && backward_slow_iterations_by[-N]++));
-        int diff = *(int16*)t - *(int16*)(t-N);
+        int item = (int16)value16(t);
+        int diff = item - (int16)value16(t-N);
         uint abs_diff = abs(diff);
-        uint abs_item = abs(*(int16*)t);
+        uint abs_item = abs(item);
         uint cmp_item = (abs_item>4095? abs_item/6 : abs_item/3);
         stat_only ((verbose>2 && printf("%08x omit %d  useless %d  abs_diff %d  cmp_item %d\n", int(t-bufstart+offset), omit, useless, abs_diff, cmp_item)));
              if (diff==0)      useless++;
@@ -896,7 +897,7 @@ static BYTE* search_for_table_boundary_legacy (int N, BYTE *t, byte *bufstart, b
             stat_only ((verbose>2 && printf("===\n")));
             if (len>=4 || first_time)  bad=0, lastpoint=t-N*omit, _useless=useless, first_time=FALSE;
             else if (++bad>=2) break;  // �����, ���� ��� ������ ������ ������� ������������ � ������ <4
-            dir = (*(int16*)(t+N) - *(int16*)t < 0)? -1:1;  len=omit=0;
+            dir = ((int16)value16(t+N) - item < 0)? -1:1;  len=omit=0;
             if (dir*diff>0)  t-=N;   // ������ ������� ������������ ����� � �������� ��������, ���� ������� ����� ��� V (�����-������), � �� ����������, ���� �� ����� ��� N (������-������-������)
         }
     }
@@ -913,12 +914,12 @@ static BYTE* search_for_table_boundary (int N, BYTE *t, byte *bufstart, byte *bu
 #ifdef FREEARC_DELTA_LEGACY
     return search_for_table_boundary_legacy (N, t, bufstart, bufend, _useless);
 #else
-    int dir = (*(int16*)(t+N) - *(int16*)t < 0)? -1:1,  len=0, omit=0, useless=_useless=0, bad=0;
+    int dir = ((int16)value16(t+N) - (int16)value16(t) < 0)? -1:1,  len=0, omit=0, useless=_useless=0, bad=0;
     BYTE* lastpoint=t;  bool first_time=TRUE;
     BYTE *hi = bufend - sizeof(int16);
     for (t+=N; bufstart<=t+N && t+N<=hi; t+=N) {
-        int  item     = *(int16*)t;
-        int  diff     = item - *(int16*)(t-N);
+        int  item     = (int16)value16(t);
+        int  diff     = item - (int16)value16(t-N);
         uint abs_diff = abs(diff);
         uint abs_item = abs(item);
         uint lim      = abs_item>4095? 6 : 3;
@@ -928,7 +929,7 @@ static BYTE* search_for_table_boundary (int N, BYTE *t, byte *bufstart, byte *bu
         else {
             if (len>=4 || first_time)  bad=0, lastpoint=t-N*omit, _useless=useless, first_time=FALSE;
             else if (++bad>=2) break;  // stop after two consecutive monotonic runs shorter than 4
-            dir = (*(int16*)(t+N) - item < 0)? -1:1;  len=omit=0;
+            dir = ((int16)value16(t+N) - item < 0)? -1:1;  len=omit=0;
             if (dir*diff>0)  t-=N;     // reprocess this element in the new direction
         }
     }
@@ -985,7 +986,7 @@ static bool slow_check_for_data_table (int N, BYTE *p, uint32 &type, BYTE *&tabl
        (uint(p[    1] - p[  N+1] + DELTA) <= 2*DELTA                                            \
     &&  uint(p[  N+1] - p[2*N+1] + DELTA) <= 2*DELTA                                            \
     &&  uint(p[2*N+1] - p[3*N+1] + DELTA) <= 2*DELTA                                            \
-    &&  *(int16*)(p) + *(int16*)(p+N)  !=  *(int16*)(p+2*N) + *(int16*)(p+3*N))                 \
+    &&  (int16)value16(p) + (int16)value16(p+N)  !=  (int16)value16(p+2*N) + (int16)value16(p+3*N))                 \
 
 // Check for data table at p with N-byte elements
 #define FAST_CHECK_FOR_DATA_TABLE(N,p)                                                          \
@@ -1024,7 +1025,7 @@ void delta_process (BYTE *buf, int Size, Buffer &TSkip, Buffer &TType, Buffer &T
 
     for (BYTE *ptr=buf+MAX_ELEMENT_SIZE;  ptr+LINE < bufend;  ptr+=LINE)
     {
-        if (*(int32*)ptr != *(int32*)(ptr+3))   //  a little speed optimization, mainly to skip blocks of all zeroes
+        if (value32(ptr) != value32(ptr+3))   //  a little speed optimization, mainly to skip blocks of all zeroes
         {
             // ��������� ���������� ���������� ���������� ��� ������� ���� �� ������ ����������
             iterate_var(i, (cycle==0?MAX_ELEMENT_SIZE:SMALL_ELEMENT_SIZE))  count1[i+1]=count[i+1], count[i+1]=0;

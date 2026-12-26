@@ -58,7 +58,7 @@ sint32 GRZip_LZP_Encode(uint8 * Input,uint32 Size,uint8 * Output,uint32 LZP_MinM
   uint8  * InputEnd=Input+Size;
   uint8  * OutputEnd=Output+Size-1;
 
-  *((uint32 *)Output)=*((uint32 *)Input);
+  setvalue32(Output, value32(Input));
 
   uint32 Ctx=(Input[3]+(Input[2]<<8)+(Input[1]<<16)+(Input[0]<<24));
 
@@ -75,7 +75,7 @@ sint32 GRZip_LZP_Encode(uint8 * Input,uint32 Size,uint8 * Output,uint32 LZP_MinM
      {
        uint32  CommonLength=0;
        uint8 * Ptr=Input;
-       if (*(uint32 *)(Ptr+LZP_MinMatchLen-4) == *(uint32 *)(Pointer+LZP_MinMatchLen-4))  // а ­­пп Їа®ўҐаЄ 
+       if (value32(Ptr+LZP_MinMatchLen-4) == value32(Pointer+LZP_MinMatchLen-4))  // а ­­пп Їа®ўҐаЄ 
          while (Ptr<InputEnd)
          {
            if (*Ptr++!=*Pointer++) break;
@@ -130,7 +130,7 @@ sint32 GRZip_LZP_Decode(uint8 * Input,uint32 Size,uint8 * Output,uint32 OutCap,u
   uint8  * OutputBeg=Output;
   uint8  * OutputEnd=Output+OutCap;
 
-  *((uint32 *)Output)=*((uint32 *)Input);
+  setvalue32(Output, value32(Input));
   uint32 Ctx=(Input[3]+(Input[2]<<8)+(Input[1]<<16)+(Input[0]<<24));
 
   Input+=4;

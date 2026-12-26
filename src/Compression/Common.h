@@ -351,16 +351,24 @@ void SetCompressionThreadPriority (void);
 
 #ifdef FREEARC_INTEL_BYTE_ORDER
 
+/* Safe unaligned little-endian load/store helpers (no aliasing/alignment UB) */
+static inline uint16 fa_read_u16(const void *p) { uint16 v; memcpy(&v, p, sizeof(v)); return v; }
+static inline uint32 fa_read_u32(const void *p) { uint32 v; memcpy(&v, p, sizeof(v)); return v; }
+static inline uint64 fa_read_u64(const void *p) { uint64 v; memcpy(&v, p, sizeof(v)); return v; }
+static inline void fa_write_u16(void *p, uint16 x) { memcpy(p, &x, sizeof(x)); }
+static inline void fa_write_u32(void *p, uint32 x) { memcpy(p, &x, sizeof(x)); }
+static inline void fa_write_u64(void *p, uint64 x) { memcpy(p, &x, sizeof(x)); }
+static inline void fa_write_u24(void *p, uint32 x) { uint32 v = (x & 0xffffffu) | (fa_read_u32(p) & 0xff000000u); fa_write_u32(p, v); }
 // Read unsigned 16/24/32-bit value at given address
-#define value16(p)               (*(uint16*)(p))
-#define value24(p)               (*(uint32*)(p) & 0xffffff)
-#define value32(p)               (*(uint32*)(p))
-#define value64(p)               (*(uint64*)(p))
+#define value16(p)               fa_read_u16(p)
+#define value24(p)               (fa_read_u32(p) & 0xffffffu)
+#define value32(p)               fa_read_u32(p)
+#define value64(p)               fa_read_u64(p)
 // Write unsigned 16/24/32-bit value to given address
-#define setvalue16(p,x)          (*(uint16*)(p) = (x))
-#define setvalue24(p,x)          (*(uint32*)(p) = ((x) & 0xffffff) + (*(uint32*)(p) & 0xff000000))
-#define setvalue32(p,x)          (*(uint32*)(p) = (x))
-#define setvalue64(p,x)          (*(uint64*)(p) = (x))
+#define setvalue16(p,x)          fa_write_u16((p), (uint16)(x))
+#define setvalue24(p,x)          fa_write_u24((p), (uint32)(x))
+#define setvalue32(p,x)          fa_write_u32((p), (uint32)(x))
+#define setvalue64(p,x)          fa_write_u64((p), (uint64)(x))
 
 #elif FREEARC_MOTOROLA_BYTE_ORDER
 // routines for non-little-endian cpus, written by Joachim Henke
@@ -485,10 +493,10 @@ static inline void setvalue64 (void *p, uint64 x)
 #endif //FREEARC_MOTOROLA_BYTE_ORDER
 
 // Check for equality
-#define val16equ(p,q)             (*(uint16*)(p) == *(uint16*)(q))
-#define val24equ(p,q)             (   value24(p) ==    value24(q))
-#define val32equ(p,q)             (*(uint32*)(p) == *(uint32*)(q))
-#define val64equ(p,q)             (*(uint64*)(p) == *(uint64*)(q))
+#define val16equ(p,q)             (value16(p) == value16(q))
+#define val24equ(p,q)             (value24(p) == value24(q))
+#define val32equ(p,q)             (value32(p) == value32(q))
+#define val64equ(p,q)             (value64(p) == value64(q))
 
 // Free memory block and set pointer to NULL
 #ifndef FreeAndNil

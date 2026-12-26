@@ -76,7 +76,8 @@ static_assert (offsetof(LzfHtArgs, n) == 24 && offsetof(LzfHtArgs, maxLen) == 48
 #if 1  /* store a few bits of hashed string in every HT4 hash entry, making search ~20% faster */
 #define getMatch(p,x)            ((x) & (p)->MatchMask)
 #define getTag(p,x)              ((x) & (p)->TagMask)
-#define computeTag(p,ptr)        (((*(UInt32*)(ptr)) * (UInt32)123456791)  &  (p)->TagMask)
+static inline UInt32 lzf_read_u32(const void *ptr) { UInt32 v; memcpy(&v, ptr, sizeof(v)); return v; }
+#define computeTag(p,ptr)        (((lzf_read_u32(ptr)) * (UInt32)123456791)  &  (p)->TagMask)
 #define saveMatch(pos,tag)       ((pos) + (tag))
 #define kMaxValForNormalize(p)   ((p)->MatchMask)
 #else
@@ -513,7 +514,7 @@ static UInt32 * Ht_GetMatchesSpec(CMatchFinder *p, UInt32 lenLimit, UInt32 *curM
       if (delta >= _cyclicBufferSize)
         break;
       const Byte *pb = cur - delta;
-      if (pb[maxLen] == cur[maxLen]  &&  *(UInt32*)pb == *(UInt32*)cur)
+      if (pb[maxLen] == cur[maxLen]  &&  lzf_read_u32(pb) == lzf_read_u32(cur))
       {
         UInt32 len = LzExt (pb, cur, sizeof(UInt32), lenLimit);
         if (len == lenLimit)
@@ -548,7 +549,7 @@ static UInt32 * Ht_GetMatchesSpec(CMatchFinder *p, UInt32 lenLimit, UInt32 *curM
       UInt32 delta = pos - curMatch;
       if (delta >= _cyclicBufferSize)  { last = i;  goto done; }
       const Byte *pb = cur - delta;
-      if (pb[maxLen] == cur[maxLen]  &&  *(UInt32*)pb == *(UInt32*)cur)
+      if (pb[maxLen] == cur[maxLen]  &&  lzf_read_u32(pb) == lzf_read_u32(cur))
       {
         UInt32 len = LzExt (pb, cur, sizeof(UInt32), lenLimit);
         if (len == lenLimit)

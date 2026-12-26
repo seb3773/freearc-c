@@ -122,7 +122,7 @@ static const uint8_t mc_blake2b_sigma[12][16] = {
     {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
     {14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3}};
 
-static MC_NOINLINE void mc_blake2b_g(uint64_t v[16], int a, int b, int c, int d,
+static inline void mc_blake2b_g(uint64_t v[16], int a, int b, int c, int d,
                                      uint64_t x, uint64_t y) {
   v[a] = v[a] + v[b] + x;
   v[d] = mc_rotr64(v[d] ^ v[a], 32);
@@ -134,7 +134,7 @@ static MC_NOINLINE void mc_blake2b_g(uint64_t v[16], int a, int b, int c, int d,
   v[b] = mc_rotr64(v[b] ^ v[c], 63);
 }
 
-static MC_NOINLINE void mc_blake2b_compress(mc_blake2b_state *S, const uint8_t block[128],
+static void mc_blake2b_compress(mc_blake2b_state *S, const uint8_t block[128],
                                 int is_last) {
   uint64_t m[16], v[16];
   for (int i = 0; i < 16; i++)
@@ -189,7 +189,7 @@ static int mc_blake2b_init(mc_blake2b_state *S, size_t outlen) {
   return mc_blake2b_init_key(S, outlen, NULL, 0);
 }
 
-static MC_NOINLINE void mc_blake2b_update(mc_blake2b_state *S, const uint8_t *in,
+static void mc_blake2b_update(mc_blake2b_state *S, const uint8_t *in,
                               size_t inlen) {
   if (!in || inlen == 0)
     return;
@@ -217,7 +217,7 @@ static MC_NOINLINE void mc_blake2b_update(mc_blake2b_state *S, const uint8_t *in
   S->buflen = inlen;
 }
 
-static MC_NOINLINE void mc_blake2b_final(mc_blake2b_state *S, uint8_t *out) {
+static void mc_blake2b_final(mc_blake2b_state *S, uint8_t *out) {
   uint8_t digest[64];
   mc_blake2b_inc_counter(S, (uint64_t)S->buflen);
   if (S->buflen < 128)
@@ -255,7 +255,7 @@ static inline uint64_t mc_fblamka(uint64_t x, uint64_t y) {
   return x + y + 2ULL * (xl * yl);
 }
 
-static MC_NOINLINE void mc_argon2_gb(uint64_t *a, uint64_t *b, uint64_t *c,
+static inline void mc_argon2_gb(uint64_t *a, uint64_t *b, uint64_t *c,
                                      uint64_t *d) {
   *a = mc_fblamka(*a, *b);
   *d = mc_rotr64(*d ^ *a, 32);
@@ -267,7 +267,7 @@ static MC_NOINLINE void mc_argon2_gb(uint64_t *a, uint64_t *b, uint64_t *c,
   *b = mc_rotr64(*b ^ *c, 63);
 }
 
-static MC_NOINLINE void mc_argon2_p16(uint64_t *v[16]) {
+static inline void mc_argon2_p16(uint64_t *v[16]) {
   mc_argon2_gb(v[0], v[4], v[8], v[12]);
   mc_argon2_gb(v[1], v[5], v[9], v[13]);
   mc_argon2_gb(v[2], v[6], v[10], v[14]);
@@ -278,7 +278,7 @@ static MC_NOINLINE void mc_argon2_p16(uint64_t *v[16]) {
   mc_argon2_gb(v[3], v[4], v[9], v[14]);
 }
 
-static MC_NOINLINE void mc_argon2_fill_block(const mc_argon2_block *prev,
+static void mc_argon2_fill_block(const mc_argon2_block *prev,
                                  const mc_argon2_block *ref,
                                  mc_argon2_block *next, int with_xor) {
   mc_argon2_block R, Z;
@@ -311,7 +311,7 @@ static MC_NOINLINE void mc_argon2_fill_block(const mc_argon2_block *prev,
   }
 }
 
-static MC_NOINLINE void mc_argon2_hprime(uint8_t *out, uint32_t outlen, const uint8_t *in,
+static void mc_argon2_hprime(uint8_t *out, uint32_t outlen, const uint8_t *in,
                              size_t inlen) {
   uint8_t len_le[4];
   mc_store32_le(len_le, outlen);
@@ -400,7 +400,7 @@ static uint32_t mc_argon2_index_alpha(uint32_t pass, uint32_t slice,
  * Argon2id v1.3 (RFC 9106) key derivation.
  * Returns 0 on success, -1 on invalid params, -2 on allocation failure.
  */
-static MC_NOINLINE int mc_argon2id_ex(const uint8_t *pwd, size_t pwdlen,
+static int mc_argon2id_ex(const uint8_t *pwd, size_t pwdlen,
                           const uint8_t *salt, size_t saltlen,
                           const uint8_t *secret, size_t secretlen,
                           const uint8_t *ad, size_t adlen, uint32_t t_cost,
@@ -593,7 +593,7 @@ static inline mc_gf128 mc_gf128_mul_x(mc_gf128 v) {
   return r;
 }
 
-static MC_NOINLINE void mc_gcm_init(mc_gcm_ctx *ctx, mc_aes_ecb_fn aes_enc, void *aes_ctx) {
+static void mc_gcm_init(mc_gcm_ctx *ctx, mc_aes_ecb_fn aes_enc, void *aes_ctx) {
   uint8_t zero[16], h_bytes[16];
   memset(zero, 0, sizeof(zero));
   ctx->aes_enc = aes_enc;
@@ -619,7 +619,7 @@ static MC_NOINLINE void mc_gcm_init(mc_gcm_ctx *ctx, mc_aes_ecb_fn aes_enc, void
   }
 }
 
-static MC_NOINLINE void mc_ghash_mul(const mc_gcm_ctx *ctx, uint8_t y[16]) {
+static inline void mc_ghash_mul(const mc_gcm_ctx *ctx, uint8_t y[16]) {
   uint64_t zhi = 0, zlo = 0;
   for (int i = 15; i >= 0; i--) {
     uint8_t b = y[i];
@@ -658,7 +658,7 @@ static void mc_ghash_update(const mc_gcm_ctx *ctx, uint8_t y[16],
   }
 }
 
-static MC_NOINLINE void mc_gcm_crypt_and_tag(const mc_gcm_ctx *ctx, int is_encrypt,
+static void mc_gcm_crypt_and_tag(const mc_gcm_ctx *ctx, int is_encrypt,
                                  const uint8_t iv[12], const uint8_t *aad,
                                  size_t aad_len, const uint8_t *in,
                                  uint8_t *out, size_t len, uint8_t tag[16]) {

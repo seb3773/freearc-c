@@ -95,11 +95,11 @@ sint32 GRZip_Rec_Test(uint8 * Input,sint32 Size)
   {
     sint64 Sum=0,SumDelta=0;
     uint16 MinCode=0xFFFF,Delta,PredCode=0;
-    uint16 * Inp=(uint16 *)SInput;
-    uint16 * InpEnd=Inp+(Size>>1);
+    uint8 * Inp=SInput;
+    uint8 * InpEnd=Inp+((Size>>1)<<1);
     while (Inp<InpEnd)
     {
-      uint16 Code=*Inp++;
+      uint16 Code=value16(Inp); Inp+=2;
 
       if (Code<MinCode) MinCode=Code;
 
@@ -114,11 +114,11 @@ sint32 GRZip_Rec_Test(uint8 * Input,sint32 Size)
   {
     sint64 Sum=0,SumDelta=0;
     uint32 MinCode=0xFFFFFFFF,Delta,PredCode=0;
-    uint32 * Inp=(uint32 *)SInput;
-    uint32 * InpEnd=Inp+(Size>>2);
+    uint8 * Inp=SInput;
+    uint8 * InpEnd=Inp+((Size>>2)<<2);
     while (Inp<InpEnd)
     {
-      uint32 Code=*Inp++;
+      uint32 Code=value32(Inp); Inp+=4;
 
       if (Code<MinCode) MinCode=Code;
 
@@ -141,11 +141,11 @@ void GRZip_Rec_Encode(uint8 * Input, sint32 Size,
   {
     sint32 NumRecords=(Size>>1);
     uint16 Delta,PredCode=0;
-    uint16 * Inp=(uint16 *)Input;
-    uint16 * InpEnd=Inp+NumRecords;
+    uint8 * Inp=Input;
+    uint8 * InpEnd=Inp+NumRecords*2;
     while (Inp<InpEnd)
     {
-      uint16 Code=*Inp++;
+      uint16 Code=value16(Inp); Inp+=2;
       Delta=Code-PredCode; PredCode=Code;
       if (Delta&0x8000) Delta=((~Delta)<<1)|1; else Delta<<=1;
       *(Output+NumRecords)=Delta&0xFF;
@@ -166,11 +166,11 @@ void GRZip_Rec_Encode(uint8 * Input, sint32 Size,
     sint32 P2=2*NumRecords;
     sint32 P3=3*NumRecords;
     uint32 Delta,PredCode=0;
-    uint32 * Inp=(uint32 *)Input;
-    uint32 * InpEnd=Inp+NumRecords;
+    uint8 * Inp=Input;
+    uint8 * InpEnd=Inp+NumRecords*4;
     while (Inp<InpEnd)
     {
-      uint32 Code=*Inp++;
+      uint32 Code=value32(Inp); Inp+=4;
       Delta=Code-PredCode; PredCode=Code;
       if (Delta&0x80000000) Delta=((~Delta)<<1)|1; else Delta<<=1;
       *(Output+P1)=Delta&0xFF;Delta>>=8;
@@ -212,15 +212,15 @@ void GRZip_Rec_Decode(uint8 * Input, sint32 Size,
   {
     sint32 NumRecords=(Size>>1);
     uint16 Code,PredCode=0;
-    uint16 * Outp=(uint16 *)Output;
-    uint16 * OutpEnd=Outp+NumRecords;
+    uint8 * Outp=Output;
+    uint8 * OutpEnd=Outp+NumRecords*2;
     while (Outp<OutpEnd)
     {
       uint16 Delta=*Input;
       Delta=(Delta<<8)|(*(Input+NumRecords));Input++;
       if (Delta&1) Delta=~(Delta>>1); else Delta>>=1;
       Code=Delta+PredCode; PredCode=Code;
-      *Outp++=Code;
+      setvalue16(Outp, Code); Outp+=2;
     }
 
     sint32 i=2*NumRecords;
@@ -238,8 +238,8 @@ void GRZip_Rec_Decode(uint8 * Input, sint32 Size,
     sint32 P2=2*NumRecords;
     sint32 P3=3*NumRecords;
     uint32 Code,PredCode=0;
-    uint32 * Outp=(uint32 *)Output;
-    uint32 * OutpEnd=Outp+NumRecords;
+    uint8 * Outp=Output;
+    uint8 * OutpEnd=Outp+NumRecords*4;
     while (Outp<OutpEnd)
     {
       uint32 Delta=*Input;
@@ -248,7 +248,7 @@ void GRZip_Rec_Decode(uint8 * Input, sint32 Size,
       Delta=(Delta<<8)|(*(Input+P1)); Input++;
       if (Delta&1) Delta=~(Delta>>1); else Delta>>=1;
       Code=Delta+PredCode; PredCode=Code;
-      *Outp++=Code;
+      setvalue32(Outp, Code); Outp+=4;
     }
 
     sint32 i=4*NumRecords;

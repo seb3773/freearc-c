@@ -107,16 +107,16 @@ else ifeq ($(DEBUG), 1)
     LIB_STRIP_CMD     = true
 else
     MODE_DESC         = [PRODUCTION BUILD - Aggressive optimization (-O3) + LTO + gc-sections + sstrip]
-    MODE_CFLAGS       = -O3 -flto=auto -fstrict-aliasing \
+    MODE_CFLAGS       = -O3 -flto=auto -fstrict-aliasing -fPIE -D_FORTIFY_SOURCE=3 \
                         -ffunction-sections -fdata-sections \
                         -fno-ident -fno-plt -fomit-frame-pointer \
                         -fstack-protector-strong -fno-math-errno \
                         -fvisibility=hidden -fmerge-all-constants \
                         -fno-asynchronous-unwind-tables -DNDEBUG \
                         -fno-threadsafe-statics
-    MODE_LDFLAGS      = -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed \
+    MODE_LDFLAGS      = -pie -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed \
                         -Wl,--build-id=none -Wl,-z,relro,-z,now -flto=auto -s
-    LIB_MODE_CFLAGS   = -O3 -flto=auto -ffat-lto-objects -fPIC -ffunction-sections -fdata-sections -fvisibility=hidden \
+    LIB_MODE_CFLAGS   = -O3 -flto=auto -ffat-lto-objects -fPIC -D_FORTIFY_SOURCE=3 -ffunction-sections -fdata-sections -fvisibility=hidden \
                         -fstack-protector-strong -fno-math-errno -DNDEBUG
     LIB_MODE_SO_FLAGS = -flto=auto -Wl,-z,relro,-z,now
     STRIP_CMD         = (command -v sstrip >/dev/null 2>&1 && sstrip $@) || strip --strip-all $@
@@ -136,7 +136,7 @@ ENC_CFLAGS_NO_SA = $(CODE_FLAGS) $(MODE_CFLAGS) $(DEFINES) -ICompression -fno-st
 
 # --- Win64 configuration ---
 WIN64_DEFINES    = -DFREEARC_WIN -DFREEARC_INTEL_BYTE_ORDER -DFREEARC_64BIT -D_FILE_OFFSET_BITS=64
-WIN64_OPT_FLAGS  = -O3 -fstrict-aliasing -ffunction-sections \
+WIN64_OPT_FLAGS  = -O3 -fstrict-aliasing -ffunction-sections -fdata-sections \
                    -fomit-frame-pointer -fno-math-errno -fmerge-all-constants \
                    -DNDEBUG -fno-threadsafe-statics
 WIN64_CFLAGS           = $(CODE_FLAGS) $(WIN64_OPT_FLAGS) $(WIN64_DEFINES) $(Extractor_DEFINES) -I. -ICompression
@@ -148,10 +148,11 @@ WIN64_GUI_LINK_FLAGS   = $(WIN64_LINK_FLAGS) -mwindows -lcomctl32 -lgdi32
 
 # --- ARM64 configuration ---
 ARM64_DEFINES = -DFREEARC_UNIX -DFREEARC_INTEL_BYTE_ORDER -DFREEARC_64BIT
-ARM64_CFLAGS           = $(CODE_FLAGS) -O3 -fstack-protector-strong $(ARM64_DEFINES) $(Extractor_DEFINES) -I. -ICompression
-ARM64_CFLAGS_NO_SA     = $(CODE_FLAGS) -O3 -fstack-protector-strong $(ARM64_DEFINES) $(Extractor_DEFINES) -I. -ICompression -fno-strict-aliasing
-ARM64_ENC_CFLAGS       = $(CODE_FLAGS) -O3 -fstack-protector-strong $(ARM64_DEFINES) -I. -ICompression
-ARM64_ENC_CFLAGS_NO_SA = $(CODE_FLAGS) -O3 -fstack-protector-strong $(ARM64_DEFINES) -I. -ICompression -fno-strict-aliasing
+ARM64_OPT_FLAGS = -O3 -fstack-protector-strong -ffunction-sections -fdata-sections -fno-math-errno -fmerge-all-constants -DNDEBUG
+ARM64_CFLAGS           = $(CODE_FLAGS) $(ARM64_OPT_FLAGS) $(ARM64_DEFINES) $(Extractor_DEFINES) -I. -ICompression
+ARM64_CFLAGS_NO_SA     = $(ARM64_CFLAGS) -fno-strict-aliasing
+ARM64_ENC_CFLAGS       = $(CODE_FLAGS) $(ARM64_OPT_FLAGS) $(ARM64_DEFINES) -I. -ICompression
+ARM64_ENC_CFLAGS_NO_SA = $(ARM64_ENC_CFLAGS) -fno-strict-aliasing
 ARM64_LINK_FLAGS       = -lstdc++ -lrt -lpthread -ldl -lm -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -Wl,-z,relro,-z,now -s
 
 DEC_OBJDIR       = dec
@@ -994,17 +995,18 @@ LIB_DEFS = -DFREEARC_DECOMPRESS_ONLY -D_NO_EXCEPTIONS -DUNARC -DFREEARC_LIBRARY 
 
 LIB_UNIX_CFLAGS       = $(CODE_FLAGS) $(LIB_MODE_CFLAGS) $(DEFINES) $(LIB_DEFS) -I. -ICompression
 LIB_UNIX_CFLAGS_NO_SA = $(LIB_UNIX_CFLAGS) -fno-strict-aliasing
-LIB_WIN64_CFLAGS      = $(CODE_FLAGS) -O3 -fstrict-aliasing -ffunction-sections -fomit-frame-pointer -fno-math-errno -fmerge-all-constants -DNDEBUG $(WIN64_DEFINES) $(LIB_DEFS) -I. -ICompression
+LIB_WIN64_CFLAGS      = $(CODE_FLAGS) $(WIN64_OPT_FLAGS) $(WIN64_DEFINES) $(LIB_DEFS) -I. -ICompression
 LIB_WIN64_CFLAGS_NO_SA = $(LIB_WIN64_CFLAGS) -fno-strict-aliasing
-LIB_ARM64_CFLAGS      = $(CODE_FLAGS) -O3 -fPIC -ffunction-sections -fdata-sections -fvisibility=hidden $(ARM64_DEFINES) $(LIB_DEFS) -I. -ICompression
+LIB_ARM64_CFLAGS      = $(CODE_FLAGS) $(ARM64_OPT_FLAGS) -fPIC -fvisibility=hidden $(ARM64_DEFINES) $(LIB_DEFS) -I. -ICompression
 LIB_ARM64_CFLAGS_NO_SA = $(LIB_ARM64_CFLAGS) -fno-strict-aliasing
 
 RISCV64_DEFINES      = -DFREEARC_UNIX -DFREEARC_INTEL_BYTE_ORDER -DFREEARC_64BIT
-RISCV64_CFLAGS       = $(CODE_FLAGS) -O3 $(RISCV64_DEFINES) $(Extractor_DEFINES) -I. -ICompression
+RISCV64_OPT_FLAGS    = -O3 -fstack-protector-strong -ffunction-sections -fdata-sections -fno-math-errno -fmerge-all-constants -DNDEBUG
+RISCV64_CFLAGS       = $(CODE_FLAGS) $(RISCV64_OPT_FLAGS) $(RISCV64_DEFINES) $(Extractor_DEFINES) -I. -ICompression
 RISCV64_CFLAGS_NO_SA = $(RISCV64_CFLAGS) -fno-strict-aliasing
-RISCV64_ENC_CFLAGS   = $(CODE_FLAGS) -O3 $(RISCV64_DEFINES) -I. -ICompression
+RISCV64_ENC_CFLAGS   = $(CODE_FLAGS) $(RISCV64_OPT_FLAGS) $(RISCV64_DEFINES) -I. -ICompression
 RISCV64_ENC_CFLAGS_NO_SA = $(RISCV64_ENC_CFLAGS) -fno-strict-aliasing
-LIB_RISCV64_CFLAGS   = $(CODE_FLAGS) -O3 -fPIC -ffunction-sections -fdata-sections -fvisibility=hidden $(RISCV64_DEFINES) $(LIB_DEFS) -I. -ICompression
+LIB_RISCV64_CFLAGS   = $(CODE_FLAGS) $(RISCV64_OPT_FLAGS) -fPIC -fvisibility=hidden $(RISCV64_DEFINES) $(LIB_DEFS) -I. -ICompression
 LIB_RISCV64_CFLAGS_NO_SA = $(LIB_RISCV64_CFLAGS) -fno-strict-aliasing
 RISCV64_LINK_FLAGS   = -lstdc++ -lrt -lpthread -ldl -lm -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -Wl,-z,relro,-z,now -s
 

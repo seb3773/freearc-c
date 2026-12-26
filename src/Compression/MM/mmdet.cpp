@@ -317,26 +317,27 @@ void Model::_8bit_diff_run (void *buf, unsigned bufsize, int N)
 // Run through buffer with diffing for 16-bit elements
 void Model::_16bit_diff_run (void *buf, unsigned bufsize, int N)
 {
-    void *bufend = (char*)buf + bufsize;
+    BYTE *bufend = (BYTE*)buf + bufsize;
+    int step = N * 2;
     switch (N) {
-    case 1: for (short *p=(short*)buf; p+N*2<=bufend; p+=N)
-                count (0, p[1] - p[0]);
+    case 1: for (BYTE *p=(BYTE*)buf; p+step*2<=bufend; p+=step)
+                count (0, (short)value16(p+2) - (short)value16(p));
             break;
 
-    case 2: for (short *p=(short*)buf; p+N*2<=bufend; p+=N)
-                count (0, p[2] - p[0]),
-                count (1, p[3] - p[1]);
+    case 2: for (BYTE *p=(BYTE*)buf; p+step*2<=bufend; p+=step)
+                count (0, (short)value16(p+4) - (short)value16(p+0)),
+                count (1, (short)value16(p+6) - (short)value16(p+2));
             break;
 
-    case 3: for (short *p=(short*)buf; p+N*2<=bufend; p+=N)
-                count (0, p[3] - p[0]),
-                count (1, p[4] - p[1]),
-                count (2, p[5] - p[2]);
+    case 3: for (BYTE *p=(BYTE*)buf; p+step*2<=bufend; p+=step)
+                count (0, (short)value16(p+6)  - (short)value16(p+0)),
+                count (1, (short)value16(p+8)  - (short)value16(p+2)),
+                count (2, (short)value16(p+10) - (short)value16(p+4));
             break;
 
-    default:for (short *p=(short*)buf; p+N*2<=bufend; p+=N)
+    default:for (BYTE *p=(BYTE*)buf; p+step*2<=bufend; p+=step)
                 for (int i=0; i<N; i++)
-                    count (i, p[N+i] - p[i]);
+                    count (i, (short)value16(p+step+i*2) - (short)value16(p+i*2));
     }
 }
 
@@ -352,10 +353,11 @@ void Model::_24bit_diff_run (void *buf, unsigned bufsize, int N)
 // Run through buffer with diffing for 32-bit elements
 void Model::_32bit_diff_run (void *buf, unsigned bufsize, int N)
 {
-    void *bufend = (char*)buf + bufsize;
-    for (sint32 *p=(sint32*)buf; p+N*2<=bufend; p+=N)
+    BYTE *bufend = (BYTE*)buf + bufsize;
+    int step = N * 4;
+    for (BYTE *p=(BYTE*)buf; p+step*2<=bufend; p+=step)
         for (int i=0; i<N; i++)
-            count (i, p[N+i] - p[i]);
+            count (i, (sint32)(value32(p+step+i*4) - value32(p+i*4)));
 }
 
 

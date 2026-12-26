@@ -542,14 +542,15 @@ sint32 FastBWT_SimpleCmp
 {
   do
   {
-    if (*Cmp1!=*Cmp2) return (*Cmp1>*Cmp2);
-    if (*(Cmp1-1)!=*(Cmp2-1)) return (*(Cmp1-1)>*(Cmp2-1));
-    if (*(Cmp1-2)!=*(Cmp2-2)) return (*(Cmp1-2)>*(Cmp2-2));
-    if (*(Cmp1-3)!=*(Cmp2-3)) return (*(Cmp1-3)>*(Cmp2-3));
-    if (*(Cmp1-4)!=*(Cmp2-4)) return (*(Cmp1-4)>*(Cmp2-4));
-    if (*(Cmp1-5)!=*(Cmp2-5)) return (*(Cmp1-5)>*(Cmp2-5));
-    if (*(Cmp1-6)!=*(Cmp2-6)) return (*(Cmp1-6)>*(Cmp2-6));
-    if (*(Cmp1-7)!=*(Cmp2-7)) return (*(Cmp1-7)>*(Cmp2-7));
+    uint32 a, b;
+    if ((a=value32(Cmp1))!=(b=value32(Cmp2))) return (a>b);
+    if ((a=value32(Cmp1-1))!=(b=value32(Cmp2-1))) return (a>b);
+    if ((a=value32(Cmp1-2))!=(b=value32(Cmp2-2))) return (a>b);
+    if ((a=value32(Cmp1-3))!=(b=value32(Cmp2-3))) return (a>b);
+    if ((a=value32(Cmp1-4))!=(b=value32(Cmp2-4))) return (a>b);
+    if ((a=value32(Cmp1-5))!=(b=value32(Cmp2-5))) return (a>b);
+    if ((a=value32(Cmp1-6))!=(b=value32(Cmp2-6))) return (a>b);
+    if ((a=value32(Cmp1-7))!=(b=value32(Cmp2-7))) return (a>b);
 
     Cmp1-=8;Cmp2-=8;
 
@@ -667,22 +668,22 @@ FastBWT_TernarySort(sint32 * Index,uint8 * Input,sint32 Lo,
     uint32 Med;
 
     if ((Hi-Lo)<BWT_MedTrh)
-      Med=BWT_Med3(*(uint32 *)(Input+Index[(Lo+Hi)>>1]+d),
-                   *(uint32 *)(Input+Index[Lo]+d),
-                   *(uint32 *)(Input+Index[Hi]+d));
+      Med=BWT_Med3(value32(Input+Index[(Lo+Hi)>>1]+d),
+                   value32(Input+Index[Lo]+d),
+                   value32(Input+Index[Hi]+d));
     else
     {
       M=(Hi+Lo)>>1;
       N=(Hi-Lo)>>3;
-      uint32 Med1=BWT_Med3(*(uint32 *)(Input+Index[Lo]+d),
-                           *(uint32 *)(Input+Index[Lo+N]+d),
-                           *(uint32 *)(Input+Index[Lo+N+N]+d));
-      uint32 Med2=BWT_Med3(*(uint32 *)(Input+Index[M-N]+d),
-                           *(uint32 *)(Input+Index[M]+d),
-                           *(uint32 *)(Input+Index[M+N]+d));
-      uint32 Med3=BWT_Med3(*(uint32 *)(Input+Index[Hi-N-N]+d),
-                           *(uint32 *)(Input+Index[Hi-N]+d),
-                           *(uint32 *)(Input+Index[Hi]+d));
+      uint32 Med1=BWT_Med3(value32(Input+Index[Lo]+d),
+                           value32(Input+Index[Lo+N]+d),
+                           value32(Input+Index[Lo+N+N]+d));
+      uint32 Med2=BWT_Med3(value32(Input+Index[M-N]+d),
+                           value32(Input+Index[M]+d),
+                           value32(Input+Index[M+N]+d));
+      uint32 Med3=BWT_Med3(value32(Input+Index[Hi-N-N]+d),
+                           value32(Input+Index[Hi-N]+d),
+                           value32(Input+Index[Hi]+d));
       Med=BWT_Med3(Med1,Med2,Med3);
     }
 
@@ -692,7 +693,7 @@ FastBWT_TernarySort(sint32 * Index,uint8 * Input,sint32 Lo,
       while (1)
       {
         if (B>C) break;
-        uint32 T=*(uint32 *)(Input+Index[B]+d);
+        uint32 T=value32(Input+Index[B]+d);
         if (T==Med)
         {
           BWT_Swap(Index[A],Index[B]);
@@ -705,7 +706,7 @@ FastBWT_TernarySort(sint32 * Index,uint8 * Input,sint32 Lo,
       while (1)
       {
         if (B>C) break;
-        uint32 T=*(uint32 *)(Input+Index[C]+d);
+        uint32 T=value32(Input+Index[C]+d);
         if (T==Med)
         {
           BWT_Swap(Index[C],Index[D]);

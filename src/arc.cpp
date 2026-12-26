@@ -11646,6 +11646,7 @@ int main(int argc, char **argv) {
   bool explicit_codec_method = false;
   bool solid_specified = false;
   bool enc_specified = false;
+  bool ae_specified = false;
   int argi = 1;
   int recurse = 1;
   int solid = 1;
@@ -12388,12 +12389,14 @@ int main(int argc, char **argv) {
       } else if (strequ(a, "-ae") && argi + 1 < argc) {
         algorithm = argv[++argi];
         enc_specified = true;
+        ae_specified = true;
       } else if (start_with(a, "-ae")) {
         const char *v = a + 3;
         if (*v == '=')
           v++;
         algorithm = v;
         enc_specified = true;
+        ae_specified = true;
       } else {
         err_msg("WARNING: unrecognized legacy option '%s' ignored\n", a);
       }
@@ -13010,10 +13013,44 @@ int main(int argc, char **argv) {
     return 0;
   }
 
+  auto can_reuse_encrypted_blocks_verbatim = [&]() -> bool {
+    if (!g_has_data_secret || g_data_secret.empty() ||
+        existing_info.block_compressors.empty() ||
+        existing_info.block_compressors.size() !=
+            existing_info.data_blocks.size())
+      return false;
+    char resolved[MAX_METHOD_STRLEN];
+    for (size_t i = 0; i < existing_info.block_compressors.size(); i++) {
+      const std::string &comp = existing_info.block_compressors[i];
+      if (comp.empty())
+        return false;
+      std::string comp_copy = comp;
+      if (!compressorIsEncrypted(&comp_copy[0]))
+        return false;
+      int prc = ApplyPasswordBytesToCompressor(
+          (char *)comp.c_str(), g_data_secret.data(), g_data_secret.size(),
+          resolved);
+      volatile char *vr = (volatile char *)resolved;
+      for (size_t k = 0; k < sizeof(resolved); k++)
+        vr[k] = 0;
+      if (prc < 0)
+        return false;
+    }
+    return true;
+  };
   const bool allow_verbatim_copy =
       !g_opt_recompress && !method_specified && !solid_specified &&
       !enc_specified && !g_has_decrypt_secret && filters.empty() &&
       limit_decomp_mem == 0 && limit_comp_mem == 0;
+  const bool can_try_enc_verbatim_copy =
+      archive_exists && cmd != 'j' && !g_opt_recompress && !method_specified &&
+      !solid_specified && !old_password && !has_old_keyfile && !ae_specified &&
+      g_has_data_secret && filters.empty() && limit_decomp_mem == 0 &&
+      limit_comp_mem == 0;
+  auto should_verbatim_copy = [&]() -> bool {
+    return allow_verbatim_copy ||
+           (can_try_enc_verbatim_copy && can_reuse_encrypted_blocks_verbatim());
+  };
 
   if (cmd == 'j') {
     std::vector<std::string> temp_dirs;
@@ -13220,7 +13257,7 @@ int main(int argc, char **argv) {
     }
     std::vector<VerbatimBlockSource> verbatim_blocks;
     std::set<std::string> partial_preserve;
-    if (allow_verbatim_copy)
+    if (should_verbatim_copy())
       partition_preserved_blocks(arcname, existing_info, to_preserve,
                                  verbatim_blocks, partial_preserve);
     else
@@ -13326,7 +13363,7 @@ int main(int argc, char **argv) {
     }
     std::vector<VerbatimBlockSource> verbatim_blocks;
     std::set<std::string> partial_preserve;
-    if (allow_verbatim_copy)
+    if (should_verbatim_copy())
       partition_preserved_blocks(arcname, existing_info, to_preserve,
                                  verbatim_blocks, partial_preserve);
     else
@@ -13442,7 +13479,7 @@ int main(int argc, char **argv) {
     }
     std::vector<VerbatimBlockSource> verbatim_blocks;
     std::set<std::string> partial_preserve;
-    if (allow_verbatim_copy)
+    if (should_verbatim_copy())
       partition_preserved_blocks(arcname, existing_info, to_preserve,
                                  verbatim_blocks, partial_preserve);
     else
@@ -13598,7 +13635,7 @@ int main(int argc, char **argv) {
     }
     std::vector<VerbatimBlockSource> verbatim_blocks;
     std::set<std::string> partial_preserve;
-    if (allow_verbatim_copy)
+    if (should_verbatim_copy())
       partition_preserved_blocks(arcname, existing_info, to_preserve,
                                  verbatim_blocks, partial_preserve);
     else
