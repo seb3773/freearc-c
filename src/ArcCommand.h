@@ -845,6 +845,13 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (strcasecmp(argv[0],"--external-srep")==0) external_srep=TRUE;
 #ifndef FREEARC_SFX
         else if (parse_verify_checksum_flag(argv[0], verify_checksum_mode)) {}
+        else if (strcasecmp(argv[0], "--checksum-stem") == 0 ||
+                 strcasecmp(argv[0], "--checksum-stem+") == 0) {
+          fpm_host_set_stem_naming(1);
+        }
+        else if (strcasecmp(argv[0], "--checksum-stem-") == 0) {
+          fpm_host_set_stem_naming(0);
+        }
         else if (strncasecmp(argv[0], "--fpm=", 6) == 0) {
           fpm_host_add_spec(argv[0] + 6);
         }

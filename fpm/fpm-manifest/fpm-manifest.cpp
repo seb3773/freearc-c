@@ -198,6 +198,8 @@ static const char *status_name(int32_t status) {
     return "skipped";
   case FPM_STATUS_ERROR:
     return "error";
+  case FPM_STATUS_OVERWRITTEN:
+    return "overwritten";
   default:
     return "unknown";
   }

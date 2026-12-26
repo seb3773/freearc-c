@@ -499,6 +499,9 @@ struct BLOCK_EXTRACTOR
   BASEUI  *UI;
   DirCreateCache *dir_cache;
   AsyncWriterPool *writer_pool;
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+  std::vector<uint8_t> *fpm_status_vec;
+#endif
   NWindows::NSynchronization::CCriticalSection *ui_cs;
   uint64 *shared_written_bytes;
   uint64 *shared_read_bytes;
@@ -536,6 +539,9 @@ struct BLOCK_EXTRACTOR
   BLOCK_EXTRACTOR()
     : cmd(NULL), UI(NULL), dir_cache(NULL),
       writer_pool(NULL),
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+      fpm_status_vec(NULL),
+#endif
       ui_cs(NULL), shared_written_bytes(NULL), shared_read_bytes(NULL), shared_abort(NULL),
       threaded_ui(false), use_async_writer(false),
       infile(NULL), bytes_left(0), dir(NULL), curfile(0), included(FALSE),
@@ -675,6 +681,10 @@ public:
   ARCHIVE arcinfo;
   DirCreateCache dir_cache;
   AsyncWriterPool *writer_pool;
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+  std::vector<uint8_t> fpm_status_vec;
+  bool fpm_track_status;
+#endif
   NWindows::NSynchronization::CCriticalSection ui_cs;
 
   DIRECTORY_BLOCK *dir;
@@ -721,6 +731,7 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
   }
 
   if (included && cmd->cmd != 't') {
+    bool fpm_existed = false;
     if (cmd->to_stdout) {
       if (dir->isdir[curfile] || dir->issymlink[curfile]) {
         included = FALSE;
@@ -750,7 +761,8 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
           }
 #ifndef _WIN32
           if (!dir_exists(fullpath)) {
-            if (!cmd->yes && (file_exists(fullpath) || is_link_path(fullpath))) {
+            bool sym_exists = (file_exists(fullpath) || is_link_path(fullpath));
+            if (!cmd->yes && sym_exists) {
               if (cmd->no) included = FALSE;
               else {
                 char answer = UI->AskOverwrite(fullpath, dir->size[curfile], dir->time[curfile]);
@@ -768,6 +780,7 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
               }
             }
             if (included) {
+              fpm_existed = sym_exists;
               dir_cache->invalidate(fullpath);
               if (unlink(fullpath) != 0 && errno != ENOENT) {
                 return fail_open(FREEARC_ERRCODE_WRITE, std::string("ERROR: cannot replace path for symlink ") + fullpath + ": " + strerror(errno));
@@ -783,7 +796,8 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
         if (path_has_symlink_component(fullpath, base_dir_len, true)) {
           return fail_open(FREEARC_ERRCODE_GENERAL, std::string("ERROR: refusing to extract through symlink: ") + fullpath);
         }
-        if (!cmd->yes && file_exists(fullpath)) {
+        bool target_exists = file_exists(fullpath);
+        if (!cmd->yes && target_exists) {
           if (cmd->no) included = FALSE;
           else {
             char answer = UI->AskOverwrite(fullpath, dir->size[curfile], dir->time[curfile]);
@@ -801,6 +815,7 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
           }
         }
         if (included) {
+          fpm_existed = target_exists;
           if (use_async_writer && writer_pool && writer_pool->is_started() && bytes_to_write <= AsyncWriterPool::MAX_ASYNC_FILE_SIZE) {
             if (bytes_to_write == 0) {
               staging_async = true;
@@ -824,7 +839,18 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
         }
       }
     }
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+    if (fpm_status_vec && curfile >= 0 && (size_t)curfile < fpm_status_vec->size()) {
+      (*fpm_status_vec)[(size_t)curfile] = fpm_existed ? (uint8_t)FPM_STATUS_OVERWRITTEN
+                                                       : (uint8_t)FPM_STATUS_EXTRACTED;
+    }
+#endif
   }
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+  if (!included && fpm_status_vec && curfile >= 0 && (size_t)curfile < fpm_status_vec->size()) {
+    (*fpm_status_vec)[(size_t)curfile] = (uint8_t)FPM_STATUS_SKIPPED;
+  }
+#endif
 
   if (pass == FIRST_PASS || dir->size[curfile] > 0)
     if (!(dir->isdir[curfile] && cmd->cmd != 'x'))
@@ -1150,6 +1176,9 @@ void PROCESS::ExtractFiles (DIRECTORY_BLOCK *dirblock, int block_num)
   ex.dir_cache = &dir_cache;
   ex.writer_pool = writer_pool;
   ex.use_async_writer = (writer_pool != NULL);
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+  if (fpm_track_status) ex.fpm_status_vec = &fpm_status_vec;
+#endif
   ex.ui_cs = &ui_cs;
   ex.shared_written_bytes = &writtenBytes;
   ex.shared_read_bytes    = &totalReadBytes;
@@ -1423,6 +1452,9 @@ static DWORD WINAPI parallel_block_worker (void *arg)
     ex.dir_cache = &st->proc->dir_cache;
     ex.writer_pool = st->proc->writer_pool;
     ex.use_async_writer = st->use_async_writer;
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+    if (st->proc->fpm_track_status) ex.fpm_status_vec = &st->proc->fpm_status_vec;
+#endif
     ex.ui_cs = &st->proc->ui_cs;
     ex.shared_written_bytes = &st->proc->writtenBytes;
     ex.shared_read_bytes    = &st->proc->totalReadBytes;
@@ -1682,7 +1714,8 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
 
 #if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
   uint64_t fpm_start_ms = 0;
-  uint64_t fpm_entries = 0, fpm_files = 0, fpm_dirs = 0, fpm_orig_bytes = 0;
+  uint64_t fpm_entries = 0, fpm_files = 0, fpm_dirs = 0, fpm_skipped = 0, fpm_orig_bytes = 0;
+  fpm_track_status = false;
   bool fpm_active = (fpm_host_has_plugins() != 0);
   if (fpm_active) {
     fpm_host_set_quiet(cmd->silent ? 1 : 0);
@@ -1718,6 +1751,14 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
     BLOCK& block_descriptor = arcinfo.control_blocks_descriptors[i];
     if (block_descriptor.type == DIR_BLOCK) {
       DIRECTORY_BLOCK dirblock (arcinfo, block_descriptor);
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+      if (fpm_active && !cmd->list_cmd() && cmd->cmd != 't' && !cmd->to_stdout) {
+        fpm_status_vec.assign((size_t)dirblock.total_files, (uint8_t)FPM_STATUS_SKIPPED);
+        fpm_track_status = true;
+      } else {
+        fpm_track_status = false;
+      }
+#endif
       if (cmd->list_cmd())
         UI->ListFiles (&dirblock, *cmd);
       else {
@@ -1742,11 +1783,21 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
       }
 #if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
       if (fpm_active) {
+        if (writer_pool) {
+          std::string werr;
+          int wcode = FREEARC_ERRCODE_WRITE;
+          CHECK(writer_pool->wait_empty(&werr, &wcode),
+                (s, "%s", werr.empty() ? "ERROR: async write failed" : werr.c_str()));
+        }
         int32_t stg = cmd->list_cmd() ? FPM_STAGE_LIST
                     : (cmd->cmd == 't') ? FPM_STAGE_TEST
                     : FPM_STAGE_EXTRACT;
+        const char *out_base = (!cmd->list_cmd() && cmd->cmd != 't' && !cmd->to_stdout)
+                                 ? UI->GetOutDir()
+                                 : NULL;
         int cur_blk = 0;
         char full_buf[MY_FILENAME_MAX * 4];
+        std::string disk_buf;
         for (int fi = 0; fi < dirblock.total_files; fi++) {
           while (cur_blk + 1 < dirblock.num_of_blocks && fi >= dirblock.block_end(cur_blk))
             cur_blk++;
@@ -1756,7 +1807,11 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
           memset(&ei, 0, sizeof(ei));
           ei.struct_size = (uint32_t)sizeof(ei);
           ei.stage = stg;
-          ei.status = FPM_STATUS_OK;
+          if (fpm_track_status && (size_t)fi < fpm_status_vec.size())
+            ei.status = (int32_t)fpm_status_vec[(size_t)fi];
+          else
+            ei.status = cmd->accept_file(&dirblock, fi) ? FPM_STATUS_OK : FPM_STATUS_SKIPPED;
+          if (ei.status == FPM_STATUS_SKIPPED) fpm_skipped++;
           ei.block_index = cur_blk;
           if (dirblock.isdir[fi]) { ei.flags |= FPM_ENTRY_IS_DIR; fpm_dirs++; }
           else { fpm_files++; fpm_orig_bytes += (uint64_t)dirblock.size[fi]; }
@@ -1767,6 +1822,24 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
           ei.mtime = (int64_t)dirblock.time[fi];
           ei.size = (uint64_t)dirblock.size[fi];
           ei.rel_path = full_buf;
+          if (!cmd->list_cmd() && cmd->cmd != 't' && !cmd->to_stdout) {
+            const char *xname = (cmd->cmd == 'e') ? dirblock.name[fi] : full_buf;
+            if (xname && xname[0]) {
+              if (out_base && out_base[0]) {
+                disk_buf = out_base;
+                char last = disk_buf[disk_buf.size() - 1];
+                if (last != '/' && last != '\\')
+                  disk_buf.push_back(PATH_DELIMITER);
+                disk_buf += xname;
+              } else {
+                disk_buf = xname;
+              }
+              ei.disk_path = disk_buf.c_str();
+            } else if (dirblock.isdir[fi] && out_base && out_base[0]) {
+              disk_buf = out_base;
+              ei.disk_path = disk_buf.c_str();
+            }
+          }
           if (dirblock.issymlink[fi] && dirblock.symlink_target[fi] && dirblock.symlink_target[fi][0])
             ei.symlink_target = dirblock.symlink_target[fi];
           if (cur_blk >= 0 && cur_blk < dirblock.num_of_blocks) {
@@ -1813,6 +1886,7 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
     sum.entry_count = fpm_entries;
     sum.file_count = fpm_files;
     sum.dir_count = fpm_dirs;
+    sum.skipped_count = fpm_skipped;
     sum.total_orig_bytes = fpm_orig_bytes;
     sum.total_packed_bytes = (uint64_t)arcinfo.arcfile.size();
     sum.archive_path = cmd->arcname;

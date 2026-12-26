@@ -18,6 +18,7 @@ void fpm_host_set_dir(const char *dir);
 int  fpm_host_add_spec(const char *spec); /* "<name|path>[:<params>]" */
 int  fpm_host_has_plugins(void);
 void fpm_host_set_quiet(int quiet);
+void fpm_host_set_stem_naming(int stem);
 
 /* Returns monotonic wall clock in milliseconds. */
 uint64_t fpm_host_now_ms(void);
@@ -43,6 +44,7 @@ int  fpm_host_archive_end(const FpmArchiveSummary *summary);
 #define fpm_host_add_spec(s)       (0)
 #define fpm_host_has_plugins()     (0)
 #define fpm_host_set_quiet(q)      ((void)0)
+#define fpm_host_set_stem_naming(s) ((void)0)
 #define fpm_host_now_ms()          (0ULL)
 #define fpm_host_load_all()        (0)
 #define fpm_host_unload_all()      ((void)0)

@@ -11367,6 +11367,7 @@ static void emit_fpm_after_write(
   if (!fpm_host_has_plugins())
     return;
   fpm_host_set_quiet(g_quiet);
+  fpm_host_set_stem_naming(stem_naming ? 1 : 0);
   int lrc = fpm_host_load_all();
   CHECK(lrc == 0, (s, "ERROR: failed to initialize FPM plugin(s) (%d)", lrc));
 

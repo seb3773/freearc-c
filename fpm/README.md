@@ -17,6 +17,9 @@ fpm/
 └── fpm-manifest/        # Pilot plugin: JSONL / CSV archive manifest sidecar
     ├── fpm-manifest.cpp
     └── README.md
+└── fpm-xattr/           # Extended attributes (POSIX xattrs / Win32 attrs) sidecar
+    ├── fpm-xattr.cpp
+    └── README.md
 ```
 
 ## Bundled Plugins
@@ -24,6 +27,7 @@ fpm/
 | Plugin | Capabilities | Description |
 |---|---|---|
 | [`fpm-manifest`](fpm-manifest/) | `FPM_CAP_HOOK` | Writes a JSONL or CSV sidecar inventory (`archive`, `entry`, `summary`, including per-block `compressor`) during `arc` (`a`/`m`/`M`/`u`/`f`/`d`/`j`) and `unarc` (`l`/`v`/`lt`/`lb`/`t`/`x`/`e`/`p`). |
+| [`fpm-xattr`](fpm-xattr/) | `FPM_CAP_HOOK` | Saves and restores POSIX extended attributes (`llistxattr`/`lgetxattr`/`lsetxattr`, safe `user.*` default) or Win32 portable file attributes via a JSONL sidecar (`<archive>.xattr` / `<stem>.xattr`), respecting `-n` / skipped entries. |
 
 ## Building
 

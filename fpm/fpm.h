@@ -60,6 +60,7 @@ enum FpmCallbackOp {
   FPM_CB_GET_EXE_DIR      = 4,   /* Fill ptr (cap n) with UTF-8 host exe dir */
   FPM_CB_GET_VERSION      = 5,   /* Fill ptr (cap n) with UTF-8 host version */
   FPM_CB_GET_EVENT_DATA   = 6,   /* *(const void**)ptr = event payload; returns struct_size */
+  FPM_CB_GET_SIDECAR_PATH = 7,   /* In: ASCIIZ suffix in ptr (e.g. ".xattr"); Out: resolved sidecar path honoring --checksum-stem (cap n) */
 
   /* FPM_INIT-stage registration callbacks */
   FPM_CB_SET_CAPS         = 101, /* n = bitmask of FpmCaps (ptr = NULL) */
@@ -109,9 +110,11 @@ enum FpmStage {
 
 /* --- Entry status --- */
 enum FpmEntryStatus {
-  FPM_STATUS_OK      = 0,
-  FPM_STATUS_SKIPPED = 1,
-  FPM_STATUS_ERROR   = 2
+  FPM_STATUS_OK          = 0,
+  FPM_STATUS_EXTRACTED   = 0, /* Newly created on disk (alias of OK) */
+  FPM_STATUS_SKIPPED     = 1, /* Excluded or kept existing (-n / 'n') */
+  FPM_STATUS_ERROR       = 2, /* Operation failed for this entry */
+  FPM_STATUS_OVERWRITTEN = 3  /* Existing target on disk was replaced */
 };
 
 /* --- Archive flags --- */

@@ -110,6 +110,7 @@ All structures use `#pragma pack(push, FPM, 1)` and begin with `uint32_t struct_
 | `FPM_CB_GET_EXE_DIR` | `4` | Copies UTF-8 host executable directory into `ptr` (cap `n`). |
 | `FPM_CB_GET_VERSION` | `5` | Copies host version string (e.g. `"1.5.1"`) into `ptr` (cap `n`). |
 | `FPM_CB_GET_EVENT_DATA` | `6` | Sets `*(const void **)ptr` to the current event payload; returns `struct_size`. |
+| `FPM_CB_GET_SIDECAR_PATH` | `7` | Input: ASCIIZ suffix in `ptr` (e.g. `".xattr"`); output: resolved sidecar path honoring `--checksum-stem` (cap `n`). |
 | `FPM_CB_SET_CAPS` | `101` | (`FPM_INIT`) Registers `FPM_CAP_*` bitmask passed in `n`. |
 | `FPM_CB_SET_ID` | `102` | (`FPM_INIT`) Registers ASCIIZ plugin ID (`ptr`). |
 | `FPM_CB_SET_VERSION` | `103` | (`FPM_INIT`) Registers ASCIIZ plugin version (`ptr`). |
@@ -118,6 +119,7 @@ All structures use `#pragma pack(push, FPM, 1)` and begin with `uint32_t struct_
 
 ### Return Codes
 - `FPM_OK` / `FPM_ACTION_ALLOW` (`0`), `FPM_ACTION_SKIP` (`1`, reserved), `FPM_ACTION_ABORT` (`2`).
+- Entry statuses (`FpmEntryInfo.status`): `FPM_STATUS_OK` / `FPM_STATUS_EXTRACTED` (`0`), `FPM_STATUS_SKIPPED` (`1`), `FPM_STATUS_ERROR` (`2`), `FPM_STATUS_OVERWRITTEN` (`3`).
 - Errors: `FPM_ERROR_GENERAL` (`-1`), `FPM_ERROR_NOT_IMPLEMENTED` (`-2`), `FPM_ERROR_INVALID_PARAM` (`-3`), `FPM_ERROR_IO` (`-4`), `FPM_ERROR_SOFT` (`-5`, non-fatal warning).
 
 ### Event Structs
@@ -215,4 +217,5 @@ arc a --fpm-dir=fpm/build/linux --fpm=hello test.arc ./some_dir
 | Plugin | README | Output |
 |---|---|---|
 | `fpm-manifest` | [`fpm/fpm-manifest/README.md`](fpm/fpm-manifest/README.md) | JSONL / CSV sidecar inventory with entry metadata, block index, `compressor`, and summary |
+| `fpm-xattr` | [`fpm/fpm-xattr/README.md`](fpm/fpm-xattr/README.md) | Saves/restores POSIX xattrs (`user.*` default, no symlink follow) or Win32 portable attributes in `<archive>.xattr` / `<stem>.xattr` |
 

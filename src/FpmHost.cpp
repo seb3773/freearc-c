@@ -52,6 +52,7 @@ static std::vector<std::string> g_fpm_specs;
 static std::vector<FpmLoadedPlugin *> g_fpm_plugins;
 static int g_fpm_loaded = 0;
 static int g_fpm_quiet = 0;
+static int g_fpm_stem_naming = 0;
 
 static void copy_cstr(char *dst, int64_t cap, const char *src) {
   if (!dst || cap <= 0)
@@ -185,6 +186,26 @@ static std::string resolve_plugin_path(const std::string &target) {
   return std::string();
 }
 
+static std::string build_sidecar_path(const std::string &arc_path,
+                                      const char *suffix, int stem_naming) {
+  std::string base = arc_path.empty() ? std::string("archive") : arc_path;
+  if (stem_naming) {
+    size_t slash = base.find_last_of("/\\");
+    size_t dot = base.find_last_of('.');
+    if (dot != std::string::npos &&
+        (slash == std::string::npos || dot > slash)) {
+      std::string ext = base.substr(dot);
+      if (ext.size() == 4 &&
+          (ext[1] == 'a' || ext[1] == 'A') &&
+          (ext[2] == 'r' || ext[2] == 'R') &&
+          (ext[3] == 'c' || ext[3] == 'C')) {
+        base.resize(dot);
+      }
+    }
+  }
+  return base + (suffix ? suffix : "");
+}
+
 static int __cdecl fpm_host_callback(void *instance, int op, void *ptr,
                                      int64_t n) {
   FpmLoadedPlugin *p = (FpmLoadedPlugin *)instance;
@@ -231,6 +252,18 @@ static int __cdecl fpm_host_callback(void *instance, int op, void *ptr,
       return FPM_ERROR_INVALID_PARAM;
     *(const void **)ptr = p->event_data;
     return (int)p->event_size;
+
+  case FPM_CB_GET_SIDECAR_PATH: {
+    if (!ptr || n <= 0)
+      return FPM_ERROR_INVALID_PARAM;
+    char *buf = (char *)ptr;
+    buf[n - 1] = '\0';
+    std::string suffix(buf);
+    std::string out =
+        build_sidecar_path(p->archive_path, suffix.c_str(), g_fpm_stem_naming);
+    copy_cstr(buf, n, out.c_str());
+    return (int)out.size();
+  }
 
   case FPM_CB_SET_CAPS:
     p->caps = n;
@@ -298,6 +331,8 @@ int fpm_host_add_spec(const char *spec) {
 int fpm_host_has_plugins(void) { return g_fpm_specs.empty() ? 0 : 1; }
 
 void fpm_host_set_quiet(int quiet) { g_fpm_quiet = quiet ? 1 : 0; }
+
+void fpm_host_set_stem_naming(int stem) { g_fpm_stem_naming = stem ? 1 : 0; }
 
 uint64_t fpm_host_now_ms(void) {
 #ifdef FREEARC_WIN
