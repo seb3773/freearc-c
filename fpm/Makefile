@@ -9,9 +9,9 @@ WIN64_LDFLAGS_DLL ?= -shared -static-libgcc -static-libstdc++ -Wl,-O1 -Wl,--gc-s
 OUT_DIR := build/linux
 WIN64_OUT_DIR := build/win64
 
-.PHONY: all win64 clean manifest xattr notify hash pathcheck probe filehash
+.PHONY: all win64 clean manifest xattr notify hash pathcheck probe filehash repack
 
-all: manifest xattr notify hash pathcheck probe filehash
+all: manifest xattr notify hash pathcheck probe filehash repack
 
 manifest: $(OUT_DIR)/fpm-manifest.so
 
@@ -27,7 +27,9 @@ probe: $(OUT_DIR)/fpm-probe.so
 
 filehash: $(OUT_DIR)/fpm-filehash.so
 
-win64: $(WIN64_OUT_DIR)/fpm-manifest.dll $(WIN64_OUT_DIR)/fpm-xattr.dll $(WIN64_OUT_DIR)/fpm-notify.dll $(WIN64_OUT_DIR)/fpm-hash.dll $(WIN64_OUT_DIR)/fpm-pathcheck.dll $(WIN64_OUT_DIR)/fpm-probe.dll $(WIN64_OUT_DIR)/fpm-filehash.dll
+repack: $(OUT_DIR)/fpm-repack.so
+
+win64: $(WIN64_OUT_DIR)/fpm-manifest.dll $(WIN64_OUT_DIR)/fpm-xattr.dll $(WIN64_OUT_DIR)/fpm-notify.dll $(WIN64_OUT_DIR)/fpm-hash.dll $(WIN64_OUT_DIR)/fpm-pathcheck.dll $(WIN64_OUT_DIR)/fpm-probe.dll $(WIN64_OUT_DIR)/fpm-filehash.dll $(WIN64_OUT_DIR)/fpm-repack.dll
 
 $(OUT_DIR):
 	mkdir -p $(OUT_DIR)
@@ -56,6 +58,9 @@ $(OUT_DIR)/fpm-probe.so: fpm-probe/fpm-probe.cpp fpm.h fpm-exports.map | $(OUT_D
 $(OUT_DIR)/fpm-filehash.so: fpm-filehash/fpm-filehash.cpp common/b3.h common/sha256.h fpm.h fpm-exports.map | $(OUT_DIR)
 	$(CXX) $(CXXFLAGS) -I. $< $(LDFLAGS_SO) -o $@
 
+$(OUT_DIR)/fpm-repack.so: fpm-repack/fpm-repack.cpp fpm.h fpm-exports.map | $(OUT_DIR)
+	$(CXX) $(CXXFLAGS) -I. $< $(LDFLAGS_SO) -o $@
+
 $(WIN64_OUT_DIR)/fpm-manifest.dll: fpm-manifest/fpm-manifest.cpp fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
@@ -75,6 +80,9 @@ $(WIN64_OUT_DIR)/fpm-probe.dll: fpm-probe/fpm-probe.cpp fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
 $(WIN64_OUT_DIR)/fpm-filehash.dll: fpm-filehash/fpm-filehash.cpp common/b3.h common/sha256.h fpm.h | $(WIN64_OUT_DIR)
+	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
+
+$(WIN64_OUT_DIR)/fpm-repack.dll: fpm-repack/fpm-repack.cpp fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
 clean:
