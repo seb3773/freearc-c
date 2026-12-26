@@ -39,6 +39,9 @@ fpm/
 └── fpm-repack/          # Game-directory repack inventory & arc.groups generator
     ├── fpm-repack.cpp
     └── README.md
+└── fpm-rinex/           # GNSS RINEX/CRINEX header & epoch completeness inspector
+    ├── fpm-rinex.cpp
+    └── README.md
 ```
 
 ## Bundled Plugins
@@ -53,6 +56,7 @@ fpm/
 | [`fpm-probe`](fpm-probe/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Fast sampled pre-flight analyzer (Shannon entropy, categories, duplicates, `-m`/`--auto-cls`/CLS recommendations, `dry_run=1` clean stop). |
 | [`fpm-filehash`](fpm-filehash/) | `FPM_CAP_HOOK` | Per-file BLAKE3 (`.files.b3`) and/or SHA-256 (`.files.sha256`) checksum lists in `b3sum`/`sha256sum` format, with post-extract verification respecting `-n`. |
 | [`fpm-repack`](fpm-repack/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | *(WIP)* Game-directory inventory (exe/dll, DDS/KTX2, Wwise/WAV, video, Unreal/Unity/Bethesda/VPK, nested archives, languages, redistributables) with heuristic ranges and `arc.groups` export (`dry_run=1`). |
+| [`fpm-rinex`](fpm-rinex/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | GNSS RINEX v2/v3/v4 & CRINEX v1.0/v3.0 metadata parser (`MARKER NAME`, `INTERVAL`, first/last obs, obs types) with opt-in `body=1` epoch completeness, gaps, and event flags (`dry_run=1`, JSONL/CSV). |
 
 ## Building
 

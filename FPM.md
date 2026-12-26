@@ -243,4 +243,5 @@ arc a --fpm-dir=fpm/build/linux --fpm=hello test.arc ./some_dir
 | `fpm-probe` | [`fpm/fpm-probe/README.md`](fpm/fpm-probe/README.md) | Sampled pre-flight corpus analyzer (entropy, duplicates, CLS recommendations, `dry_run=1` clean stop, JSON output) |
 | `fpm-filehash` | [`fpm/fpm-filehash/README.md`](fpm/fpm-filehash/README.md) | Per-file BLAKE3 (`.files.b3`) and SHA-256 (`.files.sha256`) lists (`b3sum -c` / `sha256sum -c` compatible) with post-extract verification |
 | `fpm-repack` | [`fpm/fpm-repack/README.md`](fpm/fpm-repack/README.md) | Game-directory repack inventory (engines, media, languages, redistributables), JSON report, and `arc.groups` generator (`dry_run=1`) |
+| `fpm-rinex` | [`fpm/fpm-rinex/README.md`](fpm/fpm-rinex/README.md) | GNSS RINEX v2/v3/v4 & CRINEX v1.0/v3.0 metadata & optional `body=1` epoch completeness inspector (JSONL/CSV, `dry_run=1`) |
 
