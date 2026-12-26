@@ -246,4 +246,6 @@ arc a --fpm-dir=fpm/build/linux --fpm=hello test.arc ./some_dir
 | `fpm-repack` | [`fpm/fpm-repack/README.md`](fpm/fpm-repack/README.md) | Game-directory repack inventory, bounded nested-container inspector (ZIP CD/bit-3, UE `.pak`), redist/PE `VERSIONINFO` audit (`.redist.lst`/`.noredist.lst`), JSON/JSONL reports, and `arc.groups` generator (`dry_run=1`, `LIST`) |
 | `fpm-rinex` | [`fpm/fpm-rinex/README.md`](fpm/fpm-rinex/README.md) | GNSS RINEX v2/v3/v4 & CRINEX v1.0/v3.0 metadata & optional `body=1` epoch completeness inspector (JSONL/CSV, `dry_run=1`) |
 | `fpm-metrics` | [`fpm/fpm-metrics/README.md`](fpm/fpm-metrics/README.md) | Command-level JSON / JSONL / Prometheus textfile metrics exporter on `FPM_ARCHIVE_END` (atomic writes, `soft=1` default, errors included) |
+| `fpm-fits` | [`fpm/fpm-fits/README.md`](fpm/fpm-fits/README.md) | Zero-CFITSIO FITS / `.fits.gz` header & HDU cataloger (2880-byte blocks, zero pixel loading, `.fitscat.jsonl`, `dry_run=1`, `LIST`) |
+| `fpm-fastq` | [`fpm/fpm-fastq/README.md`](fpm/fpm-fastq/README.md) | Streaming O(1) FASTQ / `.fastq.gz` (BGZF-aware) QC stats with Phred `+33`/`+64`/`ambiguous` detection and zero stored sequences (`dry_run=1`, `LIST`) |
 

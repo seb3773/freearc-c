@@ -1,7 +1,11 @@
+CC ?= gcc
+CFLAGS_ZLIB ?= -O2 -fPIC -fvisibility=hidden -DZ_SOLO -w
 CXX ?= g++
 CXXFLAGS ?= -O2 -fPIC -fno-exceptions -fno-rtti -fvisibility=hidden -Wall -Wextra
 LDFLAGS_SO ?= -shared -Wl,--version-script=fpm-exports.map -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -Wl,-z,relro,-z,now -s
 
+CC_WIN64 ?= x86_64-w64-mingw32-gcc
+WIN64_CFLAGS_ZLIB ?= -O2 -fvisibility=hidden -DZ_SOLO -w
 CXX_WIN64 ?= x86_64-w64-mingw32-g++
 WIN64_CXXFLAGS ?= -O2 -fno-exceptions -fno-rtti -fvisibility=hidden -Wall -Wextra -DFREEARC_WIN
 WIN64_LDFLAGS_DLL ?= -shared -static-libgcc -static-libstdc++ -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -s
@@ -9,9 +13,14 @@ WIN64_LDFLAGS_DLL ?= -shared -static-libgcc -static-libstdc++ -Wl,-O1 -Wl,--gc-s
 OUT_DIR := build/linux
 WIN64_OUT_DIR := build/win64
 
-.PHONY: all win64 clean manifest xattr notify hash pathcheck probe filehash repack rinex metrics
+ZLIB_DIR := ../cls/third_party/zlib
+ZLIB_SRCS := adler32.c crc32.c inffast.c inflate.c inftrees.c zutil.c
+ZLIB_OBJS := $(patsubst %.c,$(OUT_DIR)/zlib/%.o,$(ZLIB_SRCS))
+ZLIB_WIN64_OBJS := $(patsubst %.c,$(WIN64_OUT_DIR)/zlib/%.o,$(ZLIB_SRCS))
 
-all: manifest xattr notify hash pathcheck probe filehash repack rinex metrics
+.PHONY: all win64 clean manifest xattr notify hash pathcheck probe filehash repack rinex metrics fits fastq
+
+all: manifest xattr notify hash pathcheck probe filehash repack rinex metrics fits fastq
 
 manifest: $(OUT_DIR)/fpm-manifest.so
 
@@ -33,13 +42,29 @@ rinex: $(OUT_DIR)/fpm-rinex.so
 
 metrics: $(OUT_DIR)/fpm-metrics.so
 
-win64: $(WIN64_OUT_DIR)/fpm-manifest.dll $(WIN64_OUT_DIR)/fpm-xattr.dll $(WIN64_OUT_DIR)/fpm-notify.dll $(WIN64_OUT_DIR)/fpm-hash.dll $(WIN64_OUT_DIR)/fpm-pathcheck.dll $(WIN64_OUT_DIR)/fpm-probe.dll $(WIN64_OUT_DIR)/fpm-filehash.dll $(WIN64_OUT_DIR)/fpm-repack.dll $(WIN64_OUT_DIR)/fpm-rinex.dll $(WIN64_OUT_DIR)/fpm-metrics.dll
+fits: $(OUT_DIR)/fpm-fits.so
+
+fastq: $(OUT_DIR)/fpm-fastq.so
+
+win64: $(WIN64_OUT_DIR)/fpm-manifest.dll $(WIN64_OUT_DIR)/fpm-xattr.dll $(WIN64_OUT_DIR)/fpm-notify.dll $(WIN64_OUT_DIR)/fpm-hash.dll $(WIN64_OUT_DIR)/fpm-pathcheck.dll $(WIN64_OUT_DIR)/fpm-probe.dll $(WIN64_OUT_DIR)/fpm-filehash.dll $(WIN64_OUT_DIR)/fpm-repack.dll $(WIN64_OUT_DIR)/fpm-rinex.dll $(WIN64_OUT_DIR)/fpm-metrics.dll $(WIN64_OUT_DIR)/fpm-fits.dll $(WIN64_OUT_DIR)/fpm-fastq.dll
 
 $(OUT_DIR):
 	mkdir -p $(OUT_DIR)
 
 $(WIN64_OUT_DIR):
 	mkdir -p $(WIN64_OUT_DIR)
+
+$(OUT_DIR)/zlib:
+	mkdir -p $(OUT_DIR)/zlib
+
+$(WIN64_OUT_DIR)/zlib:
+	mkdir -p $(WIN64_OUT_DIR)/zlib
+
+$(OUT_DIR)/zlib/%.o: $(ZLIB_DIR)/%.c | $(OUT_DIR)/zlib
+	$(CC) $(CFLAGS_ZLIB) -I$(ZLIB_DIR) -c $< -o $@
+
+$(WIN64_OUT_DIR)/zlib/%.o: $(ZLIB_DIR)/%.c | $(WIN64_OUT_DIR)/zlib
+	$(CC_WIN64) $(WIN64_CFLAGS_ZLIB) -I$(ZLIB_DIR) -c $< -o $@
 
 $(OUT_DIR)/fpm-manifest.so: fpm-manifest/fpm-manifest.cpp fpm.h fpm-exports.map | $(OUT_DIR)
 	$(CXX) $(CXXFLAGS) -I. $< $(LDFLAGS_SO) -o $@
@@ -71,6 +96,12 @@ $(OUT_DIR)/fpm-rinex.so: fpm-rinex/fpm-rinex.cpp fpm.h fpm-exports.map | $(OUT_D
 $(OUT_DIR)/fpm-metrics.so: fpm-metrics/fpm-metrics.cpp fpm.h fpm-exports.map | $(OUT_DIR)
 	$(CXX) $(CXXFLAGS) -I. $< $(LDFLAGS_SO) -o $@
 
+$(OUT_DIR)/fpm-fits.so: fpm-fits/fpm-fits.cpp common/gzip_stream.h $(ZLIB_OBJS) fpm.h fpm-exports.map | $(OUT_DIR)
+	$(CXX) $(CXXFLAGS) -DZ_SOLO -I. $< $(ZLIB_OBJS) $(LDFLAGS_SO) -o $@
+
+$(OUT_DIR)/fpm-fastq.so: fpm-fastq/fpm-fastq.cpp common/gzip_stream.h $(ZLIB_OBJS) fpm.h fpm-exports.map | $(OUT_DIR)
+	$(CXX) $(CXXFLAGS) -DZ_SOLO -I. $< $(ZLIB_OBJS) $(LDFLAGS_SO) -o $@
+
 $(WIN64_OUT_DIR)/fpm-manifest.dll: fpm-manifest/fpm-manifest.cpp fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
@@ -100,6 +131,12 @@ $(WIN64_OUT_DIR)/fpm-rinex.dll: fpm-rinex/fpm-rinex.cpp fpm.h | $(WIN64_OUT_DIR)
 
 $(WIN64_OUT_DIR)/fpm-metrics.dll: fpm-metrics/fpm-metrics.cpp fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
+
+$(WIN64_OUT_DIR)/fpm-fits.dll: fpm-fits/fpm-fits.cpp common/gzip_stream.h $(ZLIB_WIN64_OBJS) fpm.h | $(WIN64_OUT_DIR)
+	$(CXX_WIN64) $(WIN64_CXXFLAGS) -DZ_SOLO -I. $< $(ZLIB_WIN64_OBJS) $(WIN64_LDFLAGS_DLL) -o $@
+
+$(WIN64_OUT_DIR)/fpm-fastq.dll: fpm-fastq/fpm-fastq.cpp common/gzip_stream.h $(ZLIB_WIN64_OBJS) fpm.h | $(WIN64_OUT_DIR)
+	$(CXX_WIN64) $(WIN64_CXXFLAGS) -DZ_SOLO -I. $< $(ZLIB_WIN64_OBJS) $(WIN64_LDFLAGS_DLL) -o $@
 
 clean:
 	rm -rf build

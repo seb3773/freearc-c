@@ -756,7 +756,7 @@
 
       <span class="toc-group">Extensions &amp; Packaging</span>
       <a href="#cls">7. The 50-Plugin CLS Ecosystem</a>
-      <a href="#fpm">7b. FPM Extension Plugins (10 Plugins)</a>
+      <a href="#fpm">7b. FPM Extension Plugins (12 Plugins)</a>
       <a href="#config">8. arc.ini, Groups &amp; External Tools</a>
       <a href="#security">9. Encryption, Recovery &amp; Volumes</a>
       <a href="#sfx">10. Self-Extracting Packages (SFX)</a>
@@ -1361,7 +1361,7 @@ arc a --fpm- --fpm=manifest backup.arc ./data</code></pre></div>
         <li><strong>Footprint &amp; zero idle cost:</strong> Compile-time toggle <code>make ENABLE_FPM=0</code> removes all FPM host code. With <code>ENABLE_FPM=1</code>, the initial host delta (ABI v1) is <code>+12 288 B</code> Linux <code>arc</code> / <code>+4 096 B</code> <code>unarc</code>, and <code>+12 800 B</code> Win64 <code>arc.exe</code> / <code>+8 192 B</code> <code>unarc.exe</code> (<code>+0 B</code> in all SFX binaries and <code>libunarc</code>). When no <code>--fpm=</code> flag is passed: zero <code>dlopen</code>, zero directory scans, zero hot-loop overhead.</li>
       </ul>
 
-      <h3>Bundled FPM Plugins (10 Plugins)</h3>
+      <h3>Bundled FPM Plugins (12 Plugins)</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Plugin</th><th>Capabilities</th><th>Purpose</th><th>Size (Linux / Win64)</th></tr></thead>
@@ -1376,6 +1376,8 @@ arc a --fpm- --fpm=manifest backup.arc ./data</code></pre></div>
             <tr><td><code>fpm-filehash</code></td><td><code>HOOK</code></td><td>Per-file BLAKE3 (<code>.files.b3</code>) and/or SHA-256 (<code>.files.sha256</code>) sidecar lists (<code>b3sum -c</code> / <code>sha256sum -c</code> compatible) with post-extract verification respecting <code>-n</code></td><td>46.8 KB / 216.6 KB</td></tr>
             <tr><td><code>fpm-xattr</code></td><td><code>HOOK</code></td><td>Saves &amp; restores POSIX xattrs (safe <code>user.*</code> default, no symlink follow) or Win32 portable attributes in <code>&lt;archive&gt;.xattr</code> / <code>&lt;stem&gt;.xattr</code>, respecting <code>-n</code></td><td>59.1 KB / 217.6 KB</td></tr>
             <tr><td><code>fpm-rinex</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>GNSS RINEX v2/v3/v4 &amp; CRINEX v1.0/v3.0 metadata parser (<code>MARKER NAME</code>, <code>INTERVAL</code>, first/last obs, obs types) with opt-in <code>body=1</code> epoch completeness, gaps &amp; event flags (<code>dry_run=1</code>, JSONL/CSV)</td><td>59.1 KB / 218.6 KB</td></tr>
+            <tr><td><code>fpm-fastq</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Constant-memory streaming FASTQ / <code>.fastq.gz</code> (concatenated gzip / BGZF) QC stats (reads, bases, lengths, GC%, Phred <code>+33</code>/<code>+64</code>/<code>ambiguous</code>, zero sequences stored, <code>dry_run=1</code>, <code>LIST</code>)</td><td>59.2 KB / 204.8 KB</td></tr>
+            <tr><td><code>fpm-fits</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Zero-CFITSIO FITS / <code>.fits.gz</code> header &amp; HDU cataloger (80-char cards, 2880-byte blocks, zero pixel loading, <code>raw16</code> / <code>bitshuffle</code> hints, <code>.fitscat.jsonl</code>, <code>dry_run=1</code>, <code>LIST</code>)</td><td>71.5 KB / 229.9 KB</td></tr>
           </tbody>
         </table>
       </div>

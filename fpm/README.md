@@ -14,7 +14,7 @@ fpm/
 ├── fpm-exports.map      # Linker version script exporting only FpmMain
 ├── Makefile             # Build targets for bundled FPM plugins (Linux & Win64)
 ├── README.md            # This overview
-└── common/              # Shared header-only helpers (b3.h, sha256.h)
+└── common/              # Shared header-only helpers (b3.h, sha256.h, gzip_stream.h)
 └── fpm-manifest/        # Pilot plugin: JSONL / CSV archive manifest sidecar
     ├── fpm-manifest.cpp
     └── README.md
@@ -45,6 +45,12 @@ fpm/
 └── fpm-metrics/         # Command-level JSON / JSONL / Prometheus textfile metrics
     ├── fpm-metrics.cpp
     └── README.md
+└── fpm-fits/            # FITS/FITS.GZ astronomy header & HDU cataloger
+    ├── fpm-fits.cpp
+    └── README.md
+└── fpm-fastq/           # Streaming FASTQ/FASTQ.GZ QC stats (BGZF-aware, O(1) RAM)
+    ├── fpm-fastq.cpp
+    └── README.md
 ```
 
 ## Bundled Plugins
@@ -61,6 +67,8 @@ fpm/
 | [`fpm-repack`](fpm-repack/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | *(WIP)* Game-directory inventory, bounded nested-container inspector (ZIP EOCD/ZIP64/CD bit-3, UE `.pak`/IoStore, Unity, BSA, CPK, TAR/GZIP/Zstd, PDF/SWF/BZ2/GIF, `LIST` mode), redist/PE `VERSIONINFO` audit (installers vs `runtime-dll`, duplicates, `.redist.lst`/`.noredist.lst`), heuristic ranges, and `arc.groups` export (`dry_run=1`). |
 | [`fpm-rinex`](fpm-rinex/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | GNSS RINEX v2/v3/v4 & CRINEX v1.0/v3.0 metadata parser (`MARKER NAME`, `INTERVAL`, first/last obs, obs types) with opt-in `body=1` epoch completeness, gaps, and event flags (`dry_run=1`, JSONL/CSV). |
 | [`fpm-metrics`](fpm-metrics/) | `FPM_CAP_HOOK` | Exports command-level metrics on `FPM_ARCHIVE_END` (including errors) in JSON, JSONL append history, or Prometheus textfile `.prom` format with atomic writes and `soft=1` default. |
+| [`fpm-fits`](fpm-fits/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-CFITSIO FITS / `.fits.gz` header & HDU cataloger (80-char cards, 2880-byte blocks, zero pixel loading, `.fitscat.jsonl`, `dry_run=1`, `LIST` mode). |
+| [`fpm-fastq`](fpm-fastq/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Constant-memory streaming FASTQ / `.fastq.gz` (concatenated gzip / BGZF) QC stats (reads, bases, lengths, GC%, Phred `+33`/`+64`/`ambiguous`, no sequences stored, `dry_run=1`, `LIST` mode). |
 
 ## Building
 
