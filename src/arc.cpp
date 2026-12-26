@@ -392,8 +392,12 @@ static bool parse_legacy_size_arg(const char *s, uint64 &out) {
   if (v > UINT64_MAX / mult)
     return false;
   out = (uint64)v * mult;
+  if (out > 2048ull * mb)
+    return false;
   return true;
 }
+
+static const int MAX_VOL_SCAN = 999999;
 
 static bool parse_legacy_dict_spec(const char *s, uint64 &out) {
   out = 0;
@@ -401,7 +405,7 @@ static bool parse_legacy_dict_spec(const char *s, uint64 &out) {
     return false;
   if (s[0] && s[1] == '\0' && isalpha((unsigned char)s[0])) {
     int idx = tolower((unsigned char)s[0]) - 'a';
-    if (idx < 0 || idx > 25)
+    if (idx < 0 || idx > 15)
       return false;
     out = 1ull << (16 + idx);
     return true;
@@ -437,6 +441,8 @@ static bool parse_legacy_dict_spec(const char *s, uint64 &out) {
   if (v > UINT64_MAX / mult)
     return false;
   out = (uint64)v * mult;
+  if (out > 2048ull * mb)
+    return false;
   return true;
 }
 
@@ -536,7 +542,7 @@ static bool parse_legacy_mc_toggle(const char *rest, MethodChange &out) {
     if (op_str.empty())
       return false;
     out.op = '+';
-    out.algo1 = op_str;
+    out.algo1 = map_legacy_rar_abbrev(op_str);
     return true;
   }
   if (op_str[0] == '-' || op_str[op_str.size() - 1] == '-') {
@@ -553,8 +559,8 @@ static bool parse_legacy_mc_toggle(const char *rest, MethodChange &out) {
   size_t sl = op_str.find('/');
   if (sl != std::string::npos && sl > 0 && sl + 1 < op_str.size()) {
     out.op = '/';
-    out.algo1 = op_str.substr(0, sl);
-    out.algo2 = op_str.substr(sl + 1);
+    out.algo1 = map_legacy_rar_abbrev(op_str.substr(0, sl));
+    out.algo2 = map_legacy_rar_abbrev(op_str.substr(sl + 1));
     return true;
   }
   return false;
@@ -921,7 +927,7 @@ static void preserve_archive_mtime(const std::string &arcname, time_t mtime,
     if (!wp.empty())
       _wutime(wp.c_str(), &ut);
   } else {
-    for (int i = 1; i <= 9999; i++) {
+    for (int i = 1; i <= MAX_VOL_SCAN; i++) {
       char vbuf[MY_FILENAME_MAX * 4];
       snprintf(vbuf, sizeof(vbuf), "%s.%03d", arcname.c_str(), i);
       std::wstring wp = win_utf8_to_wide(vbuf);
@@ -943,7 +949,7 @@ static void preserve_archive_mtime(const std::string &arcname, time_t mtime,
       err_msg("WARNING: failed to preserve timestamp on %s: %s\n",
               arcname.c_str(), strerror(errno));
   } else {
-    for (int i = 1; i <= 9999; i++) {
+    for (int i = 1; i <= MAX_VOL_SCAN; i++) {
       char vbuf[MY_FILENAME_MAX * 4];
       snprintf(vbuf, sizeof(vbuf), "%s.%03d", arcname.c_str(), i);
       if (utime(vbuf, &ut) != 0)
@@ -10533,6 +10539,8 @@ static bool write_archive(
 }
 
 static std::vector<std::string> g_active_temp_dirs;
+static std::string g_cleanup_new_arc;
+static bool g_cleanup_new_arc_mv = false;
 
 static void secure_wipe_string(std::string &s) {
   if (!s.empty()) {
@@ -10550,6 +10558,18 @@ static void arc_atexit_cleanup() {
   secure_wipe_string(g_hdr_secret);
   secure_wipe_string(g_decrypt_secret);
   secure_wipe_string(g_old_decrypt_secret);
+  if (!g_cleanup_new_arc.empty()) {
+    unlink(g_cleanup_new_arc.c_str());
+    if (g_cleanup_new_arc_mv) {
+      for (int i = 1; i <= MAX_VOL_SCAN; i++) {
+        char vbuf[MY_FILENAME_MAX * 4];
+        snprintf(vbuf, sizeof(vbuf), "%s.%03d", g_cleanup_new_arc.c_str(), i);
+        if (unlink(vbuf) != 0)
+          break;
+      }
+    }
+    g_cleanup_new_arc.clear();
+  }
   for (size_t i = 0; i < g_active_temp_dirs.size(); i++) {
     if (!g_active_temp_dirs[i].empty())
       remove_dir_recursive(g_active_temp_dirs[i]);
@@ -10646,7 +10666,7 @@ static void replace_archive_files(const std::string &arcname,
 
   // Multi-volume safe swap: count new volumes, back up existing volumes, rename new, rollback on error
   int new_count = 0;
-  for (int i = 1; i <= 9999; i++) {
+  for (int i = 1; i <= MAX_VOL_SCAN; i++) {
     char tmp_vbuf[MY_FILENAME_MAX * 4];
     snprintf(tmp_vbuf, sizeof(tmp_vbuf), "%s.%03d", tmp_arcname.c_str(), i);
     struct stat st;
@@ -10657,7 +10677,7 @@ static void replace_archive_files(const std::string &arcname,
   CHECK(new_count > 0, (s, "ERROR: no replacement volumes found for %s", arcname.c_str()));
 
   int old_count = 0;
-  for (int i = 1; i <= 9999; i++) {
+  for (int i = 1; i <= MAX_VOL_SCAN; i++) {
     char vbuf[MY_FILENAME_MAX * 4];
     char bak_vbuf[MY_FILENAME_MAX * 4];
     snprintf(vbuf, sizeof(vbuf), "%s.%03d", arcname.c_str(), i);
@@ -11320,7 +11340,7 @@ static void emit_archive_checksums(const std::string &target_arc,
   std::string v1 = target_arc + ".001";
   if ((expected_vols > 1 || access(target_arc.c_str(), 0) != 0) &&
       access(v1.c_str(), 0) == 0) {
-    size_t limit = expected_vols > 1 ? expected_vols : 9999;
+    size_t limit = expected_vols > 1 ? expected_vols : (size_t)MAX_VOL_SCAN;
     for (size_t i = 1; i <= limit; i++) {
       char vbuf[MY_FILENAME_MAX * 4];
       snprintf(vbuf, sizeof(vbuf), "%s.%03zu", target_arc.c_str(), i);
@@ -12235,8 +12255,18 @@ int main(int argc, char **argv) {
         else if (strncasecmp(a, "-mc", 3) == 0 && a[3] != '\0')
           val = a + 3;
         else if ((strequ(a, "-mc") || strequ(a, "--mc")) && argi + 1 < argc &&
-                 argv[argi + 1][0] != '-')
-          val = argv[++argi];
+                 argv[argi + 1][0] != '-') {
+          MethodChange mc;
+          if (!isdigit((unsigned char)argv[argi + 1][0]) &&
+              parse_legacy_mc_toggle(argv[argi + 1], mc)) {
+            g_mc_changes.push_back(mc);
+            method_specified = true;
+            explicit_codec_method = true;
+            argi++;
+          } else {
+            val = argv[++argi];
+          }
+        }
         if (val) {
           char *endp = NULL;
           long mcv = strtol(val, &endp, 10);
@@ -12446,6 +12476,8 @@ int main(int argc, char **argv) {
     CHECK(read_binary_file_bytes(old_keyfile_path, old_keyfile_bytes),
           (s, "ERROR: cannot read old keyfile '%s': %s",
            old_keyfile_path.c_str(), strerror(errno)));
+    CHECK(!old_keyfile_bytes.empty(),
+          (s, "ERROR: old keyfile '%s' is empty", old_keyfile_path.c_str()));
   }
 
   secure_wipe_string(g_data_secret);
@@ -12581,7 +12613,9 @@ int main(int argc, char **argv) {
 
   if (cmd == 'R' || cmd == 'k' ||
       ((cmd == 'c' || cmd == 'C') && !g_opt_recompress && !method_specified &&
-       !solid_specified && !enc_specified && g_opt_dir_method.empty())) {
+       !solid_specified && !enc_specified && g_opt_dir_method.empty() &&
+       !g_opt_store_compressed && !g_opt_store_compressed_disable &&
+       g_opt_mc == 0 && g_mc_changes.empty())) {
     std::string eff_spec = rr_spec;
     if (cmd == 'R') {
       if (eff_spec.empty())
@@ -13175,7 +13209,7 @@ int main(int argc, char **argv) {
       g_fpm_armed = false;
 #endif
       unlink(arcname.c_str());
-      for (int i = 1; i <= 9999; i++) {
+      for (int i = 1; i <= MAX_VOL_SCAN; i++) {
         char vbuf[MY_FILENAME_MAX * 4];
         snprintf(vbuf, sizeof(vbuf), "%s.%03d", arcname.c_str(), i);
         if (unlink(vbuf) != 0)
@@ -13492,23 +13526,73 @@ int main(int argc, char **argv) {
           to_preserve.insert(existing_info.files[i].fullname);
         }
       }
-    } else if (g_has_size_more || g_has_size_less) {
-      // With --sync and -sl/-sm, preserve archived members that still exist on disk
-      // even if they were excluded from re-adding by the size filter.
+    } else {
+      // With --sync, preserve archived members that still exist on disk under the
+      // supplied inputs (even if excluded by -x/-i/-sl/-sm) or lie outside a partial
+      // input directory spec.
       bool save_sm = g_has_size_more, save_sl = g_has_size_less;
       g_has_size_more = false;
       g_has_size_less = false;
       std::vector<FileRec> all_disk;
       std::set<std::string> all_seen;
+      std::vector<std::string> no_exc, no_inc;
       collect_inputs(all_disk, all_seen, inputs, diskpath, skip_arc, recurse, ep,
-                     excludes, includes, arcprefix, check_arc.c_str(),
+                     no_exc, no_inc, arcprefix, check_arc.c_str(),
                      include_dirs);
       g_has_size_more = save_sm;
       g_has_size_less = save_sl;
+      std::set<std::string> all_disk_set;
+      for (size_t i = 0; i < all_disk.size(); i++) {
+        all_disk_set.insert(
+            join_stored(all_disk[i].dir, all_disk[i].name.c_str()));
+      }
+      std::vector<std::string> sync_prefixes;
+      bool sync_all_roots = (ep != 0 || inputs.empty());
+      if (!sync_all_roots) {
+        for (size_t ii = 0; ii < inputs.size(); ii++) {
+          std::string inp = inputs[ii];
+          while (inp.size() > 1 && (inp.back() == '/' || inp.back() == '\\'))
+            inp.pop_back();
+          if (inp == "." || inp == "*" || inp == "./*") {
+            sync_all_roots = true;
+            break;
+          }
+          for (size_t k = 0; k < inp.size(); k++)
+            if (inp[k] == '\\') inp[k] = '/';
+          while (inp.size() >= 2 && inp[0] == '.' && inp[1] == '/')
+            inp.erase(0, 2);
+          if (!arcprefix.empty()) {
+            std::string ap = arcprefix;
+            for (size_t k = 0; k < ap.size(); k++)
+              if (ap[k] == '\\') ap[k] = '/';
+            while (!ap.empty() && ap.back() == '/') ap.pop_back();
+            if (!ap.empty()) inp = ap + "/" + inp;
+          }
+          if (!inp.empty())
+            sync_prefixes.push_back(inp);
+        }
+      }
       for (size_t i = 0; i < existing_info.files.size(); i++) {
         const std::string &fn = existing_info.files[i].fullname;
-        if (disk_set.find(fn) == disk_set.end() && all_seen.count(fn)) {
+        if (disk_set.find(fn) != disk_set.end())
+          continue;
+        if (all_disk_set.count(fn) || all_seen.count(fn)) {
           to_preserve.insert(fn);
+          continue;
+        }
+        if (!sync_all_roots) {
+          bool in_scope = false;
+          for (size_t pi = 0; pi < sync_prefixes.size(); pi++) {
+            const std::string &pfx = sync_prefixes[pi];
+            if (fn == pfx ||
+                (fn.size() > pfx.size() && fn.compare(0, pfx.size(), pfx) == 0 &&
+                 fn[pfx.size()] == '/')) {
+              in_scope = true;
+              break;
+            }
+          }
+          if (!in_scope)
+            to_preserve.insert(fn);
         }
       }
     }
@@ -13612,10 +13696,13 @@ int main(int argc, char **argv) {
 
   std::vector<std::string> out_vols;
   uint64 total_w = 0;
+  g_cleanup_new_arc = arcname;
+  g_cleanup_new_arc_mv = (vol_size > 0);
   write_archive(arcname, vol_size, files, solid, method, password, hp_password,
                 algorithm, comment, out_vols, total_w, active_sfx_stub,
                 solid_block_size, solid_block_files, extra_filters, sort_files,
                 limit_decomp_mem, limit_comp_mem, vol_rest_size, rr_spec);
+  g_cleanup_new_arc.clear();
   if (!active_sfx_stub.empty()) {
     chmod(arcname.c_str(), 0755);
     msg("Created SFX archive %s (%llu bytes)\n", arcname.c_str(),

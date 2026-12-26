@@ -1022,7 +1022,13 @@ void COMMAND::Prepare()
     for (size_t i = 0; i < sizeof(kbuf); i++) vb[i] = 0;
     bool kerr = ferror(kf) != 0;
     fclose(kf);
-    CHECK(!kerr, (s, "ERROR: failed reading keyfile '%s'", keyfile_path.c_str()));
+    if (kerr) {
+      if (!kdata.empty()) {
+        volatile char *vd = (volatile char *)&kdata[0];
+        for (size_t i = 0; i < kdata.size(); i++) vd[i] = 0;
+      }
+      CHECK(false, (s, "ERROR: failed reading keyfile '%s'", keyfile_path.c_str()));
+    }
     combined_password_bytes.clear();
     if (password && *password && !strequ(password, "-"))
       combined_password_bytes.append(password);

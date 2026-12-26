@@ -445,7 +445,7 @@ filter_init (fltst *fs, int order, int shift, int mode) {
     fs->pl = fs->dl;
     fs->order = order;
     fs->shift = shift;
-    fs->round = 1 << (shift - 1);
+    fs->round = shift ? (1 << (shift - 1)) : 0;
     fs->mode = mode;
 }
 

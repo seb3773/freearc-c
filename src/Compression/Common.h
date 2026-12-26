@@ -515,8 +515,8 @@ void freearc_dll_report_error(const char *msg);
 void freearc_dll_set_errcode(int code);
 void freearc_dll_on_check_fail(void);
 #else
-extern int jmpready;
-extern jmp_buf jumper;
+extern FA_THREAD_LOCAL int jmpready;
+extern FA_THREAD_LOCAL jmp_buf jumper;
 #endif
 
 // ��������� ��������� � ����������� ��������� ���������

@@ -34,8 +34,8 @@ int nobitexact_speed_mode = 0;
 FA_THREAD_LOCAL int jmpready = FALSE;
 FA_THREAD_LOCAL jmp_buf jumper;
 #else
-int jmpready = FALSE;
-jmp_buf jumper;
+FA_THREAD_LOCAL int jmpready = FALSE;
+FA_THREAD_LOCAL jmp_buf jumper;
 #endif
 
 #ifndef FREEARC_STANDALONE_TORNADO
@@ -228,12 +228,17 @@ char *str_replace (char *orig, char *from, char *to)
 // If the string param contains an integer, return it - otherwise set error=1
 MemSize parseInt (char *param, int *error)
 {
-  MemSize n=0;
+  uint64 n=0;
   char c = *param=='='? *++param : *param;
-  if (c=='\0') *error=1;
-  while (c>='0' && c<='9')  n=n*10+c-'0', c=*++param;
-  if (c!='\0') *error=1;
-  return n;
+  if (c<'0' || c>'9') {*error=1; return 0;}
+  while (c>='0' && c<='9') {
+    uint64 digit = (uint64)(c - '0');
+    if (n > ((uint64)(MemSize)-1 - digit) / 10) {*error=1; return 0;}
+    n = n*10 + digit;
+    c = *++param;
+  }
+  if (c!='\0') {*error=1; return 0;}
+  return (MemSize)n;
 }
 
 // Similar to parseInt, but the string param can contain a suffix b/k/m/g/^, representing units of memory, or in the case of '^' (default), the relevant power of 2

@@ -537,8 +537,14 @@ int sfx_gui_ask_password(int attempt) {
   int act = UI.AskPassword(buf, (int)sizeof(buf), attempt);
   if (act == 'y') {
     g_sfx_gui.pwd_storage = buf;
+    volatile char *vb = (volatile char *)buf;
+    for (size_t bi = 0; bi < sizeof(buf); bi++) vb[bi] = 0;
     SetArchivePassword((char *)g_sfx_gui.pwd_storage.c_str());
     return 'y';
+  }
+  {
+    volatile char *vb = (volatile char *)buf;
+    for (size_t bi = 0; bi < sizeof(buf); bi++) vb[bi] = 0;
   }
   return (act == 'q') ? 'q' : 'n';
 }

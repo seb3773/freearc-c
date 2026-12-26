@@ -156,6 +156,8 @@ int MultipleProcessingThreads<Job>::start()
 {
     if (MaxJobs<=0 || NumThreads<=0)
         return -1;
+    if (NumThreads > 256)
+        NumThreads = 256;
 
     WorkerQueue  .SetSize (MaxJobs+1);
     FinishedQueue.SetSize (MaxJobs);
@@ -164,8 +166,20 @@ int MultipleProcessingThreads<Job>::start()
         FreeEvents.Put (new Event);
 
     WorkerThreadsPtr = new Thread[NumThreads];
-    for (int i=0; i<NumThreads; i++)
-        WorkerThreadsPtr[i].Create (MultipleProcessingThreads_RunWorkerThread<Job>, this);
+    int started = 0;
+    for (int i=0; i<NumThreads; i++) {
+        if (WorkerThreadsPtr[i].Create (MultipleProcessingThreads_RunWorkerThread<Job>, this))
+            started++;
+    }
+    if (started == 0) {
+        delete[] WorkerThreadsPtr;
+        WorkerThreadsPtr = NULL;
+        for (int i=0; i<MaxJobs; i++)
+            delete FreeEvents.Get();
+        NumThreads = 0;
+        return -1;
+    }
+    NumThreads = started;
 
     return 0;
 }
@@ -188,7 +202,18 @@ struct BaseTask
     Event            Finished;        // Signals that all compressed data was written
 
     // Update operation errcode
-    virtual int SetErrCode (int e)  {if (e<0 && errcode==0)  errcode = e;  return e;}
+    virtual int SetErrCode (int e)
+    {
+#if defined(__GNUC__) || defined(__clang__)
+        if (e < 0) {
+            int expected = 0;
+            __atomic_compare_exchange_n (&errcode, &expected, e, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+        }
+#else
+        if (e<0 && errcode==0)  errcode = e;
+#endif
+        return e;
+    }
 
     virtual ~BaseTask() {};
 };
@@ -236,6 +261,8 @@ struct MTCompressor : BaseTask
     SyncQueue<Job*>  WriterJobs;      // Queue of jobs for Writer thread, ordered by input chunks
     SyncQueue<Job*>  FreeJobs;        // Queue of free jobs
 
+    MTCompressor() : jobs(NULL) {}
+
     virtual int  run();               // Main function performing m/t work
     virtual int  main_cycle() = 0;    // Main user cycle
     virtual int  GetWorkerThreads()          {return GetCompressionThreads();}
@@ -270,6 +297,7 @@ int MTCompressor<Job>::run()
     WaitJobsFinished();
     LimitThreads.Close();
     delete [] jobs;
+    jobs = NULL;
     return errcode;  // return error code or 0
 }
 
@@ -312,6 +340,7 @@ void MTCompressor<Job>::WriterThread()
 template <class Job>
 void MTCompressor<Job>::WaitJobsFinished()
 {
+    if (!jobs) return;
     for (int i=0; i < NumThreads; i++)
     {
         if (!jobs[i].Running) continue;

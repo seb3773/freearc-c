@@ -77,9 +77,12 @@ void SetEncryptionRuntimeDecompLimit (uint64 limit)
 /* LibTomCrypt registration                        */
 /*-------------------------------------------------*/
 
+static int s_aes_cipher_idx = -1;
+
 int register_all()
 {
     register_cipher (&aes_enc_desc);
+    s_aes_cipher_idx = find_cipher ("aes");
     register_cipher (&blowfish_desc);
     register_cipher (&serpent_desc);
     register_cipher (&twofish_desc);
@@ -293,7 +296,10 @@ static void kdf_cache_store(const BYTE *pwd, int pwdSize, int m_kib, int t_cost,
     slot->lanes    = lanes;
     slot->keySize  = keySize;
     slot->saltSize = saltSize;
-    kdf_hash_password_locked(pwd, pwdSize, slot->pwd_digest);
+    if (!kdf_hash_password_locked(pwd, pwdSize, slot->pwd_digest)) {
+        mc_secure_zero(slot, sizeof(*slot));
+        return;
+    }
     memcpy(slot->salt, salt, (size_t)saltSize);
     memcpy(slot->material, material, (size_t)(keySize + 2));
     slot->valid = 1;
@@ -546,9 +552,6 @@ int docrypt (enum TEncrypt DoEncryption, int cipher, int mode, BYTE *key, int ke
         return docrypt_gcm (DoEncryption, key, keysize, iv, callback, auxdata);
 
 #if FREEARC_HAVE_AESNI_BUILD
-    static int s_aes_cipher_idx = -2;
-    if (s_aes_cipher_idx == -2)
-        s_aes_cipher_idx = find_cipher ("aes");
     if (mode == ENC_MODE_CTR && cipher == s_aes_cipher_idx &&
         (keysize == 16 || keysize == 24 || keysize == 32) &&
         (rounds == 0 || rounds == 10 + (keysize - 16) / 4) &&
@@ -802,6 +805,10 @@ extern "C" int GenerateEncryptionMethodEx (char *algorithm, const char *password
     mc_secure_zero (iv, sizeof(iv));
     mc_secure_zero (salt, sizeof(salt));
     mc_secure_zero (material, sizeof(material));
+    mc_secure_zero (e->key, sizeof(e->key));
+    mc_secure_zero (e->iv, sizeof(e->iv));
+    mc_secure_zero (e->salt, sizeof(e->salt));
+    mc_secure_zero (e->code, sizeof(e->code));
     delete cm;
     return FREEARC_OK;
 }
@@ -979,6 +986,13 @@ COMPRESSION_METHOD* parse_ENCRYPTION (char** parameters)
 }
 
 static int ENCRYPTION_x = AddCompressionMethod (parse_ENCRYPTION);
+
+extern "C" void ClearEncryptionKdfCache(void)
+{
+    KdfCacheGuard guard;
+    mc_secure_zero(g_kdf_cache, sizeof(g_kdf_cache));
+    g_kdf_cache_next = 0;
+}
 
 extern "C" int InjectDecryptionKeyEx (char *method, const char *password, size_t pwd_len, char *out_method)
 {

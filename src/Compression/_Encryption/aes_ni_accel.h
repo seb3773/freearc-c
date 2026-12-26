@@ -23,8 +23,14 @@
 
 static inline int fa_aesni_probe_caps(void) {
   static int s_caps = -1;
+#if defined(__GNUC__) || defined(__clang__)
+  int cur = __atomic_load_n(&s_caps, __ATOMIC_RELAXED);
+  if (cur >= 0)
+    return cur;
+#else
   if (s_caps >= 0)
     return s_caps;
+#endif
   unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
   int caps = 0;
   if (__get_cpuid(1, &eax, &ebx, &ecx, &edx)) {
@@ -36,7 +42,11 @@ static inline int fa_aesni_probe_caps(void) {
     if (has_aes && has_pclmul && has_ssse3)
       caps |= 2;
   }
+#if defined(__GNUC__) || defined(__clang__)
+  __atomic_store_n(&s_caps, caps, __ATOMIC_RELAXED);
+#else
   s_caps = caps;
+#endif
   return caps;
 }
 

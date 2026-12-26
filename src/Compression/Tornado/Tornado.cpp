@@ -93,7 +93,21 @@ uint tornado_compressor_outbuf_size (uint buffer, int bytes_to_compress = -1)
 template <class MatchFinder, class Coder>
 int read_next_chunk (PackMethod &m, CALLBACK_FUNC *callback, void *auxdata, MatchFinder &mf, Coder &coder, byte *&p, byte *buf, BYTE *&bufend, BYTE *&table_end, BYTE *&last_found, BYTE *&read_point, int &bytes, int &chunk, uint64 &offset, byte *(&last_checked)[MAX_TABLE_ROW][MAX_TABLE_ROW])
 {
-    if (bytes==0 || compress_all_at_once)  return 0;     // All input data was successfully compressed
+    if (bytes==0)  return 0;     // All input data was successfully compressed
+    bool has_peek = false;
+    byte peek_b = 0;
+    if (compress_all_at_once && bufend-buf > m.buffer-LOOKAHEAD) {
+        // Peek 1 byte before shifting so single-buffer all-at-once blocks stay bit-exact with no shift.
+        int pr = callback ("read", bufend, 1, auxdata);
+        if (pr < 0)  return pr;
+        if (pr == 0) {
+            bytes = 0;
+            read_point = bufend;
+            return p < bufend ? 1 : 0;
+        }
+        peek_b = *bufend;
+        has_peek = true;
+    }
     // If we can't provide 256 byte lookahead then shift data toward buffer beginning,
     // freeing space at buffer end for the new data
     if (bufend-buf > m.buffer-LOOKAHEAD) {
@@ -118,11 +132,19 @@ int read_next_chunk (PackMethod &m, CALLBACK_FUNC *callback, void *auxdata, Matc
         coder.shift_occurs();   // Tell to the coder what shift occurs
         debug (printf ("==== SHIFT %08x: p=%08x ====\n", sh, p-buf));
     }
-    bytes = callback ("read", bufend, mymin (chunk, buf+m.buffer-bufend), auxdata);
+    if (has_peek)
+        *bufend++ = peek_b;
+    int to_read = mymin (chunk, (int)(buf+m.buffer-bufend));
+    bytes = to_read > 0 ? callback ("read", bufend, to_read, auxdata) : 0;
     debug (printf ("==== read %08x ====\n", bytes));
     if (bytes<0)  return bytes;    // Return errcode on error
     bufend += bytes;
-    read_point = bytes==0? bufend:bufend-LOOKAHEAD;
+    if (has_peek && bytes == 0 && to_read == 0) {
+        bytes = 1;
+        read_point = bufend - LOOKAHEAD;
+    } else {
+        read_point = bytes==0? bufend:bufend-LOOKAHEAD;
+    }
     coder.flush();          // Sometimes data should be written to disk :)
     return p<bufend? 1 : 0; // Result code: 1 if we still have bytes to compress, 0 otherwise
 }
@@ -139,7 +161,7 @@ int tor_compress_chunk (PackMethod m, CALLBACK_FUNC *callback, void *auxdata, by
     if (bytes<0)  return bytes;               // Return errcode on error
     BYTE *bufend = buf + bytes;               // Current end of real data in buf[]
     BYTE *matchend = bufend - mymin (MAX_HASHED_BYTES, bufend-buf);   // Maximum pos where match may finish (less than bufend in order to simplify hash updating)
-    BYTE *read_point = compress_all_at_once || bytes_to_compress!=-1? bufend : bufend-mymin(LOOKAHEAD,bytes); // Next point where next chunk of data should be read to buf
+    BYTE *read_point = bytes_to_compress!=-1 ? bufend : (compress_all_at_once && bytes < chunk ? bufend : bufend-mymin(LOOKAHEAD,bytes)); // Next point where next chunk of data should be read to buf
     // Match finder will search strings similar to current one in previous data
     MatchFinder mf (buf, m.hashsize, m.hash_row_width, m.auxhash_size, m.auxhash_row_width);
     if (mf.error() != FREEARC_OK)  return mf.error();
@@ -534,7 +556,7 @@ int tor_decompress0 (CALLBACK_FUNC *callback, void *auxdata, int _bufsize, int m
     outbuf += PAD_FOR_TABLES;       // We need at least PAD_FOR_TABLES bytes available before and after outbuf in order to simplify datatables undiffing
     BYTE *output      = outbuf;     // Current position in decompressed data buffer
     BYTE *write_end   = outbuf + mymin (bufsize, HUGE_BUFFER_SIZE); // Flush buffer when output pointer reaches this point
-    if (compress_all_at_once)  write_end = outbuf + bufsize + 1;    // All data should be written after decompression finished
+    if (compress_all_at_once)  write_end = outbuf + bufsize;    // Flush cleanly at buffer wrap when block > dict size
     TorWriteState tws = { outbuf, outbuf, write_end, 0, 0 };
     typename Decoder::FastState fs = decoder.begin_fast();
     DataTables tables;                    // Info about data tables that should be undiffed

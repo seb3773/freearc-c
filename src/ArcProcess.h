@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <string>
 #include <vector>
 #include <deque>
@@ -245,6 +246,7 @@ class AsyncWriterPool
       return;
     }
     if (!finish_fd_async(fd, job->path.c_str(), job->mtime, job->mode, job->apply_mode, err)) {
+      unlink_path_async(job->path.c_str());
       record_error(err, FREEARC_ERRCODE_WRITE);
       return;
     }
@@ -354,7 +356,11 @@ public:
   bool enqueue (const char *path, char *buf, int size, time_t mtime, unsigned int mode, bool apply_mode,
                 bool check_crc = false, CRC expected_crc = 0)
   {
-    Job *job = new Job();
+    Job *job = new (std::nothrow) Job();
+    if (!job) {
+      record_error("ERROR: out of memory", FREEARC_ERRCODE_NOT_ENOUGH_MEMORY);
+      return false;
+    }
     job->path = path;
     job->buf = buf;
     job->size = size;
@@ -505,7 +511,7 @@ struct BLOCK_EXTRACTOR
   NWindows::NSynchronization::CCriticalSection *ui_cs;
   uint64 *shared_written_bytes;
   uint64 *shared_read_bytes;
-  volatile bool *shared_abort;
+  const std::atomic<bool> *shared_abort;
   bool    threaded_ui;
   bool    use_async_writer;
 
@@ -623,7 +629,7 @@ struct BLOCK_EXTRACTOR
 
   void flush_progress (bool is_read, bool is_write)
   {
-    if (shared_abort && *shared_abort) {
+    if (shared_abort && shared_abort->load(std::memory_order_relaxed)) {
       set_error(FREEARC_ERRCODE_OPERATION_TERMINATED, "ERROR: operation terminated by user");
       return;
     }
@@ -992,7 +998,7 @@ int BLOCK_EXTRACTOR::DecompressCallback (const char *what, void *buf, int size)
     if (read_bytes <= 0) return 0;
     if (!threaded_ui || local_read >= 262144) {
       flush_progress(true, false);
-      if (has_error || (shared_abort && *shared_abort)) {
+      if (has_error || (shared_abort && shared_abort->load(std::memory_order_relaxed))) {
         if (threaded_ui) return FREEARC_ERRCODE_OPERATION_TERMINATED;
 #ifdef FREEARC_LIBRARY
         cmd->ok = FALSE;
@@ -1338,7 +1344,7 @@ struct ParallelExecState {
   int    max_threads;
   uint64 ram_budget;
   bool   use_async_writer;
-  bool   abort_flag;
+  std::atomic<bool> abort_flag;
   bool   has_error;
   int    error_code;
   std::string error_msg;
@@ -1353,7 +1359,6 @@ struct ParallelExecState {
 
 static bool open_worker_infile_guarded (MYFILE *f, FILENAME name)
 {
-#ifdef FREEARC_LIBRARY
   if (setjmp(jumper) != 0) {
     jmpready = FALSE;
     return false;
@@ -1362,33 +1367,29 @@ static bool open_worker_infile_guarded (MYFILE *f, FILENAME name)
   f->open(name, READ_MODE);
   jmpready = FALSE;
   return true;
-#else
-  f->open(name, READ_MODE);
-  return true;
-#endif
 }
 
 static void extract_block_guarded (BLOCK_EXTRACTOR *ex, DIRECTORY_BLOCK *dirblock, int block_num, const char *resolved, int picked_w)
 {
-#ifdef FREEARC_LIBRARY
   if (setjmp(jumper) != 0) {
     jmpready = FALSE;
     decompress_block_threads = 0;
     if (ex->outfile_p->isopen()) { ex->outfile_p->close(); ex->outfile_p->remove(); }
     if (!ex->has_error) {
+#ifdef FREEARC_LIBRARY
       const char *msg = unarc_last_error();
       ex->set_error(FREEARC_ERRCODE_GENERAL, (msg && msg[0]) ? std::string(msg) : std::string("ERROR: decompression failed"));
+#else
+      ex->set_error(FREEARC_ERRCODE_GENERAL, std::string("ERROR: decompression failed"));
+#endif
     }
     return;
   }
   jmpready = TRUE;
-#endif
   decompress_block_threads = picked_w;
   ex->ExtractBlock(dirblock, block_num, resolved);
   decompress_block_threads = 0;
-#ifdef FREEARC_LIBRARY
   jmpready = FALSE;
-#endif
 }
 
 static DWORD WINAPI parallel_block_worker (void *arg)
@@ -1402,7 +1403,7 @@ static DWORD WINAPI parallel_block_worker (void *arg)
       st->error_code = FREEARC_ERRCODE_READ;
       st->error_msg = std::string("ERROR: can't open file ") + MYFILE(st->proc->cmd->arcname).displayname();
     }
-    st->abort_flag = true;
+    st->abort_flag.store(true, std::memory_order_relaxed);
     st->sched_ev.Set();
     st->sched_cs.Leave();
     return 0;
@@ -1411,7 +1412,7 @@ static DWORD WINAPI parallel_block_worker (void *arg)
   for (;;) {
     int picked = -1;
     st->sched_cs.Enter();
-    if (st->abort_flag || st->remaining_tasks == 0) {
+    if (st->abort_flag.load(std::memory_order_relaxed) || st->remaining_tasks == 0) {
       st->sched_ev.Set();
       st->sched_cs.Leave();
       break;
@@ -1516,7 +1517,7 @@ static DWORD WINAPI parallel_block_worker (void *arg)
         st->error_code = ex.error_code;
         st->error_msg = ex.error_msg;
       }
-      st->abort_flag = true;
+      st->abort_flag.store(true, std::memory_order_relaxed);
     }
     st->sched_ev.Set();
     st->sched_cs.Leave();

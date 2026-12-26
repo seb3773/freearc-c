@@ -271,9 +271,12 @@ static void mul_add_row(const uint8_t *tab, const uint8_t *src, uint8_t *dst,
                         size_t n) {
 #if (defined(__x86_64__) || defined(_M_X64)) && (defined(__GNUC__) || defined(__clang__))
   static int has_ssse3 = -1;
-  if (has_ssse3 < 0)
-    has_ssse3 = __builtin_cpu_supports("ssse3") ? 1 : 0;
-  if (has_ssse3 && n >= 32) {
+  int cached_ssse3 = __atomic_load_n(&has_ssse3, __ATOMIC_RELAXED);
+  if (cached_ssse3 < 0) {
+    cached_ssse3 = __builtin_cpu_supports("ssse3") ? 1 : 0;
+    __atomic_store_n(&has_ssse3, cached_ssse3, __ATOMIC_RELAXED);
+  }
+  if (cached_ssse3 && n >= 32) {
     mul_add_row_ssse3(tab, src, dst, n);
     return;
   }

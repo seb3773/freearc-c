@@ -961,6 +961,10 @@ static int unarc_run_internal(
       const char *msg = "ERROR: failed to create worker thread";
       copy_cstr(tl_last_error, sizeof(tl_last_error), msg);
       legacy_cb((char *)"error", UNARC_ERR_NOT_ENOUGH_MEMORY, 0, (char *)msg);
+      for (size_t oi = 0; oi < frame->owned.size(); oi++) {
+        if (!frame->owned[oi].empty())
+          dll_secure_zero(&frame->owned[oi][0], frame->owned[oi].size());
+      }
       delete frame;
       delete relay;
       return UNARC_ERR_NOT_ENOUGH_MEMORY;
@@ -982,6 +986,10 @@ static int unarc_run_internal(
   g_active_pwd_cap = 0;
   g_active_ui = NULL;
   dll_secure_zero(frame->ui.password_storage, sizeof(frame->ui.password_storage));
+  for (size_t oi = 0; oi < frame->owned.size(); oi++) {
+    if (!frame->owned[oi].empty())
+      dll_secure_zero(&frame->owned[oi][0], frame->owned[oi].size());
+  }
   delete frame;
   delete relay;
   return final_rc;

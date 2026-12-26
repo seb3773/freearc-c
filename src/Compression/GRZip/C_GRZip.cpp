@@ -375,6 +375,7 @@ static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Outp
   {
     sint32 RecMode=*(sint32 *)(Input+8);
               Size=*(sint32 *)(Input);
+    if (RecMode < 1 || RecMode > 4) return (GRZ_CRC_ERROR);
     if (Size <= 0 || Size > GRZ_MaxBlockSize) return (GRZ_CRC_ERROR);
 
     size_t RecBufSize = (size_t)Size + LZP_MaxMatchLen;
@@ -399,6 +400,11 @@ static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Outp
       OutputPos += SubRes;
       Tmp += SubComp + 28;
       RemIn -= SubComp + 28;
+    }
+    if (OutputPos != Size)
+    {
+      grz_slot_release(rec_slot, Buffer, RecBufSize, false);
+      return (GRZ_CRC_ERROR);
     }
     GRZip_Rec_Decode(Buffer,Size,Output,RecMode);
     grz_slot_release(rec_slot, Buffer, RecBufSize, false);
@@ -445,10 +451,10 @@ static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Outp
   if (LZP_Enabled(Mode))
   {
     sint32 Result=GRZip_LZP_Decode(LZPBuffer,TSize,Output,(uint32)OrigSize,Get_LZP_MinMatchLen(Mode),Get_LZP_HT_Size(Mode));
-    if (Result < 0)
+    if (Result < 0 || Result != OrigSize)
     {
       grz_slot_release(lzp_slot, LZPBuffer, LZPBufferSize, false);
-      return(Result);
+      return(Result < 0 ? Result : GRZ_CRC_ERROR);
     }
   }
   else

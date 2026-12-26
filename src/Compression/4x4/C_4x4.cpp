@@ -3,6 +3,8 @@
 #include <string.h>
 #include <math.h>
 
+#include <cmath>
+#include <errno.h>
 #include "C_4x4.h"
 #include "../MultiThreading.h"
 
@@ -116,8 +118,9 @@ static double parseDouble (char *param, int *error)
   if (*param == '=') param++;
   if (*param == '\0') { *error = 1; return 0; }
   char *end = NULL;
+  errno = 0;
   double v = strtod (param, &end);
-  if (end == param || (end && *end != '\0')) { *error = 1; return 0; }
+  if (errno != 0 || end == param || (end && *end != '\0') || !std::isfinite(v) || v < 0.0) { *error = 1; return 0; }
   return v;
 }
 
@@ -601,7 +604,7 @@ COMPRESSION_METHOD* parse_4x4 (char** parameters)
 
     while (!error && *++parameters) {
       char *param = *parameters;
-      if (!(isdigit ((unsigned char) param[0]) || isdigit ((unsigned char) param[1]))) {
+      if (!(isdigit ((unsigned char) param[0]) || (param[0] != '\0' && isdigit ((unsigned char) param[1])))) {
         join_params (parameters, p->Method, sizeof (p->Method));
         COMPRESSION_METHOD *cmethod = ParseCompressionMethod (p->Method);
         error = (cmethod == NULL);

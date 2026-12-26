@@ -724,6 +724,7 @@ extern "C" void SetClsSearchDirs(const char *ini_dir, const char *exe_dir) {
 
 extern "C" int RefreshClsCompressors(void) {
   ClsLock lock;
+  g_cls_scanned_dirs.clear();
   return refresh_cls_locked();
 }
 

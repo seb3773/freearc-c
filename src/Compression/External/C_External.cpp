@@ -1,8 +1,27 @@
+#include <vector>
 #include <stdio.h>
 #include <string.h>
 #include <string>
 extern "C" {
 #include "C_External.h"
+}
+
+static std::vector<char *> g_ext_alloc_strs;
+static std::vector<EXTERNAL_METHOD *> g_ext_alloc_batches;
+static bool g_ext_builtins_frozen = false;
+static size_t g_ext_builtin_strs = 0;
+static size_t g_ext_builtin_batches = 0;
+extern "C" void FreeExternalCompressorBatches(void) {
+  if (!g_ext_builtins_frozen) {
+    g_ext_builtins_frozen = true;
+    g_ext_builtin_strs = g_ext_alloc_strs.size();
+    g_ext_builtin_batches = g_ext_alloc_batches.size();
+    return;
+  }
+  for (size_t i = g_ext_builtin_strs; i < g_ext_alloc_strs.size(); i++) free(g_ext_alloc_strs[i]);
+  g_ext_alloc_strs.resize(g_ext_builtin_strs);
+  for (size_t i = g_ext_builtin_batches; i < g_ext_alloc_batches.size(); i++) delete[] g_ext_alloc_batches[i];
+  g_ext_alloc_batches.resize(g_ext_builtin_batches);
 }
 
 int external_program (bool IsCompressing, CALLBACK_FUNC *callback, void *auxdata, char *infile_basename, char *outfile_basename, char *cmd, char *method, int MinCompression, int header, double *addtime)
@@ -355,12 +374,18 @@ int AddExternalCompressor (char *params)
 
     // Извлечём из заголовка секции имена версий программы
     char *versions_list = strdup_msg (strchr(parameters[0],':')+1);
+    std::vector<char *> local_strs;
+    local_strs.push_back(versions_list);
     last_char(versions_list) = '\0';
     char* version_name [MAX_COMPRESSION_METHODS];
     int versions_count = split (versions_list, ',', version_name, MAX_COMPRESSION_METHODS);
 
     // Для каждой версии создаём отдельный объект EXTERNAL_METHOD
     EXTERNAL_METHOD *version  =  new EXTERNAL_METHOD[versions_count];
+    auto cleanup_ext_local = [&]() {
+      for (size_t li = 0; li < local_strs.size(); li++) free(local_strs[li]);
+      delete[] version;
+    };
     for (int i=0; i<versions_count; i++) {
         // Инициализируем шаблон EXTERNAL_METHOD именем очередной версии и параметрами по умолчанию
         version[i].name           = trim_spaces(version_name[i]);
@@ -389,15 +414,15 @@ int AddExternalCompressor (char *params)
         while (*s && isspace(*s))  s++;   // Пропустим начальные пробелы в строке
         char *left = s;                   // Заякорим начало левой части (имени) параметра
         while (*s && !isspace(*s) && *s!='=')  s++;   // Найдём конец имени
-        if (*s=='\0')  return 0;
+        if (*s=='\0')  { cleanup_ext_local(); return 0; }
         if (*s!='=') {                         // Пропустим пробелы после имени, если нужно
             *s++ = '\0';
             while (*s && isspace(*s))  s++;
-            if (*s!='=')  return 0;
+            if (*s!='=')  { cleanup_ext_local(); return 0; }
         }
         *s++ = '\0';                           // Поставим '\0' после имени
         while (*s && isspace(*s))  s++;        // Пропустим пробелы в начале правой части (значении)
-        if (*s=='\0')  return 0;
+        if (*s=='\0')  { cleanup_ext_local(); return 0; }
         char *right = s;                       // Заякорим начало значения
 
         // Теперь left содержит левую часть строки (до '=') без пробелов,
@@ -408,16 +433,16 @@ int AddExternalCompressor (char *params)
                  if (strequ (left, "mem"))         version[i].cmem = version[i].dmem = parseInt (right,&error)*mb;
             else if (strequ (left, "cmem"))        version[i].cmem        = parseInt (right,&error)*mb;
             else if (strequ (left, "dmem"))        version[i].dmem        = parseInt (right,&error)*mb;
-            else if (strequ (left, "packcmd"))     version[i].packcmd     = subst (strdup_msg(right), "{compressor}", version[i].name);
-            else if (strequ (left, "unpackcmd"))   version[i].unpackcmd   = subst (strdup_msg(right), "{compressor}", version[i].name);
-            else if (strequ (left, "datafile"))    version[i].datafile    = subst (strdup_msg(right), "{compressor}", version[i].name);
-            else if (strequ (left, "packedfile"))  version[i].packedfile  = subst (strdup_msg(right), "{compressor}", version[i].name);
-            else if (strequ (left, "default"))     version[i].defaultopt  = subst (strdup_msg(right), "{compressor}", version[i].name);
+            else if (strequ (left, "packcmd"))     { char *st = subst (strdup_msg(right), "{compressor}", version[i].name); local_strs.push_back(st); version[i].packcmd = st; }
+            else if (strequ (left, "unpackcmd"))   { char *st = subst (strdup_msg(right), "{compressor}", version[i].name); local_strs.push_back(st); version[i].unpackcmd = st; }
+            else if (strequ (left, "datafile"))    { char *st = subst (strdup_msg(right), "{compressor}", version[i].name); local_strs.push_back(st); version[i].datafile = st; }
+            else if (strequ (left, "packedfile"))  { char *st = subst (strdup_msg(right), "{compressor}", version[i].name); local_strs.push_back(st); version[i].packedfile = st; }
+            else if (strequ (left, "default"))     { char *st = subst (strdup_msg(right), "{compressor}", version[i].name); local_strs.push_back(st); version[i].defaultopt = st; }
             else if (strequ (left, "solid"))       version[i].solid       = parseInt (right, &error);
             else if (strequ (left, "header"))      version[i].header      = parseInt (right, &error);
             else                                   error=1;
 
-            if (error)  return 0;
+            if (error)  { cleanup_ext_local(); return 0; }
         }
     }
 
@@ -426,6 +451,8 @@ int AddExternalCompressor (char *params)
     // для распознавания новых методов сжатия и получения всех необходимых сведений
     // о том, какие команды нужно вызывать для его реализации, через какие файлы
     // передавать данные и т.д.
+    g_ext_alloc_batches.push_back(version);
+    for (size_t li = 0; li < local_strs.size(); li++) g_ext_alloc_strs.push_back(local_strs[li]);
     for (int i=0; i<versions_count; i++) {
         AddExternalCompressionMethod (parse_EXTERNAL, &version[i]);
     }
