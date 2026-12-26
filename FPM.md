@@ -1,0 +1,218 @@
+# FreeArc Plugin Modules (FPM) Guide & C SDK
+
+This guide explains **FPM (FreeArc Plugin Modules)** — FreeArc-c's lightweight, high-level extension plugin system (ABI v1, [`fpm/fpm.h`](fpm/fpm.h)) designed to sit above stream-level [`cls/`](cls/) codecs without altering the legacy `.arc` container format or adding overhead when unused.
+
+---
+
+## 1. Concept: FPM vs CLS
+
+| Aspect | CLS (`cls-*.so` / `cls-*.dll`) | FPM (`fpm-*.so` / `fpm-*.dll`) |
+|---|---|---|
+| Layer | **Byte-stream codec** inside a solid block | **Archive-level extension** around CLI operations |
+| Entry point | `ClsMain` ([`cls.h`](src/Compression/_CLS/cls.h)) | `FpmMain` ([`fpm/fpm.h`](fpm/fpm.h)) |
+| Discovery | Auto-scanned for `--auto-cls` / `-m<name>` | **Strict lazy-load** only when `--fpm=` is passed |
+| CWD lookup | Allowed when resolving codec libraries | **Never** auto-searched (explicit `--fpm-dir` or `<exe_dir>/fpm` / `<exe_dir>` / path) |
+| Affects `.arc` bytes? | Yes (encodes block payloads) | **No** (`.arc` format stays 100% legacy-compatible, bit-exact or `-nobitexact`) |
+| Included in SFX / `libunarc`? | Yes (for decompression / `--embed-cls`) | **No** (`#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)`) |
+
+### Planned Capability Families
+`FPM_API_VERSION 1` defines capability bits via `FPM_CAP_*`:
+- **`FPM_CAP_HOOK`** *(active in v1)* — Lifecycle/metadata hooks (`FPM_ARCHIVE_BEGIN`, `FPM_ENTRY`, `FPM_ARCHIVE_END`). Exercised by [`fpm-manifest`](fpm/fpm-manifest/).
+- **`FPM_CAP_VERIFY`** *(reserved)* — Cryptographic signing/verification sidecars (Ed25519 / Minisign / GPG).
+- **`FPM_CAP_CONTAINER`** *(reserved)* — External container read/list/extract/convert (`.7z`, `.zip`, `.tar.*`, `.rar`, `.iso`).
+- **`FPM_CAP_STORAGE`** *(reserved)* — Virtual/remote archive I/O backends (SFTP, S3, WebDAV).
+- **`FPM_CAP_KEY`** *(reserved)* — External key/secret providers (OS keyring, SSH agent, vault).
+
+---
+
+## 2. CLI Usage, Discovery & Security
+
+```bash
+# Short name (looks in --fpm-dir, then <exe_dir>/fpm/, then <exe_dir>/)
+arc a --fpm=manifest backup.arc ./data
+
+# With plugin options after ':'
+arc a --fpm=manifest:fmt=csv,out=inventory.csv backup.arc ./data
+
+# Repeatable for multiple plugins
+arc a --fpm=manifest:fmt=jsonl --fpm=manifest:fmt=csv,out=inv.csv backup.arc ./data
+
+# Explicit search directory or direct plugin path
+arc a --fpm-dir=/opt/freearc/fpm --fpm=manifest backup.arc ./data
+arc a --fpm=/opt/freearc/fpm/fpm-manifest.so:stem=1 backup.arc ./data
+
+# Unpacker commands (forwarded automatically to unarc)
+arc l --fpm=manifest backup.arc
+arc t --fpm=manifest:fmt=csv backup.arc
+arc x --fpm=manifest backup.arc -dp./out
+```
+
+Supported host commands:
+- **`arc`**: `a`, `m`, `M`, `u`, `f`, `d`, `j` (emits both newly written entries and `verbatim_blocks` with exact per-block `compressor`).
+- **`unarc`**: `l`, `v`, `lt`, `lb`, `t`, `x`, `e`, `p` (emits exact solid-block index and `compressor` from `DIRECTORY_BLOCK`).
+
+### Security Model
+Because FPM plugins run outside the codec stream sandbox (arbitrary file I/O, hooks, future networking):
+1. **Zero CWD auto-loading**: placing `fpm-manifest.so` / `fpm-manifest.dll` in the current working directory will **not** load it when `--fpm=manifest` is invoked.
+2. **Search order for short names** (`<name>` → `fpm-<name>.so` / `fpm-<name>.dll`, lowercased):
+   1. `--fpm-dir=<dir>` (if explicitly specified)
+   2. `<exe_dir>/fpm/`
+   3. `<exe_dir>/`
+3. **Explicit paths** (containing `/` or `\`) are loaded directly.
+4. **Windows drive letters** (e.g. `C:\path\fpm-manifest.dll:fmt=csv`) are preserved when splitting `<path>:<params>`.
+
+### Binary Size Footprint (Measured, Stripped)
+Compile-time toggle: `make ENABLE_FPM=0` removes all FPM host code completely.
+
+| Platform | Binary | Without FPM (`ENABLE_FPM=0`) | With FPM (`ENABLE_FPM=1`) | Delta |
+|---|---|---:|---:|---:|
+| **Win64** | `arc.exe` | `2 023 936 B` | `2 036 736 B` | **`+12 800 B` (+12.5 KiB, +0.63%)** |
+| **Win64** | `unarc.exe` | `764 928 B` | `773 120 B` | **`+8 192 B` (+8.0 KiB, +1.07%)** |
+| **Win64** | `arc.sfx.exe` | `769 536 B` | `769 536 B` | **`+0 B` (0%)** |
+| **Win64** | `arc-mini.sfx.exe` | `431 616 B` | `431 616 B` | **`+0 B` (0%)** |
+| **Win64** | `fpm-manifest.dll` | — | `166 400 B` | Static libgcc/libstdc++, exports `FpmMain` only |
+| **Linux** | `arc` | `1 719 232 B` | `1 731 520 B` | **`+12 288 B` (+12.0 KiB, +0.71%)** |
+| **Linux** | `unarc` | `475 840 B` | `479 936 B` | **`+4 096 B` (+4.0 KiB, +0.86%)** |
+| **Linux** | `arc.sfx` / `arc-mini.sfx` | `467 640 B`* / `188 436 B` | `479 936 B`* / `188 436 B` | **`+0 B` FPM (0 FPM strings)** |
+| **Linux** | `fpm-manifest.so` | — | `18 168 B` | Exports `FpmMain` only, 0 extra `.so` deps |
+
+*\*`arc.sfx` delta matches commit `d4047c8` (TTA/Delta decoder optimizations); FPM itself contributes 0 bytes and 0 strings to all SFX binaries and `libunarc`.*
+
+**Runtime overhead when unused:** zero `dlopen`, zero directory scans, zero extra allocations, and zero instructions inside compression/decompression loops.
+
+---
+
+## 3. ABI v1 Reference (`fpm/fpm.h`)
+
+Every plugin exports a **single C symbol**:
+```c
+typedef int __cdecl FPM_CALLBACK(void *instance, int op, void *ptr, int64_t n);
+typedef int __cdecl FPM_MAIN(int operation, FPM_CALLBACK callback, void *instance);
+FPM_EXPORT FPM_MAIN FpmMain;
+```
+All structures use `#pragma pack(push, FPM, 1)` and begin with `uint32_t struct_size` for forward compatibility. Always check `sz >= (int)sizeof(Struct)` when reading event payloads.
+
+### Operations (`operation`)
+| Operation | Value | Payload via `FPM_CB_GET_EVENT_DATA` |
+|---|---:|---|
+| `FPM_INIT` | `1` | — (register ID, version, description, caps, read params) |
+| `FPM_DONE` | `2` | — (release resources before unload) |
+| `FPM_ARCHIVE_BEGIN` | `10` | `const FpmArchiveInfo *` |
+| `FPM_ENTRY` | `11` | `const FpmEntryInfo *` |
+| `FPM_ARCHIVE_END` | `12` | `const FpmArchiveSummary *` |
+
+### Host Callbacks (`op`)
+| Callback | Value | Semantics |
+|---|---:|---|
+| `FPM_CB_GET_PARAMSTR` | `1` | Copies UTF-8 option string into `ptr` (cap `n`); returns length. |
+| `FPM_CB_LOG` | `2` | Logs UTF-8 string `ptr` at level `n` (`FPM_LOG_INFO=0`, `WARN=1`, `ERROR=2`). |
+| `FPM_CB_GET_ARCHIVE_PATH` | `3` | Copies current UTF-8 archive path into `ptr` (cap `n`). |
+| `FPM_CB_GET_EXE_DIR` | `4` | Copies UTF-8 host executable directory into `ptr` (cap `n`). |
+| `FPM_CB_GET_VERSION` | `5` | Copies host version string (e.g. `"1.5.1"`) into `ptr` (cap `n`). |
+| `FPM_CB_GET_EVENT_DATA` | `6` | Sets `*(const void **)ptr` to the current event payload; returns `struct_size`. |
+| `FPM_CB_SET_CAPS` | `101` | (`FPM_INIT`) Registers `FPM_CAP_*` bitmask passed in `n`. |
+| `FPM_CB_SET_ID` | `102` | (`FPM_INIT`) Registers ASCIIZ plugin ID (`ptr`). |
+| `FPM_CB_SET_VERSION` | `103` | (`FPM_INIT`) Registers ASCIIZ plugin version (`ptr`). |
+| `FPM_CB_SET_DESC` | `104` | (`FPM_INIT`) Registers ASCIIZ short description (`ptr`). |
+| `FPM_CB_SET_SOFT_FAIL` | `105` | (`FPM_INIT`) If `n=1`, plugin errors warn without aborting the host command. |
+
+### Return Codes
+- `FPM_OK` / `FPM_ACTION_ALLOW` (`0`), `FPM_ACTION_SKIP` (`1`, reserved), `FPM_ACTION_ABORT` (`2`).
+- Errors: `FPM_ERROR_GENERAL` (`-1`), `FPM_ERROR_NOT_IMPLEMENTED` (`-2`), `FPM_ERROR_INVALID_PARAM` (`-3`), `FPM_ERROR_IO` (`-4`), `FPM_ERROR_SOFT` (`-5`, non-fatal warning).
+
+### Event Structs
+- **`FpmArchiveInfo`**: `struct_size`, `flags` (`SOLID`, `MULTIVOL`, `ENCRYPTED`, `SFX`, `STEM_NAME`), `cmd`, `volume_count`, `entry_count`, `archive_size`, `archive_path`, `method`.
+- **`FpmEntryInfo`**: `struct_size`, `flags` (`IS_DIR`, `IS_SYMLINK`, `HAS_CRC`, `HAS_MODE`, `HAS_COMPSIZE`), `stage` (`ADD`, `LIST`, `TEST`, `EXTRACT`), `status` (`OK`, `SKIPPED`, `ERROR`), `block_index`, `crc32`, `mode`, `reserved`, `mtime`, `size`, `compsize`, `rel_path`, `disk_path`, `symlink_target`, `compressor`.
+- **`FpmArchiveSummary`**: `struct_size`, `cmd`, `exit_code`, `elapsed_ms`, `entry_count`, `file_count`, `dir_count`, `skipped_count`, `error_count`, `total_orig_bytes`, `total_packed_bytes`, `volume_count`, `archive_path`, `first_volume_path`.
+
+---
+
+## 4. Writing Your Own C Plugin
+
+Because `fpm/fpm.h` is a pure C ABI header, you can write plugins in C with zero runtime bloat (Rust and Free Pascal SDK examples will follow once additional capability families stabilize).
+
+Save this minimal example as `fpm/fpm-hello/fpm-hello.c`:
+
+```c
+#include <stdio.h>
+#include "fpm.h"
+
+static uint64_t g_entries = 0;
+
+FPM_EXPORT int __cdecl FpmMain(int op, FPM_CALLBACK cb, void *inst) {
+  if (!cb) return FPM_ERROR_INVALID_PARAM;
+
+  switch (op) {
+  case FPM_INIT:
+    cb(inst, FPM_CB_SET_ID, "hello", 0);
+    cb(inst, FPM_CB_SET_VERSION, "1.0.0", 0);
+    cb(inst, FPM_CB_SET_DESC, "Minimal FPM lifecycle counter example", 0);
+    cb(inst, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK);
+    cb(inst, FPM_CB_SET_SOFT_FAIL, NULL, 1);
+    return FPM_OK;
+
+  case FPM_ARCHIVE_BEGIN:
+    g_entries = 0;
+    return FPM_OK;
+
+  case FPM_ENTRY: {
+    const FpmEntryInfo *e = NULL;
+    int sz = cb(inst, FPM_CB_GET_EVENT_DATA, &e, 0);
+    if (sz >= (int)sizeof(FpmEntryInfo) && e)
+      g_entries++;
+    return FPM_OK;
+  }
+
+  case FPM_ARCHIVE_END: {
+    char msg[128];
+    snprintf(msg, sizeof(msg), "seen %llu entries", (unsigned long long)g_entries);
+    cb(inst, FPM_CB_LOG, msg, FPM_LOG_INFO);
+    return FPM_OK;
+  }
+
+  case FPM_DONE:
+    return FPM_OK;
+
+  default:
+    return FPM_ERROR_NOT_IMPLEMENTED;
+  }
+}
+```
+
+### Build Commands
+
+**Linux (`.so`, exporting only `FpmMain`):**
+```bash
+gcc -O2 -fPIC -fvisibility=hidden -Wall -Wextra -Ifpm \
+    fpm/fpm-hello/fpm-hello.c \
+    -shared -Wl,--version-script=fpm/fpm-exports.map \
+    -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -s \
+    -o fpm/build/linux/fpm-hello.so
+```
+
+**Windows x64 (`.dll` via MinGW-w64):**
+```bash
+x86_64-w64-mingw32-gcc -O2 -fvisibility=hidden -Wall -Wextra -Ifpm \
+    fpm/fpm-hello/fpm-hello.c \
+    -shared -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -s \
+    -o fpm/build/win64/fpm-hello.dll
+```
+
+**Test:**
+```bash
+arc a --fpm-dir=fpm/build/linux --fpm=hello test.arc ./some_dir
+```
+
+### Notes for Future Rust & Free Pascal Plugins
+- Export a single unmangled C symbol named `FpmMain` with `cdecl` calling convention (Rust: `#[no_mangle] pub extern "C" fn FpmMain(...)`, FPC: `function FpmMain(...): LongInt; cdecl; export;`).
+- Match `#pragma pack(push, FPM, 1)` (`#[repr(C, packed)]` in Rust, `packed record` in Free Pascal) and always verify `struct_size` returned by `FPM_CB_GET_EVENT_DATA`.
+- Dedicated Rust and Free Pascal templates will be added in `fpm/templates/` as FPM expands.
+
+---
+
+## 5. Bundled Plugins
+
+| Plugin | README | Output |
+|---|---|---|
+| `fpm-manifest` | [`fpm/fpm-manifest/README.md`](fpm/fpm-manifest/README.md) | JSONL / CSV sidecar inventory with entry metadata, block index, `compressor`, and summary |
+

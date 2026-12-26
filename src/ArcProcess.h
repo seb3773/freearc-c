@@ -10,6 +10,7 @@
 #ifdef FREEARC_SFX
 #include "SfxEmbedCls.h"
 #endif
+#include "FpmHost.h"
 
 void ppmd_release_thread_arenas(void);
 
@@ -1679,6 +1680,30 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
   if (cmd->list_cmd())     UI->ListHeader (*cmd);
   else if (!cmd->to_stdout) UI->BeginProgress (arcinfo.arcfile.size());
 
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+  uint64_t fpm_start_ms = 0;
+  uint64_t fpm_entries = 0, fpm_files = 0, fpm_dirs = 0, fpm_orig_bytes = 0;
+  bool fpm_active = (fpm_host_has_plugins() != 0);
+  if (fpm_active) {
+    fpm_host_set_quiet(cmd->silent ? 1 : 0);
+    fpm_start_ms = fpm_host_now_ms();
+    int lrc = fpm_host_load_all();
+    CHECK(lrc == 0, (s, "ERROR: failed to initialize FPM plugin(s) (%d)", lrc));
+    FpmArchiveInfo ainfo;
+    memset(&ainfo, 0, sizeof(ainfo));
+    ainfo.struct_size = (uint32_t)sizeof(ainfo);
+    ainfo.cmd = (int32_t)cmd->cmd;
+    ainfo.flags = FPM_ARC_FLAG_SOLID;
+    if (arcinfo.SFXSize > 0) ainfo.flags |= FPM_ARC_FLAG_SFX;
+    ainfo.volume_count = 1;
+    ainfo.archive_size = (uint64_t)arcinfo.arcfile.size();
+    ainfo.archive_path = cmd->arcname;
+    ainfo.method = "";
+    int brc = fpm_host_archive_begin(&ainfo);
+    CHECK(brc == 0, (s, "ERROR: FPM archive-begin hook failed (%d)", brc));
+  }
+#endif
+
   if (!cmd->list_cmd() && cmd->cmd != 't' && !cmd->to_stdout && (cmd->yes || cmd->no)) {
     int nwriters = (threads >= 4) ? 4 : mymax(2, threads);
     writer_pool = new AsyncWriterPool(&dir_cache);
@@ -1715,6 +1740,45 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
           writer_pool = saved_pool;
         }
       }
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+      if (fpm_active) {
+        int32_t stg = cmd->list_cmd() ? FPM_STAGE_LIST
+                    : (cmd->cmd == 't') ? FPM_STAGE_TEST
+                    : FPM_STAGE_EXTRACT;
+        int cur_blk = 0;
+        char full_buf[MY_FILENAME_MAX * 4];
+        for (int fi = 0; fi < dirblock.total_files; fi++) {
+          while (cur_blk + 1 < dirblock.num_of_blocks && fi >= dirblock.block_end(cur_blk))
+            cur_blk++;
+          if (!dirblock.copy_fullname(fi, full_buf, sizeof(full_buf)))
+            full_buf[0] = '\0';
+          FpmEntryInfo ei;
+          memset(&ei, 0, sizeof(ei));
+          ei.struct_size = (uint32_t)sizeof(ei);
+          ei.stage = stg;
+          ei.status = FPM_STATUS_OK;
+          ei.block_index = cur_blk;
+          if (dirblock.isdir[fi]) { ei.flags |= FPM_ENTRY_IS_DIR; fpm_dirs++; }
+          else { fpm_files++; fpm_orig_bytes += (uint64_t)dirblock.size[fi]; }
+          if (dirblock.issymlink[fi]) ei.flags |= FPM_ENTRY_IS_SYMLINK;
+          ei.flags |= FPM_ENTRY_HAS_CRC;
+          ei.crc32 = (uint32_t)dirblock.crc[fi];
+          if (dirblock.mode[fi] != 0) { ei.flags |= FPM_ENTRY_HAS_MODE; ei.mode = dirblock.mode[fi]; }
+          ei.mtime = (int64_t)dirblock.time[fi];
+          ei.size = (uint64_t)dirblock.size[fi];
+          ei.rel_path = full_buf;
+          if (dirblock.issymlink[fi] && dirblock.symlink_target[fi] && dirblock.symlink_target[fi][0])
+            ei.symlink_target = dirblock.symlink_target[fi];
+          if (cur_blk >= 0 && cur_blk < dirblock.num_of_blocks) {
+            const char *mc = dirblock.data_block[cur_blk].compressor;
+            if (mc && mc[0]) ei.compressor = mc;
+          }
+          fpm_entries++;
+          int erc = fpm_host_entry(&ei);
+          CHECK(erc == 0, (s, "ERROR: FPM entry hook failed (%d)", erc));
+        }
+      }
+#endif
     }
   }
 
@@ -1736,6 +1800,28 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
 
   if (cmd->list_cmd())  UI->ListFooter (*cmd);
   else                  UI->EndProgress (cmd);
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+  if (fpm_active) {
+    uint64_t now_ms = fpm_host_now_ms();
+    FpmArchiveSummary sum;
+    memset(&sum, 0, sizeof(sum));
+    sum.struct_size = (uint32_t)sizeof(sum);
+    sum.cmd = (int32_t)cmd->cmd;
+    sum.exit_code = cmd->ok ? 0 : 1;
+    sum.volume_count = 1;
+    sum.elapsed_ms = (now_ms >= fpm_start_ms) ? (now_ms - fpm_start_ms) : 0;
+    sum.entry_count = fpm_entries;
+    sum.file_count = fpm_files;
+    sum.dir_count = fpm_dirs;
+    sum.total_orig_bytes = fpm_orig_bytes;
+    sum.total_packed_bytes = (uint64_t)arcinfo.arcfile.size();
+    sum.archive_path = cmd->arcname;
+    sum.first_volume_path = cmd->arcname;
+    int endrc = fpm_host_archive_end(&sum);
+    fpm_host_unload_all();
+    CHECK(endrc == 0, (s, "ERROR: FPM archive-end hook failed (%d)", endrc));
+  }
+#endif
   compressionLib_cleanup();
 #ifdef FREEARC_SFX
   sfx_embed_cls_cleanup();
@@ -1752,6 +1838,19 @@ void PROCESS::quit(int errcode)
   }
   if (outfile.isopen())  outfile.close(), outfile.remove();
   arcinfo.arcfile.tryClose();
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+  if (fpm_host_has_plugins()) {
+    FpmArchiveSummary sum;
+    memset(&sum, 0, sizeof(sum));
+    sum.struct_size = (uint32_t)sizeof(sum);
+    sum.cmd = (int32_t)cmd->cmd;
+    sum.exit_code = errcode ? errcode : -1;
+    sum.archive_path = cmd->arcname;
+    sum.first_volume_path = cmd->arcname;
+    (void)fpm_host_archive_end(&sum);
+    fpm_host_unload_all();
+  }
+#endif
   compressionLib_cleanup();
 #ifdef FREEARC_SFX
   sfx_embed_cls_cleanup();

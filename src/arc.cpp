@@ -22,6 +22,7 @@
 #include "Compression/Compression.h"
 #include "Compression/CLS/C_CLS.h"
 #include "Environment.h"
+#include "FpmHost.h"
 #include "nbx_feat.h"
 extern "C" {
 #include "Compression/MM/mmdet.h"
@@ -257,6 +258,8 @@ static const char *g_usage =
     "  --copy-cls, --auto-cls-copy  copy used CLS plugins beside the output "
     "archive (skipped with --embed-cls)\n"
     "  --list-cls                 list all detected CLS plugins and exit\n"
+    "  --fpm=<name|path>[:opts]   load an FPM extension plugin (repeatable)\n"
+    "  --fpm-dir=<dir>            explicit search directory for FPM plugins\n"
     "  -mc=N                      set LZMA match finder search cycles "
     "(16..1000)\n"
     "  -fb=N                      set LZMA fast bytes / nice match length "
@@ -11316,12 +11319,137 @@ static void emit_archive_checksums(const std::string &target_arc,
     msg("%s\n", summary.c_str());
 }
 
+#ifdef FREEARC_ENABLE_FPM
+static void emit_fpm_file_rec(const FileRec &f, int32_t block_index,
+                              const char *compressor, uint64_t &file_count,
+                              uint64_t &dir_count, uint64_t &orig_bytes) {
+  std::string rel = join_stored(f.dir, f.name.c_str());
+  FpmEntryInfo ei;
+  memset(&ei, 0, sizeof(ei));
+  ei.struct_size = (uint32_t)sizeof(ei);
+  ei.stage = FPM_STAGE_ADD;
+  ei.status = FPM_STATUS_OK;
+  ei.block_index = block_index;
+  if (f.isdir) {
+    ei.flags |= FPM_ENTRY_IS_DIR;
+    dir_count++;
+  } else {
+    file_count++;
+    orig_bytes += (uint64_t)f.size;
+  }
+  if (f.is_symlink)
+    ei.flags |= FPM_ENTRY_IS_SYMLINK;
+  if (f.crc != 0 || (!f.isdir && f.size == 0)) {
+    ei.flags |= FPM_ENTRY_HAS_CRC;
+    ei.crc32 = f.crc;
+  }
+  if (f.mode != 0) {
+    ei.flags |= FPM_ENTRY_HAS_MODE;
+    ei.mode = f.mode;
+  }
+  ei.mtime = (int64_t)f.mtime;
+  ei.size = (uint64_t)f.size;
+  ei.rel_path = rel.c_str();
+  ei.disk_path = f.path.empty() ? NULL : f.path.c_str();
+  ei.symlink_target =
+      f.symlink_target.empty() ? NULL : f.symlink_target.c_str();
+  ei.compressor = (compressor && *compressor) ? compressor : NULL;
+  int erc = fpm_host_entry(&ei);
+  CHECK(erc == 0, (s, "ERROR: FPM entry hook failed (%d)", erc));
+}
+
+static void emit_fpm_after_write(
+    int cmd, const std::string &target_arc, const std::vector<FileRec> &files,
+    const std::vector<std::string> &out_vols, uint64 total_w, int solid,
+    const char *method, bool encrypted, bool is_sfx, bool stem_naming,
+    uint64_t start_ms,
+    const std::vector<VerbatimBlockSource> *verbatim_blocks = NULL) {
+  if (!fpm_host_has_plugins())
+    return;
+  fpm_host_set_quiet(g_quiet);
+  int lrc = fpm_host_load_all();
+  CHECK(lrc == 0, (s, "ERROR: failed to initialize FPM plugin(s) (%d)", lrc));
+
+  uint64_t total_entries = (uint64_t)files.size();
+  if (verbatim_blocks) {
+    for (size_t vb = 0; vb < verbatim_blocks->size(); vb++)
+      total_entries += (uint64_t)(*verbatim_blocks)[vb].files.size();
+  }
+
+  FpmArchiveInfo ainfo;
+  memset(&ainfo, 0, sizeof(ainfo));
+  ainfo.struct_size = (uint32_t)sizeof(ainfo);
+  ainfo.cmd = (int32_t)cmd;
+  if (solid)
+    ainfo.flags |= FPM_ARC_FLAG_SOLID;
+  if (out_vols.size() > 1)
+    ainfo.flags |= FPM_ARC_FLAG_MULTIVOL;
+  if (encrypted)
+    ainfo.flags |= FPM_ARC_FLAG_ENCRYPTED;
+  if (is_sfx)
+    ainfo.flags |= FPM_ARC_FLAG_SFX;
+  if (stem_naming)
+    ainfo.flags |= FPM_ARC_FLAG_STEM_NAME;
+  ainfo.volume_count = (uint32_t)(out_vols.empty() ? 1 : out_vols.size());
+  ainfo.entry_count = total_entries;
+  ainfo.archive_size = (uint64_t)total_w;
+  ainfo.archive_path = target_arc.c_str();
+  ainfo.method = (method && *method) ? method : "";
+
+  int brc = fpm_host_archive_begin(&ainfo);
+  CHECK(brc == 0, (s, "ERROR: FPM archive-begin hook failed (%d)", brc));
+
+  uint64_t file_count = 0, dir_count = 0, orig_bytes = 0;
+  for (size_t i = 0; i < files.size(); i++) {
+    emit_fpm_file_rec(files[i], -1, ainfo.method, file_count, dir_count,
+                      orig_bytes);
+  }
+  if (verbatim_blocks) {
+    for (size_t vb = 0; vb < verbatim_blocks->size(); vb++) {
+      const VerbatimBlockSource &b = (*verbatim_blocks)[vb];
+      const char *bc = b.compressor.empty() ? NULL : b.compressor.c_str();
+      for (size_t j = 0; j < b.files.size(); j++) {
+        emit_fpm_file_rec(b.files[j], (int32_t)vb, bc, file_count, dir_count,
+                          orig_bytes);
+      }
+    }
+  }
+
+  uint64_t now_ms = fpm_host_now_ms();
+  FpmArchiveSummary sum;
+  memset(&sum, 0, sizeof(sum));
+  sum.struct_size = (uint32_t)sizeof(sum);
+  sum.cmd = (int32_t)cmd;
+  sum.exit_code = 0;
+  sum.volume_count = ainfo.volume_count;
+  sum.elapsed_ms = (now_ms >= start_ms) ? (now_ms - start_ms) : 0;
+  sum.entry_count = total_entries;
+  sum.file_count = file_count;
+  sum.dir_count = dir_count;
+  sum.total_orig_bytes = orig_bytes;
+  sum.total_packed_bytes = (uint64_t)total_w;
+  sum.archive_path = target_arc.c_str();
+  sum.first_volume_path =
+      out_vols.empty() ? target_arc.c_str() : out_vols[0].c_str();
+  int endrc = fpm_host_archive_end(&sum);
+  CHECK(endrc == 0, (s, "ERROR: FPM archive-end hook failed (%d)", endrc));
+  fpm_host_unload_all();
+}
+#else
+static inline void emit_fpm_after_write(
+    int, const std::string &, const std::vector<FileRec> &,
+    const std::vector<std::string> &, uint64, int, const char *, bool, bool,
+    bool, uint64_t, const std::vector<VerbatimBlockSource> * = NULL) {}
+#endif
+
 int main(int argc, char **argv) {
 #ifdef _WIN32
   WinUtf8CliGuard win_cli_guard(argc, argv);
 #endif
   LogFileGuard log_guard;
   g_self_argv0 = (argc > 0) ? argv[0] : NULL;
+  fpm_host_set_exe_path(g_self_argv0);
+  uint64_t fpm_start_ms = fpm_host_now_ms();
   char cmd = 'a';
   bool cmd_specified = false;
   int custom_threads = 0;
@@ -11853,6 +11981,14 @@ int main(int argc, char **argv) {
                  strcasecmp(a, "--verify-hash") == 0 ||
                  strcasecmp(a, "--check-sidecar") == 0) {
         /* Handled on unarc / extraction commands */
+      } else if (strncasecmp(a, "--fpm=", 6) == 0) {
+        fpm_host_add_spec(a + 6);
+      } else if (strcasecmp(a, "--fpm") == 0 && argi + 1 < argc) {
+        fpm_host_add_spec(argv[++argi]);
+      } else if (strncasecmp(a, "--fpm-dir=", 10) == 0) {
+        fpm_host_set_dir(a + 10);
+      } else if (strcasecmp(a, "--fpm-dir") == 0 && argi + 1 < argc) {
+        fpm_host_set_dir(argv[++argi]);
       } else if (strequ(a, "--groups-")) {
         g_opt_groups_file = "";
       } else if (strncasecmp(a, "--groups=", 9) == 0) {
@@ -12796,6 +12932,11 @@ int main(int argc, char **argv) {
       remove_dir_recursive(temp_dirs[td]);
     emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
                            checksum_stem);
+    emit_fpm_after_write(cmd, arcname, combined_files, out_vols, total_w, solid,
+                         method, (password != NULL || hp_password != NULL ||
+                                  has_keyfile),
+                         !active_sfx_stub.empty(), checksum_stem, fpm_start_ms,
+                         verbatim_blocks.empty() ? NULL : &verbatim_blocks);
     msg("Joined %d archive(s) -> %s (%d files)\nAll OK\n",
         (int)inputs.size(), arcname.c_str(), (int)total_join_files);
     return 0;
@@ -12888,6 +13029,11 @@ int main(int argc, char **argv) {
     }
     emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
                            checksum_stem);
+    emit_fpm_after_write(cmd, arcname, new_files, out_vols, total_w, solid,
+                         method, (password != NULL || hp_password != NULL ||
+                                  has_keyfile),
+                         !active_sfx_stub.empty(), checksum_stem, fpm_start_ms,
+                         verbatim_blocks.empty() ? NULL : &verbatim_blocks);
     msg("Deleted %d file(s)\nAll OK\n", (int)to_delete.size());
     return 0;
   }
@@ -12995,6 +13141,11 @@ int main(int argc, char **argv) {
     }
     emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
                            checksum_stem);
+    emit_fpm_after_write(cmd, arcname, combined_files, out_vols, total_w, solid,
+                         method, (password != NULL || hp_password != NULL ||
+                                  has_keyfile),
+                         !active_sfx_stub.empty(), checksum_stem, fpm_start_ms,
+                         verbatim_blocks.empty() ? NULL : &verbatim_blocks);
     msg("Freshened %d file(s)\nAll OK\n", (int)to_update_from_disk.size());
     return 0;
   }
@@ -13106,6 +13257,11 @@ int main(int argc, char **argv) {
     }
     emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
                            checksum_stem);
+    emit_fpm_after_write(cmd, arcname, combined_files, out_vols, total_w, solid,
+                         method, (password != NULL || hp_password != NULL ||
+                                  has_keyfile),
+                         !active_sfx_stub.empty(), checksum_stem, fpm_start_ms,
+                         verbatim_blocks.empty() ? NULL : &verbatim_blocks);
     msg("Updated %d file(s), added %d new file(s)\nAll OK\n", updated_count,
         added_count);
     return 0;
@@ -13219,6 +13375,11 @@ int main(int argc, char **argv) {
     }
     emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
                            checksum_stem);
+    emit_fpm_after_write(cmd, arcname, combined_files, out_vols, total_w, solid,
+                         method, (password != NULL || hp_password != NULL ||
+                                  has_keyfile),
+                         !active_sfx_stub.empty(), checksum_stem, fpm_start_ms,
+                         verbatim_blocks.empty() ? NULL : &verbatim_blocks);
     msg("All OK\n");
     return 0;
   }
@@ -13270,6 +13431,9 @@ int main(int argc, char **argv) {
   }
   emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
                          checksum_stem);
+  emit_fpm_after_write(cmd, arcname, files, out_vols, total_w, solid, method,
+                       (password != NULL || hp_password != NULL || has_keyfile),
+                       !active_sfx_stub.empty(), checksum_stem, fpm_start_ms);
   msg("All OK\n");
   return 0;
 }

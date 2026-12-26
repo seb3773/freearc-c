@@ -334,6 +334,7 @@ Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit are 
       arc a -mzstd:l=19:ldm archive.arc folder/
       ```
     * See [**`CLS_64BITS.md`**](CLS_64BITS.md) for the full 32-bit vs 64-bit explanation, Linux/Windows custom plugin compilation guide, and examples.
+  * **FPM Extension Plugins (`fpm-*.dll` / `fpm-*.so`)**: Above stream-level CLS codecs, FreeArc-c provides an optional, lazy-loaded **FreeArc Plugin Module (FPM)** ABI v1 (`--fpm=<name|path>[:opts]`, `--fpm-dir=<dir>`) for archive-level extensions without modifying the `.arc` format. Zero runtime overhead when unused, excluded from all SFX stubs and `libunarc` (`+0 B`), and never auto-loaded from the current working directory. Pilot plugin: [`fpm-manifest`](fpm/fpm-manifest/) (JSONL/CSV sidecar inventory with per-block `compressor`). See [**`FPM.md`**](FPM.md) and [`fpm/README.md`](fpm/README.md).
     * *Audio specialist ([`cls-wavpack`](cls/cls-wavpack/) vs built-in `tta`):* Built-in `-mtta` typically remains slightly smaller on ordinary 16/24-bit integer WAV and 7.1 PCM, while `cls-wavpack` complements it on **32-bit IEEE float WAV** (`~9–50` percentage points better), **AIFF / AIFF-C** (`tta` leaves non-RIFF AIFF uncompressed), **RF64 / BW64** (`> 4 GiB`), headerless `raw=` PCM, and **~2×–4× faster decoding**.
     * For external CLI tools (`lolz_x64.exe` / `cls-lolz_x64.exe`, `xtool`, or `pja`), declare `[External compressor:NAME]` in `arc.ini` (see [`cls/presets/lolz/`](cls/presets/lolz/), [`cls/presets/pja/`](cls/presets/pja/), and [`arc.ini.example`](arc.ini.example)):
   ```ini
@@ -531,6 +532,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 ├── Makefile             # Root Makefile (CLI, lib/dll, riscv64, cls, test*, deb, install, clean targets)
 ├── README.md            # Project documentation
 ├── CLS_64BITS.md        # 64-bit CLS v0.10/v0.11 guide (Windows DLL & Linux .so plugins, dev examples)
+├── FPM.md               # FPM (FreeArc Plugin Module) ABI v1 guide & C SDK (archive-level plugins)
 ├── CLI_REFERENCE.md     # Complete CLI reference, profiles, methods & option matrix
 ├── SFX_REFERENCE.md     # Self-extracting executable (SFX) variants & --embed-cls reference
 ├── FORMAT.md            # FreeArc .arc container technical specification
@@ -551,8 +553,10 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── Environment.h/.cpp # Hardware detection, CRC-32, SIMD and platform helpers
 │   ├── nbx_feat.h/.cpp  # Fast -nobitexact content feature & multimedia/incompressibility analyzer
 │   ├── WinCompat.h      # Windows 64-bit POSIX compatibility shims
+│   ├── FpmHost.h/.cpp   # Lazy FPM plugin loader (excluded from SFX & libunarc)
 │   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, SREP enc/dec, CLS, Filters, asm/)
 ├── cls/                 # Native 64-bit CLS v0.10/v0.11 plugins (45 default + 6 optional Rust/FPC — see CLS_64BITS.md), common/cls_stdio_bridge.hpp, templates/ & presets/ (lolz, pja)
+├── fpm/                 # FreeArc Plugin Modules (ABI v1 fpm.h, Makefile, fpm-manifest pilot — see FPM.md)
 ├── gui/                 # Optional lightweight Rust (eframe) CLI wrapper GUI for quick testing
 ├── bench/               # Decoder & encoder A/B benchmark harnesses and fuzzers
 ├── tests/

@@ -71,6 +71,12 @@ SREP_DEPS    = Compression/SREP/C_SREP.cpp Compression/SREP/C_SREP.h \
 #   make debug             -> Convenience alias for make DEBUG=1
 DEBUG ?= 0
 ASAN  ?= 0
+ENABLE_FPM ?= 1
+ifeq ($(ENABLE_FPM), 1)
+    FPM_DEFS = -DFREEARC_ENABLE_FPM
+else
+    FPM_DEFS =
+endif
 
 DEFINES = -DFREEARC_UNIX -DFREEARC_INTEL_BYTE_ORDER -DFREEARC_64BIT
 Extractor_DEFINES = -DFREEARC_DECOMPRESS_ONLY -D_NO_EXCEPTIONS -DUNARC
@@ -158,7 +164,7 @@ ENC_ARM64_OBJDIR = enc_arm64
 HEADERS       = Version.h Compression/Compression.h Compression/Common.h Compression/External/C_External.h Compression/CLS/C_CLS.h Compression/_CLS/cls.h
 UNARC_HEADERS = ArcStructure.h ArcCommand.h ArcProcess.h CUI.h WinCompat.h ArcIni.h Checksum.h SfxInstaller.h SfxGui.h SfxEmbedCls.h $(HEADERS)
 
-DEC_LINKOBJ = $(DEC_OBJDIR)/unarc.o $(DEC_OBJDIR)/Environment.o $(DEC_OBJDIR)/Common.o $(DEC_OBJDIR)/Checksum.o \
+DEC_LINKOBJ = $(DEC_OBJDIR)/unarc.o $(DEC_OBJDIR)/Environment.o $(DEC_OBJDIR)/Common.o $(DEC_OBJDIR)/Checksum.o $(DEC_OBJDIR)/FpmHost.o \
               $(DEC_OBJDIR)/CompressionLibrary.o $(DEC_OBJDIR)/C_LZMA.o $(DEC_OBJDIR)/lzma_fastdec.o $(LZMA_ASM_DEC) $(DEC_OBJDIR)/C_BCJ.o \
               $(DEC_OBJDIR)/C_Dict.o $(DEC_OBJDIR)/C_Delta.o $(DEC_OBJDIR)/C_REP.o $(DEC_OBJDIR)/C_SREP.o $(DEC_OBJDIR)/srep_dec.o \
               $(DEC_OBJDIR)/C_LZP.o $(DEC_OBJDIR)/C_PPMD.o $(DEC_OBJDIR)/C_External.o $(DEC_OBJDIR)/C_CLS.o \
@@ -180,14 +186,14 @@ SFX_MINI_LINKOBJ = $(DEC_OBJDIR)/unarc_sfx_mini.o $(DEC_OBJDIR)/Environment.o $(
 SFX_GUI_LINKOBJ  = $(subst unarc_sfx.o,unarc_sfx_gui.o,$(SFX_LINKOBJ))
 SFX_INST_LINKOBJ = $(subst unarc_sfx.o,unarc_sfx_inst.o,$(SFX_LINKOBJ))
 
-ENC_LINKOBJ = $(ENC_OBJDIR)/arc.o $(ENC_OBJDIR)/nbx_feat.o $(ENC_OBJDIR)/Recovery.o $(ENC_OBJDIR)/Environment.o $(ENC_OBJDIR)/Common.o $(ENC_OBJDIR)/Checksum.o \
+ENC_LINKOBJ = $(ENC_OBJDIR)/arc.o $(ENC_OBJDIR)/nbx_feat.o $(ENC_OBJDIR)/Recovery.o $(ENC_OBJDIR)/Environment.o $(ENC_OBJDIR)/Common.o $(ENC_OBJDIR)/Checksum.o $(ENC_OBJDIR)/FpmHost.o \
               $(ENC_OBJDIR)/CompressionLibrary.o $(ENC_OBJDIR)/C_LZMA.o $(ENC_OBJDIR)/lzma_fastdec.o $(ENC_OBJDIR)/lzma_fastenc.o $(LZMA_ASM_ENC) $(MF_ASM_ENC) $(ENC_OBJDIR)/C_BCJ.o \
               $(ENC_OBJDIR)/C_Dict.o $(ENC_OBJDIR)/C_Delta.o $(ENC_OBJDIR)/C_REP.o $(ENC_OBJDIR)/C_SREP.o $(ENC_OBJDIR)/srep_dec.o $(ENC_OBJDIR)/srep_enc.o \
               $(ENC_OBJDIR)/C_LZP.o $(ENC_OBJDIR)/C_PPMD.o $(ENC_OBJDIR)/C_External.o $(ENC_OBJDIR)/C_CLS.o \
               $(ENC_OBJDIR)/C_MM.o $(ENC_OBJDIR)/C_TTA.o $(ENC_OBJDIR)/C_Tornado.o \
               $(ENC_OBJDIR)/C_GRZip.o $(ENC_OBJDIR)/C_4x4.o $(ENC_OBJDIR)/C_Encryption.o
 
-DEC_WIN64_LINKOBJ = $(DEC_WIN64_OBJDIR)/unarc.o $(DEC_WIN64_OBJDIR)/Environment.o $(DEC_WIN64_OBJDIR)/Common.o $(DEC_WIN64_OBJDIR)/Checksum.o \
+DEC_WIN64_LINKOBJ = $(DEC_WIN64_OBJDIR)/unarc.o $(DEC_WIN64_OBJDIR)/Environment.o $(DEC_WIN64_OBJDIR)/Common.o $(DEC_WIN64_OBJDIR)/Checksum.o $(DEC_WIN64_OBJDIR)/FpmHost.o \
                     $(DEC_WIN64_OBJDIR)/CompressionLibrary.o $(DEC_WIN64_OBJDIR)/C_LZMA.o $(DEC_WIN64_OBJDIR)/lzma_fastdec.o $(DEC_WIN64_OBJDIR)/LzmaDecOpt.o $(DEC_WIN64_OBJDIR)/C_BCJ.o \
                     $(DEC_WIN64_OBJDIR)/C_Dict.o $(DEC_WIN64_OBJDIR)/C_Delta.o $(DEC_WIN64_OBJDIR)/C_REP.o $(DEC_WIN64_OBJDIR)/C_SREP.o $(DEC_WIN64_OBJDIR)/srep_dec.o \
                     $(DEC_WIN64_OBJDIR)/C_LZP.o $(DEC_WIN64_OBJDIR)/C_PPMD.o $(DEC_WIN64_OBJDIR)/C_External.o $(DEC_WIN64_OBJDIR)/C_CLS.o \
@@ -209,14 +215,14 @@ SFX_MINI_WIN64_LINKOBJ = $(DEC_WIN64_OBJDIR)/unarc_sfx_mini.o $(DEC_WIN64_OBJDIR
 SFX_GUI_WIN64_LINKOBJ  = $(subst unarc_sfx.o,unarc_sfx_gui.o,$(SFX_WIN64_LINKOBJ))
 SFX_INST_WIN64_LINKOBJ = $(subst unarc_sfx.o,unarc_sfx_inst.o,$(SFX_WIN64_LINKOBJ))
 
-ENC_WIN64_LINKOBJ = $(ENC_WIN64_OBJDIR)/arc.o $(ENC_WIN64_OBJDIR)/nbx_feat.o $(ENC_WIN64_OBJDIR)/Recovery.o $(ENC_WIN64_OBJDIR)/Environment.o $(ENC_WIN64_OBJDIR)/Common.o $(ENC_WIN64_OBJDIR)/Checksum.o \
+ENC_WIN64_LINKOBJ = $(ENC_WIN64_OBJDIR)/arc.o $(ENC_WIN64_OBJDIR)/nbx_feat.o $(ENC_WIN64_OBJDIR)/Recovery.o $(ENC_WIN64_OBJDIR)/Environment.o $(ENC_WIN64_OBJDIR)/Common.o $(ENC_WIN64_OBJDIR)/Checksum.o $(ENC_WIN64_OBJDIR)/FpmHost.o \
                     $(ENC_WIN64_OBJDIR)/CompressionLibrary.o $(ENC_WIN64_OBJDIR)/C_LZMA.o $(ENC_WIN64_OBJDIR)/lzma_fastdec.o $(ENC_WIN64_OBJDIR)/lzma_fastenc.o $(ENC_WIN64_OBJDIR)/LzmaDecOpt.o $(MF_ASM_ENC_WIN64) $(ENC_WIN64_OBJDIR)/C_BCJ.o \
                     $(ENC_WIN64_OBJDIR)/C_Dict.o $(ENC_WIN64_OBJDIR)/C_Delta.o $(ENC_WIN64_OBJDIR)/C_REP.o $(ENC_WIN64_OBJDIR)/C_SREP.o $(ENC_WIN64_OBJDIR)/srep_dec.o $(ENC_WIN64_OBJDIR)/srep_enc.o \
                     $(ENC_WIN64_OBJDIR)/C_LZP.o $(ENC_WIN64_OBJDIR)/C_PPMD.o $(ENC_WIN64_OBJDIR)/C_External.o $(ENC_WIN64_OBJDIR)/C_CLS.o \
                     $(ENC_WIN64_OBJDIR)/C_MM.o $(ENC_WIN64_OBJDIR)/C_TTA.o $(ENC_WIN64_OBJDIR)/C_Tornado.o \
                     $(ENC_WIN64_OBJDIR)/C_GRZip.o $(ENC_WIN64_OBJDIR)/C_4x4.o $(ENC_WIN64_OBJDIR)/C_Encryption.o
 
-DEC_ARM64_LINKOBJ = $(DEC_ARM64_OBJDIR)/unarc.o $(DEC_ARM64_OBJDIR)/Environment.o $(DEC_ARM64_OBJDIR)/Common.o $(DEC_ARM64_OBJDIR)/Checksum.o \
+DEC_ARM64_LINKOBJ = $(DEC_ARM64_OBJDIR)/unarc.o $(DEC_ARM64_OBJDIR)/Environment.o $(DEC_ARM64_OBJDIR)/Common.o $(DEC_ARM64_OBJDIR)/Checksum.o $(DEC_ARM64_OBJDIR)/FpmHost.o \
                     $(DEC_ARM64_OBJDIR)/CompressionLibrary.o $(DEC_ARM64_OBJDIR)/C_LZMA.o $(DEC_ARM64_OBJDIR)/lzma_fastdec.o $(LZMA_ASM_DEC_ARM64) $(DEC_ARM64_OBJDIR)/C_BCJ.o \
                     $(DEC_ARM64_OBJDIR)/C_Dict.o $(DEC_ARM64_OBJDIR)/C_Delta.o $(DEC_ARM64_OBJDIR)/C_REP.o $(DEC_ARM64_OBJDIR)/C_SREP.o $(DEC_ARM64_OBJDIR)/srep_dec.o \
                     $(DEC_ARM64_OBJDIR)/C_LZP.o $(DEC_ARM64_OBJDIR)/C_PPMD.o $(DEC_ARM64_OBJDIR)/C_External.o $(DEC_ARM64_OBJDIR)/C_CLS.o \
@@ -238,7 +244,7 @@ SFX_MINI_ARM64_LINKOBJ = $(DEC_ARM64_OBJDIR)/unarc_sfx_mini.o $(DEC_ARM64_OBJDIR
 SFX_GUI_ARM64_LINKOBJ  = $(subst unarc_sfx.o,unarc_sfx_gui.o,$(SFX_ARM64_LINKOBJ))
 SFX_INST_ARM64_LINKOBJ = $(subst unarc_sfx.o,unarc_sfx_inst.o,$(SFX_ARM64_LINKOBJ))
 
-ENC_ARM64_LINKOBJ = $(ENC_ARM64_OBJDIR)/arc.o $(ENC_ARM64_OBJDIR)/nbx_feat.o $(ENC_ARM64_OBJDIR)/Recovery.o $(ENC_ARM64_OBJDIR)/Environment.o $(ENC_ARM64_OBJDIR)/Common.o $(ENC_ARM64_OBJDIR)/Checksum.o \
+ENC_ARM64_LINKOBJ = $(ENC_ARM64_OBJDIR)/arc.o $(ENC_ARM64_OBJDIR)/nbx_feat.o $(ENC_ARM64_OBJDIR)/Recovery.o $(ENC_ARM64_OBJDIR)/Environment.o $(ENC_ARM64_OBJDIR)/Common.o $(ENC_ARM64_OBJDIR)/Checksum.o $(ENC_ARM64_OBJDIR)/FpmHost.o \
                     $(ENC_ARM64_OBJDIR)/CompressionLibrary.o $(ENC_ARM64_OBJDIR)/C_LZMA.o $(ENC_ARM64_OBJDIR)/lzma_fastdec.o $(ENC_ARM64_OBJDIR)/lzma_fastenc.o $(LZMA_ASM_ENC_ARM64) $(ENC_ARM64_OBJDIR)/C_BCJ.o \
                     $(ENC_ARM64_OBJDIR)/C_Dict.o $(ENC_ARM64_OBJDIR)/C_Delta.o $(ENC_ARM64_OBJDIR)/C_REP.o $(ENC_ARM64_OBJDIR)/C_SREP.o $(ENC_ARM64_OBJDIR)/srep_dec.o $(ENC_ARM64_OBJDIR)/srep_enc.o \
                     $(ENC_ARM64_OBJDIR)/C_LZP.o $(ENC_ARM64_OBJDIR)/C_PPMD.o $(ENC_ARM64_OBJDIR)/C_External.o $(ENC_ARM64_OBJDIR)/C_CLS.o \
@@ -365,8 +371,11 @@ arc-inst.sfx: $(SFX_INST_LINKOBJ)
 $(DEC_OBJDIR):
 	mkdir -p $(DEC_OBJDIR)
 
-$(DEC_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_OBJDIR)
-	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(CFLAGS))) -o $@ $<
+$(DEC_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) FpmHost.h ../fpm/fpm.h | $(DEC_OBJDIR)
+	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(CFLAGS))) $(FPM_DEFS) -o $@ $<
+
+$(DEC_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(DEC_OBJDIR)
+	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(CFLAGS))) $(FPM_DEFS) -o $@ $<
 
 $(DEC_OBJDIR)/unarc_sfx.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_OBJDIR)
 	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(CFLAGS))) -DFREEARC_SFX -o $@ $<
@@ -448,8 +457,8 @@ $(DEC_OBJDIR)/C_Encryption.o: Compression/_Encryption/C_Encryption.cpp Compressi
 $(ENC_OBJDIR):
 	mkdir -p $(ENC_OBJDIR)
 
-$(ENC_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h SfxEmbedCls.h $(HEADERS) | $(ENC_OBJDIR)
-	$(CXX) -c $(call AS_OWNED,$(ENC_CFLAGS)) -o $@ $<
+$(ENC_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h SfxEmbedCls.h FpmHost.h ../fpm/fpm.h $(HEADERS) | $(ENC_OBJDIR)
+	$(CXX) -c $(call AS_OWNED,$(ENC_CFLAGS)) $(FPM_DEFS) -o $@ $<
 
 $(ENC_OBJDIR)/nbx_feat.o: nbx_feat.cpp nbx_feat.h | $(ENC_OBJDIR)
 	$(CXX) -c $(call AS_OWNED,$(ENC_CFLAGS)) -o $@ $<
@@ -468,6 +477,9 @@ $(ENC_OBJDIR)/Common.o: Compression/Common.cpp $(HEADERS) | $(ENC_OBJDIR)
 
 $(ENC_OBJDIR)/Checksum.o: Checksum.cpp Checksum.h WinCompat.h | $(ENC_OBJDIR)
 	$(CXX) -c $(call AS_COLD,$(ENC_CFLAGS)) -o $@ $<
+
+$(ENC_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(ENC_OBJDIR)
+	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(ENC_CFLAGS))) $(FPM_DEFS) -o $@ $<
 
 $(ENC_OBJDIR)/C_External.o: Compression/External/C_External.cpp Compression/External/C_External.h $(HEADERS) | $(ENC_OBJDIR)
 	$(CXX) -c $(call AS_COLD,$(ENC_CFLAGS)) -o $@ $<
@@ -550,8 +562,11 @@ arc-inst.sfx.exe: $(SFX_INST_WIN64_LINKOBJ)
 $(DEC_WIN64_OBJDIR):
 	mkdir -p $(DEC_WIN64_OBJDIR)
 
-$(DEC_WIN64_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(call AS_OWNED,$(call AS_COLD,$(WIN64_CFLAGS))) -o $@ $<
+$(DEC_WIN64_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) FpmHost.h ../fpm/fpm.h | $(DEC_WIN64_OBJDIR)
+	$(CXX_WIN64) -c $(call AS_OWNED,$(call AS_COLD,$(WIN64_CFLAGS))) $(FPM_DEFS) -o $@ $<
+
+$(DEC_WIN64_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(DEC_WIN64_OBJDIR)
+	$(CXX_WIN64) -c $(call AS_OWNED,$(call AS_COLD,$(WIN64_CFLAGS))) $(FPM_DEFS) -o $@ $<
 
 $(DEC_WIN64_OBJDIR)/unarc_sfx.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(call AS_OWNED,$(call AS_COLD,$(WIN64_CFLAGS))) -DFREEARC_SFX -o $@ $<
@@ -633,8 +648,11 @@ $(DEC_WIN64_OBJDIR)/C_Encryption.o: Compression/_Encryption/C_Encryption.cpp Com
 $(ENC_WIN64_OBJDIR):
 	mkdir -p $(ENC_WIN64_OBJDIR)
 
-$(ENC_WIN64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h SfxEmbedCls.h $(HEADERS) | $(ENC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_ENC_CFLAGS)) -o $@ $<
+$(ENC_WIN64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h SfxEmbedCls.h FpmHost.h ../fpm/fpm.h $(HEADERS) | $(ENC_WIN64_OBJDIR)
+	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_ENC_CFLAGS)) $(FPM_DEFS) -o $@ $<
+
+$(ENC_WIN64_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(ENC_WIN64_OBJDIR)
+	$(CXX_WIN64) -c $(call AS_OWNED,$(call AS_COLD,$(WIN64_ENC_CFLAGS))) $(FPM_DEFS) -o $@ $<
 
 $(ENC_WIN64_OBJDIR)/nbx_feat.o: nbx_feat.cpp nbx_feat.h | $(ENC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_ENC_CFLAGS)) -o $@ $<
@@ -774,8 +792,11 @@ arc-inst.sfx-arm64: $(SFX_INST_ARM64_LINKOBJ)
 $(DEC_ARM64_OBJDIR):
 	mkdir -p $(DEC_ARM64_OBJDIR)
 
-$(DEC_ARM64_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(call AS_OWNED,$(call AS_COLD,$(ARM64_CFLAGS))) -o $@ $<
+$(DEC_ARM64_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) FpmHost.h ../fpm/fpm.h | $(DEC_ARM64_OBJDIR)
+	$(CXX_ARM64) -c $(call AS_OWNED,$(call AS_COLD,$(ARM64_CFLAGS))) $(FPM_DEFS) -o $@ $<
+
+$(DEC_ARM64_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(DEC_ARM64_OBJDIR)
+	$(CXX_ARM64) -c $(call AS_OWNED,$(call AS_COLD,$(ARM64_CFLAGS))) $(FPM_DEFS) -o $@ $<
 
 $(DEC_ARM64_OBJDIR)/unarc_sfx.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(call AS_OWNED,$(call AS_COLD,$(ARM64_CFLAGS))) -DFREEARC_SFX -o $@ $<
@@ -857,8 +878,11 @@ $(DEC_ARM64_OBJDIR)/C_Encryption.o: Compression/_Encryption/C_Encryption.cpp Com
 $(ENC_ARM64_OBJDIR):
 	mkdir -p $(ENC_ARM64_OBJDIR)
 
-$(ENC_ARM64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h SfxEmbedCls.h $(HEADERS) | $(ENC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_ENC_CFLAGS)) -o $@ $<
+$(ENC_ARM64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h SfxEmbedCls.h FpmHost.h ../fpm/fpm.h $(HEADERS) | $(ENC_ARM64_OBJDIR)
+	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_ENC_CFLAGS)) $(FPM_DEFS) -o $@ $<
+
+$(ENC_ARM64_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(ENC_ARM64_OBJDIR)
+	$(CXX_ARM64) -c $(call AS_OWNED,$(call AS_COLD,$(ARM64_ENC_CFLAGS))) $(FPM_DEFS) -o $@ $<
 
 $(ENC_ARM64_OBJDIR)/nbx_feat.o: nbx_feat.cpp nbx_feat.h | $(ENC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_ENC_CFLAGS)) -o $@ $<

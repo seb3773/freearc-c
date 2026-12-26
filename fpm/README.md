@@ -1,0 +1,59 @@
+# FreeArc Plugin Modules (`fpm/`)
+
+This directory holds **FreeArc Plugin Modules (FPM)** — high-level extension plugins that sit *above* the stream-level [`cls/`](../cls/) compression codecs.
+
+Whereas a `cls-*` plugin transforms a byte stream inside a solid block, an `fpm-*` plugin integrates with archive-level operations (manifests, sidecars, verification, hooks, and future external containers, remote storage backends, or key providers) **without modifying the `.arc` format**.
+
+For the full ABI v1 specification, C SDK example, security model, and binary size measurements, see [**`FPM.md`**](../FPM.md) at the repository root.
+
+## Layout
+
+```text
+fpm/
+├── fpm.h                # Public C ABI v1 header (FpmMain, callbacks, packed structs)
+├── fpm-exports.map      # Linker version script exporting only FpmMain
+├── Makefile             # Build targets for bundled FPM plugins (Linux & Win64)
+├── README.md            # This overview
+└── fpm-manifest/        # Pilot plugin: JSONL / CSV archive manifest sidecar
+    ├── fpm-manifest.cpp
+    └── README.md
+```
+
+## Bundled Plugins
+
+| Plugin | Capabilities | Description |
+|---|---|---|
+| [`fpm-manifest`](fpm-manifest/) | `FPM_CAP_HOOK` | Writes a JSONL or CSV sidecar inventory (`archive`, `entry`, `summary`, including per-block `compressor`) during `arc` (`a`/`m`/`M`/`u`/`f`/`d`/`j`) and `unarc` (`l`/`v`/`lt`/`lb`/`t`/`x`/`e`/`p`). |
+
+## Building
+
+```bash
+# Linux x86_64 -> fpm/build/linux/fpm-manifest.so
+make -C fpm
+
+# Windows x64 (MinGW-w64) -> fpm/build/win64/fpm-manifest.dll
+make -C fpm win64
+
+# Clean build artifacts
+make -C fpm clean
+```
+
+## Quick Usage
+
+Place built plugins in `<exe_dir>/fpm/` (or `<exe_dir>/`), or pass `--fpm-dir=<dir>` / an explicit file path:
+
+```bash
+arc a --fpm=manifest backup.arc ./data
+arc a --fpm-dir=./fpm/build/linux --fpm=manifest:fmt=csv,out=inv.csv backup.arc ./data
+arc l --fpm=manifest backup.arc
+```
+
+> **Security note:** Unlike `--embed-cls`, FreeArc-c **never** auto-loads `fpm-*.so` / `fpm-*.dll` from the current working directory.
+
+## Adding a New Plugin
+
+1. Create `fpm/fpm-<name>/` with your source file and a dedicated `README.md`.
+2. Include `../fpm.h`, export only `FpmMain` (use `fpm-exports.map` on Linux), and register capabilities via `FPM_CB_SET_CAPS` during `FPM_INIT`.
+3. Add a build target in `fpm/Makefile`.
+4. See [`FPM.md`](../FPM.md#4-writing-your-own-c-plugin) for a minimal standalone C example (Rust and Free Pascal examples are planned as follow-ups).
+

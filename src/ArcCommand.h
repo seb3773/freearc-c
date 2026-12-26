@@ -347,6 +347,7 @@ extern "C" {
 }
 #endif
 #include "ArcIni.h"
+#include "FpmHost.h"
 #include "Version.h"
 
 // Register external compressors declared in arc.ini
@@ -844,6 +845,18 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (strcasecmp(argv[0],"--external-srep")==0) external_srep=TRUE;
 #ifndef FREEARC_SFX
         else if (parse_verify_checksum_flag(argv[0], verify_checksum_mode)) {}
+        else if (strncasecmp(argv[0], "--fpm=", 6) == 0) {
+          fpm_host_add_spec(argv[0] + 6);
+        }
+        else if (strcasecmp(argv[0], "--fpm") == 0 && argv[1]) {
+          fpm_host_add_spec(*++argv);
+        }
+        else if (strncasecmp(argv[0], "--fpm-dir=", 10) == 0) {
+          fpm_host_set_dir(argv[0] + 10);
+        }
+        else if (strcasecmp(argv[0], "--fpm-dir") == 0 && argv[1]) {
+          fpm_host_set_dir(*++argv);
+        }
 #endif
         else if (is_limit_decomp_opt(argv[0], opt_val, opt_next)) {
           if (opt_next && argv[1] && argv[1][0] != '-') limit_decomp_mem = parse_mem_limit(*++argv);
