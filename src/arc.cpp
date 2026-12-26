@@ -260,6 +260,7 @@ static const char *g_usage =
     "  --list-cls                 list all detected CLS plugins and exit\n"
     "  --fpm=<name|path>[:opts]   load an FPM extension plugin (repeatable)\n"
     "  --fpm-dir=<dir>            explicit search directory for FPM plugins\n"
+    "  --no-fpm, --fpm-           disable FPM plugins configured in arc.ini\n"
     "  -mc=N                      set LZMA match finder search cycles "
     "(16..1000)\n"
     "  -fb=N                      set LZMA fast bytes / nice match length "
@@ -11563,10 +11564,12 @@ int main(int argc, char **argv) {
     return 0;
   }
 
+  bool ini_from_cwd = false;
   std::string ini_path =
-      ArcIni::find_arc_ini(argv[0], cfg_scan.custom_cfg, cfg_scan.cfg_disabled);
+      ArcIni::find_arc_ini(argv[0], cfg_scan.custom_cfg, cfg_scan.cfg_disabled,
+                           &ini_from_cwd);
   if (!ini_path.empty()) {
-    g_ini.load(ini_path);
+    g_ini.load(ini_path, ini_from_cwd);
     g_ini.register_external_compressors();
   }
 
@@ -12001,6 +12004,9 @@ int main(int argc, char **argv) {
                  strcasecmp(a, "--verify-hash") == 0 ||
                  strcasecmp(a, "--check-sidecar") == 0) {
         /* Handled on unarc / extraction commands */
+      } else if (strcasecmp(a, "--no-fpm") == 0 ||
+                 strcasecmp(a, "--fpm-") == 0) {
+        fpm_host_clear();
       } else if (strncasecmp(a, "--fpm=", 6) == 0) {
         fpm_host_add_spec(a + 6);
       } else if (strcasecmp(a, "--fpm") == 0 && argi + 1 < argc) {

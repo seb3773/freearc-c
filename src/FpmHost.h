@@ -16,6 +16,7 @@ extern "C" {
 void fpm_host_set_exe_path(const char *argv0);
 void fpm_host_set_dir(const char *dir);
 int  fpm_host_add_spec(const char *spec); /* "<name|path>[:<params>]" */
+void fpm_host_clear(void);
 int  fpm_host_has_plugins(void);
 void fpm_host_set_quiet(int quiet);
 void fpm_host_set_stem_naming(int stem);
@@ -44,6 +45,7 @@ void fpm_host_notify_error_exit(int cmd, const char *archive_path,
 #define fpm_host_set_exe_path(a)   ((void)0)
 #define fpm_host_set_dir(d)        ((void)0)
 #define fpm_host_add_spec(s)       (0)
+#define fpm_host_clear()           ((void)0)
 #define fpm_host_has_plugins()     (0)
 #define fpm_host_set_quiet(q)      ((void)0)
 #define fpm_host_set_stem_naming(s) ((void)0)

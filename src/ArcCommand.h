@@ -443,8 +443,9 @@ COMMAND::COMMAND (int argc, char *argv[])
 
   // Load arc.ini and register external compressors
   ArcIni g_unarc_ini;
-  std::string ini_path = ArcIni::find_arc_ini(argv[0], cfg_scan.custom_cfg, cfg_scan.cfg_disabled);
-  if (!ini_path.empty() && g_unarc_ini.load(ini_path)) {
+  bool ini_from_cwd = false;
+  std::string ini_path = ArcIni::find_arc_ini(argv[0], cfg_scan.custom_cfg, cfg_scan.cfg_disabled, &ini_from_cwd);
+  if (!ini_path.empty() && g_unarc_ini.load(ini_path, ini_from_cwd)) {
     g_unarc_ini.register_external_compressors();
   }
 
@@ -851,6 +852,10 @@ COMMAND::COMMAND (int argc, char *argv[])
         }
         else if (strcasecmp(argv[0], "--checksum-stem-") == 0) {
           fpm_host_set_stem_naming(0);
+        }
+        else if (strcasecmp(argv[0], "--no-fpm") == 0 ||
+                 strcasecmp(argv[0], "--fpm-") == 0) {
+          fpm_host_clear();
         }
         else if (strncasecmp(argv[0], "--fpm=", 6) == 0) {
           fpm_host_add_spec(argv[0] + 6);

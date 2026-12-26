@@ -39,6 +39,15 @@ arc = -nobitexact
 ; Require and verify .sha256 / .md5 sidecar before extracting or testing:
 ;unarc = --verify-checksum
 
+; --- Optional FPM Extension Plugins (see FPM.md) ---
+; Security: --fpm / --fpm-dir are ONLY honored from trusted arc.ini sources
+; (-cfg=<path>, <exe_dir>/arc.ini, /etc/arc.ini) and ignored with a warning
+; if auto-discovered from the current working directory (./arc.ini).
+; Disable configured FPM plugins for a single run with --no-fpm or --fpm-.
+;a = --fpm=manifest:fmt=jsonl
+;arc = --fpm=notify:on=error,desktop=1
+;unarc = --fpm=xattr:optional=1
+
 [Compression methods]
 ; Built-in method definitions and aliases can be customized here:
 ; fast = tor:4

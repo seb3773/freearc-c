@@ -329,6 +329,10 @@ int fpm_host_add_spec(const char *spec) {
   return FPM_OK;
 }
 
+void fpm_host_clear(void) {
+  g_fpm_specs.clear();
+}
+
 int fpm_host_has_plugins(void) { return g_fpm_specs.empty() ? 0 : 1; }
 
 void fpm_host_set_quiet(int quiet) { g_fpm_quiet = quiet ? 1 : 0; }

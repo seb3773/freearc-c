@@ -54,12 +54,27 @@ Supported host commands:
 ### Security Model
 Because FPM plugins run outside the codec stream sandbox (arbitrary file I/O, hooks, future networking):
 1. **Zero CWD auto-loading**: placing `fpm-manifest.so` / `fpm-manifest.dll` in the current working directory will **not** load it when `--fpm=manifest` is invoked.
-2. **Search order for short names** (`<name>` → `fpm-<name>.so` / `fpm-<name>.dll`, lowercased):
+2. **Trusted `arc.ini` only**: `--fpm` and `--fpm-dir` options placed in `[Default options]` work from `-cfg=<path>`, `<exe_dir>/arc.ini`, and `/etc/arc.ini`, but are **ignored with a warning** when auto-discovered from `./arc.ini` (CWD).
+3. **Search order for short names** (`<name>` → `fpm-<name>.so` / `fpm-<name>.dll`, lowercased):
    1. `--fpm-dir=<dir>` (if explicitly specified)
    2. `<exe_dir>/fpm/`
    3. `<exe_dir>/`
-3. **Explicit paths** (containing `/` or `\`) are loaded directly.
-4. **Windows drive letters** (e.g. `C:\path\fpm-manifest.dll:fmt=csv`) are preserved when splitting `<path>:<params>`.
+4. **Explicit paths** (containing `/` or `\`) are loaded directly.
+5. **Windows drive letters** (e.g. `C:\path\fpm-manifest.dll:fmt=csv`) are preserved when splitting `<path>:<params>`.
+
+### Configuring Defaults via `arc.ini`
+Use `[Default options]` in a **trusted** `arc.ini` (see [`arc.ini.example`](arc.ini.example)):
+```ini
+[Default options]
+a = --fpm=manifest:fmt=jsonl
+arc = --fpm=notify:on=error,desktop=1
+unarc = --fpm=xattr:optional=1
+```
+Override for a single command with `--no-fpm` (or `--fpm-`):
+```bash
+arc a --no-fpm backup.arc ./data
+arc a --no-fpm --fpm=manifest backup.arc ./data
+```
 
 ### Binary Size Footprint (Measured, Stripped)
 Compile-time toggle: `make ENABLE_FPM=0` removes all FPM host code completely.

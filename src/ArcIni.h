@@ -77,7 +77,9 @@ public:
     return false;
   }
 
-  ArcIni() : loaded(false) {}
+  bool loaded_from_cwd;
+
+  ArcIni() : loaded(false), loaded_from_cwd(false) {}
 
   static std::string trim(const std::string &s) {
     size_t start = 0;
@@ -263,7 +265,8 @@ public:
     return "./";
   }
 
-  static std::string find_arc_ini(const char *argv0, const std::string &custom_cfg, bool cfg_disabled) {
+  static std::string find_arc_ini(const char *argv0, const std::string &custom_cfg, bool cfg_disabled, bool *out_from_cwd = NULL) {
+    if (out_from_cwd) *out_from_cwd = false;
     std::string exe_dir = make_abs_dir(get_executable_dir(argv0));
     if (cfg_disabled) {
       arcini_set_tool_dirs("", exe_dir.c_str());
@@ -290,6 +293,7 @@ public:
     f = open_rb(cwd_ini);
     if (f) {
       fclose(f);
+      if (out_from_cwd) *out_from_cwd = true;
       arcini_set_tool_dirs(make_abs_dir("").c_str(), exe_dir.c_str());
       return cwd_ini;
     }
@@ -335,11 +339,12 @@ public:
     return res;
   }
 
-  bool load(const std::string &path) {
+  bool load(const std::string &path, bool from_cwd = false) {
     if (path.empty()) return false;
     FILE *f = open_rb(path);
     if (!f) return false;
 
+    loaded_from_cwd = from_cwd;
     filepath = path;
     enum SectionType { SEC_GLOBAL, SEC_DEFAULT_OPTIONS, SEC_COMPRESSION_METHODS, SEC_EXTERNAL, SEC_OTHER };
     SectionType sec = SEC_GLOBAL;
@@ -519,6 +524,26 @@ public:
       if (matched) {
         opts.insert(opts.end(), rule.options.begin(), rule.options.end());
       }
+    }
+    if (loaded_from_cwd && !opts.empty()) {
+      std::vector<std::string> filtered;
+      filtered.reserve(opts.size());
+      for (size_t i = 0; i < opts.size(); i++) {
+        const std::string &tok = opts[i];
+        if (strncasecmp(tok.c_str(), "--fpm=", 6) == 0 ||
+            strncasecmp(tok.c_str(), "--fpm-dir=", 10) == 0) {
+          fprintf(stderr, "WARNING: ignoring '%s' from untrusted CWD arc.ini\n", tok.c_str());
+          continue;
+        }
+        if (strcasecmp(tok.c_str(), "--fpm") == 0 ||
+            strcasecmp(tok.c_str(), "--fpm-dir") == 0) {
+          fprintf(stderr, "WARNING: ignoring '%s' from untrusted CWD arc.ini\n", tok.c_str());
+          if (i + 1 < opts.size()) i++;
+          continue;
+        }
+        filtered.push_back(tok);
+      }
+      opts.swap(filtered);
     }
     return opts;
   }
