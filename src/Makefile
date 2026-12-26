@@ -116,7 +116,7 @@ else
                         -fno-threadsafe-statics
     MODE_LDFLAGS      = -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed \
                         -Wl,--build-id=none -Wl,-z,relro,-z,now -flto=auto -s
-    LIB_MODE_CFLAGS   = -O3 -flto=auto -fPIC -ffunction-sections -fdata-sections -fvisibility=hidden \
+    LIB_MODE_CFLAGS   = -O3 -flto=auto -ffat-lto-objects -fPIC -ffunction-sections -fdata-sections -fvisibility=hidden \
                         -fstack-protector-strong -fno-math-errno -DNDEBUG
     LIB_MODE_SO_FLAGS = -flto=auto -Wl,-z,relro,-z,now
     STRIP_CMD         = (command -v sstrip >/dev/null 2>&1 && sstrip $@) || strip --strip-all $@

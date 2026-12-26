@@ -71,13 +71,16 @@ init_bit_array_write (TtaBitArray *bw, unsigned long size) {
     bw->size = size;
 }
 
-void
+int
 init_bit_array_read (TtaBitArray *br, unsigned long size) {
     br->size = size;
     // Eight extra zeroed bytes let the 64-bit reader peek past the last word.
-    br->data = (unsigned char *) malloc1d (br->size + 8, sizeof(char));
-    memset (br->data + br->size, 0, 8);
+    if (size > SIZE_MAX - 8) { br->data = NULL; return 0; }
+    br->data = (unsigned char *) BigAlloc (br->size + 8);
+    if (!br->data) return 0;
+    memset (br->data, 0, br->size + 8);
     br->bits = 0;
+    return 1;
 }
 
 // 64-bit window over the stream of 32-bit words: bit 0 of the stream is bit 0

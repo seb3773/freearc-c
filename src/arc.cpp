@@ -10666,8 +10666,18 @@ static void replace_archive_files(const std::string &arcname,
     if (lstat(vbuf, &st) != 0)
       break;
     unlink(bak_vbuf);
-    CHECK(arc_rename(vbuf, bak_vbuf) == 0,
-          (s, "ERROR: failed to back up volume %s (%s)", vbuf, strerror(errno)));
+    if (arc_rename(vbuf, bak_vbuf) != 0) {
+      int err = errno;
+      for (int j = 1; j < i; j++) {
+        char rv[MY_FILENAME_MAX * 4];
+        char rb[MY_FILENAME_MAX * 4];
+        snprintf(rv, sizeof(rv), "%s.%03d", arcname.c_str(), j);
+        snprintf(rb, sizeof(rb), "%s.%03d.bak_replace", arcname.c_str(), j);
+        arc_rename(rb, rv);
+      }
+      CHECK(false, (s, "ERROR: failed to back up volume %s (%s); original preserved",
+                    vbuf, strerror(err)));
+    }
     old_count = i;
   }
   // Remove legacy single-file archive only after volumes are backed up
@@ -11613,6 +11623,7 @@ int main(int argc, char **argv) {
   bool has_old_keyfile = false;
   const char *old_password = NULL;
   bool method_specified = false;
+  bool explicit_codec_method = false;
   bool solid_specified = false;
   bool enc_specified = false;
   int argi = 1;
@@ -12178,6 +12189,7 @@ int main(int argc, char **argv) {
           // Not a -md<size> switch (e.g. -mdds+lzma, -mdelta, -mdict, -mdecalpha)
           method = a + 2;
           method_specified = true;
+          explicit_codec_method = true;
         }
       } else if (start_with(a, "-ma") || start_with(a, "--autodetect")) {
         int ma_lvl = -1;
@@ -12186,10 +12198,12 @@ int main(int argc, char **argv) {
         } else if (strcasecmp(a, "-max") == 0) {
           method = "max";
           method_specified = true;
+          explicit_codec_method = true;
         } else if (start_with(a, "-ma")) {
           // Not an -ma switch (e.g. -mad...) -> treat as -m<method>
           method = a + 2;
           method_specified = true;
+          explicit_codec_method = true;
         } else {
           err_msg("ERROR: invalid --autodetect option '%s'\n", a);
           return FREEARC_EXIT_ERROR;
@@ -12200,10 +12214,12 @@ int main(int argc, char **argv) {
         if (parse_legacy_mc_toggle(a + 3, mc)) {
           g_mc_changes.push_back(mc);
           method_specified = true;
+          explicit_codec_method = true;
         } else {
           // Fallback to -m<method> for method names starting with mc (rare)
           method = a + 2;
           method_specified = true;
+          explicit_codec_method = true;
         }
       } else if (start_with(a, "-mc=") || start_with(a, "--mc=") ||
                  strequ(a, "-mc") || strequ(a, "--mc") ||
@@ -12265,9 +12281,11 @@ int main(int argc, char **argv) {
       } else if (strequ(a, "-m") && argi + 1 < argc) {
         method = argv[++argi];
         method_specified = true;
+        explicit_codec_method = true;
       } else if (start_with(a, "-m")) {
         method = a + 2;
         method_specified = true;
+        explicit_codec_method = true;
       } else if (strequ(a, "-z") && argi + 1 < argc)
         comment = load_comment(argv[++argi]);
       else if (start_with(a, "-z"))
@@ -12714,13 +12732,16 @@ int main(int argc, char **argv) {
       arcname, password ? password : hp_password, existing_info,
       dest_inspect_sec);
 
-  // P0-01: On modify commands (d/f/u/j/a/m/M) without an explicit -m or filter,
+  // P0-01/P1-01: On modify commands (c/C/d/f/u/j/a/m/M) without an explicit codec or filter,
   // preserve the existing archive's compression method instead of rewriting as storing.
-  if (archive_exists && !method_specified && filters.empty() &&
-      (cmd == 'd' || cmd == 'f' || cmd == 'u' || cmd == 'j' ||
-       cmd == 'a' || cmd == 'm' || cmd == 'M')) {
+  if (archive_exists && !explicit_codec_method && filters.empty() &&
+      (cmd == 'c' || cmd == 'C' || cmd == 'd' || cmd == 'f' || cmd == 'u' ||
+       cmd == 'j' || cmd == 'a' || cmd == 'm' || cmd == 'M')) {
     std::string preserved_m = pick_preserved_archive_method(existing_info);
     if (!preserved_m.empty()) {
+      if (g_opt_dict_size > 0 || g_opt_mc > 0) {
+        preserved_m = apply_mc_and_dict_to_chain(preserved_m, "");
+      }
       if (limit_decomp_mem > 0 || limit_comp_mem > 0) {
         preserved_m =
             apply_mem_limits(preserved_m, limit_decomp_mem, limit_comp_mem);
@@ -13069,6 +13090,21 @@ int main(int argc, char **argv) {
     if (archive_exists && vol_size == 0 && existing_info.is_multivol) {
       vol_size = existing_info.first_vol_size;
       vol_rest_size = existing_info.rest_vol_size;
+    }
+    if (!archive_exists && !explicit_codec_method && filters.empty()) {
+      for (size_t ai = 0; ai < join_arcs.size(); ai++) {
+        std::string preserved_m = pick_preserved_archive_method(join_arcs[ai].info);
+        if (!preserved_m.empty()) {
+          if (g_opt_dict_size > 0 || g_opt_mc > 0)
+            preserved_m = apply_mc_and_dict_to_chain(preserved_m, "");
+          if (limit_decomp_mem > 0 || limit_comp_mem > 0)
+            preserved_m =
+                apply_mem_limits(preserved_m, limit_decomp_mem, limit_comp_mem);
+          method_str = preserved_m;
+          method = method_str.c_str();
+          break;
+        }
+      }
     }
     std::string out_path = archive_exists ? (arcname + ".tmp_join") : arcname;
     std::vector<std::string> out_vols;

@@ -595,13 +595,14 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (strequ(argv[0],"-lt"))      cmd = 'L', silent = silent || 2;
         else if (strequ(argv[0],"-lb"))      cmd = 'b', silent = silent || 2;
         else if (strequ(argv[0],"-e"))       cmd = 'e', silent = silent || 2;
+        else if (strequ(argv[0],"-x") && argv[1] && argv[1][0] != '-') add_exclude(*++argv);
         else if (strequ(argv[0],"-x"))       cmd = 'x', silent = silent || 2;
         else if (strequ(argv[0],"-t"))       cmd = 't', silent = silent || 2;
+        else if (strequ(argv[0],"-p") && argv[1] && argv[1][0] != '-') password = *++argv;
         else if (strequ(argv[0],"-p"))       cmd = 'p', silent = silent || 2, to_stdout = TRUE;
         else if (strequ(argv[0],"-so"))      to_stdout = TRUE;
         else if (strequ(argv[0],"-y") || strequ(argv[0],"-o+")) yes = TRUE, no = FALSE;
         else if (strequ(argv[0],"-n") || strequ(argv[0],"-o-")) no  = TRUE, yes = FALSE;
-        else if (strequ(argv[0],"-p") && argv[1]) password = *++argv;
         else if (start_with(argv[0],"-p") && argv[0][2]) password = argv[0]+2;
         else if (strequ(argv[0],"-hp") && argv[1]) password = *++argv;
         else if (start_with(argv[0],"-hp") && argv[0][3]) password = argv[0]+3;
@@ -647,7 +648,6 @@ COMMAND::COMMAND (int argc, char *argv[])
         }
         else if (start_with(argv[0],"-w"))   workdir.setname(argv[0]+2);
         else if (start_with(argv[0],"-ap"))  arcprefix = argv[0]+3;
-        else if (strequ(argv[0],"-x") && argv[1]) add_exclude(*++argv);
         else if (start_with(argv[0],"-x") && argv[0][2]) add_exclude(argv[0]+2);
         else if (strequ(argv[0],"-i") && argv[1]) add_include(*++argv);
         else if (start_with(argv[0],"-i") && argv[0][2]) add_include(argv[0]+2);
@@ -838,7 +838,6 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (strequ(argv[0],"-s") || strequ(argv[0],"-s1") || strequ(argv[0],"-q")) silent = 1;
         else if (strequ(argv[0],"-s2"))      silent = 2;
         else if (strequ(argv[0],"-s0"))      silent = 0;
-        else if (strequ(argv[0],"-x") && argv[1]) add_exclude(*++argv);
         else if (start_with(argv[0],"-x") && argv[0][2]) add_exclude(argv[0]+2);
         else if (strequ(argv[0],"-i") && argv[1]) add_include(*++argv);
         else if (start_with(argv[0],"-i") && argv[0][2]) add_include(argv[0]+2);

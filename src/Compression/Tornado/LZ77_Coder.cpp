@@ -446,7 +446,7 @@ struct LZ77_Coder : public Coder
     void encode_match (int len, int dist)
     {
         // Find dist code, checking first for "repeat previous distance" cases
-        uint dcode, dbits, dbase, x, y;
+        uint dcode = 0, dbits = 0, dbase = 0, x = 0, y = 0;
              if (x=prevdist0, prevdist0=dist, dist==x)   dcode=0, dbits=0;
         else if (y=prevdist1, prevdist1=x,    dist==y)   dcode=1, dbits=0;
         else if (x=prevdist2, prevdist2=y,    dist==x)   dcode=2, dbits=0;

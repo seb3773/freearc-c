@@ -671,8 +671,12 @@ void ARCHIVE::read_structure()
   FOOTER_BLOCK_LOCAL_DESCRIPTOR arcFooter (arcfile, pos);
   footerPos = arcFooter.pos;   // ��������� ���� ���������� � ������������ ���
   buffer.openCompressedCheckCRC (arcFooter.compressor, arcFooter.origsize, arcfile, arcFooter.pos, arcFooter.compsize, arcFooter.crc); // ��������� � ����� ���������� FOOTER BLOCK
-  buffer.read (&control_blocks_descriptors);
-  CHECK (control_blocks_descriptors.size > 0, (s,"ERROR: archive structure corrupted (no control blocks)"));
+  int n_cb;
+  buffer.read (&n_cb);
+  CHECK (n_cb > 0 && n_cb <= 1048576 &&
+         (size_t)n_cb <= (size_t)(buffer.bufend - buffer.p) / 9,
+         (s,"ERROR: archive structure corrupted (bad control block count)"));
+  buffer.read (n_cb, &control_blocks_descriptors);
   iterate_array (i, control_blocks_descriptors) {
     CHECK (control_blocks_descriptors[i].pos >= 0 && control_blocks_descriptors[i].pos <= arcFooter.pos,
            (s,"ERROR: archive structure corrupted (bad control block offset)"));
@@ -744,7 +748,11 @@ DIRECTORY_BLOCK::DIRECTORY_BLOCK (ARCHIVE &arc, BLOCK &block_info) : arcfile (ar
 
   // ��������� ����� ���-�� solid-������ � ���������� � ������ �� ��� - ���-�� ������, ����������,
   // �������� ������ solid-����� ������������ ����� ��������, � ����������� ������
-  buffer.read  (&num_of_blocks);    buffer.read  (num_of_blocks, &num_of_files);
+  buffer.read  (&num_of_blocks);
+  CHECK (num_of_blocks >= 0 && num_of_blocks <= 2097152 &&
+         (size_t)num_of_blocks <= (size_t)(buffer.bufend - buffer.p) / (num_of_blocks > 16 ? 16 : 4),
+         (s,"ERROR: archive structure corrupted (bad block count)"));
+  buffer.read  (num_of_blocks, &num_of_files);
   ARRAY <COMPRESSOR> compressors;   buffer.read  (num_of_blocks, &compressors);
   ARRAY <FILESIZE>   offsets;       buffer.read  (num_of_blocks, &offsets);
   ARRAY <FILESIZE>   compsizes;     buffer.read  (num_of_blocks, &compsizes);
@@ -775,7 +783,12 @@ DIRECTORY_BLOCK::DIRECTORY_BLOCK (ARCHIVE &arc, BLOCK &block_info) : arcfile (ar
     num_of_files[i] = total_files;
   }
 
-  buffer.read  (&dirs);
+  int n_dirs;
+  buffer.read  (&n_dirs);
+  CHECK (n_dirs >= 0 && n_dirs <= 4194304 &&
+         (size_t)n_dirs <= (size_t)(buffer.bufend - buffer.p),
+         (s,"ERROR: archive structure corrupted (bad directory count)"));
+  buffer.read  (n_dirs, &dirs);
   iterate_array (i, dirs)    replace (dirs[i], UNSUPPORTED_PATH_DELIMITERS, PATH_DELIMITER);
 
   buffer.read  (total_files, &name);

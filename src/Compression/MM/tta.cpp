@@ -109,17 +109,36 @@ int32 **malloc2d (long num, unsigned long len)
 // channel count changes or a larger frame comes in; the row pointers are
 // recomputed for every block.  The sample area is not zeroed: every
 // element is overwritten before it is read.
+#define TTA_MAX_BLOCK_BYTES (64u * 1024u * 1024u)
+
+static void *malloc1d_checked (size_t num, size_t size)
+{
+    if (size != 0 && num > SIZE_MAX / size) return NULL;
+    size_t bytes = num * size;
+    void *array = BigAlloc (bytes);
+    if (array != NULL) memset (array, 0, bytes);
+    return array;
+}
+
 static int32 **frame_buffer (int32 **buffer, unsigned long *cap, unsigned long *chans, unsigned long num_chans, unsigned long frame_len)
 {
     unsigned long i;
     int32 *base;
 
+    if (num_chans == 0) {
+        BigFreeAndNil (buffer);
+        return NULL;
+    }
     if (num_chans != *chans || frame_len > *cap) {
-        size_t bytes = num_chans * sizeof(int32 *) + num_chans * (size_t)frame_len * sizeof(int32);
+        size_t ptr_bytes;
+        if (num_chans > SIZE_MAX / sizeof(int32 *)) { BigFreeAndNil (buffer); return NULL; }
+        ptr_bytes = num_chans * sizeof(int32 *);
+        if (frame_len > (SIZE_MAX - ptr_bytes) / (num_chans * sizeof(int32))) { BigFreeAndNil (buffer); return NULL; }
+        size_t bytes = ptr_bytes + num_chans * (size_t)frame_len * sizeof(int32);
 
         BigFreeAndNil (buffer);
         buffer = (int32 **) BigAlloc (bytes);
-        if (buffer == NULL)   tta_error (MEMORY_ERROR, NULL);
+        if (buffer == NULL)   return NULL;
         *chans = num_chans;
         *cap = frame_len;
     }
@@ -542,7 +561,7 @@ int tta_decompress (CALLBACK_FUNC *callback, void *auxdata)
     unsigned long   buffer_len=0, buffer_chans=0;
     unsigned long   is_float, frame_len, bit_array_size;
     unsigned char   header[4];
-    int errcode;
+    int errcode = 0;
     TtaBitArray br = {NULL, 0, 0};
 
     // read TTA header
@@ -563,7 +582,8 @@ int tta_decompress (CALLBACK_FUNC *callback, void *auxdata)
 
     // If TTA header signals that this is stored data, then just copy input to output
     if (level==0) {
-        prevbuf = malloc1d (1*mb, 1);
+        prevbuf = malloc1d_checked (1*mb, 1);
+        if (!prevbuf) ReturnErrorCode (FREEARC_ERRCODE_NOT_ENOUGH_MEMORY);
         while (1) {
             int prevsize;
             READ_LEN_OR_EOF (prevsize, prevbuf, 1*mb);
@@ -577,42 +597,48 @@ int tta_decompress (CALLBACK_FUNC *callback, void *auxdata)
         ReturnErrorCode (FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
     if (offset)
     {
-        void *buf1 = malloc1d(1,offset);
+        void *buf1 = malloc1d_checked (1, offset);
         if (!buf1) ReturnErrorCode (FREEARC_ERRCODE_NOT_ENOUGH_MEMORY);
         READ (buf1, offset);
         WRITE(buf1, offset);
         BigFreeAndNil (buf1);
     }
 
-    rest = malloc1d (num_chan, byte_size);
+    rest = malloc1d_checked (num_chan, byte_size);
+    if (!rest) ReturnErrorCode (FREEARC_ERRCODE_NOT_ENOUGH_MEMORY);
 
     while (1) {
         // read block header which stores uncompressed size of block;
         // a clean end of stream here is the normal termination (errcode=0)
         READ4_OR_EOF (bytes_read);
-        if (bytes_read > (1 << 30))
-            tta_error (FILE_ERROR, NULL);
+        if (bytes_read > TTA_MAX_BLOCK_BYTES)
+            ReturnErrorCode (FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
+        if (num_chan == 0 || byte_size == 0)
+            ReturnErrorCode (FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
         frame_len = bytes_read/(num_chan*byte_size);
 
         // read block data
         if (!raw_data) {
             // Read second part of block header which stores *compressed* size of block
             READ4 (bit_array_size);
-            if (bit_array_size > (1 << 30))
-                tta_error (FILE_ERROR, NULL);
+            if (bit_array_size > TTA_MAX_BLOCK_BYTES)
+                ReturnErrorCode (FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
             if (bit_array_size == 0) {               // This is a stored block:
-                prevbuf = malloc1d (bytes_read, 1);  //   copy bytes_read bytes
+                prevbuf = malloc1d_checked (bytes_read, 1);  //   copy bytes_read bytes
+                if (!prevbuf) ReturnErrorCode (FREEARC_ERRCODE_NOT_ENOUGH_MEMORY);
                 READ  (prevbuf, bytes_read);         //     from input stream
                 WRITE (prevbuf, bytes_read);         //     to output stream
                 BigFreeAndNil (prevbuf);             //
                 continue;                            //   and go to next block
             }
-            init_bit_array_read (&br, bit_array_size);
+            if (!init_bit_array_read (&br, bit_array_size))
+                ReturnErrorCode (FREEARC_ERRCODE_NOT_ENOUGH_MEMORY);
             READ (br.data, bit_array_size);
         }
 
         // grab some space for a buffer
         buffer = frame_buffer (buffer, &buffer_len, &buffer_chans, num_chan << is_float, frame_len);
+        if (!buffer) ReturnErrorCode (FREEARC_ERRCODE_NOT_ENOUGH_MEMORY);
 
         for (i = 0; i < (num_chan << is_float); i++) {
             if (raw_data) {

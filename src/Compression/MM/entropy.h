@@ -52,7 +52,7 @@ void  rice_init   (rice_state *rs);
 int32 rice_decode (TtaBitArray *br, rice_state *rs);
 
 void init_bit_array_write (TtaBitArray *bw, unsigned long size);
-void init_bit_array_read  (TtaBitArray *br, unsigned long size);
+int  init_bit_array_read  (TtaBitArray *br, unsigned long size);
 long get_len (const TtaBitArray *bw);
 
 void encode_frame (TtaBitArray *bw, int32 *data, unsigned long len);
