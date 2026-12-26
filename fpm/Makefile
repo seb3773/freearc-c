@@ -9,9 +9,9 @@ WIN64_LDFLAGS_DLL ?= -shared -static-libgcc -static-libstdc++ -Wl,-O1 -Wl,--gc-s
 OUT_DIR := build/linux
 WIN64_OUT_DIR := build/win64
 
-.PHONY: all win64 clean manifest xattr notify hash pathcheck probe
+.PHONY: all win64 clean manifest xattr notify hash pathcheck probe filehash
 
-all: manifest xattr notify hash pathcheck probe
+all: manifest xattr notify hash pathcheck probe filehash
 
 manifest: $(OUT_DIR)/fpm-manifest.so
 
@@ -25,7 +25,9 @@ pathcheck: $(OUT_DIR)/fpm-pathcheck.so
 
 probe: $(OUT_DIR)/fpm-probe.so
 
-win64: $(WIN64_OUT_DIR)/fpm-manifest.dll $(WIN64_OUT_DIR)/fpm-xattr.dll $(WIN64_OUT_DIR)/fpm-notify.dll $(WIN64_OUT_DIR)/fpm-hash.dll $(WIN64_OUT_DIR)/fpm-pathcheck.dll $(WIN64_OUT_DIR)/fpm-probe.dll
+filehash: $(OUT_DIR)/fpm-filehash.so
+
+win64: $(WIN64_OUT_DIR)/fpm-manifest.dll $(WIN64_OUT_DIR)/fpm-xattr.dll $(WIN64_OUT_DIR)/fpm-notify.dll $(WIN64_OUT_DIR)/fpm-hash.dll $(WIN64_OUT_DIR)/fpm-pathcheck.dll $(WIN64_OUT_DIR)/fpm-probe.dll $(WIN64_OUT_DIR)/fpm-filehash.dll
 
 $(OUT_DIR):
 	mkdir -p $(OUT_DIR)
@@ -42,13 +44,16 @@ $(OUT_DIR)/fpm-xattr.so: fpm-xattr/fpm-xattr.cpp fpm.h fpm-exports.map | $(OUT_D
 $(OUT_DIR)/fpm-notify.so: fpm-notify/fpm-notify.cpp fpm.h fpm-exports.map | $(OUT_DIR)
 	$(CXX) $(CXXFLAGS) -I. $< $(LDFLAGS_SO) -o $@
 
-$(OUT_DIR)/fpm-hash.so: fpm-hash/fpm-hash.cpp fpm.h fpm-exports.map | $(OUT_DIR)
+$(OUT_DIR)/fpm-hash.so: fpm-hash/fpm-hash.cpp common/b3.h fpm.h fpm-exports.map | $(OUT_DIR)
 	$(CXX) $(CXXFLAGS) -I. $< $(LDFLAGS_SO) -o $@
 
 $(OUT_DIR)/fpm-pathcheck.so: fpm-pathcheck/fpm-pathcheck.cpp fpm.h fpm-exports.map | $(OUT_DIR)
 	$(CXX) $(CXXFLAGS) -I. $< $(LDFLAGS_SO) -o $@
 
 $(OUT_DIR)/fpm-probe.so: fpm-probe/fpm-probe.cpp fpm.h fpm-exports.map | $(OUT_DIR)
+	$(CXX) $(CXXFLAGS) -I. $< $(LDFLAGS_SO) -o $@
+
+$(OUT_DIR)/fpm-filehash.so: fpm-filehash/fpm-filehash.cpp common/b3.h common/sha256.h fpm.h fpm-exports.map | $(OUT_DIR)
 	$(CXX) $(CXXFLAGS) -I. $< $(LDFLAGS_SO) -o $@
 
 $(WIN64_OUT_DIR)/fpm-manifest.dll: fpm-manifest/fpm-manifest.cpp fpm.h | $(WIN64_OUT_DIR)
@@ -60,13 +65,16 @@ $(WIN64_OUT_DIR)/fpm-xattr.dll: fpm-xattr/fpm-xattr.cpp fpm.h | $(WIN64_OUT_DIR)
 $(WIN64_OUT_DIR)/fpm-notify.dll: fpm-notify/fpm-notify.cpp fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
-$(WIN64_OUT_DIR)/fpm-hash.dll: fpm-hash/fpm-hash.cpp fpm.h | $(WIN64_OUT_DIR)
+$(WIN64_OUT_DIR)/fpm-hash.dll: fpm-hash/fpm-hash.cpp common/b3.h fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
 $(WIN64_OUT_DIR)/fpm-pathcheck.dll: fpm-pathcheck/fpm-pathcheck.cpp fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
 $(WIN64_OUT_DIR)/fpm-probe.dll: fpm-probe/fpm-probe.cpp fpm.h | $(WIN64_OUT_DIR)
+	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
+
+$(WIN64_OUT_DIR)/fpm-filehash.dll: fpm-filehash/fpm-filehash.cpp common/b3.h common/sha256.h fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
 clean:

@@ -14,6 +14,7 @@ fpm/
 ├── fpm-exports.map      # Linker version script exporting only FpmMain
 ├── Makefile             # Build targets for bundled FPM plugins (Linux & Win64)
 ├── README.md            # This overview
+└── common/              # Shared header-only helpers (b3.h, sha256.h)
 └── fpm-manifest/        # Pilot plugin: JSONL / CSV archive manifest sidecar
     ├── fpm-manifest.cpp
     └── README.md
@@ -32,6 +33,9 @@ fpm/
 └── fpm-probe/           # Pre-flight entropy, duplicate & CLS recommender (dry_run)
     ├── fpm-probe.cpp
     └── README.md
+└── fpm-filehash/        # Per-file BLAKE3 / SHA-256 sidecar writer & verifier
+    ├── fpm-filehash.cpp
+    └── README.md
 ```
 
 ## Bundled Plugins
@@ -44,6 +48,7 @@ fpm/
 | [`fpm-hash`](fpm-hash/) | `FPM_CAP_HOOK`, `FPM_CAP_ARC_TAP` | In-flight streaming BLAKE3 (`.b3`) and/or XXH3-128 (`.xxh128`) sidecars via `FPM_ARC_BYTES` (zero second disk read, multi-volume aware). |
 | [`fpm-pathcheck`](fpm-pathcheck/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Detects invalid UTF-8, Windows reserved/forbidden names, trailing dots/spaces, case collisions, long paths, and escaping symlinks (`warn`/`skip`/`abort` before writing on `arc`, audit on `unarc`). |
 | [`fpm-probe`](fpm-probe/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Fast sampled pre-flight analyzer (Shannon entropy, categories, duplicates, `-m`/`--auto-cls`/CLS recommendations, `dry_run=1` clean stop). |
+| [`fpm-filehash`](fpm-filehash/) | `FPM_CAP_HOOK` | Per-file BLAKE3 (`.files.b3`) and/or SHA-256 (`.files.sha256`) checksum lists in `b3sum`/`sha256sum` format, with post-extract verification respecting `-n`. |
 
 ## Building
 

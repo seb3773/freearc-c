@@ -241,4 +241,5 @@ arc a --fpm-dir=fpm/build/linux --fpm=hello test.arc ./some_dir
 | `fpm-hash` | [`fpm/fpm-hash/README.md`](fpm/fpm-hash/README.md) | Streaming in-flight BLAKE3 (`.b3`) and XXH3-128 (`.xxh128`) sidecars via `FPM_ARC_BYTES` (zero re-read, multi-volume aware) |
 | `fpm-pathcheck` | [`fpm/fpm-pathcheck/README.md`](fpm/fpm-pathcheck/README.md) | Cross-platform path & collision validator (`FPM_CAP_PRE_ADD` `warn`/`skip`/`abort` before writing + `unarc` audit) |
 | `fpm-probe` | [`fpm/fpm-probe/README.md`](fpm/fpm-probe/README.md) | Sampled pre-flight corpus analyzer (entropy, duplicates, CLS recommendations, `dry_run=1` clean stop, JSON output) |
+| `fpm-filehash` | [`fpm/fpm-filehash/README.md`](fpm/fpm-filehash/README.md) | Per-file BLAKE3 (`.files.b3`) and SHA-256 (`.files.sha256`) lists (`b3sum -c` / `sha256sum -c` compatible) with post-extract verification |
 
