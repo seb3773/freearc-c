@@ -33,6 +33,7 @@ struct FpmLoadedPlugin {
   std::string archive_path;
   int64_t caps;
   int soft_fail;
+  int begin_sent;
   const void *event_data;
   uint32_t event_size;
   FPM_MAIN *main_fn;
@@ -42,8 +43,8 @@ struct FpmLoadedPlugin {
   void *handle;
 #endif
   FpmLoadedPlugin()
-      : caps(0), soft_fail(0), event_data(NULL), event_size(0), main_fn(NULL),
-        handle(NULL) {}
+      : caps(0), soft_fail(0), begin_sent(0), event_data(NULL), event_size(0),
+        main_fn(NULL), handle(NULL) {}
 };
 
 static std::string g_fpm_exe_dir;
@@ -457,6 +458,8 @@ static int dispatch_event(int op, const void *payload, uint32_t size,
     FpmLoadedPlugin *p = g_fpm_plugins[i];
     if (!(p->caps & FPM_CAP_HOOK))
       continue;
+    if (op == FPM_ARCHIVE_BEGIN && p->begin_sent)
+      continue;
     if (archive_path)
       p->archive_path = archive_path;
     p->event_data = payload;
@@ -464,6 +467,8 @@ static int dispatch_event(int op, const void *payload, uint32_t size,
     int rc = p->main_fn(op, fpm_host_callback, p);
     p->event_data = NULL;
     p->event_size = 0;
+    if (op == FPM_ARCHIVE_BEGIN)
+      p->begin_sent = 1;
     if (rc == FPM_ACTION_ABORT)
       return FPM_ACTION_ABORT;
     if (rc == FPM_ERROR_SOFT) {
@@ -506,6 +511,8 @@ static int dispatch_pre_add(int op, const void *payload, uint32_t size,
     FpmLoadedPlugin *p = g_fpm_plugins[i];
     if (!(p->caps & FPM_CAP_PRE_ADD))
       continue;
+    if (op == FPM_ARCHIVE_BEGIN && p->begin_sent)
+      continue;
     if (archive_path)
       p->archive_path = archive_path;
     p->event_data = payload;
@@ -513,6 +520,8 @@ static int dispatch_pre_add(int op, const void *payload, uint32_t size,
     int rc = p->main_fn(op, fpm_host_callback, p);
     p->event_data = NULL;
     p->event_size = 0;
+    if (op == FPM_ARCHIVE_BEGIN)
+      p->begin_sent = 1;
     if (rc == FPM_ACTION_ABORT)
       return FPM_ACTION_ABORT;
     if (rc == FPM_ACTION_STOP)
@@ -554,8 +563,11 @@ int fpm_host_archive_end(const FpmArchiveSummary *summary) {
   if (!summary || g_fpm_end_sent)
     return FPM_OK;
   g_fpm_end_sent = 1;
-  return dispatch_event(FPM_ARCHIVE_END, summary, summary->struct_size,
-                        summary->archive_path);
+  int rc = dispatch_event(FPM_ARCHIVE_END, summary, summary->struct_size,
+                          summary->archive_path);
+  for (size_t i = 0; i < g_fpm_plugins.size(); i++)
+    g_fpm_plugins[i]->begin_sent = 0;
+  return rc;
 }
 
 int fpm_host_arc_bytes(const void *data, uint64_t len, uint32_t volume_index,
