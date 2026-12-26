@@ -9,9 +9,9 @@ WIN64_LDFLAGS_DLL ?= -shared -static-libgcc -static-libstdc++ -Wl,-O1 -Wl,--gc-s
 OUT_DIR := build/linux
 WIN64_OUT_DIR := build/win64
 
-.PHONY: all win64 clean manifest xattr notify hash pathcheck probe filehash repack rinex
+.PHONY: all win64 clean manifest xattr notify hash pathcheck probe filehash repack rinex metrics
 
-all: manifest xattr notify hash pathcheck probe filehash repack rinex
+all: manifest xattr notify hash pathcheck probe filehash repack rinex metrics
 
 manifest: $(OUT_DIR)/fpm-manifest.so
 
@@ -31,7 +31,9 @@ repack: $(OUT_DIR)/fpm-repack.so
 
 rinex: $(OUT_DIR)/fpm-rinex.so
 
-win64: $(WIN64_OUT_DIR)/fpm-manifest.dll $(WIN64_OUT_DIR)/fpm-xattr.dll $(WIN64_OUT_DIR)/fpm-notify.dll $(WIN64_OUT_DIR)/fpm-hash.dll $(WIN64_OUT_DIR)/fpm-pathcheck.dll $(WIN64_OUT_DIR)/fpm-probe.dll $(WIN64_OUT_DIR)/fpm-filehash.dll $(WIN64_OUT_DIR)/fpm-repack.dll $(WIN64_OUT_DIR)/fpm-rinex.dll
+metrics: $(OUT_DIR)/fpm-metrics.so
+
+win64: $(WIN64_OUT_DIR)/fpm-manifest.dll $(WIN64_OUT_DIR)/fpm-xattr.dll $(WIN64_OUT_DIR)/fpm-notify.dll $(WIN64_OUT_DIR)/fpm-hash.dll $(WIN64_OUT_DIR)/fpm-pathcheck.dll $(WIN64_OUT_DIR)/fpm-probe.dll $(WIN64_OUT_DIR)/fpm-filehash.dll $(WIN64_OUT_DIR)/fpm-repack.dll $(WIN64_OUT_DIR)/fpm-rinex.dll $(WIN64_OUT_DIR)/fpm-metrics.dll
 
 $(OUT_DIR):
 	mkdir -p $(OUT_DIR)
@@ -66,6 +68,9 @@ $(OUT_DIR)/fpm-repack.so: fpm-repack/fpm-repack.cpp fpm.h fpm-exports.map | $(OU
 $(OUT_DIR)/fpm-rinex.so: fpm-rinex/fpm-rinex.cpp fpm.h fpm-exports.map | $(OUT_DIR)
 	$(CXX) $(CXXFLAGS) -I. $< $(LDFLAGS_SO) -o $@
 
+$(OUT_DIR)/fpm-metrics.so: fpm-metrics/fpm-metrics.cpp fpm.h fpm-exports.map | $(OUT_DIR)
+	$(CXX) $(CXXFLAGS) -I. $< $(LDFLAGS_SO) -o $@
+
 $(WIN64_OUT_DIR)/fpm-manifest.dll: fpm-manifest/fpm-manifest.cpp fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
@@ -91,6 +96,9 @@ $(WIN64_OUT_DIR)/fpm-repack.dll: fpm-repack/fpm-repack.cpp fpm.h | $(WIN64_OUT_D
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
 $(WIN64_OUT_DIR)/fpm-rinex.dll: fpm-rinex/fpm-rinex.cpp fpm.h | $(WIN64_OUT_DIR)
+	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
+
+$(WIN64_OUT_DIR)/fpm-metrics.dll: fpm-metrics/fpm-metrics.cpp fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
 clean:
