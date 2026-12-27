@@ -496,6 +496,13 @@ rm -f "$T/pct_ok.arc"
 run_case "P0-05: allow 99-char 'lzp:' boundary '%' param" \
   bash -c "'$ARC' a -cfg- -y -ep -m'lzp:$PCT99' '$T/pct_ok.arc' '$T/pm_src/z.bin' >/dev/null 2>&1"
 
+# 17. 4x4 implicit BlockSize > 64 MiB (regression for commit 65348e95 max_chunk cap)
+mkdir -p "$T/big4x4"
+dd if=/dev/zero of="$T/big4x4/z65.bin" bs=1M count=65 >/dev/null 2>&1
+rm -f "$T/big4x4.arc"
+run_case "4x4:lzma:96mb implicit block >64 MiB roundtrip (enc+unarc t)" \
+  bash -c "'$ARC' a -cfg- -y -ep -m4x4:lzma:96mb:fast:32:mc4 '$T/big4x4.arc' '$T/big4x4/z65.bin' >/dev/null 2>&1 && '$UNARC' t '$T/big4x4.arc' >/dev/null 2>&1"
+
 echo "=================================================================="
 echo " Security Tests Summary: $PASS passed, $FAIL failed"
 echo "=================================================================="

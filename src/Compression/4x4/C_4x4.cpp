@@ -157,6 +157,7 @@ struct _4x4MTCompressor : MTCompressor<_4x4Job>
   char    Method[MAX_METHOD_STRLEN];
   COMPRESSION_METHOD *cmethod;
   int     BlockSize;
+  bool    has_explicit_block;
   int     in_buf_size;
   int     out_buf_size;
   double  MinOrder0Ratio;
@@ -174,6 +175,7 @@ struct _4x4MTCompressor : MTCompressor<_4x4Job>
     auxdata = _auxdata;
     strncopy (Method, method->Method, MAX_METHOD_STRLEN);
     cmethod = ParseCompressionMethod (method->Method);
+    has_explicit_block = (method->BlockSize != 0);
     MemSize eff = _4x4_effective_block (method);
     if (eff == 0 || eff > (MemSize)(INT_MAX - _4x4_HEADER_SIZE - 16*kb)) {
       BlockSize = 0;
@@ -353,6 +355,23 @@ int _4x4MTCompressor::main_cycle()
   }
   if (value32 (ver) != _4x4_VERSION) return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
 
+  // When BlockSize was implicit (0), FREEARC_DECOMPRESS_ONLY falls back to
+  // 8 MiB in _4x4_effective_block() because GetDictionary() is encoder-only,
+  // while the encoder sized chunks to the inner codec dictionary (e.g. 96 MiB
+  // for -m3/-m4/-m5). Derive the safety cap from GetDecompressionMem64() in
+  // that case (matching doit("get_block_size")).
+  uint64 max_chunk_base = (uint64)BlockSize;
+#ifdef FREEARC_DECOMPRESS_ONLY
+  if (!has_explicit_block && max_chunk_base > 0) {
+    uint64 tmem = ::GetDecompressionMem64 (Method);
+    if (tmem > max_chunk_base)
+      max_chunk_base = mymin (tmem, (uint64)(1024 * mb));
+  }
+#endif
+  uint64 max_chunk = (max_chunk_base > 0)
+      ? mymin((uint64)INT_MAX, mymax(max_chunk_base * 2, (uint64)(64 * mb)))
+      : (uint64)INT_MAX;
+
   for (;;) {
     unsigned char hdr[_4x4_HEADER_SIZE];
     int read_hdr = 0;
@@ -368,7 +387,6 @@ int _4x4MTCompressor::main_cycle()
     int need_in  = (int) in_size;
     int need_out = ((int32) out_size == -1) ? (int) in_size : (int) out_size;
     if (need_in < 0 || need_out < 0) return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
-    uint64 max_chunk = (BlockSize > 0) ? mymin((uint64)INT_MAX, mymax((uint64)BlockSize * 2, (uint64)(64 * mb))) : (uint64)INT_MAX;
     if ((uint64)need_in > max_chunk || (uint64)need_out > max_chunk) return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
 
     _4x4Job *job = FreeJobs.Get();
