@@ -121,6 +121,13 @@ else
     LIB_MODE_SO_FLAGS = -flto=auto -Wl,-z,relro,-z,now
     STRIP_CMD         = (command -v sstrip >/dev/null 2>&1 && sstrip $@) || strip --strip-all $@
     LIB_STRIP_CMD     = strip --strip-unneeded $@
+    # Keep arc.o and enc/C_LZMA.o out of LTO so unrelated arc.cpp edits cannot
+    # perturb codec inlining decisions. On GCC 12, C_LZMA.o peaks at
+    # inline-unit-growth=10 while C_Tornado.o stays in LTO and gains ~6-7% on
+    # -m2 at max-inline-insns-auto=90 (0 codec symbols shift on arc.cpp edits).
+    ENC_ARC_FLAGS     = -fno-lto
+    ENC_LZMA_FLAGS    = -fno-lto --param=inline-unit-growth=10
+    ENC_TOR_FLAGS     = --param=max-inline-insns-auto=90
 endif
 
 # Optional extra flags (used by the PGO build: PGO_FLAGS=-fprofile-generate / -fprofile-use ...)
@@ -464,7 +471,7 @@ $(ENC_OBJDIR):
 	mkdir -p $(ENC_OBJDIR)
 
 $(ENC_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h SfxEmbedCls.h FpmHost.h ../fpm/fpm.h $(HEADERS) | $(ENC_OBJDIR)
-	$(CXX) -c $(call AS_OWNED,$(ENC_CFLAGS)) $(FPM_DEFS) -o $@ $<
+	$(CXX) -c $(call AS_OWNED,$(ENC_CFLAGS)) $(ENC_ARC_FLAGS) $(FPM_DEFS) -o $@ $<
 
 $(ENC_OBJDIR)/nbx_feat.o: nbx_feat.cpp nbx_feat.h | $(ENC_OBJDIR)
 	$(CXX) -c $(call AS_OWNED,$(ENC_CFLAGS)) -o $@ $<
@@ -497,7 +504,7 @@ $(ENC_OBJDIR)/C_BCJ.o: Compression/LZMA2/C_BCJ.cpp Compression/LZMA2/C_BCJ.h Com
 	$(CXX) -c $(ENC_CFLAGS) -o $@ $<
 
 $(ENC_OBJDIR)/C_LZMA.o: Compression/LZMA2/C_LZMA.cpp Compression/LZMA2/C_LZMA.h $(LZMA_ENC_DEPS) $(HEADERS) | $(ENC_OBJDIR)
-	$(CXX) -c $(ENC_CFLAGS) $(MF_ASM_DEFS) -o $@ $<
+	$(CXX) -c $(ENC_CFLAGS) $(ENC_LZMA_FLAGS) $(MF_ASM_DEFS) -o $@ $<
 
 $(ENC_OBJDIR)/C_Dict.o: Compression/Dict/C_Dict.cpp Compression/Dict/C_Dict.h Compression/Dict/dict.cpp $(HEADERS) | $(ENC_OBJDIR)
 	$(CXX) -c $(ENC_CFLAGS) -o $@ $<
@@ -530,7 +537,7 @@ $(ENC_OBJDIR)/C_TTA.o: Compression/MM/C_TTA.cpp Compression/MM/C_TTA.h Compressi
 	$(CXX) -c $(ENC_CFLAGS_NO_SA) -fwrapv -fno-lto -o $@ $<
 
 $(ENC_OBJDIR)/C_Tornado.o: $(TORNADO_DEPS) $(HEADERS) | $(ENC_OBJDIR)
-	$(CXX) -c $(ENC_CFLAGS) $(MF_ASM_DEFS) -o $@ $<
+	$(CXX) -c $(ENC_CFLAGS) $(ENC_TOR_FLAGS) $(MF_ASM_DEFS) -o $@ $<
 
 $(ENC_OBJDIR)/C_GRZip.o: Compression/GRZip/C_GRZip.cpp Compression/GRZip/C_GRZip.h $(GRZIP_DEPS) $(HEADERS) | $(ENC_OBJDIR)
 	$(CXX) -c $(ENC_CFLAGS) -o $@ $<
