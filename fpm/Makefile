@@ -18,9 +18,9 @@ ZLIB_SRCS := adler32.c crc32.c inffast.c inflate.c inftrees.c zutil.c
 ZLIB_OBJS := $(patsubst %.c,$(OUT_DIR)/zlib/%.o,$(ZLIB_SRCS))
 ZLIB_WIN64_OBJS := $(patsubst %.c,$(WIN64_OUT_DIR)/zlib/%.o,$(ZLIB_SRCS))
 
-.PHONY: all win64 clean manifest xattr notify hash pathcheck probe filehash repack rinex metrics fits fastq
+.PHONY: all win64 clean manifest xattr notify hash pathcheck probe filehash repack rinex metrics fits fastq geo
 
-all: manifest xattr notify hash pathcheck probe filehash repack rinex metrics fits fastq
+all: manifest xattr notify hash pathcheck probe filehash repack rinex metrics fits fastq geo
 
 manifest: $(OUT_DIR)/fpm-manifest.so
 
@@ -46,7 +46,9 @@ fits: $(OUT_DIR)/fpm-fits.so
 
 fastq: $(OUT_DIR)/fpm-fastq.so
 
-win64: $(WIN64_OUT_DIR)/fpm-manifest.dll $(WIN64_OUT_DIR)/fpm-xattr.dll $(WIN64_OUT_DIR)/fpm-notify.dll $(WIN64_OUT_DIR)/fpm-hash.dll $(WIN64_OUT_DIR)/fpm-pathcheck.dll $(WIN64_OUT_DIR)/fpm-probe.dll $(WIN64_OUT_DIR)/fpm-filehash.dll $(WIN64_OUT_DIR)/fpm-repack.dll $(WIN64_OUT_DIR)/fpm-rinex.dll $(WIN64_OUT_DIR)/fpm-metrics.dll $(WIN64_OUT_DIR)/fpm-fits.dll $(WIN64_OUT_DIR)/fpm-fastq.dll
+geo: $(OUT_DIR)/fpm-geo.so
+
+win64: $(WIN64_OUT_DIR)/fpm-manifest.dll $(WIN64_OUT_DIR)/fpm-xattr.dll $(WIN64_OUT_DIR)/fpm-notify.dll $(WIN64_OUT_DIR)/fpm-hash.dll $(WIN64_OUT_DIR)/fpm-pathcheck.dll $(WIN64_OUT_DIR)/fpm-probe.dll $(WIN64_OUT_DIR)/fpm-filehash.dll $(WIN64_OUT_DIR)/fpm-repack.dll $(WIN64_OUT_DIR)/fpm-rinex.dll $(WIN64_OUT_DIR)/fpm-metrics.dll $(WIN64_OUT_DIR)/fpm-fits.dll $(WIN64_OUT_DIR)/fpm-fastq.dll $(WIN64_OUT_DIR)/fpm-geo.dll
 
 $(OUT_DIR):
 	mkdir -p $(OUT_DIR)
@@ -102,6 +104,9 @@ $(OUT_DIR)/fpm-fits.so: fpm-fits/fpm-fits.cpp common/gzip_stream.h $(ZLIB_OBJS) 
 $(OUT_DIR)/fpm-fastq.so: fpm-fastq/fpm-fastq.cpp common/gzip_stream.h $(ZLIB_OBJS) fpm.h fpm-exports.map | $(OUT_DIR)
 	$(CXX) $(CXXFLAGS) -DZ_SOLO -I. $< $(ZLIB_OBJS) $(LDFLAGS_SO) -o $@
 
+$(OUT_DIR)/fpm-geo.so: fpm-geo/fpm-geo.cpp fpm.h fpm-exports.map | $(OUT_DIR)
+	$(CXX) $(CXXFLAGS) -I. $< $(LDFLAGS_SO) -o $@
+
 $(WIN64_OUT_DIR)/fpm-manifest.dll: fpm-manifest/fpm-manifest.cpp fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
@@ -137,6 +142,9 @@ $(WIN64_OUT_DIR)/fpm-fits.dll: fpm-fits/fpm-fits.cpp common/gzip_stream.h $(ZLIB
 
 $(WIN64_OUT_DIR)/fpm-fastq.dll: fpm-fastq/fpm-fastq.cpp common/gzip_stream.h $(ZLIB_WIN64_OBJS) fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -DZ_SOLO -I. $< $(ZLIB_WIN64_OBJS) $(WIN64_LDFLAGS_DLL) -o $@
+
+$(WIN64_OUT_DIR)/fpm-geo.dll: fpm-geo/fpm-geo.cpp fpm.h | $(WIN64_OUT_DIR)
+	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
 clean:
 	rm -rf build

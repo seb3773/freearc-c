@@ -51,6 +51,9 @@ fpm/
 └── fpm-fastq/           # Streaming FASTQ/FASTQ.GZ QC stats (BGZF-aware, O(1) RAM)
     ├── fpm-fastq.cpp
     └── README.md
+└── fpm-geo/             # TIFF/BigTIFF/GeoTIFF IFD & GeoKeys cataloger (zero pixels)
+    ├── fpm-geo.cpp
+    └── README.md
 ```
 
 ## Bundled Plugins
@@ -69,6 +72,7 @@ fpm/
 | [`fpm-metrics`](fpm-metrics/) | `FPM_CAP_HOOK` | Exports command-level metrics on `FPM_ARCHIVE_END` (including errors) in JSON, JSONL append history, or Prometheus textfile `.prom` format with atomic writes and `soft=1` default. |
 | [`fpm-fits`](fpm-fits/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-CFITSIO FITS / `.fits.gz` header & HDU cataloger (80-char cards, 2880-byte blocks, zero pixel loading, `.fitscat.jsonl`, `dry_run=1`, `LIST` mode). |
 | [`fpm-fastq`](fpm-fastq/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Constant-memory streaming FASTQ / `.fastq.gz` (concatenated gzip / BGZF) QC stats (reads, bases, lengths, GC%, Phred `+33`/`+64`/`ambiguous`, no sequences stored, `dry_run=1`, `LIST` mode). |
+| [`fpm-geo`](fpm-geo/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency TIFF v42 / BigTIFF v43 / GeoTIFF IFD cataloger (`GeoKeys 34735/34736/34737`, `bbox` tiepoint+scale/transform, `GDAL_NODATA`, `cls-raw16` scope-aware hints, `.geocat.jsonl`, `dry_run=1`, `LIST` mode). |
 
 ## Building
 
