@@ -2192,7 +2192,7 @@ uint8_t GLZAencode(size_t in_size, uint8_t * inbuf, size_t * outsize_ptr, uint8_
   if (UTF8_compliant != 0)
     i = 0x90;
   do {
-    for (j = 2 ; j <= max_code_length ; j++)
+    for (j = 1 ; j <= max_code_length ; j++)
       free(sym_list_ptrs[i][j]);
   } while (i--);
   free(symbol_array);

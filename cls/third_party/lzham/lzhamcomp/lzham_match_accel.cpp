@@ -861,6 +861,14 @@ namespace lzham
       LZHAM_ASSERT((add_pos + num_bytes) <= m_max_dict_size);
 
       memcpy(&m_dict[add_pos], pBytes, num_bytes);
+      {
+         uint dict_end = add_pos + num_bytes;
+         uint dict_cap = m_dict.size();
+         if (dict_end < dict_cap) {
+            uint z = LZHAM_MIN(static_cast<uint>(16), dict_cap - dict_end);
+            memset(&m_dict[dict_end], 0, z);
+         }
+      }
 
       uint dict_bytes_to_mirror = LZHAM_MIN(static_cast<uint>(CLZBase::cMaxHugeMatchLen), m_max_dict_size);
       if (add_pos < dict_bytes_to_mirror)

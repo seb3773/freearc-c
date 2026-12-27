@@ -1115,14 +1115,16 @@ void *rank_word_scores_thread(void *arg) {
       // find the position in the score list this node would go in
       uint16_t rank, new_score_rank, candidate_search_size;
       new_score_rank = num_candidates;
-      candidate_search_size = num_candidates + 1;
-      do {
-        candidate_search_size = (candidate_search_size + 1) >> 1;
-        if (candidate_search_size > new_score_rank)
-          candidate_search_size = new_score_rank;
-        if (score > candidates[candidates_index[new_score_rank - candidate_search_size]].score)
-          new_score_rank -= candidate_search_size;
-      } while (candidate_search_size > 1);
+      if (num_candidates > 0) {
+        candidate_search_size = num_candidates + 1;
+        do {
+          candidate_search_size = (candidate_search_size + 1) >> 1;
+          if (candidate_search_size > new_score_rank)
+            candidate_search_size = new_score_rank;
+          if (score > candidates[candidates_index[new_score_rank - candidate_search_size]].score)
+            new_score_rank -= candidate_search_size;
+        } while (candidate_search_size > 1);
+      }
 
       if (num_candidates != max_scores) { // increment the list length if not at limit
         candidates_index[num_candidates] = num_candidates;
@@ -3002,7 +3004,11 @@ top_main_loop:
           }
 
           // scan the data following the prefix tree and substitute new symbols on end matches (child is 0)
-          if (num_file_symbols >= 1000000) {
+          uint8_t use_parallel_subst = (num_file_symbols >= 1000000)
+              && ((uint8_t *)find_substitutions_thread_data < (uint8_t *)start_symbol_ptr + available_RAM)
+              && ((size_t)(((uint8_t *)start_symbol_ptr + available_RAM) - (uint8_t *)find_substitutions_thread_data)
+                  >= 6 * sizeof(struct find_substitutions_thread_data));
+          if (use_parallel_subst) {
             stop_symbol_ptr = start_symbol_ptr + 64 * (num_file_symbols >> 9);
             find_substitutions_thread_data[0].start_symbol_ptr = stop_symbol_ptr;
             block_ptr = stop_symbol_ptr + 68 * (num_file_symbols >> 9);
@@ -3123,7 +3129,7 @@ wmain_symbol_substitution_loop_end2:
           in_symbol_ptr = substitute_thread_data.in_symbol_ptr;
           out_symbol_ptr = substitute_thread_data.out_symbol_ptr;
 
-          if (num_file_symbols >= 1000000) {
+          if (use_parallel_subst) {
             for (i = 0 ; i < 6 ; i++) {
               uint32_t local_substitutions_write_index;
               uint32_t substitutions_index = 0;
@@ -3730,10 +3736,12 @@ done_building_tree_tree:
     } else {
       free_RAM_ptr = (char *)(((size_t)end_symbol_ptr + 8) & ~7);
       struct node_score_data * tmp_candidates = (struct node_score_data *)free_RAM_ptr;
-        memcpy(&tmp_candidates[0], &candidates[0], MAX_SCORES_FAST * sizeof(struct node_score_data));
-        for (candidate_num = 0 ; candidate_num < MAX_SCORES_FAST ; candidate_num++)
-          memcpy(&candidates[candidate_num], &tmp_candidates[candidates_index[candidate_num]],
-              sizeof(struct node_score_data));
+        if (num_candidates > 0) {
+          memcpy(&tmp_candidates[0], &candidates[0], max_scores * sizeof(struct node_score_data));
+          for (candidate_num = 0 ; candidate_num < num_candidates ; candidate_num++)
+            memcpy(&candidates[candidate_num], &tmp_candidates[candidates_index[candidate_num]],
+                sizeof(struct node_score_data));
+        }
 
       if (fast_mode == 0) {
 #ifdef PRINTON
