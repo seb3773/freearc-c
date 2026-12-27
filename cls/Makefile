@@ -634,6 +634,12 @@ build/linux/cls-precomp.so: cls-precomp/cls-precomp.cpp $(PRECOMP_LIN_OBJS) $(BR
 	$(CXX_LIN) -shared $(PRECOMP_OURS_CXX) -fPIC -fvisibility=hidden -fvisibility-inlines-hidden -s $(CLS_INC) $(PRECOMP_INC) cls-precomp/cls-precomp.cpp \
 	  $(PRECOMP_LIN_OBJS) $(BROTLI_LIN_OBJS) -pthread -lm -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -o $@
 
+XTOOL_COLD_CXX    = $(patsubst -O3,-Os,$(XTOOL_OURS_CXX))
+
+build/linux/obj_xtool/src/xtool_ini.o build/linux/obj_xtool/src/xtool_db.o build/linux/obj_xtool/src/xtool_parsers.o build/linux/obj_xtool/src/xtool_plugins.o: build/linux/obj_xtool/src/%.o: cls-xtool/%.cpp $(XTOOL_HEADERS) ../src/Compression/_CLS/cls.h
+	@mkdir -p $(dir $@)
+	$(CXX_LIN) -c $(XTOOL_COLD_CXX) -fPIC -fvisibility=hidden $(CLS_INC) $(XTOOL_INC) $< -o $@
+
 build/linux/obj_xtool/src/%.o: cls-xtool/%.cpp $(XTOOL_HEADERS) ../src/Compression/_CLS/cls.h
 	@mkdir -p $(dir $@)
 	$(CXX_LIN) -c $(XTOOL_OURS_CXX) -fPIC -fvisibility=hidden $(CLS_INC) $(XTOOL_INC) $< -o $@
@@ -807,12 +813,21 @@ build/linux/cls-balrogg.so: cls-balrogg/cls-balrogg.cpp $(BALROGG_LIN_OBJS) cls-
 	  $(BALROGG_LIN_OBJS) -pthread -lm -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -o $@
 
 WWISE_INC = $(CLS_INC) $(WAVPACK_INC) $(BALROGG_INC) -Icls-wwise/ww2ogg
-WWISE_SRC = cls-wwise/cls-wwise.cpp cls-wwise/ww2ogg/wwriff.cpp cls-wwise/ww2ogg/codebook.cpp \
-            cls-wwise/ww2ogg/wem_export.cpp cls-wwise/ww2ogg/crc.c cls-wwise/ww2ogg/codebook_blob.c
+WWISE_HOT_SRC = cls-wwise/cls-wwise.cpp cls-wwise/ww2ogg/crc.c cls-wwise/ww2ogg/codebook_blob.c
+WWISE_COLD_NAMES = wwriff codebook wem_export
+WWISE_COLD_DEPS = $(patsubst %,cls-wwise/ww2ogg/%.cpp,$(WWISE_COLD_NAMES))
+WWISE_SRC = $(WWISE_HOT_SRC) $(WWISE_COLD_DEPS)
+WWISE_COLD_LIN_OBJS = $(patsubst %,build/linux/obj_wwise/%.o,$(WWISE_COLD_NAMES))
+WWISE_COLD_WIN64_OBJS = $(patsubst %,build/win64/obj_wwise/%.o,$(WWISE_COLD_NAMES))
+WWISE_COLD_ARM64_OBJS = $(patsubst %,build/linux-arm64/obj_wwise/%.o,$(WWISE_COLD_NAMES))
 
-build/linux/cls-wwise.so: $(WWISE_SRC) cls-wwise/wwise.map $(WAVPACK_LIN_OBJS) $(BALROGG_VORBIS_LIN_OBJS) ../src/Compression/_CLS/cls.h
-	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -std=c++17 -frtti -fexceptions -pthread -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $(WWISE_SRC) \
-	  $(WAVPACK_LIN_OBJS) $(BALROGG_VORBIS_LIN_OBJS) -lm -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-wwise/wwise.map -o $@
+build/linux/obj_wwise/%.o: cls-wwise/ww2ogg/%.cpp $(wildcard cls-wwise/ww2ogg/*.h)
+	@mkdir -p $(dir $@)
+	$(CXX_LIN) -c $(filter-out -s -Wl%,$(patsubst -O3,-Os,$(LIN_CXXFLAGS))) -std=c++17 -frtti -fexceptions -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $< -o $@
+
+build/linux/cls-wwise.so: $(WWISE_SRC) cls-wwise/wwise.map $(WWISE_COLD_LIN_OBJS) $(WAVPACK_LIN_OBJS) $(BALROGG_VORBIS_LIN_OBJS) ../src/Compression/_CLS/cls.h
+	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -std=c++17 -frtti -fexceptions -pthread -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $(WWISE_HOT_SRC) \
+	  $(WWISE_COLD_LIN_OBJS) $(WAVPACK_LIN_OBJS) $(BALROGG_VORBIS_LIN_OBJS) -lm -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-wwise/wwise.map -o $@
 
 
 build/linux/obj_lzo/%.o: third_party/lzo/src/%.c
@@ -1193,6 +1208,10 @@ build/win64/cls-precomp.dll: cls-precomp/cls-precomp.cpp $(PRECOMP_WIN_OBJS) $(B
 	$(CXX_WIN64) -shared $(filter-out -fdata-sections,$(PRECOMP_OURS_CXX)) -s $(CLS_INC) $(PRECOMP_INC) cls-precomp/cls-precomp.cpp \
 	  $(PRECOMP_WIN_OBJS) $(BROTLI_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
+build/win64/obj_xtool/src/xtool_ini.o build/win64/obj_xtool/src/xtool_db.o build/win64/obj_xtool/src/xtool_parsers.o build/win64/obj_xtool/src/xtool_plugins.o: build/win64/obj_xtool/src/%.o: cls-xtool/%.cpp $(XTOOL_HEADERS) ../src/Compression/_CLS/cls.h
+	@mkdir -p $(dir $@)
+	$(CXX_WIN64) -c $(filter-out -fdata-sections,$(XTOOL_COLD_CXX)) -DWINVER=0x0600 -D_WIN32_WINNT=0x0600 $(CLS_INC) $(XTOOL_INC) $< -o $@
+
 build/win64/obj_xtool/src/%.o: cls-xtool/%.cpp $(XTOOL_HEADERS) ../src/Compression/_CLS/cls.h
 	@mkdir -p $(dir $@)
 	$(CXX_WIN64) -c $(filter-out -fdata-sections,$(XTOOL_OURS_CXX)) -DWINVER=0x0600 -D_WIN32_WINNT=0x0600 $(CLS_INC) $(XTOOL_INC) $< -o $@
@@ -1361,9 +1380,13 @@ build/win64/cls-balrogg.dll: cls-balrogg/cls-balrogg.cpp $(BALROGG_WIN64_OBJS) c
 	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -DNDEBUG -ffunction-sections $(CLS_INC) $(BALROGG_INC) cls-balrogg/cls-balrogg.cpp \
 	  $(BALROGG_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
-build/win64/cls-wwise.dll: $(WWISE_SRC) $(WAVPACK_WIN64_OBJS) $(BALROGG_VORBIS_WIN64_OBJS) ../src/Compression/_CLS/cls.h
-	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -frtti -fexceptions -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $(WWISE_SRC) \
-	  $(WAVPACK_WIN64_OBJS) $(BALROGG_VORBIS_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
+build/win64/obj_wwise/%.o: cls-wwise/ww2ogg/%.cpp $(wildcard cls-wwise/ww2ogg/*.h)
+	@mkdir -p $(dir $@)
+	$(CXX_WIN64) -c $(filter-out -s -Wl%,$(patsubst -O3,-Os,$(WIN64_CXXFLAGS))) -std=c++17 -frtti -fexceptions -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $< -o $@
+
+build/win64/cls-wwise.dll: $(WWISE_SRC) $(WWISE_COLD_WIN64_OBJS) $(WAVPACK_WIN64_OBJS) $(BALROGG_VORBIS_WIN64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -frtti -fexceptions -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $(WWISE_HOT_SRC) \
+	  $(WWISE_COLD_WIN64_OBJS) $(WAVPACK_WIN64_OBJS) $(BALROGG_VORBIS_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
 
 build/win64/obj_lzo/%.o: third_party/lzo/src/%.c
@@ -1615,6 +1638,10 @@ build/linux-arm64/cls-precomp.so: cls-precomp/cls-precomp.cpp $(PRECOMP_ARM_OBJS
 	$(CXX_ARM64) -shared $(PRECOMP_OURS_CXX) -fPIC -fvisibility=hidden -fvisibility-inlines-hidden -s $(CLS_INC) $(PRECOMP_INC) cls-precomp/cls-precomp.cpp \
 	  $(PRECOMP_ARM_OBJS) $(BROTLI_ARM64_OBJS) -pthread -lm $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
 
+build/linux-arm64/obj_xtool/src/xtool_ini.o build/linux-arm64/obj_xtool/src/xtool_db.o build/linux-arm64/obj_xtool/src/xtool_parsers.o build/linux-arm64/obj_xtool/src/xtool_plugins.o: build/linux-arm64/obj_xtool/src/%.o: cls-xtool/%.cpp $(XTOOL_HEADERS) ../src/Compression/_CLS/cls.h
+	@mkdir -p $(dir $@)
+	$(CXX_ARM64) -c $(XTOOL_COLD_CXX) -fPIC -fvisibility=hidden $(CLS_INC) $(XTOOL_INC) $< -o $@
+
 build/linux-arm64/obj_xtool/src/%.o: cls-xtool/%.cpp $(XTOOL_HEADERS) ../src/Compression/_CLS/cls.h
 	@mkdir -p $(dir $@)
 	$(CXX_ARM64) -c $(XTOOL_OURS_CXX) -fPIC -fvisibility=hidden $(CLS_INC) $(XTOOL_INC) $< -o $@
@@ -1743,9 +1770,13 @@ build/linux-arm64/cls-balrogg.so: cls-balrogg/cls-balrogg.cpp $(BALROGG_ARM64_OB
 	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(BALROGG_INC) cls-balrogg/cls-balrogg.cpp \
 	  $(BALROGG_ARM64_OBJS) -pthread -lm $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -o $@
 
-build/linux-arm64/cls-wwise.so: $(WWISE_SRC) cls-wwise/wwise.map $(WAVPACK_ARM64_OBJS) $(BALROGG_VORBIS_ARM64_OBJS) ../src/Compression/_CLS/cls.h
-	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -frtti -fexceptions -pthread -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $(WWISE_SRC) \
-	  $(WAVPACK_ARM64_OBJS) $(BALROGG_VORBIS_ARM64_OBJS) -lm $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-wwise/wwise.map -o $@
+build/linux-arm64/obj_wwise/%.o: cls-wwise/ww2ogg/%.cpp $(wildcard cls-wwise/ww2ogg/*.h)
+	@mkdir -p $(dir $@)
+	$(CXX_ARM64) -c $(filter-out -s -Wl%,$(patsubst -O3,-Os,$(ARM64_CXXFLAGS))) -std=c++17 -frtti -fexceptions -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $< -o $@
+
+build/linux-arm64/cls-wwise.so: $(WWISE_SRC) cls-wwise/wwise.map $(WWISE_COLD_ARM64_OBJS) $(WAVPACK_ARM64_OBJS) $(BALROGG_VORBIS_ARM64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -frtti -fexceptions -pthread -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $(WWISE_HOT_SRC) \
+	  $(WWISE_COLD_ARM64_OBJS) $(WAVPACK_ARM64_OBJS) $(BALROGG_VORBIS_ARM64_OBJS) -lm $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-wwise/wwise.map -o $@
 
 
 build/linux-arm64/obj_lzo/%.o: third_party/lzo/src/%.c

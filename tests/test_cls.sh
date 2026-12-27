@@ -8188,6 +8188,11 @@ PY
   pass_case "CLS review regressions (decalpha, 100/100 ClsMain-only, ktx2 no-assert, orz fuzz, webp raw=, lz4 strict, 11x trailing, tolerances, cso probe, mesh mem)"
 fi
 
+if [ "${SKIP_CLS_ABI:-0}" != "1" ] && [ -f "$ROOT_DIR/tests/test_cls_abi.py" ]; then
+  CLS_ROOT="$ROOT_DIR" python3 "$ROOT_DIR/tests/test_cls_abi.py"
+  pass_case "CLS ABI/hardening suite (tests/test_cls_abi.py across all built plugins)"
+fi
+
 echo "=================================================================="
 echo " CLS Host Integration Tests Summary: $PASS passed, 0 failed"
 echo "=================================================================="

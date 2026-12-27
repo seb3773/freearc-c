@@ -1354,8 +1354,13 @@ static int do_probe(CLS_CALLBACK callback, void *instance) {
   int got = 0;
   while (got < (int)sizeof(buf)) {
     int n = callback(instance, CLS_PARTIAL_READ, buf + got, (int)sizeof(buf) - got);
-    if (n == CLS_ERROR_NOT_IMPLEMENTED && got == 0)
+    if (n == CLS_ERROR_NOT_IMPLEMENTED && got == 0) {
       n = callback(instance, CLS_FULL_READ, buf, (int)sizeof(buf));
+      if (n < 0)
+        return n;
+      got = n;
+      break;
+    }
     if (n < 0)
       return n;
     if (n == 0)
