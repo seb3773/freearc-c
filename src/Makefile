@@ -136,7 +136,9 @@ ENC_CFLAGS_NO_SA = $(CODE_FLAGS) $(MODE_CFLAGS) $(DEFINES) -ICompression -fno-st
 
 # --- Win64 configuration ---
 WIN64_DEFINES    = -DFREEARC_WIN -DFREEARC_INTEL_BYTE_ORDER -DFREEARC_64BIT -D_FILE_OFFSET_BITS=64
-WIN64_OPT_FLAGS  = -O3 -fstrict-aliasing -ffunction-sections -fdata-sections \
+# NOTE: do NOT add -fdata-sections on Win64 — MinGW-w64 GCC PE/COFF emits
+# zero-initialized .bss arrays into .data$<sym>, inflating binaries by >1 MiB.
+WIN64_OPT_FLAGS  = -O3 -fstrict-aliasing -ffunction-sections \
                    -fomit-frame-pointer -fno-math-errno -fmerge-all-constants \
                    -DNDEBUG -fno-threadsafe-statics
 WIN64_CFLAGS           = $(CODE_FLAGS) $(WIN64_OPT_FLAGS) $(WIN64_DEFINES) $(Extractor_DEFINES) -I. -ICompression
