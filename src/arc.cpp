@@ -4598,8 +4598,34 @@ static int bitexact_group_rank(const FileRec &f, bool nbx_dir_groups = false) {
   return 100;
 }
 
+template <typename T>
+static void apply_index_order(std::vector<T> &vec,
+                              const std::vector<size_t> &order) {
+  std::vector<T> out;
+  out.reserve(vec.size());
+  for (size_t i = 0; i < order.size(); i++)
+    out.push_back(std::move(vec[order[i]]));
+  vec.swap(out);
+}
+
+static std::vector<size_t> make_identity_order(size_t n) {
+  std::vector<size_t> order(n);
+  for (size_t i = 0; i < n; i++)
+    order[i] = i;
+  return order;
+}
+
+struct FileRecIdxCmp {
+  const std::vector<FileRec> *files;
+  bool (*cmp)(const FileRec &, const FileRec &);
+  FileRecIdxCmp(const std::vector<FileRec> *f,
+                bool (*c)(const FileRec &, const FileRec &))
+      : files(f), cmp(c) {}
+  bool operator()(size_t a, size_t b) const { return cmp((*files)[a], (*files)[b]); }
+};
+
 struct BitexactSortItem {
-  FileRec rec;
+  size_t file_idx;
   std::string ext;
   std::string stem;
   int grp_mode;
@@ -4609,7 +4635,8 @@ struct BitexactSortItem {
   size_t leader_rank;
 };
 
-static int bitexact_cmp_item_name(const BitexactSortItem &a,
+static int bitexact_cmp_item_name(const std::vector<FileRec> &files,
+                                  const BitexactSortItem &a,
                                   const BitexactSortItem &b) {
   if (a.grp_mode == NBX_GRP_CCPP && b.grp_mode == NBX_GRP_CCPP) {
     int cs = bitexact_icmp(a.stem, b.stem);
@@ -4619,12 +4646,15 @@ static int bitexact_cmp_item_name(const BitexactSortItem &a,
     if (ce != 0)
       return ce;
   }
-  return bitexact_icmp(a.rec.name, b.rec.name);
+  return bitexact_icmp(files[a.file_idx].name, files[b.file_idx].name);
 }
 
-static bool bitexact_cmp_prefix_item(const BitexactSortItem &a,
+static bool bitexact_cmp_prefix_item(const std::vector<FileRec> &files,
+                                     const BitexactSortItem &a,
                                      const BitexactSortItem &b,
                                      const std::string &keys) {
+  const FileRec &fa = files[a.file_idx];
+  const FileRec &fb = files[b.file_idx];
   for (size_t i = 0; i < keys.size(); i++) {
     char k = (char)tolower((unsigned char)keys[i]);
     if (k == 'g' && a.grank != b.grank)
@@ -4637,14 +4667,14 @@ static bool bitexact_cmp_prefix_item(const BitexactSortItem &a,
         return c < 0;
     } else if (k == 'c' && a.c_tier != b.c_tier) {
       return a.c_tier < b.c_tier;
-    } else if (k == 's' && a.rec.size != b.rec.size) {
-      return a.rec.size < b.rec.size;
+    } else if (k == 's' && fa.size != fb.size) {
+      return fa.size < fb.size;
     } else if (k == 'p') {
-      int c = bitexact_icmp(a.rec.dir, b.rec.dir);
+      int c = bitexact_icmp(fa.dir, fb.dir);
       if (c != 0)
         return c < 0;
     } else if (k == 'n') {
-      int c = bitexact_cmp_item_name(a, b);
+      int c = bitexact_cmp_item_name(files, a, b);
       if (c != 0)
         return c < 0;
     }
@@ -4652,32 +4682,46 @@ static bool bitexact_cmp_prefix_item(const BitexactSortItem &a,
   return false;
 }
 
-struct BitexactInitialCmp {
+struct BitexactInitialIdxCmp {
+  const std::vector<FileRec> *files;
+  const std::vector<BitexactSortItem> *items;
   std::string keys;
-  explicit BitexactInitialCmp(const std::string &k) : keys(k) {}
-  bool operator()(const BitexactSortItem &a, const BitexactSortItem &b) const {
-    if (bitexact_cmp_prefix_item(a, b, keys))
+  BitexactInitialIdxCmp(const std::vector<FileRec> *f,
+                        const std::vector<BitexactSortItem> *it,
+                        const std::string &k)
+      : files(f), items(it), keys(k) {}
+  bool operator()(size_t ia, size_t ib) const {
+    const BitexactSortItem &a = (*items)[ia];
+    const BitexactSortItem &b = (*items)[ib];
+    if (bitexact_cmp_prefix_item(*files, a, b, keys))
       return true;
-    if (bitexact_cmp_prefix_item(b, a, keys))
+    if (bitexact_cmp_prefix_item(*files, b, a, keys))
       return false;
-    int cp = bitexact_icmp(a.rec.dir, b.rec.dir);
+    int cp = bitexact_icmp((*files)[a.file_idx].dir, (*files)[b.file_idx].dir);
     if (cp != 0)
       return cp < 0;
-    int cn = bitexact_cmp_item_name(a, b);
+    int cn = bitexact_cmp_item_name(*files, a, b);
     if (cn != 0)
       return cn < 0;
     return a.orig_idx < b.orig_idx;
   }
 };
 
-struct BitexactRSliceCmp {
-  bool operator()(const BitexactSortItem &a, const BitexactSortItem &b) const {
+struct BitexactRSliceIdxCmp {
+  const std::vector<FileRec> *files;
+  const std::vector<BitexactSortItem> *items;
+  BitexactRSliceIdxCmp(const std::vector<FileRec> *f,
+                       const std::vector<BitexactSortItem> *it)
+      : files(f), items(it) {}
+  bool operator()(size_t ia, size_t ib) const {
+    const BitexactSortItem &a = (*items)[ia];
+    const BitexactSortItem &b = (*items)[ib];
     if (a.leader_rank != b.leader_rank)
       return a.leader_rank < b.leader_rank;
-    int cn = bitexact_icmp(a.rec.name, b.rec.name);
+    int cn = bitexact_icmp((*files)[a.file_idx].name, (*files)[b.file_idx].name);
     if (cn != 0)
       return cn < 0;
-    int cp = bitexact_icmp(a.rec.dir, b.rec.dir);
+    int cp = bitexact_icmp((*files)[a.file_idx].dir, (*files)[b.file_idx].dir);
     if (cp != 0)
       return cp < 0;
     return a.orig_idx < b.orig_idx;
@@ -4690,16 +4734,16 @@ static void sort_files_bitexact(std::vector<FileRec> &files,
   if (files.size() <= 1)
     return;
   std::string spec = spec_in.empty() ? std::string("gerpn") : spec_in;
-  std::vector<FileRec> dirs;
+  std::vector<size_t> dir_idx;
   std::vector<BitexactSortItem> items;
-  dirs.reserve(files.size());
+  dir_idx.reserve(files.size());
   items.reserve(files.size());
   for (size_t i = 0; i < files.size(); i++) {
     if (files[i].isdir) {
-      dirs.push_back(files[i]);
+      dir_idx.push_back(i);
     } else {
       BitexactSortItem it;
-      it.rec = files[i];
+      it.file_idx = i;
       it.ext = file_ext_lc(files[i].name);
       int grp_rank = 0;
       it.grp_mode =
@@ -4710,9 +4754,10 @@ static void sort_files_bitexact(std::vector<FileRec> &files,
       it.c_tier = 0;
       it.orig_idx = i;
       it.leader_rank = i;
-      items.push_back(it);
+      items.push_back(std::move(it));
     }
   }
+  std::vector<size_t> order = make_identity_order(items.size());
   if (!items.empty()) {
     size_t rpos = std::string::npos;
     bool has_c = false;
@@ -4725,11 +4770,13 @@ static void sort_files_bitexact(std::vector<FileRec> &files,
     }
     if (rpos == std::string::npos) {
       if (has_c) {
-        for (size_t i = 0; i < items.size(); i++)
-          items[i].c_tier =
-              (items[i].rec.size >= 131072ull) ? items[i].rec.size : 0;
+        for (size_t i = 0; i < items.size(); i++) {
+          uint64 sz = files[items[i].file_idx].size;
+          items[i].c_tier = (sz >= 131072ull) ? sz : 0;
+        }
       }
-      std::sort(items.begin(), items.end(), BitexactInitialCmp(spec));
+      std::sort(order.begin(), order.end(),
+                BitexactInitialIdxCmp(&files, &items, spec));
     } else {
       // 'r' groups equal-sized files (> 16 KiB) across directories at the
       // earliest directory/name slot of any member; 'c' separates >= 128 KiB
@@ -4737,9 +4784,10 @@ static void sort_files_bitexact(std::vector<FileRec> &files,
       std::string prefix = spec.substr(0, rpos);
       std::string init_keys = prefix;
       if (has_c) {
-        for (size_t i = 0; i < items.size(); i++)
-          items[i].c_tier =
-              (items[i].rec.size >= 131072ull) ? items[i].rec.size : 0;
+        for (size_t i = 0; i < items.size(); i++) {
+          uint64 sz = files[items[i].file_idx].size;
+          items[i].c_tier = (sz >= 131072ull) ? sz : 0;
+        }
         init_keys.push_back('c');
       }
       for (size_t i = rpos + 1; i < spec.size(); i++) {
@@ -4747,46 +4795,51 @@ static void sort_files_bitexact(std::vector<FileRec> &files,
         if (c != 'c' && c != 'r')
           init_keys.push_back(c);
       }
-      std::sort(items.begin(), items.end(), BitexactInitialCmp(init_keys));
+      std::sort(order.begin(), order.end(),
+                BitexactInitialIdxCmp(&files, &items, init_keys));
 
       std::string slice_keys = prefix;
       if (has_c)
         slice_keys.push_back('c');
       size_t start = 0;
-      while (start < items.size()) {
+      while (start < order.size()) {
         size_t end = start + 1;
-        while (
-            end < items.size() &&
-            !bitexact_cmp_prefix_item(items[start], items[end], slice_keys) &&
-            !bitexact_cmp_prefix_item(items[end], items[start], slice_keys)) {
+        while (end < order.size() &&
+               !bitexact_cmp_prefix_item(files, items[order[start]],
+                                         items[order[end]], slice_keys) &&
+               !bitexact_cmp_prefix_item(files, items[order[end]],
+                                         items[order[start]], slice_keys)) {
           end++;
         }
         std::map<uint64, size_t> size_leader;
         for (size_t k = start; k < end; k++) {
-          uint64 sz = items[k].rec.size;
-          if (items[k].grp_mode == NBX_GRP_NONE && sz > 16384ull) {
-            std::map<uint64, size_t>::const_iterator it = size_leader.find(sz);
-            if (it == size_leader.end()) {
+          BitexactSortItem &it = items[order[k]];
+          uint64 sz = files[it.file_idx].size;
+          if (it.grp_mode == NBX_GRP_NONE && sz > 16384ull) {
+            std::map<uint64, size_t>::const_iterator mit = size_leader.find(sz);
+            if (mit == size_leader.end()) {
               size_leader[sz] = k;
-              items[k].leader_rank = k;
+              it.leader_rank = k;
             } else {
-              items[k].leader_rank = it->second;
+              it.leader_rank = mit->second;
             }
           } else {
-            items[k].leader_rank = k;
+            it.leader_rank = k;
           }
         }
-        std::sort(items.begin() + start, items.begin() + end,
-                  BitexactRSliceCmp());
+        std::sort(order.begin() + start, order.begin() + end,
+                  BitexactRSliceIdxCmp(&files, &items));
         start = end;
       }
     }
   }
-  files.clear();
-  for (size_t i = 0; i < dirs.size(); i++)
-    files.push_back(dirs[i]);
-  for (size_t i = 0; i < items.size(); i++)
-    files.push_back(items[i].rec);
+  std::vector<size_t> final_order;
+  final_order.reserve(files.size());
+  for (size_t i = 0; i < dir_idx.size(); i++)
+    final_order.push_back(dir_idx[i]);
+  for (size_t i = 0; i < order.size(); i++)
+    final_order.push_back(items[order[i]].file_idx);
+  apply_index_order(files, final_order);
 }
 
 /* ============================================================================
@@ -5412,22 +5465,25 @@ struct LegacyArcGroups {
   }
 };
 
-struct LegacyReorderItem {
+struct LegacyReorderKey {
   size_t num;
-  FileRec rec;
+  size_t orig;
 };
 
-struct LegacyReorderFinalCmp {
-  bool operator()(const LegacyReorderItem &a,
-                  const LegacyReorderItem &b) const {
+struct LegacyReorderFinalIdxCmp {
+  const std::vector<FileRec> *files;
+  explicit LegacyReorderFinalIdxCmp(const std::vector<FileRec> *f) : files(f) {}
+  bool operator()(const LegacyReorderKey &a, const LegacyReorderKey &b) const {
     if (a.num != b.num)
       return a.num < b.num;
-    if (a.rec.size != b.rec.size)
-      return a.rec.size < b.rec.size;
-    int nc = arc_ps_icmp(a.rec.name, b.rec.name);
+    const FileRec &fa = (*files)[a.orig];
+    const FileRec &fb = (*files)[b.orig];
+    if (fa.size != fb.size)
+      return fa.size < fb.size;
+    int nc = arc_ps_icmp(fa.name, fb.name);
     if (nc != 0)
       return nc < 0;
-    return arc_ps_icmp(a.rec.dir, b.rec.dir) < 0;
+    return arc_ps_icmp(fa.dir, fb.dir) < 0;
   }
 };
 
@@ -5436,7 +5492,7 @@ static void legacy_reorder(std::vector<FileRec> &files) {
     return;
   LegacyHashTable<LegacyH1Key, LegacyH1Hash, LegacyH1Eq> h1;
   LegacyHashTable<LegacyH2Key, LegacyH2Hash, LegacyH2Eq> h2;
-  std::vector<LegacyReorderItem> items(files.size());
+  std::vector<LegacyReorderKey> keys(files.size());
   for (size_t num = 0; num < files.size(); num++) {
     const FileRec &f = files[num];
     uint64 sz = f.size;
@@ -5458,18 +5514,24 @@ static void legacy_reorder(std::vector<FileRec> &files) {
       h1.insert(k1, newnum);
       h2.insert(k2, newnum);
     }
-    items[num].num = newnum;
-    items[num].rec = f;
+    keys[num].num = newnum;
+    keys[num].orig = num;
   }
-  std::stable_sort(items.begin(), items.end(), LegacyReorderFinalCmp());
-  for (size_t i = 0; i < files.size(); i++)
-    files[i] = items[i].rec;
+  std::stable_sort(keys.begin(), keys.end(), LegacyReorderFinalIdxCmp(&files));
+  std::vector<size_t> order(keys.size());
+  for (size_t i = 0; i < keys.size(); i++)
+    order[i] = keys[i].orig;
+  apply_index_order(files, order);
 }
 
-struct LegacyGenericCmp {
+struct LegacyGenericIdxCmp {
+  const std::vector<FileRec> *files;
   std::string keys;
-  explicit LegacyGenericCmp(const std::string &k) : keys(k) {}
-  bool operator()(const FileRec &a, const FileRec &b) const {
+  LegacyGenericIdxCmp(const std::vector<FileRec> *f, const std::string &k)
+      : files(f), keys(k) {}
+  bool operator()(size_t ia, size_t ib) const {
+    const FileRec &a = (*files)[ia];
+    const FileRec &b = (*files)[ib];
     for (size_t i = 0; i < keys.size(); i++) {
       char c = keys[i];
       int d = 0;
@@ -5510,27 +5572,29 @@ static void legacy_sort_rec(std::vector<FileRec> &lst, const std::string &order,
       int g = lst[i].arc_group;
       if (g < 0 || g >= num_groups)
         g = num_groups - 1;
-      parts[(size_t)g].push_back(lst[i]);
+      parts[(size_t)g].push_back(std::move(lst[i]));
     }
     lst.clear();
     for (size_t g = 0; g < parts.size(); g++) {
       if (parts[g].empty())
         continue;
       legacy_sort_rec(parts[g], rest, num_groups);
-      lst.insert(lst.end(), parts[g].begin(), parts[g].end());
+      for (size_t j = 0; j < parts[g].size(); j++)
+        lst.push_back(std::move(parts[g][j]));
     }
     return;
   }
   if (k == 'e') {
     std::map<std::string, std::vector<FileRec>> buckets;
     for (size_t i = 0; i < lst.size(); i++)
-      buckets[arc_ext_lc(lst[i].name)].push_back(lst[i]);
+      buckets[arc_ext_lc(lst[i].name)].push_back(std::move(lst[i]));
     lst.clear();
     for (std::map<std::string, std::vector<FileRec>>::iterator it =
              buckets.begin();
          it != buckets.end(); ++it) {
       legacy_sort_rec(it->second, rest, num_groups);
-      lst.insert(lst.end(), it->second.begin(), it->second.end());
+      for (size_t j = 0; j < it->second.size(); j++)
+        lst.push_back(std::move(it->second[j]));
     }
     return;
   }
@@ -5544,38 +5608,42 @@ static void legacy_sort_rec(std::vector<FileRec> &lst, const std::string &order,
     small.reserve(lst.size());
     for (size_t i = 0; i < lst.size(); i++) {
       if (lst[i].size < 131072ull)
-        small.push_back(lst[i]);
+        small.push_back(std::move(lst[i]));
       else
-        large.push_back(lst[i]);
+        large.push_back(std::move(lst[i]));
     }
     legacy_sort_rec(small, rest, num_groups);
     legacy_sort_rec(large, "s", num_groups);
     lst.swap(small);
-    lst.insert(lst.end(), large.begin(), large.end());
+    for (size_t j = 0; j < large.size(); j++)
+      lst.push_back(std::move(large[j]));
     return;
   }
   size_t ipos = order.find('i');
   if (ipos != std::string::npos) {
     std::string o1 = order.substr(0, ipos);
     std::string o2 = order.substr(ipos + 1);
-    std::stable_sort(lst.begin(), lst.end(), LegacyGenericCmp(o1));
-    LegacyGenericCmp o1cmp(o1);
-    std::vector<FileRec> out;
-    out.reserve(lst.size());
+    std::vector<size_t> idx = make_identity_order(lst.size());
+    LegacyGenericIdxCmp o1cmp(&lst, o1);
+    std::stable_sort(idx.begin(), idx.end(), o1cmp);
+    LegacyGenericIdxCmp o2cmp(&lst, o2);
+    LegacyGenericIdxCmp scmp(&lst, "s");
+    std::vector<size_t> final_idx;
+    final_idx.reserve(idx.size());
     size_t s = 0;
-    while (s < lst.size()) {
+    while (s < idx.size()) {
       size_t e = s + 1;
-      while (e < lst.size() && !o1cmp(lst[s], lst[e]) && !o1cmp(lst[e], lst[s]))
+      while (e < idx.size() && !o1cmp(idx[s], idx[e]) && !o1cmp(idx[e], idx[s]))
         e++;
-      std::vector<FileRec> grp(lst.begin() + s, lst.begin() + e);
-      std::stable_sort(grp.begin(), grp.end(), LegacyGenericCmp(o2));
-      std::vector<FileRec> singles, full_groups;
+      std::vector<size_t> grp(idx.begin() + s, idx.begin() + e);
+      std::stable_sort(grp.begin(), grp.end(), o2cmp);
+      std::vector<size_t> singles, full_groups;
       size_t gs = 0;
       while (gs < grp.size()) {
-        std::string k3 = arc_ascii_tolower_str(grp[gs].name).substr(0, 3);
+        std::string k3 = arc_ascii_tolower_str(lst[grp[gs]].name).substr(0, 3);
         size_t ge = gs + 1;
         while (ge < grp.size() &&
-               arc_ascii_tolower_str(grp[ge].name).substr(0, 3) == k3)
+               arc_ascii_tolower_str(lst[grp[ge]].name).substr(0, 3) == k3)
           ge++;
         if (ge - gs == 1)
           singles.push_back(grp[gs]);
@@ -5584,15 +5652,17 @@ static void legacy_sort_rec(std::vector<FileRec> &lst, const std::string &order,
                              grp.begin() + ge);
         gs = ge;
       }
-      std::stable_sort(singles.begin(), singles.end(), LegacyGenericCmp("s"));
-      out.insert(out.end(), singles.begin(), singles.end());
-      out.insert(out.end(), full_groups.begin(), full_groups.end());
+      std::stable_sort(singles.begin(), singles.end(), scmp);
+      final_idx.insert(final_idx.end(), singles.begin(), singles.end());
+      final_idx.insert(final_idx.end(), full_groups.begin(), full_groups.end());
       s = e;
     }
-    lst.swap(out);
+    apply_index_order(lst, final_idx);
     return;
   }
-  std::stable_sort(lst.begin(), lst.end(), LegacyGenericCmp(order));
+  std::vector<size_t> idx = make_identity_order(lst.size());
+  std::stable_sort(idx.begin(), idx.end(), LegacyGenericIdxCmp(&lst, order));
+  apply_index_order(lst, idx);
 }
 
 static void legacy_sort_files(std::vector<FileRec> &files,
@@ -6024,9 +6094,14 @@ struct LegacyStageMethodGroup {
   std::vector<FileRec> files;
 };
 
-struct LegacyStageMethodCmp {
-  bool operator()(const LegacyStageMethodGroup &a,
-                  const LegacyStageMethodGroup &b) const {
+struct LegacyStageMethodIdxCmp {
+  const std::vector<LegacyStageMethodGroup> *raw;
+  explicit LegacyStageMethodIdxCmp(
+      const std::vector<LegacyStageMethodGroup> *r)
+      : raw(r) {}
+  bool operator()(size_t ia, size_t ib) const {
+    const LegacyStageMethodGroup &a = (*raw)[ia];
+    const LegacyStageMethodGroup &b = (*raw)[ib];
     if (a.stages != b.stages)
       return std::lexicographical_compare(a.stages.begin(), a.stages.end(),
                                           b.stages.begin(), b.stages.end());
@@ -6102,17 +6177,20 @@ static void legacy_split_file_types_and_merge(
                          normal_files.begin() + chunks[ci].start +
                              chunks[ci].count);
   }
-  std::stable_sort(raw.begin(), raw.end(), LegacyStageMethodCmp());
-  for (size_t i = 0; i < raw.size(); i++) {
-    if (!out_merged.empty() && out_merged.back().stages == raw[i].stages) {
+  std::vector<size_t> raw_order = make_identity_order(raw.size());
+  std::stable_sort(raw_order.begin(), raw_order.end(),
+                   LegacyStageMethodIdxCmp(&raw));
+  for (size_t oi = 0; oi < raw_order.size(); oi++) {
+    LegacyStageMethodGroup &g = raw[raw_order[oi]];
+    if (!out_merged.empty() && out_merged.back().stages == g.stages) {
       out_merged.back().files.insert(out_merged.back().files.end(),
-                                     raw[i].files.begin(), raw[i].files.end());
+                                     g.files.begin(), g.files.end());
     } else {
       out_merged.push_back(LegacyStageMethodGroup());
-      out_merged.back().method_idx = raw[i].method_idx;
-      out_merged.back().method = raw[i].method;
-      out_merged.back().stages = raw[i].stages;
-      out_merged.back().files.swap(raw[i].files);
+      out_merged.back().method_idx = g.method_idx;
+      out_merged.back().method = std::move(g.method);
+      out_merged.back().stages = std::move(g.stages);
+      out_merged.back().files.swap(g.files);
     }
   }
 }
@@ -7391,8 +7469,13 @@ struct LegacyInputItem {
   std::string stored;
 };
 
-struct LegacyInputLess {
-  bool operator()(const LegacyInputItem &a, const LegacyInputItem &b) const {
+struct LegacyInputIdxLess {
+  const std::vector<LegacyInputItem> *items;
+  explicit LegacyInputIdxLess(const std::vector<LegacyInputItem> *it)
+      : items(it) {}
+  bool operator()(size_t ia, size_t ib) const {
+    const LegacyInputItem &a = (*items)[ia];
+    const LegacyInputItem &b = (*items)[ib];
     if (arc_walk_name_less(a.key_dir, b.key_dir))
       return true;
     if (arc_walk_name_less(b.key_dir, a.key_dir))
@@ -7457,22 +7540,25 @@ collect_inputs(std::vector<FileRec> &files, std::set<std::string> &seen,
       items.push_back(it);
     }
   }
-  std::stable_sort(items.begin(), items.end(), LegacyInputLess());
-  for (size_t i = 0; i < items.size(); i++) {
-    if (items[i].is_dir) {
+  std::vector<size_t> item_order = make_identity_order(items.size());
+  std::stable_sort(item_order.begin(), item_order.end(),
+                   LegacyInputIdxLess(&items));
+  for (size_t oi = 0; oi < item_order.size(); oi++) {
+    const LegacyInputItem &it = items[item_order[oi]];
+    if (it.is_dir) {
       if (recurse) {
-        std::string ep_st = apply_ep(items[i].stored, ep);
+        std::string ep_st = apply_ep(it.stored, ep);
         if (!ap.empty() && !ep_st.empty())
           ep_st = join_stored(ap, ep_st.c_str());
-        if (!excluded(items[i].stored, ex) && !excluded(ep_st, ex)) {
-          legacy_walk_dir_children(files, seen, items[i].fspath,
-                                   items[i].stored, skip_arc, ep, ex, inc, ap,
-                                   skip_arc_path, include_dirs);
+        if (!excluded(it.stored, ex) && !excluded(ep_st, ex)) {
+          legacy_walk_dir_children(files, seen, it.fspath, it.stored, skip_arc,
+                                   ep, ex, inc, ap, skip_arc_path,
+                                   include_dirs);
         }
       }
     } else {
-      walk_input(files, seen, items[i].raw, diskpath, skip_arc, recurse, ep, ex,
-                 inc, ap, skip_arc_path, include_dirs);
+      walk_input(files, seen, it.raw, diskpath, skip_arc, recurse, ep, ex, inc,
+                 ap, skip_arc_path, include_dirs);
     }
   }
 }
@@ -9376,8 +9462,12 @@ static bool write_archive(
         sort_files_bitexact(files, g_sort_order);
       else if (nbx_hi_sort)
         sort_files_bitexact(files, "gerpn", true);
-      else
-        std::sort(files.begin(), files.end(), file_sort_smart);
+      else {
+        std::vector<size_t> order = make_identity_order(files.size());
+        std::sort(order.begin(), order.end(),
+                  FileRecIdxCmp(&files, file_sort_smart));
+        apply_index_order(files, order);
+      }
     }
 
     for (size_t i = 0; i < files.size(); i++) {
@@ -9522,8 +9612,12 @@ static bool write_archive(
           sort_files_bitexact(files, g_sort_order);
         else if (nbx_hi_sort || cur_auto_lvl <= 3)
           sort_files_bitexact(files, "gerpn", true);
-        else
-          std::sort(files.begin(), files.end(), file_sort_smart);
+        else {
+          std::vector<size_t> order = make_identity_order(files.size());
+          std::sort(order.begin(), order.end(),
+                    FileRecIdxCmp(&files, file_sort_smart));
+          apply_index_order(files, order);
+        }
       }
       std::map<std::string, std::vector<FileRec>> by_method;
       std::vector<std::string> method_order;
