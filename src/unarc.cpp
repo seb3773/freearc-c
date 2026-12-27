@@ -16,6 +16,8 @@ void UnarcQuit();
 #ifdef FREEARC_SFX_MINI
 void ppmd_release_thread_arenas(void) {}
 void SetEncryptionRuntimeDecompLimit(uint64) {}
+extern "C" void ClearEncryptionKdfCache(void) {}
+extern "C" void FreeExternalCompressorBatches(void) {}
 
 extern "C" int InjectDecryptionKeyEx(char *method, const char *password, size_t pwd_len, char *out_method) {
   (void)password; (void)pwd_len;
