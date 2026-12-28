@@ -491,12 +491,16 @@ check "Built-in SREP decoder (v1..v4, priority rule, -ld, libunarc & legacy 0.67
 echo ""
 echo "=== Test Group 15: Native 64-Bit CLS v0.10/v0.11 Host & Bundled Plugins ==="
 
-test_cls_group() {
-    "$SCRIPT_DIR/test_cls.sh" || return 1
-    return 0
-}
+if [ "${SKIP_CLS:-0}" = "1" ]; then
+    echo "  [SKIP] Native 64-bit CLS suite (SKIP_CLS=1; run separately via make test-cls)"
+else
+    test_cls_group() {
+        "$SCRIPT_DIR/test_cls.sh" || return 1
+        return 0
+    }
 
-check "Native 64-bit CLS v0.10/v0.11 host & plugins (Linux, Win64 & ARM64)" test_cls_group
+    check "Native 64-bit CLS v0.10/v0.11 host & plugins (Linux, Win64 & ARM64)" test_cls_group
+fi
 
 # ------------------------------------------------------------------
 # Test Group 16: Overwrite Flags (-y/-n in unarc) & -ae=ALG Syntax

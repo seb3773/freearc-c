@@ -24,7 +24,7 @@ jobs:
         run: make -j"$(nproc)" all lib
 
       - name: Run Linux CLI and security test suite
-        run: make test
+        run: SKIP_CLS=1 make test
 
       - name: Run Linux decoder library tests
         run: make test-lib
@@ -32,8 +32,8 @@ jobs:
       - name: Cross-compile Win64 binaries and DLL
         run: make -j"$(nproc)" win64 lib-win64
 
-      - name: Cross-compile Win64 64-bit CLS plugins
-        run: make -C cls -j"$(nproc)" win64
+      - name: Cross-compile Win64 and build Linux 64-bit CLS plugins
+        run: make -C cls -j"$(nproc)" linux win64
 
       - name: Run built-in SREP encoder/decoder test suites
         run: make test-srep
