@@ -60,6 +60,9 @@ fpm/
 └── fpm-exif/            # Zero-dependency JPEG/PNG/TIFF EXIF & dimensions cataloger
     ├── fpm-exif.cpp
     └── README.md
+└── fpm-dicom/           # Privacy-safe DICOM Part 10 header & series cataloger
+    ├── fpm-dicom.cpp
+    └── README.md
 ```
 
 ## Bundled Plugins
@@ -81,6 +84,7 @@ fpm/
 | [`fpm-geo`](fpm-geo/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency TIFF v42 / BigTIFF v43 / GeoTIFF IFD cataloger (`GeoKeys 34735/34736/34737`, `bbox` tiepoint+scale/transform, `GDAL_NODATA`, `cls-raw16` scope-aware hints, `.geocat.jsonl`, `dry_run=1`, `LIST` mode). |
 | [`fpm-selective`](fpm-selective/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Game-tree selective classifier (`rules=` + shared `common/lang_detect.h` context-guarded heuristics, multi-label scoring, `keep_lang=`, `lang=`, `minconf=`) exporting UTF-8 files-only `@listfile`s (`.selective.{required,optional,lang-*,4k,dlc,bonus,soundtrack,artbook,tools}`) and `.selective.jsonl` (`dry_run=1`, `ADD`, `LIST`). |
 | [`fpm-exif`](fpm-exif/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency JPEG/PNG/TIFF EXIF & dimensions cataloger (64-bit `fseeko` skipping ICC/XMP/IDAT & far `IFD0`, `gps=0` privacy default, no `IFD1` thumbnails, JSONL/CSV, `dry_run=1`, `LIST` `no_source`). |
+| [`fpm-dicom`](fpm-dicom/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency privacy-safe DICOM Part 10 cataloger (Explicit/Implicit LE, Explicit BE, Deflated detection, `SQ` undef-length skipping, stops before `PixelData`, `pii=0` default, salted SHA-256 `hashuid=1`, study/series aggregation, `.dicomcat.jsonl`, `dry_run=1`, `LIST` `no_source`). |
 
 ## Building
 
