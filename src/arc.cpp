@@ -12518,9 +12518,7 @@ int main(int argc, char **argv) {
         continue;
       }
       if (arcname.empty()) {
-        arcname = ensure_arc_ext(clean_option_path(a).c_str(), noarcext,
-                                 create_sfx || cmd == 's',
-                                 sfx_spec_prefers_exe(sfx_stub_path));
+        arcname = clean_option_path(a);
       } else {
         if (a[0] == '@')
           read_listfile(clean_option_path(a + 1).c_str(), inputs, diskpath);
@@ -12536,6 +12534,9 @@ int main(int argc, char **argv) {
     fputs(g_usage, stdout);
     return FREEARC_EXIT_ERROR;
   }
+  arcname = ensure_arc_ext(arcname.c_str(), noarcext,
+                           create_sfx || cmd == 's',
+                           sfx_spec_prefers_exe(sfx_stub_path));
 #ifdef FREEARC_ENABLE_FPM
   if (fpm_host_has_plugins() && strchr("amMufdj", cmd) != NULL) {
     g_fpm_armed = true;
