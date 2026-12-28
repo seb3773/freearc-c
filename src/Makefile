@@ -924,7 +924,7 @@ $(ENC_ARM64_OBJDIR)/C_CLS.o: Compression/CLS/C_CLS.cpp Compression/CLS/C_CLS.h $
 $(ENC_ARM64_OBJDIR)/C_BCJ.o: Compression/LZMA2/C_BCJ.cpp Compression/LZMA2/C_BCJ.h Compression/LZMA2/C/Bra86.c Compression/LZMA2/C/Bra.h $(HEADERS) | $(ENC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS) -o $@ $<
 
-$(ENC_ARM64_OBJDIR)/C_LZMA.o: Compression/LZMA2/C_LZMA.cpp Compression/LZMA2/C_LZMA.h $(HEADERS) | $(ENC_ARM64_OBJDIR)
+$(ENC_ARM64_OBJDIR)/C_LZMA.o: Compression/LZMA2/C_LZMA.cpp Compression/LZMA2/C_LZMA.h $(LZMA_ENC_DEPS) $(HEADERS) | $(ENC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS) -o $@ $<
 
 $(ENC_ARM64_OBJDIR)/C_Dict.o: Compression/Dict/C_Dict.cpp Compression/Dict/C_Dict.h Compression/Dict/dict.cpp $(HEADERS) | $(ENC_ARM64_OBJDIR)
@@ -1039,7 +1039,7 @@ $(1)/C_CLS.o: Compression/CLS/C_CLS.cpp Compression/CLS/C_CLS.h $(HEADERS) | $(1
 	$(2) -c $$(call AS_OWNED,$(4)) -o $$@ $$<
 $(1)/C_BCJ.o: Compression/LZMA2/C_BCJ.cpp Compression/LZMA2/C_BCJ.h Compression/LZMA2/C/Bra86.c Compression/LZMA2/C/Bra.h $(HEADERS) | $(1)
 	$(2) -c $(4) -o $$@ $$<
-$(1)/C_LZMA.o: Compression/LZMA2/C_LZMA.cpp Compression/LZMA2/C_LZMA.h $(HEADERS) | $(1)
+$(1)/C_LZMA.o: Compression/LZMA2/C_LZMA.cpp Compression/LZMA2/C_LZMA.h $(LZMA_ENC_DEPS) $(HEADERS) | $(1)
 	$(2) -c $(4) -o $$@ $$<
 $(1)/C_Dict.o: Compression/Dict/C_Dict.cpp Compression/Dict/C_Dict.h Compression/Dict/dict.cpp $(HEADERS) | $(1)
 	$(2) -c $(4) -o $$@ $$<

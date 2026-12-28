@@ -48,6 +48,11 @@ void fpm_host_notify_error_exit(int cmd, const char *archive_path,
 
 #else /* FPM disabled (SFX, libunarc, or built without FREEARC_ENABLE_FPM) */
 
+#define FPM_ACTION_ALLOW           0
+#define FPM_ACTION_SKIP            1
+#define FPM_ACTION_ABORT           2
+#define FPM_ACTION_STOP            3
+
 #define fpm_host_set_exe_path(a)   ((void)0)
 #define fpm_host_set_dir(d)        ((void)0)
 #define fpm_host_add_spec(s)       (0)
