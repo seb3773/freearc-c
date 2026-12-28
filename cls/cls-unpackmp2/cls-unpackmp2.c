@@ -504,7 +504,7 @@ static int cls_unpackmp2_decompress(CLS_CALLBACK callback, void *instance,
     }
   }
 
-  rc = flush_literals(callback, instance, lit_buf, &lit_len);
+  rc = flush_literals(callback, instance, lit_buf, &lit_len, NULL, NULL, fpb);
 
 cleanup:
   um2_buf_free(&dec_out);
