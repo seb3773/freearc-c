@@ -432,7 +432,7 @@ BALROGG_VORBIS_LIN_OBJS  = build/linux/obj_balrogg/blr_inproc_vorbis.o $(BALROGG
 endif
 BALROGG_VORBIS_WIN64_OBJS = build/win64/obj_balrogg/blr_inproc_vorbis.o $(BALROGG_VORBIS_WIN_BASE) $(addprefix build/win64/obj_balrogg/,$(BALROGG_VORBIS_X86_SIMDS))
 BALROGG_VORBIS_ARM64_OBJS = build/linux-arm64/obj_balrogg/blr_inproc_vorbis.o $(BALROGG_VORBIS_ARM_BASE) build/linux-arm64/obj_balrogg/simd/crcarm.o
-BALROGG_SHIM       = -include cls-balrogg/blr_inproc_shims.h -std=c99 -O3 -w -fno-delete-null-pointer-checks -DNDEBUG -ffunction-sections
+BALROGG_SHIM       = -include cls-balrogg/blr_inproc_shims.h -std=gnu99 -O3 -w -fno-delete-null-pointer-checks -DNDEBUG -ffunction-sections
 
 LZO_INC        = -Ithird_party/lzo/include -Ithird_party/lzo/src
 LZO_SRCS       = $(wildcard third_party/lzo/src/*.c)
