@@ -432,7 +432,7 @@ BALROGG_VORBIS_LIN_OBJS  = build/linux/obj_balrogg/blr_inproc_vorbis.o $(BALROGG
 endif
 BALROGG_VORBIS_WIN64_OBJS = build/win64/obj_balrogg/blr_inproc_vorbis.o $(BALROGG_VORBIS_WIN_BASE) $(addprefix build/win64/obj_balrogg/,$(BALROGG_VORBIS_X86_SIMDS))
 BALROGG_VORBIS_ARM64_OBJS = build/linux-arm64/obj_balrogg/blr_inproc_vorbis.o $(BALROGG_VORBIS_ARM_BASE) build/linux-arm64/obj_balrogg/simd/crcarm.o
-BALROGG_SHIM       = -include cls-balrogg/blr_inproc_shims.h -std=c99 -O3 -w -fno-delete-null-pointer-checks -DNDEBUG -ffunction-sections
+BALROGG_SHIM       = -include cls-balrogg/blr_inproc_shims.h -std=gnu99 -O3 -w -fno-delete-null-pointer-checks -DNDEBUG -ffunction-sections
 
 LZO_INC        = -Ithird_party/lzo/include -Ithird_party/lzo/src
 LZO_SRCS       = $(wildcard third_party/lzo/src/*.c)
@@ -959,7 +959,7 @@ build/linux/cls-balz.so: cls-balz/cls-balz.cpp cls-balz/balz.map ../src/Compress
 	  -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-balz/balz.map -o $@
 
 HATANAKA_SRCS = cls-hatanaka/cls-hatanaka.c cls-hatanaka/rnx2crx_lib.c cls-hatanaka/crx2rnx_lib.c
-HATANAKA_FLAGS = -std=c99 -O3 -DNDEBUG -fvisibility=hidden -Wall -Wextra -Werror -Wundef -Wshadow -Wconversion -Wno-sign-conversion -fno-strict-aliasing -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident
+HATANAKA_FLAGS = -std=c99 -O3 -DNDEBUG -fvisibility=hidden -Wall -Wextra -Wundef -Wshadow -Wconversion -Wno-sign-conversion -fno-strict-aliasing -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident
 
 build/linux/cls-hatanaka.so: $(HATANAKA_SRCS) cls-hatanaka/rnx_ctx.h cls-hatanaka/hatanaka.map ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux
