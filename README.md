@@ -286,7 +286,7 @@ unarc t backup.arc
 unarc t --verify-checksum backup.arc
 unarc x --verify-sha256 -dp /destination/path backup.arc
 
-# Read non-standard FreeArc-derived archives with a custom reflected CRC-32 polynomial (e.g. FitGirl/ISDone .bin variants; issue #14, reported by @fobsthedev)
+# Read non-standard FreeArc-derived archives with a custom reflected CRC-32 polynomial (e.g. FA_Protect-built FitGirl .bin archives; issue #14, reported by @fobsthedev, clarified by @Masquerade64)
 unarc l --crc-poly=0x0895171b fg-03.bin
 
 # Extract with full directory tree
