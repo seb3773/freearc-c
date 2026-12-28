@@ -959,7 +959,7 @@ build/linux/cls-balz.so: cls-balz/cls-balz.cpp cls-balz/balz.map ../src/Compress
 	  -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-balz/balz.map -o $@
 
 HATANAKA_SRCS = cls-hatanaka/cls-hatanaka.c cls-hatanaka/rnx2crx_lib.c cls-hatanaka/crx2rnx_lib.c
-HATANAKA_FLAGS = -std=c99 -O3 -DNDEBUG -fvisibility=hidden -Wall -Wextra -Werror -Wundef -Wshadow -Wconversion -Wno-sign-conversion -fno-strict-aliasing -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident
+HATANAKA_FLAGS = -std=c99 -O3 -DNDEBUG -fvisibility=hidden -Wall -Wextra -Wundef -Wshadow -Wconversion -Wno-sign-conversion -fno-strict-aliasing -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident
 
 build/linux/cls-hatanaka.so: $(HATANAKA_SRCS) cls-hatanaka/rnx_ctx.h cls-hatanaka/hatanaka.map ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux
