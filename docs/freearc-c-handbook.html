@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The FreeArc-c Handbook — From First Archive to Expert Repacking</title>
-<meta name="description" content="Complete, didactic, single-page HTML handbook for FreeArc-c (arc, unarc, arc.sfx, built-in codecs, SREP, Reed-Solomon recovery, encryption, and all 52 native 64-bit CLS plugins).">
+<meta name="description" content="Complete, didactic, single-page HTML handbook for FreeArc-c (arc, unarc, arc.sfx, built-in codecs, SREP, Reed-Solomon recovery, encryption, and all 53 native 64-bit CLS plugins).">
 <style>
   :root {
     --bg: #fafaf9;
@@ -772,12 +772,12 @@
       <span class="hero-eyebrow">Beginner → Power User → Repacker</span>
       <h1>The FreeArc-c Handbook</h1>
       <p class="lead">
-        A complete, practical, offline guide to <strong>FreeArc-c</strong> — the modern 64-bit C/C++ port of the legendary FreeArc archiver. Learn how to create your first archive in 30 seconds, understand solid compression and <code>-nobitexact</code>, chain filters like a pro, and navigate all <strong>52 native 64-bit CLS plugins</strong>.
+        A complete, practical, offline guide to <strong>FreeArc-c</strong> — the modern 64-bit C/C++ port of the legendary FreeArc archiver. Learn how to create your first archive in 30 seconds, understand solid compression and <code>-nobitexact</code>, chain filters like a pro, and navigate all <strong>53 native 64-bit CLS plugins</strong>.
       </p>
       <div class="stat-strip">
         <div class="stat"><strong>64-bit</strong><span>Linux x64 / ARM64 / RV64 &amp; Win64</span></div>
         <div class="stat"><strong>13 Built-in</strong><span>Codecs &amp; filters (incl. SREP v1–v4)</span></div>
-        <div class="stat"><strong>52 CLS</strong><span>46 default C/C++ + 6 Rust / FPC</span></div>
+        <div class="stat"><strong>53 CLS</strong><span>47 default C/C++ + 6 Rust / FPC</span></div>
         <div class="stat"><strong>0.67 Parity</strong><span>Bit-exact default, <code>-nobitexact</code> boost</span></div>
       </div>
     </header>
@@ -803,7 +803,7 @@
           <ul>
             <li>Arbitrary <strong>filter + codec chains</strong> (<code>+</code>) and <strong>file-group routing</strong> (<code>/</code>).</li>
             <li>Built-in <strong>SREP huge-dictionary deduplication</strong> (<code>v1</code>–<code>v4</code>) — no external binary required.</li>
-            <li><strong>52 native 64-bit CLS plugins</strong> (media, textures, meshes, Wwise, KTX2, Minecraft, scientific data, modern codecs).</li>
+            <li><strong>53 native 64-bit CLS plugins</strong> (media, textures, meshes, Wwise, KTX2, Minecraft, AI weights, scientific data, modern codecs).</li>
             <li><strong>Reed–Solomon recovery</strong>, <strong>AES-256-GCM + Argon2id</strong>, native <strong>multi-volume splitting</strong>, and <strong>cross-platform SFX</strong>.</li>
           </ul>
         </div>
@@ -1217,10 +1217,10 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
         <code>--auto-cls</code>, <code>--auto-cls-copy</code>, and <code>--copy-cls</code> are strictly <strong>opt-in</strong>. Omit <code>--auto-cls</code> (or pass <code>--auto-cls-</code>) when running an explicit manual chain such as <code>-mktx2+dds+wwise+srep+lzma:max</code> so no probing happens; when <code>--auto-cls</code> <em>is</em> passed alongside a backend like <code>-mlzma:max</code>, it probes installed v0.11 plugins and feeds them into that backend. A precompressor can also leave a small file slightly larger than plain <code>lzma</code>, because of its frame. <code>cls-mesh</code> on <code>Box.glb</code> wrote 831 bytes against 800 for <code>-mlzma</code>. A 112-byte fake <code>.wem</code> with <code>-mwwise+lzma</code> wrote 286 bytes against 253.
       </div>
 
-      <h3>Complete Interactive Catalog — All 52 CLS Plugins</h3>
+      <h3>Complete Interactive Catalog — All 53 CLS Plugins</h3>
       <div class="cls-toolbar">
-        <input type="search" id="clsFilter" placeholder="Filter 52 plugins by name, format, license… (e.g. wwise, rust, ktx2, bwt)">
-        <button class="pill active" data-cat="all">All (52)</button>
+        <input type="search" id="clsFilter" placeholder="Filter 53 plugins by name, format, license… (e.g. wwise, rust, ktx2, zipnn)">
+        <button class="pill active" data-cat="all">All (53)</button>
         <button class="pill" data-cat="general">General</button>
         <button class="pill" data-cat="fast">Fast-Decode</button>
         <button class="pill" data-cat="precomp">Containers / Precomp</button>
@@ -1282,8 +1282,9 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="media"><td><code>cls-ktx2</code></td><td>Textures</td><td>Khronos/glTF <code>.ktx2</code> Zstd/ZLIB/miniz mip unfolder (<code>CLS_PROBE</code>)</td><td>BSD/zlib/MIT · TS=1</td></tr>
             <tr class="cls-row" data-cat="media"><td><code>cls-mesh</code></td><td>3D</td><td>glTF 2.0 / GLB &amp; raw meshes (<code>EXT/KHR_meshopt_compression</code>, LZMA trial guard; <code>CLS_PROBE</code>). A tiny mesh can end slightly larger than plain <code>lzma</code> because of the plugin frame (<code>Box.glb</code>: 831 vs 800).</td><td>MIT · v1.0.0 (meshoptimizer v1.3) · TS=1</td></tr>
 
-            <!-- Scientific / Niche (5) -->
+            <!-- Scientific / Niche (6) -->
             <tr class="cls-row" data-cat="niche"><td><code>cls-bitshuffle</code></td><td>Scientific</td><td>Float32/64 tensor &amp; <code>.npy</code> SIMD bit transposition</td><td>MIT · TS=1</td></tr>
+            <tr class="cls-row" data-cat="niche"><td><code>cls-zipnn</code></td><td>AI Weights</td><td>Lossless BF16/FP16/FP32 exponent-rotation precompressor (auto <code>.safetensors</code> &amp; <code>.gguf</code> v2/v3 + <code>raw=</code>, zero deps; pair <code>zipnn+zstd:3</code> or <code>zipnn+lzma:16m</code>)</td><td>GPL-2.0 · v1.0.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="niche"><td><code>cls-pcap</code></td><td>Niche</td><td>Classic PCAP &amp; PCAPNG packet capture precompressor (<code>CLS_PROBE</code>)</td><td>GPL-2.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="niche"><td><code>cls-minecraftw</code></td><td>Niche</td><td>Minecraft Anvil/McRegion <code>.mca</code>/<code>.mcr</code> (Hilbert 32×32 + preflate/LZ4; <code>CLS_PROBE</code>)</td><td>GPL-2.0 · Apache-2.0 / BSD-2 · TS=1</td></tr>
             <tr class="cls-row" data-cat="niche"><td><code>cls-hatanaka</code></td><td>Scientific</td><td>GNSS Compact RINEX 2/3/4 observation files (<code>CLS_PROBE</code>)</td><td>GSI Terms · v4.1.0 · TS=1</td></tr>
