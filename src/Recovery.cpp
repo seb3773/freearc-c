@@ -213,7 +213,7 @@ static void xor_row(const uint8_t *src, uint8_t *dst, size_t n) {
 
 #if (defined(__x86_64__) || defined(_M_X64)) && (defined(__GNUC__) || defined(__clang__))
 #include <tmmintrin.h>
-__attribute__((target("ssse3"), optimize("O3")))
+__attribute__((target("ssse3")))
 static void mul_add_row_ssse3(const uint8_t *tab, const uint8_t *src,
                               uint8_t *dst, size_t n) {
   uint8_t lo[16], hi[16];
