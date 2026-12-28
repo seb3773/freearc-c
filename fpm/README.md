@@ -14,7 +14,7 @@ fpm/
 ├── fpm-exports.map      # Linker version script exporting only FpmMain
 ├── Makefile             # Build targets for bundled FPM plugins (Linux & Win64)
 ├── README.md            # This overview
-└── common/              # Shared header-only helpers (b3.h, sha256.h, gzip_stream.h, lang_detect.h)
+└── common/              # Shared header-only helpers (b3.h, sha256.h, gzip_stream.h, lang_detect.h, utf8.h)
 └── fpm-manifest/        # Pilot plugin: JSONL / CSV archive manifest sidecar
     ├── fpm-manifest.cpp
     └── README.md
@@ -67,6 +67,10 @@ fpm/
     ├── fpm-1c.cpp
     ├── README.md
     └── README.ru.md
+└── fpm-charset/         # UTF-8 path, Cyrillic NFC/case & legacy text encoding auditor (EN + RU docs)
+    ├── fpm-charset.cpp
+    ├── README.md
+    └── README.ru.md
 ```
 
 ## Bundled Plugins
@@ -90,6 +94,7 @@ fpm/
 | [`fpm-exif`](fpm-exif/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency JPEG/PNG/TIFF EXIF & dimensions cataloger (64-bit `fseeko` skipping ICC/XMP/IDAT & far `IFD0`, `gps=0` privacy default, no `IFD1` thumbnails, JSONL/CSV, `dry_run=1`, `LIST` `no_source`). |
 | [`fpm-dicom`](fpm-dicom/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency privacy-safe DICOM Part 10 cataloger (Explicit/Implicit LE, Explicit BE, Deflated detection, `SQ` undef-length skipping, stops before `PixelData`, `pii=0` default, salted SHA-256 `hashuid=1`, study/series aggregation, `.dicomcat.jsonl`, `dry_run=1`, `LIST` `no_source`). |
 | [`fpm-1c`](fpm-1c/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency **1C:Enterprise** backup inventory & cold-backup checker (`1CD` `1CDBMSV8` 4K/8K–64K, `.dt` `1CIBDmpF0..3`, `.cf`/`.cfe`/`.epf`/`.erf`/`.cfu` headers, disk+entry `live=warn\|fail\|off` catching `.1CL`/`1Cv8tmp.*` even under `-x`, streaming SHA-256, `.1c.jsonl` & `@listfile`s, EN + [`RU`](fpm-1c/README.ru.md) docs). |
+| [`fpm-charset`](fpm-charset/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-ICU UTF-8 path (`raw_path_hex` JSONL-safe), Cyrillic NFC/case-collision, and legacy text encoding auditor (`CP1251`, `CP866`, `KOI8-R`, `ISO-8859-5`, `UTF-16`, `CP437` `.nfo` guard, `scan=<dir>`, `fail=off\|names\|any`, shared `common/utf8.h`, EN + [`RU`](fpm-charset/README.ru.md) docs). |
 
 ## Building
 

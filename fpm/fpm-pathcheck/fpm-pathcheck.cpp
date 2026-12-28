@@ -34,6 +34,7 @@
 #include <string>
 #include <vector>
 
+#include "../common/utf8.h"
 #include "../fpm.h"
 
 namespace {
@@ -173,44 +174,7 @@ static bool parse_params(const char *params, PathCheckState &st) {
 }
 
 static bool is_valid_utf8(const unsigned char *s, size_t len) {
-  size_t i = 0;
-  while (i < len) {
-    unsigned char c = s[i];
-    if (c < 0x80) {
-      i++;
-    } else if ((c & 0xE0) == 0xC0) {
-      if (i + 1 >= len || (s[i + 1] & 0xC0) != 0x80)
-        return false;
-      unsigned int cp = ((unsigned int)(c & 0x1F) << 6) | (s[i + 1] & 0x3F);
-      if (cp < 0x80)
-        return false;
-      i += 2;
-    } else if ((c & 0xF0) == 0xE0) {
-      if (i + 2 >= len || (s[i + 1] & 0xC0) != 0x80 ||
-          (s[i + 2] & 0xC0) != 0x80)
-        return false;
-      unsigned int cp = ((unsigned int)(c & 0x0F) << 12) |
-                        ((unsigned int)(s[i + 1] & 0x3F) << 6) |
-                        (s[i + 2] & 0x3F);
-      if (cp < 0x800 || (cp >= 0xD800 && cp <= 0xDFFF))
-        return false;
-      i += 3;
-    } else if ((c & 0xF8) == 0xF0) {
-      if (i + 3 >= len || (s[i + 1] & 0xC0) != 0x80 ||
-          (s[i + 2] & 0xC0) != 0x80 || (s[i + 3] & 0xC0) != 0x80)
-        return false;
-      unsigned int cp = ((unsigned int)(c & 0x07) << 18) |
-                        ((unsigned int)(s[i + 1] & 0x3F) << 12) |
-                        ((unsigned int)(s[i + 2] & 0x3F) << 6) |
-                        (s[i + 3] & 0x3F);
-      if (cp < 0x10000 || cp > 0x10FFFF)
-        return false;
-      i += 4;
-    } else {
-      return false;
-    }
-  }
-  return true;
+  return fpm_utf8::is_valid_utf8(s, len);
 }
 
 static bool is_win_reserved_name(const char *seg, size_t len) {
