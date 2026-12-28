@@ -61,6 +61,7 @@
 #include <windows.h>
 #endif
 
+#include "../common/lang_detect.h"
 #include "../fpm.h"
 
 namespace {
@@ -867,22 +868,7 @@ static bool inspect_nested(const char *disk_path, const std::string &rel_path,
 
 static void tokenize_path(const std::string &rel_l,
                           std::vector<std::string> &tokens) {
-  tokens.clear();
-  std::string cur;
-  for (size_t i = 0; i < rel_l.size(); i++) {
-    char c = rel_l[i];
-    if (c == '/' || c == '\\' || c == '_' || c == '-' || c == '.' || c == ' ' ||
-        c == '(' || c == ')') {
-      if (!cur.empty()) {
-        tokens.push_back(cur);
-        cur.clear();
-      }
-    } else {
-      cur.push_back(c);
-    }
-  }
-  if (!cur.empty())
-    tokens.push_back(cur);
+  fpm_lang::tokenize_path(rel_l, tokens);
 }
 
 static bool starts_with(const std::string &s, const char *prefix) {
@@ -1348,53 +1334,12 @@ static std::string detect_redist(const std::vector<std::string> &tokens) {
   return "";
 }
 
-static std::string detect_lang(const std::vector<std::string> &tokens) {
-  /* Require language-pack context for 2-letter codes to avoid false positives. */
-  bool lang_ctx = false;
-  for (size_t i = 0; i < tokens.size(); i++) {
-    const std::string &t = tokens[i];
-    if (t == "voice" || t == "voices" || t == "vo" || t == "lang" ||
-        t == "langs" || t == "locale" || t == "locales" ||
-        t == "localization" || t == "localisation" || t == "audio" ||
-        t == "speech" || t == "sub" || t == "subs" || t == "subtitle" ||
-        t == "subtitles" || t == "loc" || t == "selective") {
-      lang_ctx = true;
-      break;
-    }
-  }
-  for (size_t i = 0; i < tokens.size(); i++) {
-    const std::string &t = tokens[i];
-    if (t == "english" || t == "eng")
-      return "en";
-    if (t == "french" || t == "francais" || t == "fra" || t == "fre")
-      return "fr";
-    if (t == "german" || t == "deutsch" || t == "deu" || t == "ger")
-      return "de";
-    if (t == "spanish" || t == "espanol" || t == "esp" || t == "spa")
-      return "es";
-    if (t == "italian" || t == "italiano" || t == "ita")
-      return "it";
-    if (t == "russian" || t == "rus")
-      return "ru";
-    if (t == "japanese" || t == "jpn")
-      return "jp";
-    if (t == "chinese" || t == "chs" || t == "cht" || t == "zho")
-      return "zh";
-    if (t == "korean" || t == "kor")
-      return "ko";
-    if (t == "polish" || t == "pol")
-      return "pl";
-    if (t == "portuguese" || t == "brazilian" || t == "por" || t == "ptbr")
-      return "pt";
-    if (lang_ctx) {
-      if (t == "en" || t == "fr" || t == "de" || t == "es" || t == "it" ||
-          t == "ru" || t == "jp" || t == "ja" || t == "zh" || t == "cn" ||
-          t == "ko" || t == "pl" || t == "pt") {
-        return (t == "ja") ? "jp" : (t == "cn" ? "zh" : t);
-      }
-    }
-  }
-  return "";
+static std::string detect_lang(const std::string &rel_l,
+                               const std::vector<std::string> &tokens) {
+  fpm_lang::LangMatch m;
+  if (!fpm_lang::detect_lang_detailed(rel_l, tokens, m))
+    return "";
+  return m.base_code;
 }
 
 static void write_json_str(FILE *fp, const char *s) {
@@ -1932,7 +1877,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
         g_st.noredist_lst_entries.push_back(rel_c);
       if (fp)
         fclose(fp);
-      std::string lang = detect_lang(tokens);
+      std::string lang = detect_lang(rel_l, tokens);
       if (!lang.empty()) {
         g_st.langs[lang].files++;
         g_st.langs[lang].bytes += e->size;

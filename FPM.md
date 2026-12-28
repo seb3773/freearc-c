@@ -249,4 +249,5 @@ arc a --fpm-dir=fpm/build/linux --fpm=hello test.arc ./some_dir
 | `fpm-fits` | [`fpm/fpm-fits/README.md`](fpm/fpm-fits/README.md) | Zero-CFITSIO FITS / `.fits.gz` header & HDU cataloger (2880-byte blocks, zero pixel loading, `.fitscat.jsonl`, `dry_run=1`, `LIST`) |
 | `fpm-fastq` | [`fpm/fpm-fastq/README.md`](fpm/fpm-fastq/README.md) | Streaming O(1) FASTQ / `.fastq.gz` (BGZF-aware) QC stats with Phred `+33`/`+64`/`ambiguous` detection and zero stored sequences (`dry_run=1`, `LIST`) |
 | `fpm-geo` | [`fpm/fpm-geo/README.md`](fpm/fpm-geo/README.md) | Zero-dependency TIFF v42 / BigTIFF v43 / GeoTIFF IFD & GeoKeys (`34735`/`34736`/`34737`) cataloger with `bbox`, `GDAL_NODATA`, zero pixel loading (`.geocat.jsonl`, `dry_run=1`, `LIST`) |
+| `fpm-selective` | [`fpm/fpm-selective/README.md`](fpm/fpm-selective/README.md) | Game-tree selective classifier (`rules=` + shared `common/lang_detect.h` heuristics, `keep_lang=`, `lang=`, `minconf=`) exporting files-only `@listfile`s (`.selective.{required,optional,lang-*,4k,dlc,bonus,soundtrack,artbook,tools}`) and `.selective.jsonl` (`dry_run=1`, `ADD`, `LIST`) |
 

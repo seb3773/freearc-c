@@ -14,7 +14,7 @@ fpm/
 ├── fpm-exports.map      # Linker version script exporting only FpmMain
 ├── Makefile             # Build targets for bundled FPM plugins (Linux & Win64)
 ├── README.md            # This overview
-└── common/              # Shared header-only helpers (b3.h, sha256.h, gzip_stream.h)
+└── common/              # Shared header-only helpers (b3.h, sha256.h, gzip_stream.h, lang_detect.h)
 └── fpm-manifest/        # Pilot plugin: JSONL / CSV archive manifest sidecar
     ├── fpm-manifest.cpp
     └── README.md
@@ -54,6 +54,9 @@ fpm/
 └── fpm-geo/             # TIFF/BigTIFF/GeoTIFF IFD & GeoKeys cataloger (zero pixels)
     ├── fpm-geo.cpp
     └── README.md
+└── fpm-selective/       # Selective game-tree classifier & @listfile exporter (rules + heuristics)
+    ├── fpm-selective.cpp
+    └── README.md
 ```
 
 ## Bundled Plugins
@@ -73,6 +76,7 @@ fpm/
 | [`fpm-fits`](fpm-fits/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-CFITSIO FITS / `.fits.gz` header & HDU cataloger (80-char cards, 2880-byte blocks, zero pixel loading, `.fitscat.jsonl`, `dry_run=1`, `LIST` mode). |
 | [`fpm-fastq`](fpm-fastq/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Constant-memory streaming FASTQ / `.fastq.gz` (concatenated gzip / BGZF) QC stats (reads, bases, lengths, GC%, Phred `+33`/`+64`/`ambiguous`, no sequences stored, `dry_run=1`, `LIST` mode). |
 | [`fpm-geo`](fpm-geo/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency TIFF v42 / BigTIFF v43 / GeoTIFF IFD cataloger (`GeoKeys 34735/34736/34737`, `bbox` tiepoint+scale/transform, `GDAL_NODATA`, `cls-raw16` scope-aware hints, `.geocat.jsonl`, `dry_run=1`, `LIST` mode). |
+| [`fpm-selective`](fpm-selective/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Game-tree selective classifier (`rules=` + shared `common/lang_detect.h` context-guarded heuristics, multi-label scoring, `keep_lang=`, `lang=`, `minconf=`) exporting UTF-8 files-only `@listfile`s (`.selective.{required,optional,lang-*,4k,dlc,bonus,soundtrack,artbook,tools}`) and `.selective.jsonl` (`dry_run=1`, `ADD`, `LIST`). |
 
 ## Building
 
