@@ -363,8 +363,6 @@ static int cls_unpackmp2_decompress(CLS_CALLBACK callback, void *instance,
 
   um2_bytebuf dec_out = {NULL, 0, 0};
   size_t pos = 0, avail = 0, lit_len = 0;
-  uint8_t magic_tail[5] = {0, 0, 0, 0, 0};
-  size_t magic_tail_len = 0;
   int eof = 0;
   int rc = CLS_OK;
   char err[256];
