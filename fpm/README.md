@@ -71,6 +71,9 @@ fpm/
     ├── fpm-charset.cpp
     ├── README.md
     └── README.ru.md
+└── fpm-hdf5/            # Zero-dependency HDF5 / NetCDF-4 / MAT v7.3 / NetCDF Classic cataloger
+    ├── fpm-hdf5.cpp
+    └── README.md
 ```
 
 ## Bundled Plugins
@@ -95,6 +98,7 @@ fpm/
 | [`fpm-dicom`](fpm-dicom/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency privacy-safe DICOM Part 10 cataloger (Explicit/Implicit LE, Explicit BE, Deflated detection, `SQ` undef-length skipping, stops before `PixelData`, `pii=0` default, salted SHA-256 `hashuid=1`, study/series aggregation, `.dicomcat.jsonl`, `dry_run=1`, `LIST` `no_source`). |
 | [`fpm-1c`](fpm-1c/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency **1C:Enterprise** backup inventory & cold-backup checker (`1CD` `1CDBMSV8` 4K/8K–64K, `.dt` `1CIBDmpF0..3`, `.cf`/`.cfe`/`.epf`/`.erf`/`.cfu` headers, disk+entry `live=warn\|fail\|off` catching `.1CL`/`1Cv8tmp.*` even under `-x`, streaming SHA-256, `.1c.jsonl` & `@listfile`s, EN + [`RU`](fpm-1c/README.ru.md) docs). |
 | [`fpm-charset`](fpm-charset/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-ICU UTF-8 path (`raw_path_hex` JSONL-safe), Cyrillic NFC/case-collision, and legacy text encoding auditor (`CP1251`, `CP866`, `KOI8-R`, `ISO-8859-5`, `UTF-16`, `CP437` `.nfo` guard, `scan=<dir>`, `fail=off\|names\|any`, shared `common/utf8.h`, EN + [`RU`](fpm-charset/README.ru.md) docs). |
+| [`fpm-hdf5`](fpm-hdf5/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency **HDF5 / NetCDF-4 / MATLAB v7.3 / NetCDF Classic** (`CDF-1/2/5`) metadata cataloger (superblock v0–v3 + userblock, `OHDR` v1/v2 + `OCHK` + shared msgs, `TREE`/`SNOD`/`HEAP` + dense `FRHP`/`FHDB`/`FHIB` + `BTHD`/`BTIN`/`BTLF`, layouts v1–v4, filters v1/v2, `GCOL` `vlen` attrs, `.h5cat.jsonl`, `dry_run=1`, `LIST` `no_source`). |
 
 ## Building
 
