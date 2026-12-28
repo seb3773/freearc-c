@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The FreeArc-c Handbook — From First Archive to Expert Repacking</title>
-<meta name="description" content="Complete, didactic, single-page HTML handbook for FreeArc-c (arc, unarc, arc.sfx, built-in codecs, SREP, Reed-Solomon recovery, encryption, and all 51 native 64-bit CLS plugins).">
+<meta name="description" content="Complete, didactic, single-page HTML handbook for FreeArc-c (arc, unarc, arc.sfx, built-in codecs, SREP, Reed-Solomon recovery, encryption, and all 52 native 64-bit CLS plugins).">
 <style>
   :root {
     --bg: #fafaf9;
@@ -772,12 +772,12 @@
       <span class="hero-eyebrow">Beginner → Power User → Repacker</span>
       <h1>The FreeArc-c Handbook</h1>
       <p class="lead">
-        A complete, practical, offline guide to <strong>FreeArc-c</strong> — the modern 64-bit C/C++ port of the legendary FreeArc archiver. Learn how to create your first archive in 30 seconds, understand solid compression and <code>-nobitexact</code>, chain filters like a pro, and navigate all <strong>51 native 64-bit CLS plugins</strong>.
+        A complete, practical, offline guide to <strong>FreeArc-c</strong> — the modern 64-bit C/C++ port of the legendary FreeArc archiver. Learn how to create your first archive in 30 seconds, understand solid compression and <code>-nobitexact</code>, chain filters like a pro, and navigate all <strong>52 native 64-bit CLS plugins</strong>.
       </p>
       <div class="stat-strip">
         <div class="stat"><strong>64-bit</strong><span>Linux x64 / ARM64 / RV64 &amp; Win64</span></div>
         <div class="stat"><strong>13 Built-in</strong><span>Codecs &amp; filters (incl. SREP v1–v4)</span></div>
-        <div class="stat"><strong>51 CLS</strong><span>45 default C/C++ + 6 Rust / FPC</span></div>
+        <div class="stat"><strong>52 CLS</strong><span>46 default C/C++ + 6 Rust / FPC</span></div>
         <div class="stat"><strong>0.67 Parity</strong><span>Bit-exact default, <code>-nobitexact</code> boost</span></div>
       </div>
     </header>
@@ -803,7 +803,7 @@
           <ul>
             <li>Arbitrary <strong>filter + codec chains</strong> (<code>+</code>) and <strong>file-group routing</strong> (<code>/</code>).</li>
             <li>Built-in <strong>SREP huge-dictionary deduplication</strong> (<code>v1</code>–<code>v4</code>) — no external binary required.</li>
-            <li><strong>51 native 64-bit CLS plugins</strong> (media, textures, meshes, Wwise, KTX2, Minecraft, scientific data, modern codecs).</li>
+            <li><strong>52 native 64-bit CLS plugins</strong> (media, textures, meshes, Wwise, KTX2, Minecraft, scientific data, modern codecs).</li>
             <li><strong>Reed–Solomon recovery</strong>, <strong>AES-256-GCM + Argon2id</strong>, native <strong>multi-volume splitting</strong>, and <strong>cross-platform SFX</strong>.</li>
           </ul>
         </div>
@@ -1217,10 +1217,10 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
         <code>--auto-cls</code>, <code>--auto-cls-copy</code>, and <code>--copy-cls</code> are strictly <strong>opt-in</strong>. Omit <code>--auto-cls</code> (or pass <code>--auto-cls-</code>) when running an explicit manual chain such as <code>-mktx2+dds+wwise+srep+lzma:max</code> so no probing happens; when <code>--auto-cls</code> <em>is</em> passed alongside a backend like <code>-mlzma:max</code>, it probes installed v0.11 plugins and feeds them into that backend. A precompressor can also leave a small file slightly larger than plain <code>lzma</code>, because of its frame. <code>cls-mesh</code> on <code>Box.glb</code> wrote 831 bytes against 800 for <code>-mlzma</code>. A 112-byte fake <code>.wem</code> with <code>-mwwise+lzma</code> wrote 286 bytes against 253.
       </div>
 
-      <h3>Complete Interactive Catalog — All 51 CLS Plugins</h3>
+      <h3>Complete Interactive Catalog — All 52 CLS Plugins</h3>
       <div class="cls-toolbar">
-        <input type="search" id="clsFilter" placeholder="Filter 51 plugins by name, format, license… (e.g. wwise, rust, ktx2, bwt)">
-        <button class="pill active" data-cat="all">All (51)</button>
+        <input type="search" id="clsFilter" placeholder="Filter 52 plugins by name, format, license… (e.g. wwise, rust, ktx2, bwt)">
+        <button class="pill active" data-cat="all">All (52)</button>
         <button class="pill" data-cat="general">General</button>
         <button class="pill" data-cat="fast">Fast-Decode</button>
         <button class="pill" data-cat="precomp">Containers / Precomp</button>
@@ -1267,7 +1267,8 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="precomp"><td><code>cls-ecm</code></td><td>Precomp</td><td>Raw CD-ROM <code>.bin</code>/<code>.img</code> sync/EDC/ECC stripper (<code>CLS_PROBE</code>)</td><td>GPL-3.0+ · TS=1</td></tr>
             <tr class="cls-row" data-cat="precomp"><td><code>cls-cso</code></td><td>Precomp</td><td>PSP/PS2 <code>.cso</code> v1/v2 &amp; <code>.zso</code> ISO sector unfolder (<code>CLS_PROBE</code>)</td><td>Apache/BSD · TS=1</td></tr>
 
-            <!-- Media: Audio / Image / Textures / 3D (12) -->
+            <!-- Media: Audio / Image / Textures / 3D (13) -->
+            <tr class="cls-row" data-cat="media"><td><code>cls-flac</code></td><td>Audio</td><td>Bit-exact FLAC → <code>RIFF</code> <code>WAVE</code> + compact recipe (<code>0.1–0.5%</code>, metadata/MD5 verbatim, zero deps; pair <code>flac+tta</code> for 16-bit or <code>flac+wavpack</code> for 24-bit)</td><td>GPL-2.0 · v1.0.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="media"><td><code>cls-wavpack</code></td><td>Audio</td><td>Float32 WAV, AIFF/AIFF-C, RF64/BW64, raw PCM (<code>CLS_PROBE</code>)</td><td>BSD-3 · TS=1</td></tr>
             <tr class="cls-row" data-cat="media"><td><code>cls-balrogg</code></td><td>Audio</td><td>Lossless Ogg Vorbis / Opus / MP3 / MOD / IT / S3M / XM recompressor</td><td>GPL-3.0 · TS=0</td></tr>
             <tr class="cls-row" data-cat="media"><td><code>cls-wwise</code></td><td>Audio</td><td>Wwise <code>.wem</code>/<code>.bnk</code>/<code>AKPK</code> &amp; FSB5 PCM16 (WavPack + Vorbis-only balrogg; aoTuV 6.03 + classic fallback; <code>CLS_PROBE</code>). A tiny file can end slightly larger than plain <code>lzma</code> because of the plugin frame.</td><td>GPL-3.0 · TS=0</td></tr>
