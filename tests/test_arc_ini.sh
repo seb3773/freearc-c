@@ -592,6 +592,39 @@ EOF
 }
 check "P0-03: untrusted CWD arc.ini blocks [External compressor] while explicit -cfg and aliases work" test_cwd_arc_ini_blocks_external_compressors
 
+test_external_stdio_and_noarcext_order() {
+    command -v gzip >/dev/null 2>&1 || return 0
+    local d="$T/stdio_test"
+    mkdir -p "$d/in" "$d/out"
+    python3 -c 'import os; open("'"$d"'/in/big.bin","wb").write(b"FreeArc-stdio-pipe-0123456789\n"*12000)' || return 1
+    : > "$d/in/empty.bin"
+
+    cat > "$d/arc.ini" <<'EOF'
+[External compressor:gzpipe]
+header = 0
+packcmd   = gzip -c <stdin> <stdout>
+unpackcmd = gzip -dc <stdin> <stdout>
+
+[External compressor:gzfail]
+header = 0
+packcmd   = sh -c "head -c 4096 >/dev/null; exit 7" <stdin> <stdout>
+unpackcmd = gzip -dc <stdin> <stdout>
+EOF
+
+    # Streaming roundtrip (payload > 256 KiB pipe buffer) + --noarcext after arcname
+    "$ARC" a -cfg"$d/arc.ini" -mgzpipe "$d/stream.dat" --noarcext -dp"$d/in" big.bin empty.bin >/dev/null 2>&1 || return 1
+    [ -f "$d/stream.dat" ] && [ ! -e "$d/stream.dat.arc" ] || return 1
+    "$UNARC" x -cfg"$d/arc.ini" -dp"$d/out" "$d/stream.dat" >/dev/null 2>&1 || return 1
+    diff -q "$d/in/big.bin" "$d/out/big.bin" >/dev/null 2>&1 || return 1
+    diff -q "$d/in/empty.bin" "$d/out/empty.bin" >/dev/null 2>&1 || return 1
+
+    # Failed external stdio compressor must exit non-zero and leave no partial stub
+    "$ARC" a -cfg"$d/arc.ini" -mgzfail "$d/fail.dat" --noarcext "$d/in/big.bin" >/dev/null 2>&1 && return 1
+    [ ! -e "$d/fail.dat" ] && [ ! -e "$d/fail.dat.arc" ] || return 1
+    return 0
+}
+check "External compressor <stdin>/<stdout> piping and deferred --noarcext" test_external_stdio_and_noarcext_order
+
 # ------------------------------------------------------------------
 # Summary
 # ------------------------------------------------------------------

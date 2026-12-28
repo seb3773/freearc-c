@@ -7,6 +7,9 @@
 #include <errno.h>
 #include <pthread.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
 #endif
 #ifdef FREEARC_WIN
 #include <io.h>
@@ -722,6 +725,297 @@ int RunCommand (const CFILENAME command, const CFILENAME curdir, int wait_finish
   return (int)ExitCode;
 }
 
+#ifndef FREEARC_SFX_MINI
+struct WinStdioRing {
+  CRITICAL_SECTION cs;
+  HANDLE data_ev;
+  HANDLE space_ev;
+  HANDLE wake_ev;
+  HANDLE pipe;
+  BYTE   buf[262144];
+  size_t head;
+  size_t count;
+  bool   eof;
+  bool   err;
+  bool   stop;
+};
+
+static void win_ring_init (WinStdioRing *r, HANDLE pipe, HANDLE wake_ev)
+{
+  InitializeCriticalSection (&r->cs);
+  r->data_ev  = CreateEventW (NULL, FALSE, FALSE, NULL);
+  r->space_ev = CreateEventW (NULL, FALSE, FALSE, NULL);
+  r->wake_ev  = wake_ev;
+  r->pipe     = pipe;
+  r->head     = 0;
+  r->count    = 0;
+  r->eof      = false;
+  r->err      = false;
+  r->stop     = false;
+}
+
+static void win_ring_destroy (WinStdioRing *r)
+{
+  if (r->pipe != INVALID_HANDLE_VALUE) CloseHandle (r->pipe);
+  if (r->data_ev)  CloseHandle (r->data_ev);
+  if (r->space_ev) CloseHandle (r->space_ev);
+  DeleteCriticalSection (&r->cs);
+}
+
+static DWORD WINAPI win_stdin_thread (LPVOID param)
+{
+  WinStdioRing *r = (WinStdioRing *)param;
+  BYTE tmp[65536];
+  for (;;) {
+    EnterCriticalSection (&r->cs);
+    while (r->count == 0 && !r->eof && !r->stop) {
+      LeaveCriticalSection (&r->cs);
+      WaitForSingleObject (r->data_ev, 50);
+      EnterCriticalSection (&r->cs);
+    }
+    if (r->stop || (r->count == 0 && r->eof)) {
+      LeaveCriticalSection (&r->cs);
+      break;
+    }
+    size_t take = r->count < sizeof(tmp) ? r->count : sizeof(tmp);
+    size_t first = sizeof(r->buf) - r->head;
+    if (first > take) first = take;
+    memcpy (tmp, r->buf + r->head, first);
+    if (take > first) memcpy (tmp + first, r->buf, take - first);
+    r->head = (r->head + take) % sizeof(r->buf);
+    r->count -= take;
+    LeaveCriticalSection (&r->cs);
+    SetEvent (r->space_ev);
+    SetEvent (r->wake_ev);
+
+    size_t pos = 0;
+    while (pos < take) {
+      DWORD written = 0;
+      if (!WriteFile (r->pipe, tmp + pos, (DWORD)(take - pos), &written, NULL) || written == 0) {
+        EnterCriticalSection (&r->cs);
+        r->err = true;
+        LeaveCriticalSection (&r->cs);
+        SetEvent (r->wake_ev);
+        goto done;
+      }
+      pos += written;
+    }
+  }
+done:
+  CloseHandle (r->pipe);
+  r->pipe = INVALID_HANDLE_VALUE;
+  SetEvent (r->wake_ev);
+  return 0;
+}
+
+static DWORD WINAPI win_stdout_thread (LPVOID param)
+{
+  WinStdioRing *r = (WinStdioRing *)param;
+  BYTE tmp[65536];
+  for (;;) {
+    DWORD got = 0;
+    if (!ReadFile (r->pipe, tmp, (DWORD)sizeof(tmp), &got, NULL) || got == 0) {
+      EnterCriticalSection (&r->cs);
+      r->eof = true;
+      LeaveCriticalSection (&r->cs);
+      SetEvent (r->wake_ev);
+      break;
+    }
+    size_t pos = 0;
+    while (pos < got) {
+      EnterCriticalSection (&r->cs);
+      while (r->count == sizeof(r->buf) && !r->stop) {
+        LeaveCriticalSection (&r->cs);
+        WaitForSingleObject (r->space_ev, 50);
+        EnterCriticalSection (&r->cs);
+      }
+      if (r->stop) {
+        LeaveCriticalSection (&r->cs);
+        goto done;
+      }
+      size_t free_sz = sizeof(r->buf) - r->count;
+      size_t take = (got - pos) < free_sz ? (got - pos) : free_sz;
+      size_t tail = (r->head + r->count) % sizeof(r->buf);
+      size_t first = sizeof(r->buf) - tail;
+      if (first > take) first = take;
+      memcpy (r->buf + tail, tmp + pos, first);
+      if (take > first) memcpy (r->buf, tmp + pos + first, take - first);
+      r->count += take;
+      pos += take;
+      LeaveCriticalSection (&r->cs);
+      SetEvent (r->data_ev);
+      SetEvent (r->wake_ev);
+    }
+  }
+done:
+  CloseHandle (r->pipe);
+  r->pipe = INVALID_HANDLE_VALUE;
+  SetEvent (r->wake_ev);
+  return 0;
+}
+
+int RunCommandStdio (const CFILENAME command, const CFILENAME curdir,
+                     STDIO_READ_CB read_cb, STDIO_WRITE_CB write_cb,
+                     void *ctx, int *io_err)
+{
+  if (io_err) *io_err = 0;
+  if (!command) return 1;
+  std::string resolved = resolve_external_command (command, curdir);
+  std::wstring wcmd = ext_to_wide (resolved);
+  if (wcmd.empty()) return 1;
+  std::vector<WCHAR> cmd_buf (wcmd.begin(), wcmd.end());
+  cmd_buf.push_back (L'\0');
+  std::wstring wdir = (curdir && *curdir) ? ext_to_wide (curdir) : std::wstring();
+
+  SECURITY_ATTRIBUTES sa;
+  ZeroMemory (&sa, sizeof(sa));
+  sa.nLength = sizeof(sa);
+  sa.bInheritHandle = TRUE;
+
+  HANDLE in_rd = INVALID_HANDLE_VALUE, in_wr = INVALID_HANDLE_VALUE;
+  HANDLE out_rd = INVALID_HANDLE_VALUE, out_wr = INVALID_HANDLE_VALUE;
+  if (read_cb) {
+    if (!CreatePipe (&in_rd, &in_wr, &sa, 0)) return 1;
+    SetHandleInformation (in_wr, HANDLE_FLAG_INHERIT, 0);
+  }
+  if (write_cb) {
+    if (!CreatePipe (&out_rd, &out_wr, &sa, 0)) {
+      if (in_rd != INVALID_HANDLE_VALUE) CloseHandle (in_rd);
+      if (in_wr != INVALID_HANDLE_VALUE) CloseHandle (in_wr);
+      return 1;
+    }
+    SetHandleInformation (out_rd, HANDLE_FLAG_INHERIT, 0);
+  }
+
+  STARTUPINFOW si;
+  PROCESS_INFORMATION pi;
+  ZeroMemory (&si, sizeof(si));
+  si.cb = sizeof(si);
+  si.dwFlags = STARTF_USESTDHANDLES;
+  si.hStdInput  = read_cb  ? in_rd  : GetStdHandle (STD_INPUT_HANDLE);
+  si.hStdOutput = write_cb ? out_wr : GetStdHandle (STD_OUTPUT_HANDLE);
+  si.hStdError  = GetStdHandle (STD_ERROR_HANDLE);
+  ZeroMemory (&pi, sizeof(pi));
+
+  DWORD flags = (GetConsoleWindow () == NULL) ? CREATE_NO_WINDOW : 0;
+  BOOL ok = CreateProcessW (NULL, &cmd_buf[0], NULL, NULL, TRUE, flags,
+                            NULL, wdir.empty() ? NULL : wdir.c_str(), &si, &pi);
+  if (in_rd  != INVALID_HANDLE_VALUE) CloseHandle (in_rd);
+  if (out_wr != INVALID_HANDLE_VALUE) CloseHandle (out_wr);
+  if (!ok) {
+    DWORD err = GetLastError ();
+    if (in_wr  != INVALID_HANDLE_VALUE) CloseHandle (in_wr);
+    if (out_rd != INVALID_HANDLE_VALUE) CloseHandle (out_rd);
+    return err ? (int)err : 1;
+  }
+
+  HANDLE wake_ev = CreateEventW (NULL, FALSE, FALSE, NULL);
+  WinStdioRing in_ring, out_ring;
+  HANDLE h_in_thr = NULL, h_out_thr = NULL;
+  if (read_cb) {
+    win_ring_init (&in_ring, in_wr, wake_ev);
+    in_wr = INVALID_HANDLE_VALUE;
+    h_in_thr = CreateThread (NULL, 0, win_stdin_thread, &in_ring, 0, NULL);
+  }
+  if (write_cb) {
+    win_ring_init (&out_ring, out_rd, wake_ev);
+    out_rd = INVALID_HANDLE_VALUE;
+    h_out_thr = CreateThread (NULL, 0, win_stdout_thread, &out_ring, 0, NULL);
+  }
+
+  BYTE tmp[65536];
+  bool in_done  = !read_cb;
+  bool out_done = !write_cb;
+  int  cb_err   = 0;
+
+  while ((!in_done || !out_done) && !cb_err) {
+    bool moved = false;
+    if (!out_done) {
+      size_t take = 0;
+      bool eof = false;
+      EnterCriticalSection (&out_ring.cs);
+      if (out_ring.count > 0) {
+        take = out_ring.count < sizeof(tmp) ? out_ring.count : sizeof(tmp);
+        size_t first = sizeof(out_ring.buf) - out_ring.head;
+        if (first > take) first = take;
+        memcpy (tmp, out_ring.buf + out_ring.head, first);
+        if (take > first) memcpy (tmp + first, out_ring.buf, take - first);
+        out_ring.head = (out_ring.head + take) % sizeof(out_ring.buf);
+        out_ring.count -= take;
+      } else if (out_ring.eof) {
+        eof = true;
+      }
+      LeaveCriticalSection (&out_ring.cs);
+      if (take > 0) {
+        moved = true;
+        SetEvent (out_ring.space_ev);
+        int wrc = write_cb (ctx, tmp, (int)take);
+        if (wrc < 0) { cb_err = wrc; break; }
+      } else if (eof) {
+        out_done = true;
+        moved = true;
+      }
+    }
+    if (!in_done) {
+      size_t free_sz = 0;
+      bool broken = false;
+      EnterCriticalSection (&in_ring.cs);
+      broken = in_ring.err;
+      free_sz = sizeof(in_ring.buf) - in_ring.count;
+      LeaveCriticalSection (&in_ring.cs);
+      if (broken) {
+        in_done = true;
+        moved = true;
+      } else if (free_sz > 0) {
+        size_t want = free_sz < sizeof(tmp) ? free_sz : sizeof(tmp);
+        int n = read_cb (ctx, tmp, (int)want);
+        if (n < 0) { cb_err = n; break; }
+        EnterCriticalSection (&in_ring.cs);
+        if (n == 0) {
+          in_ring.eof = true;
+          in_done = true;
+        } else {
+          size_t tail = (in_ring.head + in_ring.count) % sizeof(in_ring.buf);
+          size_t first = sizeof(in_ring.buf) - tail;
+          if (first > (size_t)n) first = (size_t)n;
+          memcpy (in_ring.buf + tail, tmp, first);
+          if ((size_t)n > first) memcpy (in_ring.buf, tmp + first, (size_t)n - first);
+          in_ring.count += (size_t)n;
+        }
+        LeaveCriticalSection (&in_ring.cs);
+        SetEvent (in_ring.data_ev);
+        moved = true;
+      }
+    }
+    if (!moved && (!in_done || !out_done))
+      WaitForSingleObject (wake_ev, 20);
+  }
+
+  if (cb_err) {
+    TerminateProcess (pi.hProcess, 1);
+    if (read_cb) {
+      EnterCriticalSection (&in_ring.cs); in_ring.stop = true; LeaveCriticalSection (&in_ring.cs);
+      SetEvent (in_ring.data_ev);
+    }
+    if (write_cb) {
+      EnterCriticalSection (&out_ring.cs); out_ring.stop = true; LeaveCriticalSection (&out_ring.cs);
+      SetEvent (out_ring.space_ev);
+    }
+  }
+  if (h_in_thr)  { WaitForSingleObject (h_in_thr,  INFINITE); CloseHandle (h_in_thr);  win_ring_destroy (&in_ring); }
+  if (h_out_thr) { WaitForSingleObject (h_out_thr, INFINITE); CloseHandle (h_out_thr); win_ring_destroy (&out_ring); }
+  if (wake_ev) CloseHandle (wake_ev);
+
+  DWORD code = 0;
+  WaitForSingleObject (pi.hProcess, INFINITE);
+  GetExitCodeProcess (pi.hProcess, &code);
+  CloseHandle (pi.hProcess);
+  CloseHandle (pi.hThread);
+  if (io_err) *io_err = cb_err;
+  return cb_err ? 1 : (int)code;
+}
+#endif // !FREEARC_SFX_MINI
+
 // Execute file `filename` in the directory `curdir` optionally waiting until it finished
 void RunFile (const CFILENAME filename, const CFILENAME curdir, int wait_finish)
 {
@@ -818,6 +1112,169 @@ int RunCommand (const CFILENAME command, const CFILENAME curdir, int wait_finish
     return 128 + WTERMSIG(status);
   return 1;
 }
+
+#ifndef FREEARC_SFX_MINI
+static void unix_set_nonblock (int fd)
+{
+  int fl = fcntl (fd, F_GETFL, 0);
+  if (fl >= 0) fcntl (fd, F_SETFL, fl | O_NONBLOCK);
+}
+
+int RunCommandStdio (const CFILENAME command, const CFILENAME curdir,
+                     STDIO_READ_CB read_cb, STDIO_WRITE_CB write_cb,
+                     void *ctx, int *io_err)
+{
+  if (io_err) *io_err = 0;
+  if (!command) return 1;
+  std::string resolved = resolve_external_command (command, curdir);
+  if (resolved.empty()) return 1;
+
+  int in_pipe[2]  = {-1, -1};
+  int out_pipe[2] = {-1, -1};
+  if (read_cb && pipe (in_pipe) != 0)
+    return 1;
+  if (write_cb && pipe (out_pipe) != 0) {
+    if (in_pipe[0] >= 0) { close (in_pipe[0]); close (in_pipe[1]); }
+    return 1;
+  }
+  if (in_pipe[1] >= 0)  fcntl (in_pipe[1],  F_SETFD, FD_CLOEXEC);
+  if (out_pipe[0] >= 0) fcntl (out_pipe[0], F_SETFD, FD_CLOEXEC);
+
+  sigset_t sigpipe_set, old_sigset;
+  sigemptyset (&sigpipe_set);
+  sigaddset (&sigpipe_set, SIGPIPE);
+  bool sig_masked = (pthread_sigmask (SIG_BLOCK, &sigpipe_set, &old_sigset) == 0);
+  bool was_pending = false;
+  if (sig_masked) {
+    sigset_t pend;
+    sigemptyset (&pend);
+    if (sigpending (&pend) == 0 && sigismember (&pend, SIGPIPE))
+      was_pending = true;
+  }
+
+  pid_t pid = fork ();
+  if (pid < 0) {
+    if (in_pipe[0] >= 0)  { close (in_pipe[0]);  close (in_pipe[1]); }
+    if (out_pipe[0] >= 0) { close (out_pipe[0]); close (out_pipe[1]); }
+    if (sig_masked) pthread_sigmask (SIG_SETMASK, &old_sigset, NULL);
+    return 1;
+  }
+  if (pid == 0) {
+    if (sig_masked) pthread_sigmask (SIG_SETMASK, &old_sigset, NULL);
+    if (curdir && *curdir && chdir (curdir) != 0)
+      _exit (127);
+    if (in_pipe[0] >= 0) {
+      dup2 (in_pipe[0], STDIN_FILENO);
+      close (in_pipe[0]);
+      close (in_pipe[1]);
+    }
+    if (out_pipe[1] >= 0) {
+      dup2 (out_pipe[1], STDOUT_FILENO);
+      close (out_pipe[1]);
+      close (out_pipe[0]);
+    }
+    execl ("/bin/sh", "sh", "-c", resolved.c_str(), (char *)NULL);
+    _exit (127);
+  }
+
+  int in_fd  = in_pipe[1];
+  int out_fd = out_pipe[0];
+  if (in_pipe[0] >= 0)  close (in_pipe[0]);
+  if (out_pipe[1] >= 0) close (out_pipe[1]);
+  if (in_fd >= 0)  unix_set_nonblock (in_fd);
+  if (out_fd >= 0) unix_set_nonblock (out_fd);
+
+  unsigned char ibuf[65536], obuf[65536];
+  size_t in_pos = 0, in_len = 0;
+  int cb_err = 0;
+
+  while ((in_fd >= 0 || out_fd >= 0) && !cb_err) {
+    struct pollfd fds[2];
+    int nfds = 0, in_idx = -1, out_idx = -1;
+    if (out_fd >= 0) {
+      out_idx = nfds;
+      fds[nfds].fd = out_fd;
+      fds[nfds].events = POLLIN;
+      fds[nfds].revents = 0;
+      nfds++;
+    }
+    if (in_fd >= 0) {
+      in_idx = nfds;
+      fds[nfds].fd = in_fd;
+      fds[nfds].events = POLLOUT;
+      fds[nfds].revents = 0;
+      nfds++;
+    }
+    int pr = poll (fds, nfds, -1);
+    if (pr < 0) {
+      if (errno == EINTR) continue;
+      break;
+    }
+    if (out_idx >= 0 && (fds[out_idx].revents & (POLLIN | POLLHUP | POLLERR))) {
+      ssize_t n = read (out_fd, obuf, sizeof(obuf));
+      if (n > 0) {
+        int wrc = write_cb (ctx, obuf, (int)n);
+        if (wrc < 0) { cb_err = wrc; break; }
+      } else if (n == 0) {
+        close (out_fd);
+        out_fd = -1;
+      } else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+        close (out_fd);
+        out_fd = -1;
+      }
+    }
+    if (in_idx >= 0 && (fds[in_idx].revents & (POLLOUT | POLLERR | POLLHUP))) {
+      if (fds[in_idx].revents & (POLLERR | POLLHUP)) {
+        close (in_fd);
+        in_fd = -1;
+      } else {
+        if (in_pos == in_len) {
+          int r = read_cb (ctx, ibuf, (int)sizeof(ibuf));
+          if (r < 0) { cb_err = r; break; }
+          if (r == 0) {
+            close (in_fd);
+            in_fd = -1;
+            continue;
+          }
+          in_pos = 0;
+          in_len = (size_t)r;
+        }
+        ssize_t w = write (in_fd, ibuf + in_pos, in_len - in_pos);
+        if (w > 0) {
+          in_pos += (size_t)w;
+          if (in_pos == in_len) in_pos = in_len = 0;
+        } else if (w < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+          close (in_fd);
+          in_fd = -1;
+        }
+      }
+    }
+  }
+
+  if (in_fd >= 0)  close (in_fd);
+  if (out_fd >= 0) close (out_fd);
+  if (cb_err)
+    kill (pid, SIGTERM);
+
+  int status = 0;
+  while (waitpid (pid, &status, 0) < 0) {
+    if (errno != EINTR) { status = -1; break; }
+  }
+  if (sig_masked) {
+    if (!was_pending) {
+      struct timespec ts = {0, 0};
+      while (sigtimedwait (&sigpipe_set, NULL, &ts) < 0 && errno == EINTR) {}
+    }
+    pthread_sigmask (SIG_SETMASK, &old_sigset, NULL);
+  }
+  if (io_err) *io_err = cb_err;
+  if (cb_err) return 1;
+  if (status < 0) return 1;
+  if (WIFEXITED (status)) return WEXITSTATUS (status);
+  if (WIFSIGNALED (status)) return 128 + WTERMSIG (status);
+  return 1;
+}
+#endif // !FREEARC_SFX_MINI
 
 // Execute file `filename` in the directory `curdir` optionally waiting until it finished
 void RunFile (const CFILENAME filename, const CFILENAME curdir, int wait_finish)

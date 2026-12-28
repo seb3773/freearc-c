@@ -24,8 +24,263 @@ extern "C" void FreeExternalCompressorBatches(void) {
   g_ext_alloc_batches.resize(g_ext_builtin_batches);
 }
 
+static std::string escape_ext_cmd_unix (const char *cmd)
+{
+  std::string cmd_esc;
+  bool in_sq = false, in_dq = false;
+  for (const char *q = cmd; *q; q++) {
+    if (in_sq) {
+      if (*q == '\'') in_sq = false;
+      cmd_esc.push_back(*q);
+    } else if (*q == '\\' && q[1] != '\0') {
+      cmd_esc.push_back(q[0]);
+      cmd_esc.push_back(q[1]);
+      q++;
+    } else if (*q == '"') {
+      in_dq = !in_dq;
+      cmd_esc.push_back(*q);
+    } else if (*q == '\'' && !in_dq) {
+      in_sq = true;
+      cmd_esc.push_back(*q);
+    } else if (q[0] == '$' && q[1] == '$') {
+      cmd_esc += "\\$\\$";
+      q++;
+    } else {
+      cmd_esc.push_back(*q);
+    }
+  }
+  return cmd_esc;
+}
+
+static std::string strip_stdio_tokens (const char *cmd, bool *use_stdin, bool *use_stdout)
+{
+  *use_stdin = false;
+  *use_stdout = false;
+  std::string out;
+  bool in_sq = false, in_dq = false;
+  for (const char *q = cmd; *q; ) {
+    if (!in_sq && !in_dq && strncmp (q, "<stdin>", 7) == 0) {
+      *use_stdin = true;
+      q += 7;
+      if (!out.empty() && out[out.size()-1] == ' ' && *q == ' ') q++;
+      continue;
+    }
+    if (!in_sq && !in_dq && strncmp (q, "<stdout>", 8) == 0) {
+      *use_stdout = true;
+      q += 8;
+      if (!out.empty() && out[out.size()-1] == ' ' && *q == ' ') q++;
+      continue;
+    }
+    if (in_sq) {
+      if (*q == '\'') in_sq = false;
+    } else if (*q == '\\' && q[1] != '\0') {
+      out.push_back(*q++);
+      out.push_back(*q++);
+      continue;
+    } else if (*q == '"') {
+      in_dq = !in_dq;
+    } else if (*q == '\'') {
+      in_sq = true;
+    }
+    out.push_back(*q++);
+  }
+  while (!out.empty() && (out[out.size()-1] == ' ' || out[out.size()-1] == '\t'))
+    out.resize (out.size()-1);
+  return out;
+}
+
+struct ExtStdioCtx {
+  CALLBACK_FUNC *callback;
+  void *auxdata;
+  bool has_prefix;
+  BYTE prefix_byte;
+  bool header_sent;
+  bool send_header;
+  bool is_compressing;
+  uint64 in_bytes;
+  uint64 out_bytes;
+};
+
+static int ext_stdio_read_cb (void *vctx, void *buf, int size)
+{
+  ExtStdioCtx *c = (ExtStdioCtx *)vctx;
+  if (size <= 0) return 0;
+  BYTE *p = (BYTE *)buf;
+  int off = 0;
+  if (c->has_prefix) {
+    p[0] = c->prefix_byte;
+    c->has_prefix = false;
+    c->in_bytes += 1;
+    off = 1;
+    if (size == 1) return 1;
+  }
+  int n = c->callback ("read", p + off, size - off, c->auxdata);
+  if (n < 0) return (off > 0) ? off : n;
+  c->in_bytes += (uint64)n;
+  return off + n;
+}
+
+static int ext_stdio_write_cb (void *vctx, const void *buf, int size)
+{
+  ExtStdioCtx *c = (ExtStdioCtx *)vctx;
+  if (size <= 0) return 0;
+  if (c->send_header && !c->header_sent) {
+    BYTE h = 1;
+    int hrc = c->callback ("write", &h, 1, c->auxdata);
+    if (hrc != 1) return (hrc < 0) ? hrc : FREEARC_ERRCODE_WRITE;
+    c->header_sent = true;
+  }
+  int w = c->callback ("write", (void *)buf, size, c->auxdata);
+  if (w != size) return (w < 0) ? w : FREEARC_ERRCODE_WRITE;
+  c->out_bytes += (uint64)size;
+  return 0;
+}
+
+static int external_program_stdio (bool IsCompressing, CALLBACK_FUNC *callback, void *auxdata,
+                                   char *infile_basename, char *outfile_basename,
+                                   const char *cmd_clean, bool use_stdin, bool use_stdout,
+                                   char *method, int header, double *addtime)
+{
+  int x = 0;
+  bool useHeader = (header != 0) && !strequ (method, "tempfile");
+  BYTE runCmd = 1;
+  bool has_prefix = false;
+  BYTE prefix_byte = 0;
+
+  if (!IsCompressing && useHeader) {
+    int r = callback ("read", &runCmd, 1, auxdata);
+    if (r == 0) return 0;
+    if (r != 1) return (r < 0) ? r : FREEARC_ERRCODE_READ;
+    if (runCmd != 0 && runCmd != 1) {
+      has_prefix = true;
+      prefix_byte = runCmd;
+      runCmd = 1;
+    }
+  }
+
+  // Stored/uncompressed passthrough (header == 1 and flag == 0) or empty command
+  if (!*cmd_clean || !runCmd) {
+    BYTE *Buf = (BYTE *) malloc_msg (LARGE_BUFFER_SIZE);
+    if (IsCompressing && useHeader) {
+      BYTE h = 0;
+      checked_write (&h, 1);
+    }
+    if (has_prefix) { checked_write (&prefix_byte, 1); }
+    while ((x = callback ("read", Buf, LARGE_BUFFER_SIZE, auxdata)) > 0) {
+      checked_write (Buf, x);
+    }
+finished:
+    FreeAndNil (Buf);
+    return x;
+  }
+
+  MYDIR t;
+  const char *workdir = NULL;
+  if (!use_stdin || !use_stdout) {
+    if (!t.create_tempdir()) return FREEARC_ERRCODE_WRITE;
+    workdir = t.filename;
+  }
+  MYFILE infile;
+  MYFILE outfile;
+  if (!use_stdin) {
+    infile.SetBaseDir (t.utf8name);
+    infile.setname (infile_basename);
+    infile.mark_as_temporary();
+    infile.remove();
+    if (!infile.tryOpen (WRITE_MODE)) return FREEARC_ERRCODE_WRITE;
+    BYTE *Buf = (BYTE *) malloc_msg (LARGE_BUFFER_SIZE);
+    if (has_prefix) {
+      outfile.setname ("data7777");
+      if (write (infile.handle, &prefix_byte, 1) != 1) { FreeAndNil (Buf); return FREEARC_ERRCODE_WRITE; }
+      has_prefix = false;
+    }
+    while ((x = callback ("read", Buf, LARGE_BUFFER_SIZE, auxdata)) > 0) {
+      if (write (infile.handle, Buf, x) != x) { x = FREEARC_ERRCODE_WRITE; break; }
+    }
+    FreeAndNil (Buf);
+    infile.close();
+    if (x) return x;
+  }
+  if (!use_stdout) {
+    outfile.SetBaseDir (t.utf8name);
+    outfile.setname (outfile_basename);
+    outfile.mark_as_temporary();
+    outfile.remove();
+  }
+
+#ifndef FREEARC_WIN
+  std::string cmd_exec = escape_ext_cmd_unix (cmd_clean);
+  MYFILE _tcmd ((char *)cmd_exec.c_str());
+#else
+  MYFILE _tcmd ((char *)cmd_clean);
+#endif
+  ExtStdioCtx sctx;
+  sctx.callback       = callback;
+  sctx.auxdata        = auxdata;
+  sctx.has_prefix     = has_prefix;
+  sctx.prefix_byte    = prefix_byte;
+  sctx.header_sent    = false;
+  sctx.send_header    = (IsCompressing && useHeader);
+  sctx.is_compressing = IsCompressing;
+  sctx.in_bytes       = 0;
+  sctx.out_bytes      = 0;
+
+  if (IsCompressing && useHeader && !use_stdout) {
+    // Written only after ExitCode == 0 below
+  }
+  double time0 = GetGlobalTime();
+  int io_err = 0;
+  int ExitCode = RunCommandStdio (_tcmd.filename, (CFILENAME)workdir,
+                                  use_stdin  ? ext_stdio_read_cb  : NULL,
+                                  use_stdout ? ext_stdio_write_cb : NULL,
+                                  &sctx, &io_err);
+#ifndef FREEARC_DLL
+  printf ("\nErrorlevel=%d\n", ExitCode);
+#endif
+  if (addtime) *addtime += GetGlobalTime() - time0;
+  if (io_err != 0) return io_err;
+  if (ExitCode != 0) return IsCompressing ? FREEARC_ERRCODE_GENERAL : FREEARC_ERRCODE_INVALID_COMPRESSOR;
+
+  if (use_stdout) {
+    if (IsCompressing && useHeader && !sctx.header_sent) {
+      BYTE h = 1;
+      int w = callback ("write", &h, 1, auxdata);
+      if (w != 1) return (w < 0) ? w : FREEARC_ERRCODE_WRITE;
+    }
+    return 0;
+  }
+
+  if (!outfile.tryOpen (READ_MODE))
+    return IsCompressing ? FREEARC_ERRCODE_GENERAL : FREEARC_ERRCODE_INVALID_COMPRESSOR;
+  if (!use_stdin) infile.remove();
+  if (IsCompressing && useHeader) {
+    BYTE h = 1;
+    int w = callback ("write", &h, 1, auxdata);
+    if (w != 1) return (w < 0) ? w : FREEARC_ERRCODE_WRITE;
+  }
+  QUASIWRITE (outfile.size());
+  BYTE *Buf = (BYTE *) malloc_msg (LARGE_BUFFER_SIZE);
+  while ((x = read (outfile.handle, Buf, LARGE_BUFFER_SIZE)) > 0) {
+    int w = callback ("write", Buf, x, auxdata);
+    if (w != x) { x = (w < 0) ? w : FREEARC_ERRCODE_WRITE; break; }
+  }
+  FreeAndNil (Buf);
+  return x;
+}
+
 int external_program (bool IsCompressing, CALLBACK_FUNC *callback, void *auxdata, char *infile_basename, char *outfile_basename, char *cmd, char *method, int MinCompression, int header, double *addtime)
 {
+    {
+        bool _use_stdin = false, _use_stdout = false;
+        std::string _cmd_clean = strip_stdio_tokens (cmd, &_use_stdin, &_use_stdout);
+        if (_use_stdin || _use_stdout) {
+            return external_program_stdio (IsCompressing, callback, auxdata,
+                                           infile_basename, outfile_basename,
+                                           _cmd_clean.c_str(), _use_stdin, _use_stdout,
+                                           method, header, addtime);
+        }
+    }
+
     MYDIR t;  if (!t.create_tempdir())  return FREEARC_ERRCODE_WRITE;
     MYFILE infile (t, infile_basename);   infile.mark_as_temporary();
     MYFILE outfile(t, outfile_basename);  outfile.mark_as_temporary();
@@ -67,30 +322,7 @@ int external_program (bool IsCompressing, CALLBACK_FUNC *callback, void *auxdata
         printf ("\n%s %s bytes with %s\n", IsCompressing? "Compressing":"Unpacking", show3(bytes,temp), cmd);
 #endif
 #ifndef FREEARC_WIN
-        // Escape $$ pairs outside single quotes so /bin/sh -c preserves literal $$arcdatafile$$.tmp
-        std::string cmd_esc;
-        bool in_sq = false, in_dq = false;
-        for (const char *q = cmd; *q; q++) {
-          if (in_sq) {
-            if (*q == '\'') in_sq = false;
-            cmd_esc.push_back(*q);
-          } else if (*q == '\\' && q[1] != '\0') {
-            cmd_esc.push_back(q[0]);
-            cmd_esc.push_back(q[1]);
-            q++;
-          } else if (*q == '"' ) {
-            in_dq = !in_dq;
-            cmd_esc.push_back(*q);
-          } else if (*q == '\'' && !in_dq) {
-            in_sq = true;
-            cmd_esc.push_back(*q);
-          } else if (q[0] == '$' && q[1] == '$') {
-            cmd_esc += "\\$\\$";
-            q++;
-          } else {
-            cmd_esc.push_back(*q);
-          }
-        }
+        std::string cmd_esc = escape_ext_cmd_unix(cmd);
         MYFILE _tcmd((char*)cmd_esc.c_str());
 #else
         MYFILE _tcmd(cmd); // utf8->utf16 conversion

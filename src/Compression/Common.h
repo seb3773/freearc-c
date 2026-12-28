@@ -314,6 +314,13 @@ void SetFileDateTime (const CFILENAME Filename, time_t t); // ������
 bool SetFileDateTimeHandle (int fd, time_t mtime);
 void RunProgram (const CFILENAME filename, const CFILENAME curdir, int wait_finish);  // Execute program `filename` in the directory `curdir` optionally waiting until it finished
 int  RunCommand (const CFILENAME command,  const CFILENAME curdir, int wait_finish);  // Execute `command` in the directory `curdir` optionally waiting until it finished
+#ifndef FREEARC_SFX_MINI
+typedef int (*STDIO_READ_CB)(void *ctx, void *buf, int size);
+typedef int (*STDIO_WRITE_CB)(void *ctx, const void *buf, int size);
+int  RunCommandStdio (const CFILENAME command, const CFILENAME curdir,
+                      STDIO_READ_CB read_cb, STDIO_WRITE_CB write_cb,
+                      void *ctx, int *io_err);
+#endif
 void RunFile    (const CFILENAME filename, const CFILENAME curdir, int wait_finish);  // Execute file `filename` in the directory `curdir` optionally waiting until it finished
 void SetExternalToolDirs (const char *ini_dir, const char *exe_dir);
 void SetTempDir (const CFILENAME dir);     // Set temporary files directory
