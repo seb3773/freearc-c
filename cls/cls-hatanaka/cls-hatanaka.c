@@ -335,7 +335,7 @@ static int publish_method(CLS_CALLBACK cb, void *inst, const HtkOpts *o)
 
 static int probe_confidence(const uint8_t *b, size_t n)
 {
-    static const char label[20] = "RINEX VERSION / TYPE";
+    static const char label[] = "RINEX VERSION / TYPE";
     size_t len = 0, tlen, i, m;
     int ver = 0, digits = 0;
 

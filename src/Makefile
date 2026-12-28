@@ -85,6 +85,7 @@ CODE_FLAGS_BASE  = -fno-exceptions -fno-rtti
 OWNED_WARN_FLAGS = -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-write-strings
 CODE_FLAGS       = $(CODE_FLAGS_BASE) -w
 AS_OWNED         = $(patsubst -w,$(OWNED_WARN_FLAGS),$(1))
+# -fno-declone-ctor-dtor works around GCC 16 PR 125359 (default -std=c++20 + -Os; see msys2/MINGW-packages#31015).
 AS_COLD          = $(patsubst -O3,-Os -fno-declone-ctor-dtor,$(1))
 
 ifeq ($(ASAN), 1)
