@@ -308,6 +308,8 @@ int long_path_size (void)
 
 uint CRCTable[8][256];
 #define CRCTab (CRCTable[0])
+static uint32 g_crc_poly = DEFAULT_CRC_POLY;
+static int g_crc_custom = 0;
 
 void InitCRC()
 {
@@ -315,7 +317,7 @@ void InitCRC()
   {
     uint C=I;
     for (int J=0;J<8;J++)
-      C=(C & 1) ? (C>>1)^0xEDB88320L : (C>>1);
+      C=(C & 1) ? (C>>1)^g_crc_poly : (C>>1);
     CRCTable[0][I]=C;
   }
   for (int K=1; K<8; K++)
@@ -325,6 +327,21 @@ void InitCRC()
       CRCTable[K][I] = (CRCTable[K-1][I] >> 8) ^ CRCTable[0][CRCTable[K-1][I] & 0xFF];
     }
   }
+}
+
+void SetCRCPoly(uint poly)
+{
+  if (poly == 0) poly = DEFAULT_CRC_POLY;
+  if (poly == g_crc_poly && CRCTable[0][1] != 0)
+    return;
+  g_crc_poly = poly;
+  g_crc_custom = (poly != DEFAULT_CRC_POLY) ? 1 : 0;
+  InitCRC();
+}
+
+uint GetCRCPoly(void)
+{
+  return g_crc_poly;
 }
 
 #if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)) && (defined(__GNUC__) || defined(__clang__))
@@ -518,14 +535,14 @@ uint UpdateCRC( void *Addr, uint Size, uint StartCRC)
   if (s_has_pclmul < 0) {
     s_has_pclmul = __builtin_cpu_supports("pclmul") ? 1 : 0;
   }
-  if (s_has_pclmul && Size >= 64) {
+  if (__builtin_expect(!g_crc_custom, 1) && s_has_pclmul && Size >= 64) {
     size_t chunk_size = Size & ~15ULL;
     StartCRC = crc32_sse42_simd_(Data, chunk_size, StartCRC);
     Data += chunk_size;
     Size -= (uint)chunk_size;
   }
 #elif (defined(__aarch64__) || defined(_M_ARM64)) && (defined(__GNUC__) || defined(__clang__))
-  if (Size >= 8 && crc32_arm64_supported_()) {
+  if (__builtin_expect(!g_crc_custom, 1) && Size >= 8 && crc32_arm64_supported_()) {
     return crc32_arm64_hw_(Data, Size, StartCRC);
   }
 #endif

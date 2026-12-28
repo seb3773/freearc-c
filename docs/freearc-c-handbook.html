@@ -1470,6 +1470,11 @@ arc a -nobitexact -m5 -v4200m,4480m data.arc game_dir/</code></pre></div>
       <h3>4. Sidecar Checksums (<code>--sha256</code> / <code>--verify-checksum</code>)</h3>
       <div class="code-wrap"><pre><code>arc a -nobitexact -m5 --sha256 release.arc app/
 unarc x --verify-checksum release.arc   # fails explicitly on missing or mismatched .sha256</code></pre></div>
+
+      <h3>5. Non-Standard CRC-32 Polynomials (<code>--crc-poly</code>)</h3>
+      <p>Standard FreeArc archives use IEEE reflected CRC-32 (<code>0xEDB88320</code>). Some repacker variants (such as FitGirl/ISDone <code>.bin</code> archives, identified via <a href="https://github.com/seb3773/freearc-c/issues/14">issue #14</a> reported by <code>@fobsthedev</code>) keep the exact same algorithm (<code>init=0xffffffff</code>, <code>xorout=0xffffffff</code>) with a custom reflected polynomial (<code>0x0895171b</code>, producing <code>0xfxxxxxxx</code> CRCs). Pass <code>--crc-poly=0x0895171b</code> to keep full CRC validation active instead of skipping checks; default IEEE mode stays hardware-accelerated with zero overhead. Read-only commands only (<code>l</code>/<code>v</code>/<code>lt</code>/<code>lb</code>/<code>t</code>/<code>e</code>/<code>x</code>/<code>p</code>); external payload codecs (e.g. <code>dispack070</code>, <code>rzs</code>/<code>rzw</code>) are still required for extraction.</p>
+      <div class="code-wrap"><pre><code>unarc l --crc-poly=0x0895171b fg-03.bin
+arc lt --crc-poly=0x0895171b fg-03.bin</code></pre></div>
     </section>
 
     <!-- ============================================================ -->

@@ -114,6 +114,32 @@ static inline uint64 parse_mem_limit(const char *s) {
   return (uint64)val;
 }
 
+#ifndef FREEARC_SFX
+static inline bool parse_crc_poly_spec(const char *s, uint32 &out_poly) {
+  if (!s || !*s) return false;
+  if (strcasecmp(s, "ieee") == 0 || strcasecmp(s, "default") == 0) {
+    out_poly = DEFAULT_CRC_POLY;
+    return true;
+  }
+  if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) s += 2;
+  if (!*s) return false;
+  size_t n = 0;
+  uint64 val = 0;
+  for (const char *p = s; *p; ++p) {
+    unsigned d;
+    if (*p >= '0' && *p <= '9') d = (unsigned)(*p - '0');
+    else if (*p >= 'a' && *p <= 'f') d = (unsigned)(*p - 'a' + 10);
+    else if (*p >= 'A' && *p <= 'F') d = (unsigned)(*p - 'A' + 10);
+    else return false;
+    if (++n > 8) return false;
+    val = (val << 4) | d;
+  }
+  if (val == 0 || val > 0xffffffffULL) return false;
+  out_poly = (uint32)val;
+  return true;
+}
+#endif
+
 static inline int parse_threads_val(const char *s) {
   if (!s || !*s) return 0;
   if (*s == '=') s++;
@@ -302,6 +328,9 @@ public:
   uint64 limit_comp_mem;
   int    custom_threads;
   int    verify_checksum_mode;
+#ifndef FREEARC_SFX
+  uint32 crc_poly;
+#endif
   std::string logfile_path;
 #ifdef FREEARC_LIBRARY
   std::vector<char*> dll_alloc_argv;
@@ -521,6 +550,9 @@ COMMAND::COMMAND (int argc, char *argv[])
   limit_comp_mem = 0;
   custom_threads = 0;
   verify_checksum_mode = 0;
+#ifndef FREEARC_SFX
+  crc_poly = DEFAULT_CRC_POLY;
+#endif
   logfile_path.clear();
 
 #ifndef FREEARC_SFX
@@ -845,6 +877,24 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (strcasecmp(argv[0],"--external-srep")==0) external_srep=TRUE;
 #ifndef FREEARC_SFX
         else if (parse_verify_checksum_flag(argv[0], verify_checksum_mode)) {}
+        else if (strncasecmp(argv[0], "--crc-poly=", 11) == 0 ||
+                 strcasecmp(argv[0], "--crc-poly") == 0) {
+          const char *spec = NULL;
+          if (strncasecmp(argv[0], "--crc-poly=", 11) == 0) {
+            spec = argv[0] + 11;
+          } else if (argv[1]) {
+            spec = *++argv;
+          }
+          uint32 poly = 0;
+          if (!spec || !parse_crc_poly_spec(spec, poly)) {
+#ifndef FREEARC_LIBRARY
+            fprintf(stderr, "ERROR: invalid --crc-poly value '%s' (expected non-zero 32-bit hex or 'default')\n", spec ? spec : "");
+#endif
+            ok = FALSE;
+            return;
+          }
+          crc_poly = poly;
+        }
         else if (strcasecmp(argv[0], "--checksum-stem") == 0 ||
                  strcasecmp(argv[0], "--checksum-stem+") == 0) {
           fpm_host_set_stem_naming(1);
@@ -982,6 +1032,7 @@ COMMAND::COMMAND (int argc, char *argv[])
          "  --verify-checksum - require & verify .sha256/.md5 sidecar before unpack/test\n"
          "  --verify-sha256   - require & verify .sha256 sidecar before unpack/test\n"
          "  --verify-md5      - require & verify .md5 sidecar before unpack/test\n"
+         "  --crc-poly=HEX    - use custom reflected CRC-32 polynomial (e.g. 0x0895171b)\n"
          "  --          - no more options\n");
 #endif
 #endif
@@ -1044,6 +1095,9 @@ void COMMAND::Prepare()
   SetSrepExternalMode (external_srep ? 1 : 0);
   SetSrepRuntimeDecompLimit (limit_decomp_mem);
   SetEncryptionRuntimeDecompLimit (limit_decomp_mem);
+#ifndef FREEARC_SFX
+  SetCRCPoly (crc_poly);
+#endif
 }
 
 

@@ -195,3 +195,13 @@ When created with `-rr[spec]` (or added via `arc rr[spec]`), FreeArc-c writes a 
 * **Payload layout (`FArr` v1, little-endian)**:
   `RecDesc A (64 B, magic "FArr", flag=0, CRC32) | StripeTable A (S x u32 CRC32 + u32 table CRC32) | DataChecks (N x W) | Parity (S*m x sector_size) | ParityChecks (S*m x W) | StripeTable B (copy) | RecDesc B (64 B, flag=1, CRC32)`
   followed by its standard `LOCAL_BLOCK_DESCRIPTOR` (reconstructed on repair).
+
+---
+
+## 10. Non-Standard CRC-32 Variants (`--crc-poly`)
+
+Standard FreeArc archives compute every block, descriptor, and file checksum with reflected IEEE CRC-32 (polynomial `0xEDB88320`, `init = 0xffffffff`, `xorout = 0xffffffff`).
+
+Some downstream FreeArc-derived repacks (for example FitGirl/ISDone `.bin` archives — reported and brought to light in [issue #14](https://github.com/seb3773/freearc-c/issues/14) by `@fobsthedev`) keep the exact same `.arc` container layout (version `0x00000607`) and CRC-32 routine, changing only the reflected polynomial to **`0x0895171b`**. Because the top nibble of `0x0895171b` is `0x0`, `((c >> 1) ^ 0x0895171b)` always leaves bits 28..31 zero before the final `^ 0xffffffff`, so every stored block, descriptor, and non-directory file CRC starts with `0xf`.
+
+`unarc` / `libunarc` / `unarc.dll` (and `arc` read commands delegated to `unarc`) accept opt-in `--crc-poly=<HEX>` (e.g. `--crc-poly=0x0895171b`) so integrity verification remains active instead of being bypassed. Default mode strictly enforces `0xEDB88320` and keeps hardware-accelerated PCLMUL/ARMv8 CRC-32 unchanged; `--crc-poly` is rejected on write/modify/repair commands (`a`/`u`/`f`/`d`/`m`/`r`/`rr`). Note that payload decompression still requires any external codecs referenced by `DIR_BLOCK` (such as `dispack070`, `rzs`, or `rzw`).

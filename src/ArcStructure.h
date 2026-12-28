@@ -508,6 +508,21 @@ public:
       CRC right_crc;
       memcpy (&right_crc, bufend, sizeof(CRC));
       CRC crc = CalcCRC (buf, size-sizeof(CRC));
+#if !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+      if (crc != right_crc && GetCRCPoly() == DEFAULT_CRC_POLY &&
+          (right_crc & 0xF0000000u) == 0xF0000000u &&
+          size > sizeof(CRC) && size <= MAX_FOOTER_DESCRIPTOR_SIZE) {
+        CRC alt = INIT_CRC;
+        for (FILESIZE k = 0; k < size - (FILESIZE)sizeof(CRC); k++) {
+          alt ^= (uint8)buf[k];
+          for (int b = 0; b < 8; b++)
+            alt = (alt & 1u) ? ((alt >> 1) ^ 0x0895171bu) : (alt >> 1);
+        }
+        if ((alt ^ INIT_CRC) == right_crc) {
+          fprintf(stderr, "NOTE: descriptor CRC matches non-standard reflected CRC-32 polynomial 0x0895171b; retry with --crc-poly=0x0895171b\n");
+        }
+      }
+#endif
       CHECK (crc==right_crc, (s,"ERROR: archive structure corrupted (descriptor failed CRC check)"))
       return *this;
     }

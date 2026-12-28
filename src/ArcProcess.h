@@ -1672,6 +1672,9 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI, uint64 &total_files, uint64 &origs
 {
   CurrentProcess = this;
   SetCompressionThreads (_cmd->custom_threads > 0 ? _cmd->custom_threads : GetProcessorsCount());
+#ifndef FREEARC_SFX
+  SetCRCPoly (_cmd->crc_poly);
+#endif
 
   arcinfo.arcfile.open (cmd->arcname, READ_MODE);
   arcinfo.read_structure();

@@ -503,6 +503,114 @@ rm -f "$T/big4x4.arc"
 run_case "4x4:lzma:96mb implicit block >64 MiB roundtrip (enc+unarc t)" \
   bash -c "'$ARC' a -cfg- -y -ep -m4x4:lzma:96mb:fast:32:mc4 '$T/big4x4.arc' '$T/big4x4/z65.bin' >/dev/null 2>&1 && '$UNARC' t '$T/big4x4.arc' >/dev/null 2>&1"
 
+# 18. Opt-in --crc-poly=0x0895171b (issue #14 FitGirl/ISDone variant)
+python3 - <<PYEOF
+import struct
+
+def make_tab(poly):
+    tab = []
+    for i in range(256):
+        c = i
+        for _ in range(8):
+            c = ((c >> 1) ^ poly) if (c & 1) else (c >> 1)
+        tab.append(c)
+    return tab
+
+TAB = make_tab(0x0895171b)
+def fg_crc(data):
+    c = 0xffffffff
+    for b in data:
+        c = TAB[(c ^ b) & 0xff] ^ (c >> 8)
+    return (c ^ 0xffffffff) & 0xffffffff
+
+def enc_int(v):
+    if v < (1 << 7):
+        return bytes([v << 1])
+    if v < (1 << 14):
+        return struct.pack('<H', (v << 2) | 1)
+    if v < (1 << 21):
+        return ((v << 3) | 3).to_bytes(3, 'little')
+    if v < (1 << 28):
+        return struct.pack('<I', (v << 4) | 7)
+    if v < (1 << 35):
+        return ((v << 5) | 15).to_bytes(5, 'little')
+    raise ValueError(v)
+
+def local_desc(btype, comp, orig, csz, data_crc):
+    body = b'ArC\x01' + enc_int(btype) + comp.encode() + b'\x00' + enc_int(orig) + enc_int(csz) + struct.pack('<I', data_crc)
+    return body + struct.pack('<I', fg_crc(body))
+
+hdr = b'ArC\x01\x00\x00\x06\x07'
+hdr_desc = local_desc(1, 'storing', len(hdr), len(hdr), fg_crc(hdr))
+payload = b'Hello custom CRC-32 poly 0x0895171b!' * 4
+p_crc = fg_crc(payload)
+
+# DIR_BLOCK: 1 solid block, 1 file in root dir (pos_rel = len(payload), compsize = len(payload))
+hdr_pos = len(hdr) + len(hdr_desc)
+dir_data = (
+    enc_int(1) + enc_int(1) + b'storing\x00' + enc_int(len(payload)) + enc_int(len(payload)) +
+    enc_int(1) + b'\x00' +
+    b'hello.txt\x00' + enc_int(0) + enc_int(len(payload)) + struct.pack('<I', 1700000000) + b'\x00' +
+    struct.pack('<I', p_crc) + b'\x00'
+)
+dir_desc = local_desc(3, 'storing', len(dir_data), len(dir_data), fg_crc(dir_data))
+dir_pos = hdr_pos + len(payload)
+ftr_data_off = dir_pos + len(dir_data) + len(dir_desc)
+# CB descriptors in FOOTER_BLOCK: HEADER_BLOCK (pos_rel = ftr_data_off - 0), DIR_BLOCK (pos_rel = ftr_data_off - dir_pos)
+def cb_desc(btype, comp, pos_rel, orig, csz, crc):
+    return enc_int(btype) + comp.encode() + b'\x00' + enc_int(pos_rel) + enc_int(orig) + enc_int(csz) + struct.pack('<I', crc)
+ftr_data = (
+    enc_int(2) +
+    cb_desc(1, 'storing', ftr_data_off, len(hdr), len(hdr), fg_crc(hdr)) +
+    cb_desc(3, 'storing', ftr_data_off - dir_pos, len(dir_data), len(dir_data), fg_crc(dir_data)) +
+    enc_int(0) + b'\x00\x00\x00'
+)
+ftr_desc = local_desc(4, 'storing', len(ftr_data), len(ftr_data), fg_crc(ftr_data))
+arc = hdr + hdr_desc + payload + dir_data + dir_desc + ftr_data + ftr_desc
+with open('$T/fg_poly.bin', 'wb') as f:
+    f.write(arc)
+# Corrupted payload (1 bit flipped)
+bad = bytearray(arc)
+bad[len(hdr) + len(hdr_desc)] ^= 1
+with open('$T/fg_poly_bad.bin', 'wb') as f:
+    f.write(bad)
+# Corrupted footer descriptor (1 bit flipped)
+bad_desc = bytearray(arc)
+bad_desc[-1] ^= 1
+with open('$T/fg_poly_baddesc.bin', 'wb') as f:
+    f.write(bad_desc)
+PYEOF
+
+set +e
+def_out="$("$UNARC" l --noarcext "$T/fg_poly.bin" 2>&1)"
+def_rc=$?
+set -e
+run_case "crc-poly: default IEEE rejects 0x0895171b archive with hint" \
+  bash -c "test '$def_rc' -ne 0 && printf '%s\n' \"\$1\" | grep -q '0x0895171b'" _ "$def_out"
+
+run_case "crc-poly: unarc l/t/x accepts valid 0x0895171b archive" \
+  bash -c "'$UNARC' l --noarcext --crc-poly=0x0895171b '$T/fg_poly.bin' | grep -q 'hello.txt' && '$UNARC' t --noarcext --crc-poly=0x0895171b '$T/fg_poly.bin' >/dev/null 2>&1 && mkdir -p '$T/fg_out' && '$UNARC' x -o+ --noarcext --crc-poly=0895171b -dp'$T/fg_out' '$T/fg_poly.bin' >/dev/null 2>&1 && test -f '$T/fg_out/hello.txt'"
+
+run_case "crc-poly: arc l delegates --crc-poly=0x0895171b cleanly" \
+  bash -c "'$ARC' l --noarcext --crc-poly=0x0895171b '$T/fg_poly.bin' | grep -q 'hello.txt'"
+
+set +e
+"$UNARC" t --noarcext --crc-poly=0x0895171b "$T/fg_poly_bad.bin" >/dev/null 2>&1
+bad_rc=$?
+"$UNARC" t --noarcext --crc-poly=0x0895171b "$T/fg_poly_baddesc.bin" >/dev/null 2>&1
+badd_rc=$?
+"$UNARC" l --noarcext --crc-poly=0 "$T/fg_poly.bin" >/dev/null 2>&1
+zero_rc=$?
+"$UNARC" l --noarcext --crc-poly=nothex "$T/fg_poly.bin" >/dev/null 2>&1
+nhex_rc=$?
+"$ARC" a -cfg- --crc-poly=0x0895171b "$T/fg_write.arc" "$T/pm_src/z.bin" >/dev/null 2>&1
+w_rc=$?
+set -e
+run_case "crc-poly: still rejects 1-bit payload/descriptor corruption (rc=$bad_rc/$badd_rc)" \
+  test "$bad_rc" -ne 0 -a "$badd_rc" -ne 0
+run_case "crc-poly: rejects invalid poly values and write commands (rc=$zero_rc/$nhex_rc/$w_rc)" \
+  test "$zero_rc" -ne 0 -a "$nhex_rc" -ne 0 -a "$w_rc" -ne 0
+
 echo "=================================================================="
 echo " Security Tests Summary: $PASS passed, $FAIL failed"
 echo "=================================================================="

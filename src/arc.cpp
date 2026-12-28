@@ -251,6 +251,8 @@ static const char *g_usage =
     "<archive>.sha256/.md5\n"
     "  --verify-checksum  (t/x/e/p) verify .sha256/.md5 sidecar before "
     "unpack/test\n"
+    "  --crc-poly=HEX     (l/v/lt/lb/t/e/x/p) use custom reflected CRC-32 "
+    "polynomial\n"
     "  -nobitexact, --max-ratio   maximize ratio, format-compatible with "
     "legacy unarc\n"
     "  --auto-cls                 opt-in content-based CLS_PROBE routing via "
@@ -12266,6 +12268,11 @@ int main(int argc, char **argv) {
                  strcasecmp(a, "--verify-hash") == 0 ||
                  strcasecmp(a, "--check-sidecar") == 0) {
         /* Handled on unarc / extraction commands */
+      } else if (strncasecmp(a, "--crc-poly=", 11) == 0 ||
+                 strcasecmp(a, "--crc-poly") == 0) {
+        err_msg("ERROR: --crc-poly is only supported for reading/listing/"
+                "testing/extracting archives (l/v/lt/lb/t/e/x/p)\n");
+        return FREEARC_EXIT_ERROR;
       } else if (strcasecmp(a, "--no-fpm") == 0 ||
                  strcasecmp(a, "--fpm-") == 0) {
         fpm_host_clear();

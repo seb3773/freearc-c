@@ -8,6 +8,7 @@ extern "C" {
 #endif
 
 #define INIT_CRC 0xffffffff
+#define DEFAULT_CRC_POLY 0xEDB88320u
 
 // Environment.cpp
 int long_path_size (void);                                 // Максимальная длина имени файла
@@ -20,6 +21,8 @@ void TestMalloc (void);                                    // Печатает �
 int GetProcessorsCount (void);                             // Общее количество процессоров (точнее, физических ядер) в системе. Используется для определения того, сколько "тяжёлых" вычислительных потоков целесообразно запустить в программе
 uint UpdateCRC (void *Addr, uint Size, uint StartCRC);     // Обновить CRC содержимым блока данных
 uint CalcCRC (void *Addr, uint Size);                      // Вычислить CRC блока данных
+void SetCRCPoly (uint poly);                               // Set reflected CRC-32 polynomial (default 0xEDB88320)
+uint GetCRCPoly (void);                                    // Return active reflected CRC-32 polynomial
 void memxor (char *dest, char *src, uint size);            // От-xor-ить два блока данных
 int systemRandomData (char *rand_buf, int rand_size);
 
