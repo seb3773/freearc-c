@@ -17,7 +17,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential g++ gcc make mingw-w64 python3 libx11-dev
+            build-essential g++ gcc make mingw-w64 python3 python3-pil \
+            libx11-dev ffmpeg zstd
 
       - name: Build Linux binaries and libraries
         run: make -j"$(nproc)" all lib
