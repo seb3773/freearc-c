@@ -85,7 +85,7 @@ CODE_FLAGS_BASE  = -fno-exceptions -fno-rtti
 OWNED_WARN_FLAGS = -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-write-strings
 CODE_FLAGS       = $(CODE_FLAGS_BASE) -w
 AS_OWNED         = $(patsubst -w,$(OWNED_WARN_FLAGS),$(1))
-AS_COLD          = $(patsubst -O3,-Os,$(1))
+AS_COLD          = $(patsubst -O3,-Os -fno-declone-ctor-dtor,$(1))
 
 ifeq ($(ASAN), 1)
     MODE_DESC         = [ASAN+UBSAN BUILD - Address & Undefined Behavior Sanitizers]
