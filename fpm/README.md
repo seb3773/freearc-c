@@ -63,6 +63,10 @@ fpm/
 └── fpm-dicom/           # Privacy-safe DICOM Part 10 header & series cataloger
     ├── fpm-dicom.cpp
     └── README.md
+└── fpm-1c/              # 1C:Enterprise backup inventory & lock checker (EN + RU docs)
+    ├── fpm-1c.cpp
+    ├── README.md
+    └── README.ru.md
 ```
 
 ## Bundled Plugins
@@ -85,6 +89,7 @@ fpm/
 | [`fpm-selective`](fpm-selective/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Game-tree selective classifier (`rules=` + shared `common/lang_detect.h` context-guarded heuristics, multi-label scoring, `keep_lang=`, `lang=`, `minconf=`) exporting UTF-8 files-only `@listfile`s (`.selective.{required,optional,lang-*,4k,dlc,bonus,soundtrack,artbook,tools}`) and `.selective.jsonl` (`dry_run=1`, `ADD`, `LIST`). |
 | [`fpm-exif`](fpm-exif/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency JPEG/PNG/TIFF EXIF & dimensions cataloger (64-bit `fseeko` skipping ICC/XMP/IDAT & far `IFD0`, `gps=0` privacy default, no `IFD1` thumbnails, JSONL/CSV, `dry_run=1`, `LIST` `no_source`). |
 | [`fpm-dicom`](fpm-dicom/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency privacy-safe DICOM Part 10 cataloger (Explicit/Implicit LE, Explicit BE, Deflated detection, `SQ` undef-length skipping, stops before `PixelData`, `pii=0` default, salted SHA-256 `hashuid=1`, study/series aggregation, `.dicomcat.jsonl`, `dry_run=1`, `LIST` `no_source`). |
+| [`fpm-1c`](fpm-1c/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency **1C:Enterprise** backup inventory & cold-backup checker (`1CD` `1CDBMSV8` 4K/8K–64K, `.dt` `1CIBDmpF0..3`, `.cf`/`.cfe`/`.epf`/`.erf`/`.cfu` headers, disk+entry `live=warn\|fail\|off` catching `.1CL`/`1Cv8tmp.*` even under `-x`, streaming SHA-256, `.1c.jsonl` & `@listfile`s, EN + [`RU`](fpm-1c/README.ru.md) docs). |
 
 ## Building
 
