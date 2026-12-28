@@ -861,10 +861,46 @@ static void MovePos(CLzmaEnc *p, UInt32 num)
   }
 }
 
-static UInt32 ReadMatchDistances(CLzmaEnc *p, UInt32 *numDistancePairsRes)
+/* PERF: devirtualize trivial MatchFinder / MatchFinderMt vTable calls.
+   p->matchFinderObj always points to &p->matchFinderMt (when mtMode != 0)
+   or &p->matchFinderBase (see LzmaEnc_Alloc). */
+static inline const Byte *Enc_GetCurPos(const CLzmaEnc *p)
+{
+  #ifdef COMPRESS_MF_MT
+  if (p->mtMode) return p->matchFinderMt.pointerToCurPos;
+  #endif
+  return p->matchFinderBase.buffer;
+}
+static inline Byte Enc_GetIndexByte(const CLzmaEnc *p, Int32 index)
+{
+  #ifdef COMPRESS_MF_MT
+  if (p->mtMode) return p->matchFinderMt.pointerToCurPos[index];
+  #endif
+  return p->matchFinderBase.buffer[index];
+}
+static inline UInt32 Enc_GetNumAvail(const CLzmaEnc *p)
+{
+  #ifdef COMPRESS_MF_MT
+  if (p->mtMode) {
+    if (p->matchFinderMt.btBufPos != p->matchFinderMt.btBufPosLimit)
+      return p->matchFinderMt.btNumAvailBytes;
+    return p->matchFinder.GetNumAvailableBytes(p->matchFinderObj);
+  }
+  #endif
+  return p->matchFinderBase.streamPos - p->matchFinderBase.pos;
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+#define FA_RMD_INLINE __attribute__((always_inline)) inline
+#elif defined(_MSC_VER)
+#define FA_RMD_INLINE __forceinline
+#else
+#define FA_RMD_INLINE inline
+#endif
+static FA_RMD_INLINE UInt32 ReadMatchDistances(CLzmaEnc *p, UInt32 *numDistancePairsRes)
 {
   UInt32 lenRes = 0, numPairs;
-  p->numAvail = p->matchFinder.GetNumAvailableBytes(p->matchFinderObj);
+  p->numAvail = Enc_GetNumAvail(p);
   numPairs = p->matchFinder.GetMatches(p->matchFinderObj, p->matches);
   #ifdef SHOW_STAT
   printf("\n i = %d numPairs = %d    ", ttt, numPairs / 2);
@@ -880,7 +916,7 @@ static UInt32 ReadMatchDistances(CLzmaEnc *p, UInt32 *numDistancePairsRes)
     lenRes = p->matches[numPairs - 2];
     if (lenRes == p->numFastBytes)
     {
-      const Byte *pby = p->matchFinder.GetPointerToCurrentPos(p->matchFinderObj) - 1;
+      const Byte *pby = Enc_GetCurPos(p) - 1;
       UInt32 distance = p->matches[numPairs - 1] + 1;
       UInt32 numAvail = p->numAvail;
       if (numAvail > LZMA_MATCH_LEN_MAX)
@@ -1009,7 +1045,7 @@ static UInt32 GetOptimum(CLzmaEnc *p, UInt32 position, UInt32 *backRes)
   if (numAvail > LZMA_MATCH_LEN_MAX)
     numAvail = LZMA_MATCH_LEN_MAX;
 
-  data = p->matchFinder.GetPointerToCurrentPos(p->matchFinderObj) - 1;
+  data = Enc_GetCurPos(p) - 1;
   repMaxIndex = 0;
   for (i = 0; i < LZMA_NUM_REPS; i++)
   {
@@ -1262,7 +1298,7 @@ static UInt32 GetOptimum(CLzmaEnc *p, UInt32 position, UInt32 *backRes)
 
     curPrice = curOpt->price;
     nextIsChar = False;
-    data = p->matchFinder.GetPointerToCurrentPos(p->matchFinderObj) - 1;
+    data = Enc_GetCurPos(p) - 1;
     curByte = *data;
     matchByte = *(data - (reps[0] + 1));
 
@@ -1556,7 +1592,7 @@ static UInt32 GetOptimumFast(CLzmaEnc *p, UInt32 *backRes)
     return 1;
   if (numAvail > LZMA_MATCH_LEN_MAX)
     numAvail = LZMA_MATCH_LEN_MAX;
-  data = p->matchFinder.GetPointerToCurrentPos(p->matchFinderObj) - 1;
+  data = Enc_GetCurPos(p) - 1;
 
   repLen = repIndex = 0;
   for (i = 0; i < LZMA_NUM_REPS; i++)
@@ -1631,7 +1667,7 @@ static UInt32 GetOptimumFast(CLzmaEnc *p, UInt32 *backRes)
       return 1;
   }
 
-  data = p->matchFinder.GetPointerToCurrentPos(p->matchFinderObj) - 1;
+  data = Enc_GetCurPos(p) - 1;
   for (i = 0; i < LZMA_NUM_REPS; i++)
   {
     UInt32 len, limit;
@@ -1807,18 +1843,18 @@ static SRes LzmaEnc_CodeOneBlock(CLzmaEnc *p, Bool useLimits, UInt32 maxPackSize
   {
     UInt32 numPairs;
     Byte curByte;
-    if (p->matchFinder.GetNumAvailableBytes(p->matchFinderObj) == 0)
+    if (Enc_GetNumAvail(p) == 0)
       return Flush(p, nowPos32);
     ReadMatchDistances(p, &numPairs);
     RangeEnc_EncodeBit(&p->rc, &p->isMatch[p->state][0], 0);
     p->state = kLiteralNextStates[p->state];
-    curByte = p->matchFinder.GetIndexByte(p->matchFinderObj, 0 - p->additionalOffset);
+    curByte = Enc_GetIndexByte(p, 0 - p->additionalOffset);
     LitEnc_Encode(&p->rc, p->litProbs, curByte);
     p->additionalOffset--;
     nowPos32++;
   }
 
-  if (p->matchFinder.GetNumAvailableBytes(p->matchFinderObj) != 0)
+  if (Enc_GetNumAvail(p) != 0)
   for (;;)
   {
     UInt32 pos, len, posState;
@@ -1840,7 +1876,7 @@ static SRes LzmaEnc_CodeOneBlock(CLzmaEnc *p, Bool useLimits, UInt32 maxPackSize
       const Byte *data;
 
       RangeEnc_EncodeBit(&p->rc, &p->isMatch[p->state][posState], 0);
-      data = p->matchFinder.GetPointerToCurrentPos(p->matchFinderObj) - p->additionalOffset;
+      data = Enc_GetCurPos(p) - p->additionalOffset;
       curByte = *data;
       probs = LIT_PROBS(nowPos32, *(data - 1));
       if (IsCharState(p->state))
@@ -1929,7 +1965,7 @@ static SRes LzmaEnc_CodeOneBlock(CLzmaEnc *p, Bool useLimits, UInt32 maxPackSize
         if (p->alignPriceCount >= kAlignTableSize)
           FillAlignPrices(p);
       }
-      if (p->matchFinder.GetNumAvailableBytes(p->matchFinderObj) == 0)
+      if (Enc_GetNumAvail(p) == 0)
         break;
       processed = nowPos32 - startPos32;
       if (useLimits)
@@ -2163,13 +2199,13 @@ static size_t MyWrite(void *pp, const void *data, size_t size)
 UInt32 LzmaEnc_GetNumAvailableBytes(CLzmaEncHandle pp)
 {
   const CLzmaEnc *p = (CLzmaEnc *)pp;
-  return p->matchFinder.GetNumAvailableBytes(p->matchFinderObj);
+  return Enc_GetNumAvail(p);
 }
 
 const Byte *LzmaEnc_GetCurBuf(CLzmaEncHandle pp)
 {
   const CLzmaEnc *p = (CLzmaEnc *)pp;
-  return p->matchFinder.GetPointerToCurrentPos(p->matchFinderObj) - p->additionalOffset;
+  return Enc_GetCurPos(p) - p->additionalOffset;
 }
 
 SRes LzmaEnc_CodeOneMemBlock(CLzmaEncHandle pp, Bool reInit,
