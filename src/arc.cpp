@@ -1663,6 +1663,8 @@ struct IArchiveWriter {
   virtual ~IArchiveWriter() {}
 };
 
+static FILE *g_cleanup_open_fp = NULL;
+
 class VolumeWriter : public IArchiveWriter {
 public:
   std::string base_name;
@@ -1695,6 +1697,8 @@ public:
 
   bool open_next_vol() {
     if (cur_f) {
+      if (g_cleanup_open_fp == cur_f)
+        g_cleanup_open_fp = NULL;
       fclose(cur_f);
       cur_f = NULL;
     }
@@ -1707,6 +1711,7 @@ public:
               strerror(errno));
       return false;
     }
+    g_cleanup_open_fp = cur_f;
     volume_names.push_back(vname);
     cur_vol_written = 0;
     if (current_vol_limit() > 0) {
@@ -1800,6 +1805,8 @@ public:
 
   void close() {
     if (cur_f) {
+      if (g_cleanup_open_fp == cur_f)
+        g_cleanup_open_fp = NULL;
       fclose(cur_f);
       cur_f = NULL;
     }
@@ -10652,6 +10659,10 @@ static void arc_atexit_cleanup() {
   secure_wipe_string(g_hdr_secret);
   secure_wipe_string(g_decrypt_secret);
   secure_wipe_string(g_old_decrypt_secret);
+  if (g_cleanup_open_fp) {
+    fclose(g_cleanup_open_fp);
+    g_cleanup_open_fp = NULL;
+  }
   if (!g_cleanup_new_arc.empty()) {
     unlink(g_cleanup_new_arc.c_str());
     if (g_cleanup_new_arc_mv) {
