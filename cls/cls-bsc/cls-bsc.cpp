@@ -1,6 +1,6 @@
 /*
  * cls-bsc.cpp - 64-bit FreeArc CLS v0.10 streaming libbsc plugin (Windows x64 & Linux)
- * Built on inikep/libbsc v3.3.12 (BWT / Sort Transform ST3..ST8 + LZP + QLFC, Apache-2.0).
+ * Built on inikep/libbsc v3.4.1 (BWT / Sort Transform ST3..ST8 + LZP + QLFC, Apache-2.0).
  */
 
 #include <ctype.h>

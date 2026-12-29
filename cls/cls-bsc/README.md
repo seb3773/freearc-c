@@ -1,6 +1,6 @@
 # cls-bsc (64-bit CLS v0.10 — Windows x64 & Linux)
 
-Native in-process **libbsc** (**v3.3.12**, Apache-2.0 License) block-sorting CLS plugin for **FreeArc-c** (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`).
+Native in-process **libbsc** (**v3.4.1**, Apache-2.0 License) block-sorting CLS plugin for **FreeArc-c** (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`).
 
 - **Windows x64**: `cls-bsc.dll` (imports `ADVAPI32.dll`, `KERNEL32.dll`, `msvcrt.dll`; SSE2..AVX-512 runtime CPUID dispatch)
 - **Linux x86_64 / ARM64**: `cls-bsc.so` (links system `libstdc++.so.6`, `libgcc_s.so.1`, `libc.so.6`; SSE2..AVX-512 on x86_64, NEON on ARM64)

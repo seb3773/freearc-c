@@ -8,7 +8,7 @@
 This file is a part of bsc and/or libbsc, a program and a library for
 lossless, block-sorting data compression.
 
-   Copyright (c) 2009-2025 Ilya Grebnov <ilya.grebnov@gmail.com>
+   Copyright (c) 2009-2026 Ilya Grebnov <ilya.grebnov@gmail.com>
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -38,13 +38,39 @@ See also the bsc and libbsc web site:
 #include "../platform/platform.h"
 #include "../libbsc.h"
 
-#ifdef LIBBSC_CUDA_SUPPORT
 #include "libcubwt/libcubwt.cuh"
-#endif
 #include "libsais/libsais.h"
 
 #if defined(LIBBSC_OPENMP) && !defined(LIBSAIS_OPENMP)
     #error "LIBBSC_OPENMP requires LIBSAIS_OPENMP to be defined. Please define LIBSAIS_OPENMP and enable OpenMP support for libsais."
+#endif
+
+#ifdef LIBBSC_OPENMP
+
+static INLINE int bsc_bwt_decode_num_threads(int n)
+{
+    struct entry { int threads; int threshold; };
+
+    static const struct entry break_points[] =
+    {
+        { 128, 128 * 128 * 65536 },
+        {  96,  96 *  96 * 65536 },
+        {  64,  64 *  64 * 65536 },
+        {  48,  48 *  48 * 65536 },
+        {  32,  32 *  32 * 65536 },
+        {  24,  24 *  24 * 65536 },
+        {  16,  16 *  16 * 65536 },
+        {  12,  12 *  12 * 65536 },
+    };
+
+    for (int i = 0; i < sizeof(break_points) / sizeof(break_points[0]); i += 1)
+    {
+        if (n >= break_points[i].threshold) { return break_points[i].threads; }
+    }
+
+    return 8;
+}
+
 #endif
 
 #if defined(LIBBSC_CUDA_SUPPORT) && defined(LIBBSC_OPENMP)
@@ -185,6 +211,11 @@ int bsc_bwt_encode(unsigned char * T, int n, unsigned char * num_indexes, int * 
         return index;
     }
 
+    if ((size_t)n > ((size_t)-1) / sizeof(int))
+    {
+        return LIBBSC_NOT_ENOUGH_MEMORY;
+    }
+
     if (int * RESTRICT A = (int *)bsc_malloc(n * sizeof(int)))
     {
         if (num_indexes != NULL && indexes != NULL)
@@ -294,6 +325,10 @@ int bsc_bwt_decode(unsigned char * T, int n, int index, unsigned char num_indexe
     {
         return LIBBSC_NO_ERROR;
     }
+    if ((size_t)n + 1 > ((size_t)-1) / sizeof(int))
+    {
+        return LIBBSC_NOT_ENOUGH_MEMORY;
+    }
     if (int * P = (int *)bsc_malloc((n + 1) * sizeof(int)))
     {
         int mod = n / 8;
@@ -309,6 +344,7 @@ int bsc_bwt_decode(unsigned char * T, int n, int index, unsigned char num_indexe
 
 #ifdef LIBBSC_OPENMP
             int numThreads = (features & LIBBSC_FEATURE_MULTITHREADING) > 0 ? omp_get_max_threads() / omp_get_num_threads() : 1;
+            if (numThreads > bsc_bwt_decode_num_threads(n)) numThreads = bsc_bwt_decode_num_threads(n);
             index = libsais_unbwt_aux_omp(T, T, P, n, NULL, mod + 1, I, numThreads > 1 ? numThreads : 1);
 #else
             index = libsais_unbwt_aux(T, T, P, n, NULL, mod + 1, I);
@@ -318,6 +354,7 @@ int bsc_bwt_decode(unsigned char * T, int n, int index, unsigned char num_indexe
         {
 #ifdef LIBBSC_OPENMP
             int numThreads = (features & LIBBSC_FEATURE_MULTITHREADING) > 0 ? omp_get_max_threads() / omp_get_num_threads() : 1;
+            if (numThreads > bsc_bwt_decode_num_threads(n)) numThreads = bsc_bwt_decode_num_threads(n);
             index = libsais_unbwt_omp(T, T, P, n, NULL, index, numThreads > 1 ? numThreads : 1);
 #else
             index = libsais_unbwt(T, T, P, n, NULL, index);

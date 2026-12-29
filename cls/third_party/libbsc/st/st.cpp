@@ -40,9 +40,7 @@ See also the bsc and libbsc web site:
 #include "../libbsc.h"
 #include "../platform/platform.h"
 
-#ifdef LIBBSC_CUDA_SUPPORT
 #include "st.cuh"
-#endif
 
 #define ALPHABET_SQRT_SIZE  (16)
 
