@@ -43,6 +43,7 @@
  *   redist_out=<path>    Write per-file redist/runtime-dll JSONL report
  *   redist_lst=<path>    Write installer-only exclusion/split list (one path/line)
  *   noredist_lst=<path>  Write non-installer list (keeps runtime-dlls!)
+ *   cls_dir=<dir>        Directory to scan for installed cls-*.so/.dll (default: host exe dir)
  */
 #include <ctype.h>
 #include <stdint.h>
@@ -61,6 +62,7 @@
 #include <windows.h>
 #endif
 
+#include "../common/cls_detect.h"
 #include "../common/lang_detect.h"
 #include "../fpm.h"
 
@@ -77,8 +79,15 @@ enum GameFamily {
   FAM_KTX2,
   FAM_WWISE,
   FAM_WAV,
+  FAM_FLAC,
+  FAM_AUDIO_RECOMP,
   FAM_VIDEO,
   FAM_AUDIO_LOSSY,
+  FAM_AI_WEIGHTS,
+  FAM_MESH,
+  FAM_IMAGE,
+  FAM_DISC,
+  FAM_SCIENTIFIC,
   FAM_UNREAL,
   FAM_UNITY,
   FAM_BETHESDA,
@@ -103,8 +112,15 @@ static const FamilySpec kFamilies[FAM_COUNT] = {
     {"ktx2", "$ktx2", "ktx2+lzma:max", 0.40, 0.75},
     {"wwise", "$wwise", "wwise+lzma:max", 0.45, 0.88},
     {"wav_aiff", "$wav_lossless", "tta (or wavpack for float32/AIFF)", 0.45, 0.72},
+    {"flac", "$flac", "flac+tta (16-bit) / flac+wavpack (24-bit)", 0.55, 0.95},
+    {"audio_recomp", "$audio_recomp", "balrogg / mp12 (fallback: storing)", 0.90, 0.99},
     {"video", "$video", "storing (-m0 / -ms)", 0.98, 1.00},
     {"audio_lossy", "$audio_lossy", "storing (-m0 / -ms)", 0.95, 1.00},
+    {"ai_weights", "$ai_weights", "zipnn+zstd:3 / zipnn+lzma:16m", 0.50, 0.85},
+    {"mesh_3d", "$mesh", "mesh+lzma:max", 0.40, 0.85},
+    {"image_lossless", "$images", "pja / brunsli / ppa / paia / raw16 / webp", 0.55, 0.98},
+    {"disc_image", "$disc", "cso / ecm + srep+lzma:max", 0.55, 0.92},
+    {"scientific", "$scientific", "pco / bitshuffle / minecraftw / pcap / hatanaka", 0.35, 0.85},
     {"unreal", "$unreal", "xtool:ue4+srep+lzma (check key/oodle)", 0.50, 0.92},
     {"unity", "$unity", "xtool:unity+srep+lzma", 0.50, 0.88},
     {"bethesda", "$bethesda", "xtool:bsa+srep+lzma", 0.55, 0.92},
@@ -186,6 +202,8 @@ struct RepackState {
   std::string redist_out_path;
   std::string redist_lst_path;
   std::string noredist_lst_path;
+  std::string cls_dir;
+  fpm_cls::ClsInventory cls_inv;
   uint64_t expected_entries;
   uint64_t seen_entries;
   uint64_t files;
@@ -193,6 +211,22 @@ struct RepackState {
   uint64_t total_bytes;
   bool is_list_mode;
   BucketStat fam[FAM_COUNT];
+  bool has_jpg;
+  bool has_j2k_jls;
+  bool has_png;
+  bool has_gif;
+  bool has_webp_anim;
+  bool has_bmp_pnm;
+  bool has_raw16;
+  bool has_balrogg;
+  bool has_mp12;
+  bool has_cso;
+  bool has_ecm;
+  bool has_npy;
+  bool has_mca;
+  bool has_pcap;
+  bool has_hatanaka;
+  bool has_pdf_swf_bz2;
   std::map<std::string, BucketStat> langs;
   std::map<std::string, BucketStat> redists;
   std::map<std::string, BucketStat> nested_by_kind;
@@ -214,7 +248,16 @@ struct RepackState {
         files(0), dirs(0), total_bytes(0), is_list_mode(false),
         nested_total_bytes(0), redist_installers(0),
         redist_installer_bytes(0), redist_runtime_dlls(0),
-        redist_runtime_dll_bytes(0), redist_dups(0) {}
+        redist_runtime_dll_bytes(0), redist_dups(0) {
+    reset_flags();
+  }
+
+  void reset_flags() {
+    has_jpg = has_j2k_jls = has_png = has_gif = has_webp_anim = false;
+    has_bmp_pnm = has_raw16 = has_balrogg = has_mp12 = has_cso = false;
+    has_ecm = has_npy = has_mca = has_pcap = has_hatanaka = false;
+    has_pdf_swf_bz2 = false;
+  }
 
   void reset_run() {
     expected_entries = 0;
@@ -223,6 +266,7 @@ struct RepackState {
     dirs = 0;
     total_bytes = 0;
     is_list_mode = false;
+    reset_flags();
     for (int i = 0; i < FAM_COUNT; i++)
       fam[i] = BucketStat();
     langs.clear();
@@ -373,6 +417,8 @@ static bool parse_params(const char *params, RepackState &st) {
       st.redist_lst_path = v;
     } else if (k == "noredist_lst") {
       st.noredist_lst_path = v;
+    } else if (k == "cls_dir") {
+      st.cls_dir = v;
     } else {
       return false;
     }
@@ -450,8 +496,24 @@ static bool is_zip_ext(const std::string &ext) {
          ext == "ods" || ext == "odp";
 }
 
+static bool is_cd_sync(const unsigned char *hdr, size_t hlen) {
+  static const unsigned char kCdSync[12] = {0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                                            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00};
+  return hlen >= 16 && memcmp(hdr, kCdSync, 12) == 0;
+}
+
+static bool is_rinex_obs_ext(const std::string &ext) {
+  if (ext == "rnx" || ext == "crx")
+    return true;
+  if (ext.size() == 3 && isdigit((unsigned char)ext[0]) &&
+      isdigit((unsigned char)ext[1]) && ext[2] == 'o')
+    return true;
+  return false;
+}
+
 static GameFamily classify_asset(const std::string &rel_l,
-                                 const unsigned char *hdr, size_t hlen) {
+                                 const unsigned char *hdr, size_t hlen,
+                                 RepackState &st) {
   std::string base = basename_lower(rel_l);
   std::string ext = ext_of(base);
 
@@ -460,19 +522,100 @@ static GameFamily classify_asset(const std::string &rel_l,
   if (ext == "ktx2" ||
       (hlen >= 12 && memcmp(hdr, "\xABKTX 20\xBB\r\n\x1A\n", 12) == 0))
     return FAM_KTX2;
-  if (ext == "bnk" || ext == "pck" ||
+  if (ext == "wem" || ext == "bnk" || ext == "pck" || ext == "fsb" ||
       (hlen >= 4 && (memcmp(hdr, "BKHD", 4) == 0 ||
-                     memcmp(hdr, "AKPK", 4) == 0)))
+                     memcmp(hdr, "AKPK", 4) == 0 ||
+                     memcmp(hdr, "FSB5", 4) == 0)))
     return FAM_WWISE;
   if (ext == "wav" || ext == "aif" || ext == "aiff" || ext == "rf64" ||
       ext == "bw64")
     return FAM_WAV;
+  if (ext == "flac" || (hlen >= 4 && memcmp(hdr, "fLaC", 4) == 0))
+    return FAM_FLAC;
+  if (ext == "ogg" || ext == "opus" || ext == "mp3" || ext == "mod" ||
+      ext == "it" || ext == "s3m" || ext == "xm") {
+    st.has_balrogg = true;
+    return FAM_AUDIO_RECOMP;
+  }
+  if (ext == "mp1" || ext == "mp2") {
+    st.has_mp12 = true;
+    return FAM_AUDIO_RECOMP;
+  }
+  if (ext == "safetensors" || ext == "gguf" ||
+      (hlen >= 4 && memcmp(hdr, "GGUF", 4) == 0))
+    return FAM_AI_WEIGHTS;
+  if (ext == "glb" || ext == "gltf" ||
+      (hlen >= 4 && memcmp(hdr, "glTF", 4) == 0))
+    return FAM_MESH;
+  if (ext == "jpg" || ext == "jpeg" ||
+      (hlen >= 3 && hdr[0] == 0xFF && hdr[1] == 0xD8 && hdr[2] == 0xFF)) {
+    st.has_jpg = true;
+    return FAM_IMAGE;
+  }
+  if (ext == "j2k" || ext == "jp2" || ext == "jls" || ext == "jph") {
+    st.has_j2k_jls = true;
+    return FAM_IMAGE;
+  }
+  if (ext == "png" || ext == "apng" || ext == "mng" || ext == "jng" ||
+      (hlen >= 4 && hdr[0] == 0x89 && hdr[1] == 'P' && hdr[2] == 'N' &&
+       hdr[3] == 'G')) {
+    st.has_png = true;
+    return FAM_IMAGE;
+  }
+  if (ext == "gif" ||
+      (hlen >= 6 && (memcmp(hdr, "GIF87a", 6) == 0 ||
+                     memcmp(hdr, "GIF89a", 6) == 0))) {
+    st.has_gif = true;
+    return FAM_IMAGE;
+  }
+  if (ext == "webp" || ext == "fli" || ext == "flc" || ext == "ani" ||
+      ext == "flif") {
+    st.has_webp_anim = true;
+    return FAM_IMAGE;
+  }
+  if (ext == "tif" || ext == "tiff" || ext == "fits" || ext == "fit") {
+    st.has_raw16 = true;
+    return FAM_IMAGE;
+  }
+  if (ext == "bmp" || ext == "tga" || ext == "pnm" || ext == "ppm" ||
+      ext == "pgm" || ext == "pbm") {
+    st.has_bmp_pnm = true;
+    return FAM_IMAGE;
+  }
+  if (ext == "cso" || ext == "zso" ||
+      (hlen >= 4 && (memcmp(hdr, "CISO", 4) == 0 ||
+                     memcmp(hdr, "ZISO", 4) == 0))) {
+    st.has_cso = true;
+    return FAM_DISC;
+  }
+  if (is_cd_sync(hdr, hlen)) {
+    st.has_ecm = true;
+    return FAM_DISC;
+  }
+  if (ext == "npy" || (hlen >= 6 && memcmp(hdr, "\x93NUMPY", 6) == 0)) {
+    st.has_npy = true;
+    return FAM_SCIENTIFIC;
+  }
+  if (ext == "mca" || ext == "mcr") {
+    st.has_mca = true;
+    return FAM_SCIENTIFIC;
+  }
+  if (ext == "pcap" || ext == "pcapng" ||
+      (hlen >= 4 && (memcmp(hdr, "\xA1\xB2\xC3\xD4", 4) == 0 ||
+                     memcmp(hdr, "\xD4\xC3\xB2\xA1", 4) == 0 ||
+                     memcmp(hdr, "\x0A\x0D\x0D\x0A", 4) == 0))) {
+    st.has_pcap = true;
+    return FAM_SCIENTIFIC;
+  }
+  if (is_rinex_obs_ext(ext)) {
+    st.has_hatanaka = true;
+    return FAM_SCIENTIFIC;
+  }
   if (ext == "bik" || ext == "bk2" || ext == "mp4" || ext == "mkv" ||
       ext == "avi" || ext == "mov" || ext == "webm" || ext == "usm" ||
       ext == "ogv" || ext == "wmv")
     return FAM_VIDEO;
-  if (ext == "ogg" || ext == "opus" || ext == "mp3" || ext == "aac" ||
-      ext == "m4a" || ext == "wma" || ext == "flac" || ext == "fsb")
+  if (ext == "aac" || ext == "m4a" || ext == "wma")
     return FAM_AUDIO_LOSSY;
   if (ext == "pak" || ext == "utoc" || ext == "ucas" || ext == "upk" ||
       ext == "uasset" || ext == "umap")
@@ -490,9 +633,17 @@ static GameFamily classify_asset(const std::string &rel_l,
   if (ext == "vpk" ||
       (hlen >= 4 && memcmp(hdr, "\x34\x12\xAA\x55", 4) == 0))
     return FAM_VPK;
+  if (ext == "pdf" || ext == "swf" || ext == "bz2" ||
+      (hlen >= 5 && memcmp(hdr, "%PDF-", 5) == 0) ||
+      (hlen >= 3 && (memcmp(hdr, "FWS", 3) == 0 || memcmp(hdr, "CWS", 3) == 0 ||
+                     memcmp(hdr, "ZWS", 3) == 0 || memcmp(hdr, "BZh", 3) == 0))) {
+    st.has_pdf_swf_bz2 = true;
+    return FAM_NESTED;
+  }
   if (is_zip_ext(ext) || ext == "7z" || ext == "rar" || ext == "gz" ||
-      ext == "tgz" || ext == "bz2" || ext == "xz" || ext == "zst" ||
+      ext == "tgz" || ext == "xz" || ext == "zst" ||
       ext == "tar" || ext == "cpk" || ext == "cab" || ext == "arc" ||
+      (ext == "z" && hlen >= 2 && hdr[0] == 0x1F && hdr[1] == 0x9D) ||
       (hlen >= 4 && ((hdr[0] == 'P' && hdr[1] == 'K' && hdr[2] == 3 &&
                       hdr[3] == 4) ||
                      memcmp(hdr, "7z\xBC\xAF", 4) == 0 ||
@@ -669,6 +820,7 @@ static bool inspect_nested(const char *disk_path, const std::string &rel_path,
                            const std::string &rel_l, uint64_t entry_size,
                            const unsigned char *hdr, size_t hlen,
                            bool is_list, int depth, uint64_t max_cd,
+                           const fpm_cls::ClsInventory &cls_inv,
                            FILE *fp_open, NestedEntry &out) {
   std::string base = basename_lower(rel_l);
   std::string ext = ext_of(base);
@@ -726,11 +878,18 @@ static bool inspect_nested(const char *disk_path, const std::string &rel_path,
     out.hint_cls = "nest (exact re-encode) / xtool:zstd";
     return true;
   }
+  if (ext == "z" && hlen >= 2 && hdr[0] == 0x1F && hdr[1] == 0x9D) {
+    out.kind = "lzw_z";
+    out.magic_ok = 1;
+    out.hint_cls = "nest (cls-nest)";
+    return true;
+  }
   if (ext == "pdf" || (hlen >= 5 && memcmp(hdr, "%PDF-", 5) == 0)) {
     out.kind = "pdf";
     if (!is_list)
       out.magic_ok = (hlen >= 5 && memcmp(hdr, "%PDF-", 5) == 0) ? 1 : 0;
-    out.hint_cls = "precomp (cls-precomp)";
+    out.hint_cls = cls_inv.has("precomp2") ? "precomp2 (cls-precomp2)"
+                                           : "precomp (cls-precomp)";
     return true;
   }
   if (ext == "swf" ||
@@ -743,14 +902,16 @@ static bool inspect_nested(const char *disk_path, const std::string &rel_path,
                                     memcmp(hdr, "ZWS", 3) == 0))
                          ? 1
                          : 0;
-    out.hint_cls = "precomp (cls-precomp)";
+    out.hint_cls = cls_inv.has("precomp2") ? "precomp2 (cls-precomp2)"
+                                           : "precomp (cls-precomp)";
     return true;
   }
   if (ext == "bz2" || (hlen >= 3 && memcmp(hdr, "BZh", 3) == 0)) {
     out.kind = "bzip2";
     if (!is_list)
       out.magic_ok = (hlen >= 3 && memcmp(hdr, "BZh", 3) == 0) ? 1 : 0;
-    out.hint_cls = "precomp (cls-precomp)";
+    out.hint_cls = cls_inv.has("precomp2") ? "precomp2 (cls-precomp2)"
+                                           : "precomp (cls-precomp)";
     return true;
   }
   if (ext == "gif" ||
@@ -762,7 +923,8 @@ static bool inspect_nested(const char *disk_path, const std::string &rel_path,
                                     memcmp(hdr, "GIF89a", 6) == 0))
                          ? 1
                          : 0;
-    out.hint_cls = "precomp (cls-precomp)";
+    out.hint_cls = cls_inv.has("paia") ? "paia (cls-paia)"
+                                       : "precomp (cls-precomp)";
     return true;
   }
   if (ext == "pak") {
@@ -801,7 +963,9 @@ static bool inspect_nested(const char *disk_path, const std::string &rel_path,
       else
         out.magic_ok = -1; /* serialized .assets/globalgamemanagers vary by version */
     }
-    out.hint_cls = "xtool:unity";
+    out.hint_cls = cls_inv.has("precomp2")
+                       ? "xtool:unity / precomp2 (UnityFS)"
+                       : "xtool:unity";
     return true;
   }
   if (ext == "bsa" || ext == "ba2" ||
@@ -1370,7 +1534,7 @@ static bool nested_size_desc(const NestedEntry &a, const NestedEntry &b) {
 }
 
 static std::string suggest_nested_chain(const RepackState &st) {
-  bool need_nest = false, need_precomp = false;
+  bool need_nest = false, need_precomp = false, need_paia = false;
   bool need_unity = false, need_ue4 = false, need_bsa = false, need_cri = false;
   bool need_zip_alt = false;
   for (size_t i = 0; i < st.nested_items.size(); i++) {
@@ -1382,11 +1546,16 @@ static std::string suggest_nested_chain(const RepackState &st) {
         need_zip_alt = true;
       else
         need_nest = true;
-    } else if (it.kind == "gzip" || it.kind == "tar" || it.kind == "zstd") {
+    } else if (it.kind == "gzip" || it.kind == "tar" || it.kind == "zstd" ||
+               it.kind == "lzw_z") {
       need_nest = true;
-    } else if (it.kind == "pdf" || it.kind == "swf" || it.kind == "bzip2" ||
-               it.kind == "gif") {
+    } else if (it.kind == "pdf" || it.kind == "swf" || it.kind == "bzip2") {
       need_precomp = true;
+    } else if (it.kind == "gif") {
+      if (st.cls_inv.has("paia"))
+        need_paia = true;
+      else
+        need_precomp = true;
     } else if (it.kind == "unity") {
       need_unity = true;
     } else if (it.kind == "unreal_pak" || it.kind == "unreal_iostore") {
@@ -1430,9 +1599,14 @@ static std::string suggest_nested_chain(const RepackState &st) {
     chain += "nest";
     any = true;
   }
+  if (need_paia) {
+    chain += any ? "+" : "";
+    chain += "paia";
+    any = true;
+  }
   if (need_precomp) {
     chain += any ? "+" : "";
-    chain += "precomp";
+    chain += st.cls_inv.has("precomp2") ? "precomp2" : "precomp";
     any = true;
   }
   chain += any ? "+srep+lzma:max" : "srep+lzma:max";
@@ -1532,17 +1706,34 @@ static void emit_groups_file(const RepackState &st, FPM_CALLBACK cb,
   if (st.fam[FAM_KTX2].files > 0)
     fputs("\n$ktx2\n*.ktx2\n", fp);
   if (st.fam[FAM_WWISE].files > 0)
-    fputs("\n$wwise\n*.bnk\n*.pck\n", fp);
+    fputs("\n$wwise\n*.wem\n*.bnk\n*.pck\n*.fsb\n", fp);
   if (st.fam[FAM_WAV].files > 0)
     fputs("\n$wav_lossless\n*.wav\n*.aif\n*.aiff\n*.rf64\n*.bw64\n", fp);
+  if (st.fam[FAM_FLAC].files > 0)
+    fputs("\n$flac\n*.flac\n", fp);
+  if (st.fam[FAM_AUDIO_RECOMP].files > 0)
+    fputs("\n$audio_recomp\n*.ogg\n*.opus\n*.mp3\n*.mod\n*.it\n*.s3m\n*.xm\n*.mp1\n*.mp2\n",
+          fp);
+  if (st.fam[FAM_AI_WEIGHTS].files > 0)
+    fputs("\n$ai_weights\n*.safetensors\n*.gguf\n", fp);
+  if (st.fam[FAM_MESH].files > 0)
+    fputs("\n$mesh\n*.glb\n*.gltf\n", fp);
+  if (st.fam[FAM_IMAGE].files > 0)
+    fputs("\n$images\n*.jpg\n*.jpeg\n*.j2k\n*.jp2\n*.jls\n*.png\n*.apng\n*.mng\n*.jng\n*.gif\n*.webp\n*.fli\n*.flc\n*.ani\n*.flif\n*.bmp\n*.tga\n*.tif\n*.tiff\n*.fits\n*.pnm\n*.ppm\n*.pgm\n*.pbm\n",
+          fp);
+  if (st.fam[FAM_DISC].files > 0)
+    fputs("\n$disc\n*.cso\n*.zso\n", fp);
+  if (st.fam[FAM_SCIENTIFIC].files > 0)
+    fputs("\n$scientific\n*.npy\n*.mca\n*.mcr\n*.pcap\n*.pcapng\n*.rnx\n*.crx\n",
+          fp);
   if (st.fam[FAM_NESTED].files > 0)
-    fputs("\n$nested\n*.zip\n*.7z\n*.gz\n*.bz2\n*.xz\n*.zst\n*.cpk\n", fp);
+    fputs("\n$nested\n*.zip\n*.7z\n*.gz\n*.bz2\n*.xz\n*.zst\n*.z\n*.cpk\n*.pdf\n*.swf\n",
+          fp);
   if (st.fam[FAM_VIDEO].files > 0)
     fputs("\n$video\n*.bik\n*.bk2\n*.mp4\n*.mkv\n*.avi\n*.mov\n*.webm\n*.usm\n",
           fp);
   if (st.fam[FAM_AUDIO_LOSSY].files > 0)
-    fputs("\n$audio_lossy\n*.ogg\n*.opus\n*.mp3\n*.aac\n*.m4a\n*.wma\n*.flac\n",
-          fp);
+    fputs("\n$audio_lossy\n*.aac\n*.m4a\n*.wma\n", fp);
   if (st.fam[FAM_EXE].files > 0)
     fputs("\n$exe\n*.exe\n*.dll\n*.so\n*.asi\n", fp);
   if (st.fam[FAM_TEXT].files > 0)
@@ -1551,6 +1742,219 @@ static void emit_groups_file(const RepackState &st, FPM_CALLBACK cb,
   fclose(fp);
   std::string msg = "wrote arc.groups skeleton: " + st.groups_path;
   cb(inst, FPM_CB_LOG, (void *)msg.c_str(), FPM_LOG_INFO);
+}
+
+static void record_cls(const fpm_cls::ClsInventory &inv, const char *name,
+                       std::vector<std::string> &present,
+                       std::vector<std::string> &missing,
+                       std::vector<std::string> &auto_present) {
+  if (!name)
+    return;
+  if (inv.has(name)) {
+    fpm_cls::add_unique_name(present, name);
+    if (fpm_cls::is_auto_cls(name))
+      fpm_cls::add_unique_name(auto_present, name);
+  } else {
+    fpm_cls::add_unique_name(missing, name);
+  }
+}
+
+static std::string family_hint_dynamic(GameFamily f, const RepackState &st,
+                                       std::vector<std::string> &present,
+                                       std::vector<std::string> &missing,
+                                       std::vector<std::string> &auto_present) {
+  const fpm_cls::ClsInventory &inv = st.cls_inv;
+  switch (f) {
+  case FAM_EXE:
+    if (inv.has("dispack")) {
+      record_cls(inv, "dispack", present, missing, auto_present);
+      return "dispack+srep+lzma:max (~11% smaller than exe on x86/x64)";
+    }
+    fpm_cls::add_unique_name(missing, "dispack");
+    return "exe+srep+lzma:max (install cls-dispack for ~11% gain on x86/x64)";
+  case FAM_DDS:
+    record_cls(inv, "dds", present, missing, auto_present);
+    return inv.has("dds") ? "dds+srep+lzma:max [auto-cls]"
+                          : "dds+srep+lzma:max [cls-dds missing]";
+  case FAM_KTX2:
+    record_cls(inv, "ktx2", present, missing, auto_present);
+    return inv.has("ktx2") ? "ktx2+lzma:max [auto-cls]"
+                           : "ktx2+lzma:max [cls-ktx2 missing]";
+  case FAM_WWISE:
+    record_cls(inv, "wwise", present, missing, auto_present);
+    return inv.has("wwise") ? "wwise+lzma:max (PCM/Vorbis/Opus/FSB5) [auto-cls]"
+                            : "wwise+lzma:max [cls-wwise missing]";
+  case FAM_WAV:
+    record_cls(inv, "wavpack", present, missing, auto_present);
+    return inv.has("wavpack")
+               ? "tta (16/24-bit int) or wavpack (float32/AIFF/RF64) [auto-cls]"
+               : "tta (cls-wavpack missing for float32/AIFF)";
+  case FAM_FLAC:
+    record_cls(inv, "flac", present, missing, auto_present);
+    return inv.has("flac") ? "flac+tta (16-bit) / flac+wavpack (24-bit)"
+                           : "flac+tta [cls-flac missing; else storing]";
+  case FAM_AUDIO_RECOMP: {
+    std::string h;
+    if (st.has_balrogg) {
+      record_cls(inv, "balrogg", present, missing, auto_present);
+      h += inv.has("balrogg") ? "balrogg" : "balrogg [missing]";
+    }
+    if (st.has_mp12) {
+      const char *m = inv.has("mp12") ? "mp12"
+                      : (inv.has("unpackmp2") ? "unpackmp2" : "mp12");
+      record_cls(inv, m, present, missing, auto_present);
+      if (!h.empty())
+        h += " + ";
+      h += m;
+      if (!inv.has(m))
+        h += " [missing]";
+    }
+    return h.empty() ? kFamilies[f].method_hint : h + " (fallback: storing)";
+  }
+  case FAM_AI_WEIGHTS:
+    record_cls(inv, "zipnn", present, missing, auto_present);
+    return inv.has("zipnn") ? "zipnn+zstd:3 / zipnn+lzma:16m"
+                            : "zipnn+zstd:3 [cls-zipnn missing]";
+  case FAM_MESH:
+    record_cls(inv, "mesh", present, missing, auto_present);
+    return inv.has("mesh") ? "mesh+lzma:max [auto-cls]"
+                           : "mesh+lzma:max [cls-mesh missing]";
+  case FAM_IMAGE: {
+    std::vector<std::string> picks;
+    if (st.has_jpg) {
+      if (inv.has("pja")) {
+        record_cls(inv, "pja", present, missing, auto_present);
+        picks.push_back("pja (JPG)");
+      } else {
+        record_cls(inv, "brunsli", present, missing, auto_present);
+        picks.push_back(inv.has("brunsli") ? "brunsli (JPG) [auto-cls]"
+                                           : "brunsli (JPG) [missing]");
+      }
+    }
+    if (st.has_j2k_jls) {
+      record_cls(inv, "pja", present, missing, auto_present);
+      picks.push_back(inv.has("pja") ? "pja (J2K/JLS)"
+                                     : "pja (J2K/JLS) [missing]");
+    }
+    if (st.has_png) {
+      if (inv.has("ppa")) {
+        record_cls(inv, "ppa", present, missing, auto_present);
+        picks.push_back("ppa (PNG) [auto-cls]");
+      } else if (inv.has("nest")) {
+        record_cls(inv, "nest", present, missing, auto_present);
+        picks.push_back("nest (PNG) [auto-cls]");
+      } else {
+        record_cls(inv, "reflate", present, missing, auto_present);
+        picks.push_back(inv.has("reflate") ? "reflate (PNG)"
+                                           : "reflate (PNG) [missing]");
+      }
+    }
+    if (st.has_gif) {
+      if (inv.has("paia")) {
+        record_cls(inv, "paia", present, missing, auto_present);
+        picks.push_back("paia (GIF) [auto-cls]");
+      } else {
+        record_cls(inv, "precomp", present, missing, auto_present);
+        picks.push_back(inv.has("precomp") ? "precomp (GIF)"
+                                           : "precomp (GIF) [missing]");
+      }
+    }
+    if (st.has_webp_anim) {
+      if (inv.has("paia")) {
+        record_cls(inv, "paia", present, missing, auto_present);
+        picks.push_back("paia (WebP/anim) [auto-cls]");
+      } else {
+        record_cls(inv, "webp", present, missing, auto_present);
+        picks.push_back(inv.has("webp") ? "webp" : "paia [missing]");
+      }
+    }
+    if (st.has_raw16) {
+      record_cls(inv, "raw16", present, missing, auto_present);
+      picks.push_back(inv.has("raw16") ? "raw16 (TIFF/FITS) [auto-cls]"
+                                       : "raw16 [missing]");
+    }
+    if (st.has_bmp_pnm) {
+      if (inv.has("packpnm")) {
+        record_cls(inv, "packpnm", present, missing, auto_present);
+        picks.push_back("packpnm [auto-cls]");
+      } else {
+        record_cls(inv, "webp", present, missing, auto_present);
+        picks.push_back(inv.has("webp") ? "webp" : "packpnm [missing]");
+      }
+    }
+    return picks.empty() ? kFamilies[f].method_hint : fpm_cls::join_csv(picks);
+  }
+  case FAM_DISC: {
+    std::vector<std::string> picks;
+    if (st.has_cso) {
+      record_cls(inv, "cso", present, missing, auto_present);
+      picks.push_back(inv.has("cso") ? "cso [auto-cls]" : "cso [missing]");
+    }
+    if (st.has_ecm) {
+      record_cls(inv, "ecm", present, missing, auto_present);
+      picks.push_back(inv.has("ecm") ? "ecm [auto-cls]" : "ecm [missing]");
+    }
+    return picks.empty() ? kFamilies[f].method_hint
+                         : fpm_cls::join_csv(picks) + "+srep+lzma:max";
+  }
+  case FAM_SCIENTIFIC: {
+    std::vector<std::string> picks;
+    if (st.has_npy) {
+      if (inv.has("pco")) {
+        record_cls(inv, "pco", present, missing, auto_present);
+        picks.push_back("pco (.npy) [auto-cls]");
+      } else {
+        record_cls(inv, "bitshuffle", present, missing, auto_present);
+        picks.push_back(inv.has("bitshuffle") ? "bitshuffle (.npy)"
+                                              : "bitshuffle (.npy) [missing]");
+      }
+    }
+    if (st.has_mca) {
+      record_cls(inv, "minecraftw", present, missing, auto_present);
+      picks.push_back(inv.has("minecraftw") ? "minecraftw [auto-cls]"
+                                            : "minecraftw [missing]");
+    }
+    if (st.has_pcap) {
+      record_cls(inv, "pcap", present, missing, auto_present);
+      picks.push_back(inv.has("pcap") ? "pcap [auto-cls]" : "pcap [missing]");
+    }
+    if (st.has_hatanaka) {
+      record_cls(inv, "hatanaka", present, missing, auto_present);
+      picks.push_back(inv.has("hatanaka") ? "hatanaka [auto-cls]"
+                                          : "hatanaka [missing]");
+    }
+    return picks.empty() ? kFamilies[f].method_hint : fpm_cls::join_csv(picks);
+  }
+  case FAM_UNREAL:
+  case FAM_UNITY:
+  case FAM_BETHESDA:
+    record_cls(inv, "xtool", present, missing, auto_present);
+    return kFamilies[f].method_hint;
+  case FAM_NESTED:
+    record_cls(inv, "nest", present, missing, auto_present);
+    if (st.has_pdf_swf_bz2) {
+      const char *p = inv.has("precomp2") ? "precomp2" : "precomp";
+      record_cls(inv, p, present, missing, auto_present);
+      return std::string("nest+srep+lzma / ") + p +
+             (inv.has(p) ? "" : " [missing]");
+    }
+    return kFamilies[f].method_hint;
+  case FAM_TEXT:
+    if (inv.has("bsc") || inv.has("mcm") || inv.has("tovyct")) {
+      std::string extra = "ppmd / lzma:max (installed:";
+      if (inv.has("bsc"))
+        extra += " bsc";
+      if (inv.has("mcm"))
+        extra += " mcm";
+      if (inv.has("tovyct"))
+        extra += " tovyct";
+      extra += ")";
+      return extra;
+    }
+    return kFamilies[f].method_hint;
+  default:
+    return kFamilies[f].method_hint;
+  }
 }
 
 static void emit_report(const RepackState &st, FPM_CALLBACK cb, void *inst) {
@@ -1572,18 +1976,35 @@ static void emit_report(const RepackState &st, FPM_CALLBACK cb, void *inst) {
            min_pct, max_pct);
   cb(inst, FPM_CB_LOG, head, FPM_LOG_INFO);
 
+  char scanline[512];
+  snprintf(scanline, sizeof(scanline),
+           "cls_scan: %llu plugin(s) found (source=%s%s%s)",
+           (unsigned long long)st.cls_inv.installed.size(),
+           st.cls_inv.source.c_str(),
+           st.cls_inv.dirs.empty() ? "" : ", dir=",
+           st.cls_inv.dirs.empty() ? "" : st.cls_inv.dirs[0].c_str());
+  cb(inst, FPM_CB_LOG, scanline, FPM_LOG_INFO);
+
+  std::vector<std::string> rec_present, rec_missing, auto_present;
+  std::string dyn_hints[FAM_COUNT];
   for (int i = 0; i < FAM_COUNT; i++) {
     if (st.fam[i].files == 0)
       continue;
+    dyn_hints[i] = family_hint_dynamic((GameFamily)i, st, rec_present,
+                                       rec_missing, auto_present);
     double share = st.total_bytes > 0
                        ? (100.0 * (double)st.fam[i].bytes / (double)st.total_bytes)
                        : 0.0;
-    char line[256];
-    snprintf(line, sizeof(line), "  %-12s %5llu files %12llu B (%5.1f%%) -> %s",
+    char line[384];
+    snprintf(line, sizeof(line), "  %-14s %5llu files %12llu B (%5.1f%%) -> %s",
              kFamilies[i].key, (unsigned long long)st.fam[i].files,
              (unsigned long long)st.fam[i].bytes, share,
-             kFamilies[i].method_hint);
+             dyn_hints[i].c_str());
     cb(inst, FPM_CB_LOG, line, FPM_LOG_INFO);
+  }
+  if (!rec_missing.empty()) {
+    std::string mmsg = "missing recommended CLS: " + fpm_cls::join_csv(rec_missing);
+    cb(inst, FPM_CB_LOG, (void *)mmsg.c_str(), FPM_LOG_INFO);
   }
   if (!st.langs.empty()) {
     std::string lmsg = "selective languages:";
@@ -1670,7 +2091,8 @@ static void emit_report(const RepackState &st, FPM_CALLBACK cb, void *inst) {
               (unsigned long long)st.fam[i].bytes);
       write_json_str(fp, kFamilies[i].group_name);
       fputs(", \"hint\": ", fp);
-      write_json_str(fp, kFamilies[i].method_hint);
+      write_json_str(fp, dyn_hints[i].empty() ? kFamilies[i].method_hint
+                                              : dyn_hints[i].c_str());
       fprintf(fp, ", \"min_ratio\": %.2f, \"max_ratio\": %.2f}",
               kFamilies[i].min_ratio, kFamilies[i].max_ratio);
     }
@@ -1726,7 +2148,18 @@ static void emit_report(const RepackState &st, FPM_CALLBACK cb, void *inst) {
       fputs("      ", fp);
       write_nested_item_json(fp, top[i], false);
     }
-    fputs("\n    ]\n  },\n  \"redist_summary\": {", fp);
+    fputs("\n    ]\n  },\n  \"cls_scan\": {\"source\": ", fp);
+    write_json_str(fp, st.cls_inv.source.c_str());
+    fputs(", \"dirs\": ", fp);
+    fpm_cls::write_json_str_array(fp, st.cls_inv.dirs);
+    fprintf(fp, ", \"installed_count\": %llu, \"recommended_present\": ",
+            (unsigned long long)st.cls_inv.installed.size());
+    fpm_cls::write_json_str_array(fp, rec_present);
+    fputs(", \"recommended_missing\": ", fp);
+    fpm_cls::write_json_str_array(fp, rec_missing);
+    fputs(", \"auto_cls_present\": ", fp);
+    fpm_cls::write_json_str_array(fp, auto_present);
+    fputs("},\n  \"redist_summary\": {", fp);
     fprintf(fp,
             "\"installers\": %llu, \"installer_bytes\": %llu, "
             "\"runtime_dlls\": %llu, \"runtime_dll_bytes\": %llu, "
@@ -1752,9 +2185,9 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     RepackState &g_st = states()[instance];
     g_st = RepackState();
     callback(instance, FPM_CB_SET_ID, (void *)"repack", 0);
-    callback(instance, FPM_CB_SET_VERSION, (void *)"1.2.0", 0);
+    callback(instance, FPM_CB_SET_VERSION, (void *)"1.3.0", 0);
     callback(instance, FPM_CB_SET_DESC,
-             (void *)"Game-directory repack inventory, nested & redist/PE inspector, arc.groups generator",
+             (void *)"Game-directory repack inventory, installed-CLS matcher, nested & redist/PE inspector, arc.groups generator",
              0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
     char params[1024];
@@ -1766,7 +2199,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
                (void *)"invalid option (expected dry_run=0|1, out=<path>, "
                        "emit_groups=<path>, nested=0|1, depth=0|1, "
                        "maxcd=<size>, nested_out=<path>, redist_out=<path>, "
-                       "redist_lst=<path>, noredist_lst=<path>)",
+                       "redist_lst=<path>, noredist_lst=<path>, cls_dir=<dir>)",
                FPM_LOG_ERROR);
       erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
@@ -1781,6 +2214,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
   case FPM_ARCHIVE_BEGIN: {
     RepackState &g_st = states()[instance];
     g_st.reset_run();
+    fpm_cls::scan(callback, instance, g_st.cls_dir, g_st.cls_inv);
     const FpmArchiveInfo *info = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &info, 0);
     if (sz >= (int)sizeof(FpmArchiveInfo) && info)
@@ -1817,15 +2251,15 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
         if (fp)
           hlen = fread(hdr, 1, sizeof(hdr), fp);
       }
-      GameFamily f = classify_asset(rel_l, hdr, hlen);
+      GameFamily f = classify_asset(rel_l, hdr, hlen, g_st);
       g_st.fam[f].files++;
       g_st.fam[f].bytes += e->size;
 
       if (g_st.nested_enabled) {
         NestedEntry ne;
         if (inspect_nested(e->disk_path, rel_c, rel_l, e->size, hdr, hlen,
-                           is_list, g_st.nested_depth, g_st.max_cd_bytes, fp,
-                           ne)) {
+                           is_list, g_st.nested_depth, g_st.max_cd_bytes,
+                           g_st.cls_inv, fp, ne)) {
           g_st.nested_by_kind[ne.kind].files++;
           g_st.nested_by_kind[ne.kind].bytes += ne.size;
           g_st.nested_total_bytes += ne.size;

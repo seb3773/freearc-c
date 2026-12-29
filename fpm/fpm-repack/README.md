@@ -6,14 +6,16 @@ FreeArc Plugin Module (FPM) pre-flight inventory, nested-container inspector, an
 
 ## Capabilities
 
-- **Game asset inventory**: classifies files by extension and header magic into `exe_dll`, `dds`, `ktx2`, `wwise`, `wav_aiff`, `video`, `audio_lossy`, `unreal`, `unity`, `bethesda`, `valve_vpk`, `nested`, `text_config`, `other`.
+- **Game asset inventory**: classifies files by extension and header magic into `exe_dll`, `dds`, `ktx2`, `wwise` (incl. `.wem` & `FSB5`), `wav_aiff`, `flac`, `audio_recomp` (`.ogg`/`.opus`/`.mp3`/tracker/`.mp1`/`.mp2`), `video`, `audio_lossy` (`.aac`/`.m4a`/`.wma`), `ai_weights` (`.safetensors`/`.gguf`), `mesh_3d` (`.glb`/`.gltf`), `image_lossless` (JPEG/J2K/JLS/PNG/GIF/WebP/TIFF/FITS/BMP/PNM), `disc_image` (`.cso`/`.zso`/CD-ROM sync `.bin`), `scientific` (`.npy`/`.mca`/`.pcap`/`.rnx`), `unreal`, `unity`, `bethesda`, `valve_vpk`, `nested`, `text_config`, `other`.
+- **Installed-CLS scanner** (shared `fpm/common/cls_detect.h`): scans `cls-*.so` / `cls-*.dll` by filename only (no `dlopen`/`LoadLibraryW`) from `cls_dir=` or the host exe directory (+ Unix lib dirs). Dynamically prefers installed plugins (e.g., `dispack` vs `exe`, `pja` vs `brunsli`, `ppa` vs `nest`/`reflate`, `paia` vs `precomp`/`webp`, `precomp2` vs `precomp`, `pco` vs `bitshuffle`, `mp12` vs `unpackmp2`), flags missing recommended plugins, and writes `cls_scan` into the JSON report.
 - **Nested-container inspection** (`nested=1` by default, bounded reads):
   - **ZIP family** (`.zip`, `.docx`, `.xlsx`, `.pptx`, `.jar`, `.apk`, `.epub`, `.odt`, `.ods`, `.odp`): scans EOCD (tail <= `65 557 B`), detects ZIP64 locator/EOCD, and walks a bounded Central Directory (`maxcd`, max `200 000` entries) when `depth=1`, counting `stored`, `deflate`, `other_methods`, `encrypted`, and **bit-3 `data_desc`** (skipped by `cls-nest`).
   - **Unreal `.pak` / `.utoc` / `.ucas`**: checks footer magic (`0x5A6F12E1`), version, and `bEncryptedIndex` flag (`xtool:ue4:k=<hex>` hint when encrypted; notes Oodle library requirement where applicable).
   - **Other containers aligned with repo CLS plugins**:
-    - `gzip`, `tar` (`ustar` at offset 257), `zstd` -> `cls-nest` *(Zstd exact re-encode only)* / `xtool:zstd`
-    - `pdf`, `swf`, `bzip2`, `gif` -> `cls-precomp`
-    - `unity` (`UnityFS` / `UnityWeb` / `UnityRaw` / `.assets` / `globalgamemanagers`) -> `xtool:unity`
+    - `gzip`, `tar` (`ustar` at offset 257), `zstd`, `lzw_z` (`.Z` `1F 9D`) -> `cls-nest` *(Zstd exact re-encode only)* / `xtool:zstd`
+    - `pdf`, `swf`, `bzip2` -> `cls-precomp2` (if installed) or `cls-precomp`
+    - `gif` -> `cls-paia` (if installed) or `cls-precomp`
+    - `unity` (`UnityFS` / `UnityWeb` / `UnityRaw` / `.assets` / `globalgamemanagers`) -> `xtool:unity` (or `cls-precomp2` on `UnityFS` when installed)
     - `bethesda` (`BSA\0` / `BTDX`) -> `xtool:bsa`
     - `cpk` (`CPK `) -> `xtool:crilayla`
     - `cab` (`MSCF`), `vpk` (`0x55AA1234`) -> explicitly flagged as having no native parser in `cls-nest` / `cls-xtool`
@@ -55,6 +57,7 @@ Options follow `--fpm=repack:` separated by `,` or `;`:
 | `redist_out=<path>` | *(none)* | Write per-file redist/runtime-dll JSONL (`path`, `role`, `family`, `arch`, `pe_ok`, `has_rsrc`, `file_version`, `product_version`, `duplicate_of` + `summary`). |
 | `redist_lst=<path>` | *(none)* | Write installer-only relative path list (safe to exclude or pack separately). |
 | `noredist_lst=<path>` | *(none)* | Write non-installer relative path list (retains `runtime-dll`s needed at runtime). |
+| `cls_dir=<dir>` | host exe dir | Scan only this directory for installed `cls-*.so` / `cls-*.dll` plugins (deterministic override). |
 
 ## Build
 

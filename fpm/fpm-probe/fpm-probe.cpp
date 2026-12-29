@@ -14,6 +14,7 @@
  *   dry_run=1|0    Analyze and stop cleanly (rc=0) before writing archive (default: 0)
  *   sample_kb=N    Window size per region (head/mid/tail) in KiB (default: 64, max: 1024)
  *   out=<path>     Write full JSON report to file in addition to stdout summary
+ *   cls_dir=<dir>  Directory to scan for installed cls-*.so/.dll (default: host exe dir)
  */
 #include <ctype.h>
 #include <math.h>
@@ -25,8 +26,16 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0600
+#endif
+#include <windows.h>
+#endif
+
 #define XXH_INLINE_ALL
 #include "../../cls/third_party/xtool/xxhash/xxhash.h"
+#include "../common/cls_detect.h"
 #include "../fpm.h"
 
 namespace {
@@ -58,6 +67,8 @@ struct ProbeState {
   bool dry_run;
   size_t sample_bytes;
   std::string out_path;
+  std::string cls_dir;
+  fpm_cls::ClsInventory cls_inv;
   uint64_t expected_entries;
   uint64_t seen_entries;
   uint64_t files;
@@ -72,17 +83,56 @@ struct ProbeState {
   uint64_t dup_bytes;
   std::map<DupKey, uint64_t> dup_map;
   std::vector<unsigned char> buf;
+  bool has_exec;
   bool has_dds;
+  bool has_ktx2;
   bool has_wav;
+  bool has_flac;
+  bool has_wwise;
+  bool has_balrogg;
+  bool has_mp12;
+  bool has_zipnn;
+  bool has_mesh;
+  bool has_jpg;
+  bool has_j2k_jls;
+  bool has_png;
+  bool has_gif;
+  bool has_webp_anim;
+  bool has_bmp_pnm;
+  bool has_raw16;
   bool has_reflate;
+  bool has_pdf_swf_bz2;
+  bool has_cso;
+  bool has_ecm;
+  bool has_mca;
+  bool has_pcap;
+  bool has_hatanaka;
+  bool has_npy;
 
   ProbeState()
       : dry_run(false), sample_bytes(64 * 1024), expected_entries(0),
         seen_entries(0), files(0), dirs(0), total_bytes(0), sampled_bytes(0),
         entropy_weighted_sum(0.0), high_ent_bytes(0), dup_files(0),
-        dup_bytes(0), has_dds(false), has_wav(false), has_reflate(false) {
+        dup_bytes(0) {
+    reset_flags();
     memset(cat_bytes, 0, sizeof(cat_bytes));
     memset(cat_files, 0, sizeof(cat_files));
+  }
+
+  void reset_flags() {
+    has_exec = has_dds = has_ktx2 = has_wav = has_flac = has_wwise = false;
+    has_balrogg = has_mp12 = has_zipnn = has_mesh = has_jpg = false;
+    has_j2k_jls = has_png = has_gif = has_webp_anim = has_bmp_pnm = false;
+    has_raw16 = has_reflate = has_pdf_swf_bz2 = has_cso = has_ecm = false;
+    has_mca = has_pcap = has_hatanaka = has_npy = false;
+  }
+
+  bool any_cls_signal() const {
+    return has_exec || has_dds || has_ktx2 || has_wav || has_flac ||
+           has_wwise || has_balrogg || has_mp12 || has_zipnn || has_mesh ||
+           has_jpg || has_j2k_jls || has_png || has_gif || has_webp_anim ||
+           has_bmp_pnm || has_raw16 || has_reflate || has_pdf_swf_bz2 ||
+           has_cso || has_ecm || has_mca || has_pcap || has_hatanaka || has_npy;
   }
 
   void reset_run() {
@@ -99,9 +149,7 @@ struct ProbeState {
     dup_files = 0;
     dup_bytes = 0;
     dup_map.clear();
-    has_dds = false;
-    has_wav = false;
-    has_reflate = false;
+    reset_flags();
   }
 };
 
@@ -175,9 +223,45 @@ static bool parse_params(const char *params, ProbeState &st) {
       st.sample_bytes = (size_t)kb * 1024;
     } else if (k == "out" || k == "file") {
       st.out_path = v;
+    } else if (k == "cls_dir") {
+      st.cls_dir = v;
+    } else {
+      return false;
     }
   }
   return true;
+}
+
+static FILE *open_utf8(const char *path, const char *mode) {
+  if (!path || !*path)
+    return NULL;
+#ifdef _WIN32
+  int wn = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
+  int mn = MultiByteToWideChar(CP_UTF8, 0, mode, -1, NULL, 0);
+  if (wn <= 1 || mn <= 1)
+    return NULL;
+  std::vector<wchar_t> wp((size_t)wn), wm((size_t)mn);
+  MultiByteToWideChar(CP_UTF8, 0, path, -1, &wp[0], wn);
+  MultiByteToWideChar(CP_UTF8, 0, mode, -1, &wm[0], mn);
+  return _wfopen(&wp[0], &wm[0]);
+#else
+  return fopen(path, mode);
+#endif
+}
+
+static bool is_cd_sync(const unsigned char *hdr, size_t hdr_len) {
+  static const unsigned char kCdSync[12] = {0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                                            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00};
+  return hdr_len >= 16 && memcmp(hdr, kCdSync, 12) == 0;
+}
+
+static bool is_rinex_obs_ext(const std::string &ext) {
+  if (ext == "rnx" || ext == "crx")
+    return true;
+  if (ext.size() == 3 && isdigit((unsigned char)ext[0]) &&
+      isdigit((unsigned char)ext[1]) && ext[2] == 'o')
+    return true;
+  return false;
 }
 
 static std::string ext_lower(const char *path) {
@@ -197,10 +281,24 @@ static std::string ext_lower(const char *path) {
 static FileCat classify_file(const char *rel, const unsigned char *hdr,
                              size_t hdr_len, double ent, ProbeState &st) {
   std::string ext = ext_lower(rel);
-  if (ext == "zip" || ext == "gz" || ext == "png" || ext == "docx" ||
-      ext == "xlsx" || ext == "pptx" || ext == "jar" || ext == "apk" ||
-      ext == "epub" || ext == "odt" || ext == "ods") {
+  if (ext == "png" || ext == "apng" || ext == "mng" || ext == "jng") {
+    st.has_png = true;
     st.has_reflate = true;
+    return CAT_REFLATE;
+  }
+  if (ext == "zip" || ext == "gz" || ext == "tgz" || ext == "docx" ||
+      ext == "xlsx" || ext == "pptx" || ext == "jar" || ext == "apk" ||
+      ext == "epub" || ext == "odt" || ext == "ods" || ext == "odp" ||
+      ext == "tar") {
+    st.has_reflate = true;
+    return CAT_REFLATE;
+  }
+  if (ext == "z" && hdr_len >= 2 && hdr[0] == 0x1F && hdr[1] == 0x9D) {
+    st.has_reflate = true;
+    return CAT_REFLATE;
+  }
+  if (ext == "pdf" || ext == "swf" || ext == "bz2") {
+    st.has_pdf_swf_bz2 = true;
     return CAT_REFLATE;
   }
   if (ext == "wav" || ext == "aif" || ext == "aiff" || ext == "rf64" ||
@@ -208,20 +306,107 @@ static FileCat classify_file(const char *rel, const unsigned char *hdr,
     st.has_wav = true;
     return CAT_AUDIO;
   }
-  if (ext == "dds") {
+  if (ext == "flac" || (hdr_len >= 4 && memcmp(hdr, "fLaC", 4) == 0)) {
+    st.has_flac = true;
+    return CAT_AUDIO;
+  }
+  if (ext == "wem" || ext == "bnk" || ext == "pck" || ext == "fsb" ||
+      (hdr_len >= 4 && (memcmp(hdr, "BKHD", 4) == 0 ||
+                        memcmp(hdr, "AKPK", 4) == 0 ||
+                        memcmp(hdr, "FSB5", 4) == 0))) {
+    st.has_wwise = true;
+    return CAT_AUDIO;
+  }
+  if (ext == "ogg" || ext == "opus" || ext == "mp3" || ext == "mod" ||
+      ext == "it" || ext == "s3m" || ext == "xm") {
+    st.has_balrogg = true;
+    return CAT_AUDIO;
+  }
+  if (ext == "mp1" || ext == "mp2") {
+    st.has_mp12 = true;
+    return CAT_AUDIO;
+  }
+  if (ext == "dds" || (hdr_len >= 4 && memcmp(hdr, "DDS ", 4) == 0)) {
     st.has_dds = true;
     return CAT_IMAGE_RAW;
   }
-  if (ext == "bmp" || ext == "tga" || ext == "raw" || ext == "pnm" ||
-      ext == "ppm" || ext == "pgm") {
+  if (ext == "ktx2" ||
+      (hdr_len >= 12 && memcmp(hdr, "\xABKTX 20\xBB\r\n\x1A\n", 12) == 0)) {
+    st.has_ktx2 = true;
     return CAT_IMAGE_RAW;
   }
-  if (ext == "7z" || ext == "xz" || ext == "zst" || ext == "bz2" ||
-      ext == "rar" || ext == "arc" || ext == "lz4" || ext == "jpg" ||
-      ext == "jpeg" || ext == "webp" || ext == "avif" || ext == "mp4" ||
-      ext == "mkv" || ext == "avi" || ext == "mov" || ext == "mp3" ||
-      ext == "aac" || ext == "ogg" || ext == "opus" || ext == "flac" ||
-      ext == "pdf") {
+  if (ext == "jpg" || ext == "jpeg") {
+    st.has_jpg = true;
+    return CAT_IMAGE_RAW;
+  }
+  if (ext == "j2k" || ext == "jp2" || ext == "jls" || ext == "jph") {
+    st.has_j2k_jls = true;
+    return CAT_IMAGE_RAW;
+  }
+  if (ext == "gif" ||
+      (hdr_len >= 6 && (memcmp(hdr, "GIF87a", 6) == 0 ||
+                        memcmp(hdr, "GIF89a", 6) == 0))) {
+    st.has_gif = true;
+    return CAT_IMAGE_RAW;
+  }
+  if (ext == "webp" || ext == "fli" || ext == "flc" || ext == "ani" ||
+      ext == "flif") {
+    st.has_webp_anim = true;
+    return CAT_IMAGE_RAW;
+  }
+  if (ext == "tif" || ext == "tiff" || ext == "fits" || ext == "fit") {
+    st.has_raw16 = true;
+    return CAT_IMAGE_RAW;
+  }
+  if (ext == "bmp" || ext == "tga" || ext == "raw" || ext == "pnm" ||
+      ext == "ppm" || ext == "pgm" || ext == "pbm") {
+    st.has_bmp_pnm = true;
+    return CAT_IMAGE_RAW;
+  }
+  if (ext == "safetensors" || ext == "gguf" ||
+      (hdr_len >= 4 && memcmp(hdr, "GGUF", 4) == 0)) {
+    st.has_zipnn = true;
+    return CAT_OTHER;
+  }
+  if (ext == "glb" || ext == "gltf" ||
+      (hdr_len >= 4 && memcmp(hdr, "glTF", 4) == 0)) {
+    st.has_mesh = true;
+    return CAT_OTHER;
+  }
+  if (ext == "cso" || ext == "zso" ||
+      (hdr_len >= 4 && (memcmp(hdr, "CISO", 4) == 0 ||
+                        memcmp(hdr, "ZISO", 4) == 0))) {
+    st.has_cso = true;
+    return CAT_OTHER;
+  }
+  if (is_cd_sync(hdr, hdr_len)) {
+    st.has_ecm = true;
+    return CAT_OTHER;
+  }
+  if (ext == "mca" || ext == "mcr") {
+    st.has_mca = true;
+    return CAT_OTHER;
+  }
+  if (ext == "pcap" || ext == "pcapng" ||
+      (hdr_len >= 4 && (memcmp(hdr, "\xA1\xB2\xC3\xD4", 4) == 0 ||
+                        memcmp(hdr, "\xD4\xC3\xB2\xA1", 4) == 0 ||
+                        memcmp(hdr, "\x0A\x0D\x0D\x0A", 4) == 0))) {
+    st.has_pcap = true;
+    return CAT_OTHER;
+  }
+  if (is_rinex_obs_ext(ext)) {
+    st.has_hatanaka = true;
+    return CAT_OTHER;
+  }
+  if (ext == "npy" || (hdr_len >= 6 && memcmp(hdr, "\x93NUMPY", 6) == 0)) {
+    st.has_npy = true;
+    return CAT_OTHER;
+  }
+  if (ext == "7z" || ext == "xz" || ext == "zst" || ext == "rar" ||
+      ext == "arc" || ext == "lz4" || ext == "avif" || ext == "mp4" ||
+      ext == "mkv" || ext == "avi" || ext == "mov" || ext == "webm" ||
+      ext == "bik" || ext == "bk2" || ext == "usm" || ext == "aac" ||
+      ext == "m4a" || ext == "wma") {
     return CAT_COMPRESSED;
   }
   if (ext == "c" || ext == "h" || ext == "cpp" || ext == "hpp" || ext == "cc" ||
@@ -234,22 +419,33 @@ static FileCat classify_file(const char *rel, const unsigned char *hdr,
   }
   if (ext == "exe" || ext == "dll" || ext == "so" || ext == "dylib" ||
       ext == "o" || ext == "obj" || ext == "a" || ext == "lib" || ext == "elf") {
+    st.has_exec = true;
     return CAT_EXEC;
   }
 
   /* Magic fallback for extensionless files */
   if (hdr_len >= 4) {
     if ((hdr[0] == 0x7F && hdr[1] == 'E' && hdr[2] == 'L' && hdr[3] == 'F') ||
-        (hdr[0] == 'M' && hdr[1] == 'Z'))
+        (hdr[0] == 'M' && hdr[1] == 'Z')) {
+      st.has_exec = true;
       return CAT_EXEC;
-    if ((hdr[0] == 'P' && hdr[1] == 'K' && hdr[2] == 3 && hdr[3] == 4) ||
-        (hdr[0] == 0x1F && hdr[1] == 0x8B) ||
-        (hdr[0] == 0x89 && hdr[1] == 'P' && hdr[2] == 'N' && hdr[3] == 'G')) {
+    }
+    if (hdr[0] == 0x89 && hdr[1] == 'P' && hdr[2] == 'N' && hdr[3] == 'G') {
+      st.has_png = true;
       st.has_reflate = true;
       return CAT_REFLATE;
     }
-    if (hdr[0] == 'D' && hdr[1] == 'D' && hdr[2] == 'S' && hdr[3] == ' ') {
-      st.has_dds = true;
+    if ((hdr[0] == 'P' && hdr[1] == 'K' && hdr[2] == 3 && hdr[3] == 4) ||
+        (hdr[0] == 0x1F && hdr[1] == 0x8B)) {
+      st.has_reflate = true;
+      return CAT_REFLATE;
+    }
+    if (hdr_len >= 5 && memcmp(hdr, "%PDF-", 5) == 0) {
+      st.has_pdf_swf_bz2 = true;
+      return CAT_REFLATE;
+    }
+    if (hdr[0] == 0xFF && hdr[1] == 0xD8 && hdr[2] == 0xFF) {
+      st.has_jpg = true;
       return CAT_IMAGE_RAW;
     }
     if (hdr[0] == 0x28 && hdr[1] == 0xB5 && hdr[2] == 0x2F && hdr[3] == 0xFD)
@@ -291,7 +487,7 @@ static void probe_file(const FpmEntryInfo *e, ProbeState &st) {
 
   if (e->disk_path && e->disk_path[0] && sz > 0 &&
       !(e->flags & FPM_ENTRY_IS_SYMLINK)) {
-    FILE *fp = fopen(e->disk_path, "rb");
+    FILE *fp = open_utf8(e->disk_path, "rb");
     if (fp) {
       size_t win = st.sample_bytes;
       if (st.buf.size() < win)
@@ -379,8 +575,128 @@ static void emit_report(ProbeState &st, FPM_CALLBACK cb, void *inst) {
                        ? (100.0 * (double)st.dup_bytes / (double)st.total_bytes)
                        : 0.0;
 
+  std::vector<std::string> auto_cls;
+  std::vector<std::string> explicit_cls;
+  std::vector<std::string> missing_cls;
+  auto pick = [&](const char *primary, const char *fallback,
+                  std::vector<std::string> &dst) {
+    if (st.cls_inv.has(primary)) {
+      fpm_cls::add_unique_name(dst, primary);
+    } else if (fallback && st.cls_inv.has(fallback)) {
+      fpm_cls::add_unique_name(dst, fallback);
+    } else {
+      fpm_cls::add_unique_name(dst, primary);
+      fpm_cls::add_unique_name(missing_cls, primary);
+    }
+  };
+
+  if (st.has_cso)
+    pick("cso", NULL, auto_cls);
+  if (st.has_mca)
+    pick("minecraftw", NULL, auto_cls);
+  if (st.has_hatanaka)
+    pick("hatanaka", NULL, auto_cls);
+  if (st.has_ecm)
+    pick("ecm", NULL, auto_cls);
+  if (st.has_pcap)
+    pick("pcap", NULL, auto_cls);
+  if (st.has_dds)
+    pick("dds", NULL, auto_cls);
+  if (st.has_ktx2)
+    pick("ktx2", NULL, auto_cls);
+  if (st.has_mesh)
+    pick("mesh", NULL, auto_cls);
+  if (st.has_wwise)
+    pick("wwise", NULL, auto_cls);
+  if (st.has_wav)
+    pick("wavpack", NULL, auto_cls);
+  if (st.has_jpg) {
+    if (st.cls_inv.has("pja"))
+      fpm_cls::add_unique_name(explicit_cls, "pja");
+    else
+      pick("brunsli", NULL, auto_cls);
+  }
+  if (st.has_j2k_jls)
+    pick("pja", NULL, explicit_cls);
+  if (st.has_png) {
+    if (st.cls_inv.has("ppa"))
+      fpm_cls::add_unique_name(auto_cls, "ppa");
+    else if (st.cls_inv.has("nest"))
+      fpm_cls::add_unique_name(auto_cls, "nest");
+    else
+      pick("reflate", NULL, explicit_cls);
+  } else if (st.has_reflate) {
+    if (st.cls_inv.has("nest"))
+      fpm_cls::add_unique_name(auto_cls, "nest");
+    else
+      pick("reflate", NULL, explicit_cls);
+  }
+  if (st.has_gif) {
+    if (st.cls_inv.has("paia"))
+      fpm_cls::add_unique_name(auto_cls, "paia");
+    else
+      pick("precomp", NULL, explicit_cls);
+  }
+  if (st.has_webp_anim) {
+    if (st.cls_inv.has("paia"))
+      fpm_cls::add_unique_name(auto_cls, "paia");
+    else if (st.cls_inv.has("webp"))
+      fpm_cls::add_unique_name(explicit_cls, "webp");
+    else {
+      fpm_cls::add_unique_name(auto_cls, "paia");
+      fpm_cls::add_unique_name(missing_cls, "paia");
+    }
+  }
+  if (st.has_raw16)
+    pick("raw16", NULL, auto_cls);
+  if (st.has_bmp_pnm) {
+    if (st.cls_inv.has("packpnm"))
+      fpm_cls::add_unique_name(auto_cls, "packpnm");
+    else if (st.cls_inv.has("webp"))
+      fpm_cls::add_unique_name(explicit_cls, "webp");
+    else {
+      fpm_cls::add_unique_name(auto_cls, "packpnm");
+      fpm_cls::add_unique_name(missing_cls, "packpnm");
+    }
+  }
+  if (st.has_npy) {
+    if (st.cls_inv.has("pco"))
+      fpm_cls::add_unique_name(auto_cls, "pco");
+    else
+      pick("bitshuffle", NULL, explicit_cls);
+  }
+  if (st.has_pdf_swf_bz2) {
+    if (st.cls_inv.has("precomp2"))
+      fpm_cls::add_unique_name(auto_cls, "precomp2");
+    else
+      pick("precomp", NULL, explicit_cls);
+  }
+  if (st.has_exec) {
+    if (st.cls_inv.has("dispack"))
+      fpm_cls::add_unique_name(explicit_cls, "dispack");
+    else
+      fpm_cls::add_unique_name(missing_cls, "dispack");
+  }
+  if (st.has_flac)
+    pick("flac", NULL, explicit_cls);
+  if (st.has_balrogg)
+    pick("balrogg", NULL, explicit_cls);
+  if (st.has_mp12)
+    pick("mp12", "unpackmp2", explicit_cls);
+  if (st.has_zipnn)
+    pick("zipnn", NULL, explicit_cls);
+
+  std::vector<std::string> gp_cls;
+  static const char *const kGpNames[] = {"lzma2", "bsc", "mcm", "tovyct",
+                                         "lz6",   "zxc", "orz", "balz",
+                                         "lizard","lzav"};
+  for (size_t i = 0; i < sizeof(kGpNames) / sizeof(kGpNames[0]); i++) {
+    if (st.cls_inv.has(kGpNames[i]))
+      gp_cls.push_back(kGpNames[i]);
+  }
+
   std::string rec;
-  if (comp_pct >= 80.0 && refl_pct < 5.0 && !st.has_wav && !st.has_dds) {
+  if (comp_pct >= 80.0 && refl_pct < 5.0 && !st.any_cls_signal()) {
     rec = "-m0 or -ms (mostly already compressed / high entropy)";
   } else if (text_pct >= 50.0) {
     rec = "-nobitexact -m5 (or -m9 for max ratio; text-heavy corpus)";
@@ -389,25 +705,29 @@ static void emit_report(ProbeState &st, FPM_CALLBACK cb, void *inst) {
   } else {
     rec = "-nobitexact -m5 (balanced speed/ratio, legacy-unarc compatible)";
   }
-  if (st.has_reflate || st.has_wav || st.has_dds) {
+  if (!auto_cls.empty()) {
     rec += " + --auto-cls (";
-    bool first = true;
-    if (st.has_reflate) {
-      rec += "cls-reflate";
-      first = false;
-    }
-    if (st.has_wav) {
-      if (!first)
+    for (size_t i = 0; i < auto_cls.size(); i++) {
+      if (i > 0)
         rec += ", ";
-      rec += "cls-wavpack";
-      first = false;
-    }
-    if (st.has_dds) {
-      if (!first)
-        rec += ", ";
-      rec += "cls-dds";
+      rec += "cls-" + auto_cls[i];
+      if (!st.cls_inv.has(auto_cls[i].c_str()))
+        rec += " [missing]";
     }
     rec += ")";
+  }
+  if (!explicit_cls.empty()) {
+    rec += " | explicit -m: ";
+    for (size_t i = 0; i < explicit_cls.size(); i++) {
+      if (i > 0)
+        rec += ", ";
+      rec += "cls-" + explicit_cls[i];
+      if (!st.cls_inv.has(explicit_cls[i].c_str()))
+        rec += " [missing]";
+    }
+  }
+  if (st.has_exec && !st.cls_inv.has("dispack")) {
+    rec += " (built-in exe available; install cls-dispack for ~11% smaller x86/x64)";
   }
 
   char line[512];
@@ -420,11 +740,23 @@ static void emit_report(ProbeState &st, FPM_CALLBACK cb, void *inst) {
            (unsigned long long)st.dup_files, (unsigned long long)st.dup_bytes,
            dup_pct);
   cb(inst, FPM_CB_LOG, line, FPM_LOG_INFO);
+  char scanline[512];
+  snprintf(scanline, sizeof(scanline),
+           "cls_scan: %llu plugin(s) found (source=%s%s%s)",
+           (unsigned long long)st.cls_inv.installed.size(),
+           st.cls_inv.source.c_str(),
+           st.cls_inv.dirs.empty() ? "" : ", dir=",
+           st.cls_inv.dirs.empty() ? "" : st.cls_inv.dirs[0].c_str());
+  cb(inst, FPM_CB_LOG, scanline, FPM_LOG_INFO);
   std::string rmsg = "recommendation: " + rec;
   cb(inst, FPM_CB_LOG, (void *)rmsg.c_str(), FPM_LOG_INFO);
+  if (!gp_cls.empty()) {
+    std::string gmsg = "general-purpose CLS available: " + fpm_cls::join_csv(gp_cls);
+    cb(inst, FPM_CB_LOG, (void *)gmsg.c_str(), FPM_LOG_INFO);
+  }
 
   if (!st.out_path.empty()) {
-    FILE *fp = fopen(st.out_path.c_str(), "wb");
+    FILE *fp = open_utf8(st.out_path.c_str(), "wb");
     if (fp) {
       fprintf(fp,
               "{\n"
@@ -449,13 +781,22 @@ static void emit_report(ProbeState &st, FPM_CALLBACK cb, void *inst) {
                 (unsigned long long)st.cat_bytes[c],
                 (c + 1 < CAT_COUNT) ? "," : "");
       }
-      fprintf(fp, "  },\n  \"recommendation\": \"");
-      for (size_t i = 0; i < rec.size(); i++) {
-        if (rec[i] == '"' || rec[i] == '\\')
-          fputc('\\', fp);
-        fputc(rec[i], fp);
-      }
-      fprintf(fp, "\"\n}\n");
+      fputs("  },\n  \"cls_scan\": {\"source\": ", fp);
+      fpm_cls::write_json_str_basic(fp, st.cls_inv.source.c_str());
+      fputs(", \"dirs\": ", fp);
+      fpm_cls::write_json_str_array(fp, st.cls_inv.dirs);
+      fprintf(fp, ", \"installed_count\": %llu},\n  \"auto_cls\": ",
+              (unsigned long long)st.cls_inv.installed.size());
+      fpm_cls::write_json_str_array(fp, auto_cls);
+      fputs(",\n  \"explicit_cls\": ", fp);
+      fpm_cls::write_json_str_array(fp, explicit_cls);
+      fputs(",\n  \"missing_cls\": ", fp);
+      fpm_cls::write_json_str_array(fp, missing_cls);
+      fputs(",\n  \"general_cls_available\": ", fp);
+      fpm_cls::write_json_str_array(fp, gp_cls);
+      fputs(",\n  \"recommendation\": ", fp);
+      fpm_cls::write_json_str_basic(fp, rec.c_str());
+      fputs("\n}\n", fp);
       fclose(fp);
     } else {
       std::string err = "cannot write probe JSON report: " + st.out_path;
@@ -476,9 +817,9 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     ProbeState &g_st = states()[instance];
     g_st = ProbeState();
     callback(instance, FPM_CB_SET_ID, (void *)"probe", 0);
-    callback(instance, FPM_CB_SET_VERSION, (void *)"1.0.0", 0);
+    callback(instance, FPM_CB_SET_VERSION, (void *)"1.1.0", 0);
     callback(instance, FPM_CB_SET_DESC,
-             (void *)"Pre-flight corpus entropy, duplicate & CLS recommender",
+             (void *)"Pre-flight corpus entropy, duplicate & installed-CLS recommender",
              0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
     char params[1024];
@@ -487,7 +828,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
                      (int64_t)sizeof(params));
     if (n > 0 && !parse_params(params, g_st)) {
       callback(instance, FPM_CB_LOG,
-               (void *)"invalid option (expected dry_run=0|1, sample_kb=N, out=<path>)",
+               (void *)"invalid option (expected dry_run=0|1, sample_kb=N, out=<path>, cls_dir=<dir>)",
                FPM_LOG_ERROR);
       erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
@@ -502,6 +843,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
   case FPM_ARCHIVE_BEGIN: {
     ProbeState &g_st = states()[instance];
     g_st.reset_run();
+    fpm_cls::scan(callback, instance, g_st.cls_dir, g_st.cls_inv);
     const FpmArchiveInfo *info = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &info, 0);
     if (sz >= (int)sizeof(FpmArchiveInfo) && info)
