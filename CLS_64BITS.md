@@ -52,7 +52,7 @@ The [`cls/`](cls/) directory provides portable, self-contained native CLS v0.10/
 | [`cls-brotli`](cls/cls-brotli/) | [`google/brotli`](https://github.com/google/brotli) v1.2.1 | Web assets, JSON/HTML/JS/CSS, text | Excellent text/HTML/JSON/JS ratio (`q=0..11`, `:t`, large window) |
 | [`cls-bzip3`](cls/cls-bzip3/) | [`iczelia/bzip3`](https://github.com/iczelia/bzip3) v1.5.5 | Text corpora, source trees, logs | Strong BWT+LZP+CM ratio (`BZ3v1`, LGPL-3.0-or-later plugin) |
 | [`cls-lizard`](cls/cls-lizard/) | [`inikep/lizard`](https://github.com/inikep/lizard) v2.2 | Fast-decode pipelines stronger than LZ4 | Fast LZ + optional Huffman (`10..49`) with GB/s decoding |
-| [`cls-lzav`](cls/cls-lzav/) | [`avaneev/lzav`](https://github.com/avaneev/lzav) v7.0 | Lightweight general streams | Minimal-footprint LZ (`default`/`hi`) with raw fallback |
+| [`cls-lzav`](cls/cls-lzav/) | [`avaneev/lzav`](https://github.com/avaneev/lzav) v7.2 | Lightweight general streams | Minimal-footprint LZ (`default`/`hi`) with raw fallback |
 | [`cls-bcm`](cls/cls-bcm/) | [`encode84/bcm`](https://github.com/encode84/bcm) + [`libsais`](https://github.com/IlyaGrebnov/libsais) | Text & homogeneous binary streams | Compact thread-safe BWT+CM (`BCM!`, zero globals) |
 | [`cls-bitshuffle`](cls/cls-bitshuffle/) | [`kiyo-masui/bitshuffle`](https://github.com/kiyo-masui/bitshuffle) | Float32/64 tensors, `.npy`, scientific data | SSE2/NEON float & tensor bit-transposition preprocessor |
 | [`cls-reflate`](cls/cls-reflate/) | [`madler/zlib`](https://github.com/madler/zlib) + [`ebiggers/libdeflate`](https://github.com/ebiggers/libdeflate) | `.zip`, `.docx`, `.apk`, `.png`, `.gz` pre-filter | Streaming lossless ZIP/GZIP/ZLIB/PNG-`IDAT` pre-expander |
@@ -64,8 +64,8 @@ The [`cls/`](cls/) directory provides portable, self-contained native CLS v0.10/
 | [`cls-precomp`](cls/cls-precomp/) | [`schnaader/precomp-cpp`](https://github.com/schnaader/precomp-cpp) (Apache-2.0 + codecs) | PDF/SWF/ZIP/PNG/JPG/MP3/GIF precompression | In-process/in-memory VFS `precomp` (`preflate`, `Brunsli`/`PackJPG`, `PackMP3`, `giflib`, `bzip2`; `-cn` chunked, `CLS_THREAD_SAFE = 0`) |
 | [`cls-xtool`](cls/cls-xtool/) | [`Razor12911/xtool`](https://github.com/Razor12911/xtool) + [`xtool-plugins`](https://github.com/Razor12911/xtool-plugins) C++17 port | Game repacks (Oodle/Zstd/LZ4/Zlib/`.ini`) | Thread-safe precompression (`preflate`, `LZ4`/`LZ4F`, `Zstd`, `LZO1x`, CPU `GDeflate`, `CRILAYLA`, `LZ4Dunia`, crypto, game parsers, `.ini` + `PrecompEXE` CLI, Oodle loader, `_PrecompFuncs` plugins; hardened `XTPK` v1) |
 | [`cls-zlib`](cls/cls-zlib/) | [`madler/zlib`](https://github.com/madler/zlib) v1.4 | Classic zlib-compatible archives | Classic RFC 1950 zlib streaming (`l=0..9`, `m=1..9`, `w=8..15`, `s=`, `CLS_THREAD_SAFE = 1`) |
-| [`cls-bsc`](cls/cls-bsc/) | [`inikep/libbsc`](https://github.com/inikep/libbsc) v3.3.12 | Structured logs, JSON, CSV, text DBs | High-speed BWT & Sort Transform `ST3`–`ST8` + LZP + QLFC (`m=6:e=2` excels on structured logs/JSON/CSV; `CLS_THREAD_SAFE = 1`) |
-| [`cls-lzma2`](cls/cls-lzma2/) | [`conor42/fast-lzma2`](https://github.com/conor42/fast-lzma2) v1.0.1 | Parallel high-ratio general / game data | Parallel radix-MF LZMA2 (`l=1..10`, `high`/`ultra`, `d=`, `t=`, `ov=`, `strategy=`; faster MT encoding & clean `CLS_THREAD_SAFE = 1`) |
+| [`cls-bsc`](cls/cls-bsc/) | [`inikep/libbsc`](https://github.com/inikep/libbsc) v3.4.1 | Structured logs, JSON, CSV, text DBs | High-speed BWT & Sort Transform `ST3`–`ST8` + LZP + QLFC (`m=6:e=2` excels on structured logs/JSON/CSV; `CLS_THREAD_SAFE = 1`) |
+| [`cls-lzma2`](cls/cls-lzma2/) | [`conor42/fast-lzma2`](https://github.com/conor42/fast-lzma2) v1.2.1 (via [`YadeWira/ultra-fast-lzma2`](https://github.com/YadeWira/ultra-fast-lzma2)) | Parallel high-ratio general / game data | Parallel radix-MF LZMA2 (`l=1..10`, `high`/`ultra`, `d=`, `t=`, `ov=`, `strategy=`; faster MT encoding & clean `CLS_THREAD_SAFE = 1`) |
 | [`cls-webp`](cls/cls-webp/) | [`webmproject/libwebp`](https://github.com/webmproject/libwebp) v1.6.0 | Photo-like 24/32-bit `.bmp`, `.tga`, RGBA textures | Lossless VP8L container filter for natural/photo-like 24/32-bit BMP/TGA & `raw=` RGBA/BGR textures (100% bit-exact headers & `exact=1`; `CLS_THREAD_SAFE = 1`) |
 | [`cls-unpackmp2`](cls/cls-unpackmp2/) | C99 port by [`seb3773`](https://github.com/seb3773) (reconstructed from [`Shegorat/cls-unpackmp2`](https://github.com/Shegorat/cls-unpackmp2), BSD-3-Clause) | `.mp2` MPEG Layer II audio streams | Streaming MP2 Layer II precompressor (`.um2` wire-compatible with legacy `cls-unpackmp2-x64.dll`; `fpb=1..65535`, `CLS_THREAD_SAFE = 1`; superseded on ratio by `cls-mp12` when legacy `.um2` parity is not needed) |
 | [`cls-mp12`](cls/cls-mp12/) | C99 port of [`YadeWira/PMPA`](https://github.com/YadeWira/PMPA) Layer I/II engine (MIT) | `.mp1` / `.mp2` MPEG Audio Layer I & II | Direct lossless MPEG-1/2 Layer I & II context-mixed arithmetic recompressor (`b=64k..64m`, `minrun=1..16`, `verify=0\|1`, `raw=`, `MP12` v1 dual CRC-32; shrinks MP1/MP2 standalone and beats `-munpackmp2+lzma` on MP2; `CLS_THREAD_SAFE = 1`) |
@@ -353,7 +353,7 @@ The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed un
 | `cls-brotli` | [google/brotli](https://github.com/google/brotli) (Google) | v1.2.1 | MIT |
 | `cls-bzip3` | [iczelia/bzip3](https://github.com/iczelia/bzip3) (Kamila Szewczyk) | v1.5.5 | LGPL-3.0-or-later |
 | `cls-lizard` | [inikep/lizard](https://github.com/inikep/lizard) (Przemysław Skibiński) | v2.2 (`87e9a2a`) | BSD-2-Clause |
-| `cls-lzav` | [avaneev/lzav](https://github.com/avaneev/lzav) (Aleksey Vaneev) | v7.0 | MIT |
+| `cls-lzav` | [avaneev/lzav](https://github.com/avaneev/lzav) (Aleksey Vaneev) | v7.2 | MIT |
 | `cls-bcm` | [encode84/bcm](https://github.com/encode84/bcm) (Ilya Muravyov) & [IlyaGrebnov/libsais](https://github.com/IlyaGrebnov/libsais) | — | Apache-2.0 (+ LLVM Exceptions for `libsais`) |
 | `cls-bitshuffle` | [kiyo-masui/bitshuffle](https://github.com/kiyo-masui/bitshuffle) (Kiyoshi Masui) | — | MIT |
 | `cls-reflate` | [madler/zlib](https://github.com/madler/zlib) & [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) (Eric Biggers) | zlib 1.4, libdeflate 1.24 | zlib / MIT |
@@ -365,8 +365,8 @@ The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed un
 | `cls-precomp` | [schnaader/precomp-cpp](https://github.com/schnaader/precomp-cpp) (`preflate`, `Brunsli`, `PackJPG`, `PackMP3`, `giflib`, `bzip2`) | — | Apache-2.0 + codec licenses |
 | `cls-xtool` | [Razor12911/xtool](https://github.com/Razor12911/xtool) & [Razor12911/xtool-plugins](https://github.com/Razor12911/xtool-plugins) (`preflate`, `LZ4`, `Zstd`, `minilzo`, CPU `gdeflate`, `xxHash`) | — | Apache-2.0 / MIT / GPL-2.0 (`lzo`) |
 | `cls-zlib` | [madler/zlib](https://github.com/madler/zlib) (Jean-loup Gailly & Mark Adler) | v1.4 | zlib |
-| `cls-bsc` | [inikep/libbsc](https://github.com/inikep/libbsc) (Ilya Grebnov) | v3.3.12 | Apache-2.0 |
-| `cls-lzma2` | [conor42/fast-lzma2](https://github.com/conor42/fast-lzma2) (Conor McCarthy) | v1.0.1 | BSD-3-Clause + Public Domain LZMA2 |
+| `cls-bsc` | [inikep/libbsc](https://github.com/inikep/libbsc) (Ilya Grebnov) | v3.4.1 | Apache-2.0 |
+| `cls-lzma2` | [conor42/fast-lzma2](https://github.com/conor42/fast-lzma2) (Conor McCarthy, via [YadeWira/ultra-fast-lzma2](https://github.com/YadeWira/ultra-fast-lzma2)) | v1.2.1 | BSD-3-Clause + Public Domain LZMA2 |
 | `cls-webp` | [webmproject/libwebp](https://github.com/webmproject/libwebp) (Google) | v1.6.0 | BSD-3-Clause |
 | `cls-unpackmp2` | C99 port by [seb3773](https://github.com/seb3773); format & reference binary by [Shegorat/cls-unpackmp2](https://github.com/Shegorat/cls-unpackmp2) | — | BSD-3-Clause |
 | `cls-mp12` | [YadeWira/PMPA](https://github.com/YadeWira/PMPA) (Yade Bravo / YadeWira; pure C99 Layer I/II port) | — | MIT |

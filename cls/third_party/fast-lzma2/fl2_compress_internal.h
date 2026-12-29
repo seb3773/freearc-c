@@ -62,6 +62,7 @@ struct FL2_CCtx_s {
 #endif
     FL2_dataBlock curBlock;
     size_t asyncRes;
+    BYTE asyncPending;  /* a compression was handed to compressThread and not yet seen done */
     size_t threadCount;
     size_t outThread;
     size_t outPos;
@@ -76,7 +77,7 @@ struct FL2_CCtx_s {
     U32 encWeight;
     FL2_atomic progressIn;
     FL2_atomic progressOut;
-    int canceled;
+    FL2_atomic canceled;
     BYTE wroteProp;
     BYTE endMarked;
     BYTE loopCount;

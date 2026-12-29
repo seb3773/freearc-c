@@ -37,6 +37,9 @@ extern "C" {
 ***************************************/
 #define FL2_PROP_HASH_BIT 7
 #define FL2_LZMA_PROP_MASK 0x3FU
+/* Bit 6 of a property byte is not written by any encoder, and xz rejects a
+ * property byte above 40 without masking it. */
+#define FL2_PROP_RESERVED_MASK 0x40U
 #ifndef NO_XXHASH
 #  define XXHASH_SIZEOF sizeof(XXH32_canonical_t)
 #endif

@@ -792,7 +792,7 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-lizard.so" ] && command -v qemu-aar
   pass_case "Bundled Linux ARM64 cls-lizard.so roundtrip via QEMU"
 fi
 
-# 10. Step 4b: cls-lzav (avaneev/lzav v7.0: default, hi, raw-fallback on random, 4x4, Win64 + ARM64)
+# 10. Step 4b: cls-lzav (avaneev/lzav v7.2: default, hi, raw-fallback on random, 4x4, Win64 + ARM64)
 if [ ! -f "$ROOT_DIR/cls/build/linux/cls-lzav.so" ]; then
   make -C "$ROOT_DIR/cls" linux >/dev/null
 fi
@@ -2678,7 +2678,7 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-zlib.so" ] && command -v qemu-aarch
   pass_case "Bundled Linux ARM64 cls-zlib.so (QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
-# 13i. cls-bsc (libbsc v3.3.12: BWT, Sort Transform ST3..ST8, QLFC static/adaptive, r/s/ca/LZP, 4x4 MT, Win64 + ARM64)
+# 13i. cls-bsc (libbsc v3.4.1: BWT, Sort Transform ST3..ST8, QLFC static/adaptive, r/s/ca/LZP, 4x4 MT, Win64 + ARM64)
 if [ ! -f "$ROOT_DIR/cls/build/linux/cls-bsc.so" ]; then
   echo "ERROR: $ROOT_DIR/cls/build/linux/cls-bsc.so missing. Run 'make -C cls all-platforms'." >&2
   exit 1
@@ -2726,7 +2726,7 @@ for bad_bsc_opt in "bsc:bogus" "bsc:b=16k" "bsc:b=256m" "bsc:m=1" "bsc:m=2" "bsc
     exit 1
   fi
 done
-pass_case "Bundled cls-bsc.so (libbsc v3.3.12 ST6+e2 logs $BSC_RAW_SZ->$BSC_ST6_SZ B, b=256k/r/s/ca, 4x4 MT, empty/solid, invalid reject)"
+pass_case "Bundled cls-bsc.so (libbsc v3.4.1 ST6+e2 logs $BSC_RAW_SZ->$BSC_ST6_SZ B, b=256k/r/s/ca, 4x4 MT, empty/solid, invalid reject)"
 
 if [ -f "$ROOT_DIR/cls/build/win64/cls-bsc.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
   cp "$ROOT_DIR/cls/build/win64/cls-bsc.dll" "$TMP/win_bin/cls-bsc.dll"
@@ -2758,7 +2758,7 @@ if [ -f "$ROOT_DIR/cls/build/linux-arm64/cls-bsc.so" ] && command -v qemu-aarch6
   pass_case "Bundled Linux ARM64 cls-bsc.so (NEON QEMU roundtrip + x86_64->ARM64 cross-compat)"
 fi
 
-# 13j. cls-lzma2 (conor42/fast-lzma2 v1.0.1 parallel radix LZMA2)
+# 13j. cls-lzma2 (conor42/fast-lzma2 v1.2.1 parallel radix LZMA2)
 cp "$ROOT_DIR/cls/build/linux/cls-lzma2.so" "$TMP/lin_bin/cls-lzma2.so"
 mkdir -p "$TMP/lzma2_in" "$TMP/lzma2_out_def" "$TMP/lzma2_out_hi" "$TMP/lzma2_out_4x4" "$TMP/lzma2_out_sub"
 cp "$TMP/bsc_in/logs.json" "$TMP/lzma2_in/logs.json"
@@ -2791,7 +2791,7 @@ for bad_lz2_opt in "lzma2:bogus" "lzma2:l=0" "lzma2:l=11" "lzma2:d=32k" "lzma2:d
     exit 1
   fi
 done
-pass_case "Bundled cls-lzma2.so (fast-lzma2 v1.0.1 logs $LZMA2_RAW_SZ B->hi arc $LZMA2_HI_SZ B, l=5/t=2, high, 4x4 MT, empty/solid, invalid reject)"
+pass_case "Bundled cls-lzma2.so (fast-lzma2 v1.2.1 logs $LZMA2_RAW_SZ B->hi arc $LZMA2_HI_SZ B, l=5/t=2, high, 4x4 MT, empty/solid, invalid reject)"
 
 if [ -f "$ROOT_DIR/cls/build/win64/cls-lzma2.dll" ] && command -v wine >/dev/null 2>&1 && [ -f "$ARC_WIN" ]; then
   cp "$ROOT_DIR/cls/build/win64/cls-lzma2.dll" "$TMP/win_bin/cls-lzma2.dll"

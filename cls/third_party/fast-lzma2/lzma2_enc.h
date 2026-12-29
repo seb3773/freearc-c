@@ -50,7 +50,7 @@ size_t LZMA2_encode(LZMA2_ECtx *const enc,
     int stream_prop,
     FL2_atomic *const progress_in,
     FL2_atomic *const progress_out,
-    int *const canceled);
+    FL2_atomic *const canceled);
 
 BYTE LZMA2_getDictSizeProp(size_t const dictionary_size);
 

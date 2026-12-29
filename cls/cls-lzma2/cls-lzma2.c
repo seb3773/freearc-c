@@ -1,6 +1,6 @@
 /*
  * cls-lzma2.c - 64-bit FreeArc CLS v0.10 streaming LZMA2 plugin (Windows x64 & Linux)
- * Built on conor42/fast-lzma2 (parallel radix match-finder + XXH32 checksum, BSD-3-Clause).
+ * Built on conor42/fast-lzma2 v1.2.1 (via YadeWira/ultra-fast-lzma2; parallel radix match-finder + XXH32 checksum, BSD-3-Clause).
  */
 
 #include <ctype.h>

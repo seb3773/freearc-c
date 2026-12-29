@@ -276,15 +276,20 @@ FL2_C_SRCS        = third_party/fast-lzma2/dict_buffer.c \
                     third_party/fast-lzma2/util.c \
                     third_party/fast-lzma2/xxhash.c
 ifeq ($(filter x86_64% i%86%,$(LIN_ARCH)),)
+ifneq ($(filter aarch64% arm64%,$(LIN_ARCH)),)
+FL2_LIN_ASM_FLAGS = -DLZMA2_DEC_OPT
+FL2_LIN_ASM_OBJS  = build/linux/obj_lzma2/lzma_dec_arm64.o
+else
 FL2_LIN_ASM_FLAGS =
 FL2_LIN_ASM_OBJS  =
+endif
 else
 FL2_LIN_ASM_FLAGS = -DLZMA2_DEC_OPT
 FL2_LIN_ASM_OBJS  = build/linux/obj_lzma2/lzma_dec_x86_64.o
 endif
 FL2_LIN_OBJS      = $(patsubst third_party/fast-lzma2/%.c,build/linux/obj_lzma2/%.o,$(FL2_C_SRCS)) $(FL2_LIN_ASM_OBJS)
 FL2_WIN64_OBJS    = $(patsubst third_party/fast-lzma2/%.c,build/win64/obj_lzma2/%.o,$(FL2_C_SRCS)) build/win64/obj_lzma2/lzma_dec_x86_64.o
-FL2_ARM64_OBJS    = $(patsubst third_party/fast-lzma2/%.c,build/linux-arm64/obj_lzma2/%.o,$(FL2_C_SRCS))
+FL2_ARM64_OBJS    = $(patsubst third_party/fast-lzma2/%.c,build/linux-arm64/obj_lzma2/%.o,$(FL2_C_SRCS)) build/linux-arm64/obj_lzma2/lzma_dec_arm64.o
 
 WEBP_INC          = -Ithird_party/libwebp
 WEBP_DEF          = -DNDEBUG -DWEBP_USE_THREAD -DWEBP_REDUCE_SIZE -DWEBP_DISABLE_STATS
@@ -718,6 +723,10 @@ build/linux/obj_lzma2/%.o: third_party/fast-lzma2/%.c
 build/linux/obj_lzma2/lzma_dec_x86_64.o: third_party/fast-lzma2/lzma_dec_x86_64.S
 	@mkdir -p $(dir $@)
 	$(CC_LIN) -c -DMS_x64_CALL=0 -Wa,--noexecstack $< -o $@
+
+build/linux/obj_lzma2/lzma_dec_arm64.o: third_party/fast-lzma2/lzma_dec_arm64.S
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c -Wa,--noexecstack $< -o $@
 
 build/linux/cls-lzma2.so: cls-lzma2/cls-lzma2.c $(FL2_LIN_OBJS) third_party/fast-lzma2/fast-lzma2.h ../src/Compression/_CLS/cls.h
 	$(CC_LIN) -shared $(LIN_CFLAGS) -DNDEBUG $(FL2_LIN_ASM_FLAGS) -ffunction-sections -fdata-sections $(CLS_INC) $(FL2_INC) cls-lzma2/cls-lzma2.c \
@@ -1743,10 +1752,14 @@ build/linux-arm64/cls-bsc.so: cls-bsc/cls-bsc.cpp $(BSC_ARM64_OBJS) third_party/
 
 build/linux-arm64/obj_lzma2/%.o: third_party/fast-lzma2/%.c
 	@mkdir -p $(dir $@)
-	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(FL2_INC) $< -o $@
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -DNDEBUG -DLZMA2_DEC_OPT -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(FL2_INC) $< -o $@
+
+build/linux-arm64/obj_lzma2/lzma_dec_arm64.o: third_party/fast-lzma2/lzma_dec_arm64.S
+	@mkdir -p $(dir $@)
+	$(CC_ARM64) -c -Wa,--noexecstack $< -o $@
 
 build/linux-arm64/cls-lzma2.so: cls-lzma2/cls-lzma2.c $(FL2_ARM64_OBJS) third_party/fast-lzma2/fast-lzma2.h ../src/Compression/_CLS/cls.h
-	$(CC_ARM64) -shared $(ARM64_CFLAGS) -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(FL2_INC) cls-lzma2/cls-lzma2.c \
+	$(CC_ARM64) -shared $(ARM64_CFLAGS) -DNDEBUG -DLZMA2_DEC_OPT -ffunction-sections -fdata-sections $(CLS_INC) $(FL2_INC) cls-lzma2/cls-lzma2.c \
 	  $(FL2_ARM64_OBJS) -pthread -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
 
 build/linux-arm64/obj_webp/%.o: third_party/libwebp/%.c
