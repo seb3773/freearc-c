@@ -432,6 +432,19 @@ BALROGG_VORBIS_LIN_OBJS  = build/linux/obj_balrogg/blr_inproc_vorbis.o $(BALROGG
 endif
 BALROGG_VORBIS_WIN64_OBJS = build/win64/obj_balrogg/blr_inproc_vorbis.o $(BALROGG_VORBIS_WIN_BASE) $(addprefix build/win64/obj_balrogg/,$(BALROGG_VORBIS_X86_SIMDS))
 BALROGG_VORBIS_ARM64_OBJS = build/linux-arm64/obj_balrogg/blr_inproc_vorbis.o $(BALROGG_VORBIS_ARM_BASE) build/linux-arm64/obj_balrogg/simd/crcarm.o
+BALROGG_OPUS_SRCS = third_party/balrogg/src/opus/opus.c third_party/balrogg/src/opus/acm.c \
+                    $(wildcard third_party/balrogg/src/opus/parse/*.c)
+BALROGG_WWISE_SRCS = $(BALROGG_VORBIS_SRCS) $(BALROGG_OPUS_SRCS)
+BALROGG_WWISE_LIN_BASE = $(patsubst third_party/balrogg/src/%.c,build/linux/obj_balrogg/%.o,$(BALROGG_WWISE_SRCS))
+BALROGG_WWISE_WIN_BASE = $(patsubst third_party/balrogg/src/%.c,build/win64/obj_balrogg/%.o,$(BALROGG_WWISE_SRCS))
+BALROGG_WWISE_ARM_BASE = $(patsubst third_party/balrogg/src/%.c,build/linux-arm64/obj_balrogg/%.o,$(BALROGG_WWISE_SRCS))
+ifeq ($(filter x86_64% i%86%,$(LIN_ARCH)),)
+BALROGG_WWISE_LIN_OBJS = build/linux/obj_balrogg/blr_inproc_wwise.o $(BALROGG_WWISE_LIN_BASE) build/linux/obj_balrogg/simd/crcarm.o
+else
+BALROGG_WWISE_LIN_OBJS = build/linux/obj_balrogg/blr_inproc_wwise.o $(BALROGG_WWISE_LIN_BASE) $(addprefix build/linux/obj_balrogg/,$(BALROGG_VORBIS_X86_SIMDS))
+endif
+BALROGG_WWISE_WIN64_OBJS = build/win64/obj_balrogg/blr_inproc_wwise.o $(BALROGG_WWISE_WIN_BASE) $(addprefix build/win64/obj_balrogg/,$(BALROGG_VORBIS_X86_SIMDS))
+BALROGG_WWISE_ARM64_OBJS = build/linux-arm64/obj_balrogg/blr_inproc_wwise.o $(BALROGG_WWISE_ARM_BASE) build/linux-arm64/obj_balrogg/simd/crcarm.o
 BALROGG_SHIM       = -include cls-balrogg/blr_inproc_shims.h -std=gnu99 -O3 -w -fno-delete-null-pointer-checks -DNDEBUG -ffunction-sections
 
 LZO_INC        = -Ithird_party/lzo/include -Ithird_party/lzo/src
@@ -768,6 +781,10 @@ build/linux/obj_balrogg/blr_inproc_vorbis.o: cls-balrogg/blr_inproc.c cls-balrog
 	@mkdir -p $(dir $@)
 	$(CC_LIN) -c -std=c99 -O3 -Wall -Wextra -Wno-unused-parameter -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DBLR_VORBIS_ONLY $(BALROGG_INC) $< -o $@
 
+build/linux/obj_balrogg/blr_inproc_wwise.o: cls-balrogg/blr_inproc.c cls-balrogg/blr_inproc.h
+	@mkdir -p $(dir $@)
+	$(CC_LIN) -c -std=c99 -O3 -Wall -Wextra -Wno-unused-parameter -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DBLR_VORBIS_ONLY -DBLR_WITH_OPUS $(BALROGG_INC) $< -o $@
+
 build/linux/obj_balrogg/simd/cmmix_sse2.o: third_party/balrogg/src/coder/cmmix.c cls-balrogg/blr_inproc_shims.h
 	@mkdir -p $(dir $@)
 	$(CC_LIN) -c $(BALROGG_SHIM) -fdata-sections -fPIC -fvisibility=hidden -DBLR_CM_SSE2 -msse2 $(BALROGG_INC) $< -o $@
@@ -825,9 +842,9 @@ build/linux/obj_wwise/%.o: cls-wwise/ww2ogg/%.cpp $(wildcard cls-wwise/ww2ogg/*.
 	@mkdir -p $(dir $@)
 	$(CXX_LIN) -c $(filter-out -s -Wl%,$(patsubst -O3,-Os,$(LIN_CXXFLAGS))) -std=c++17 -frtti -fexceptions -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $< -o $@
 
-build/linux/cls-wwise.so: $(WWISE_SRC) cls-wwise/wwise.map $(WWISE_COLD_LIN_OBJS) $(WAVPACK_LIN_OBJS) $(BALROGG_VORBIS_LIN_OBJS) ../src/Compression/_CLS/cls.h
+build/linux/cls-wwise.so: $(WWISE_SRC) cls-wwise/wwise.map $(WWISE_COLD_LIN_OBJS) $(WAVPACK_LIN_OBJS) $(BALROGG_WWISE_LIN_OBJS) ../src/Compression/_CLS/cls.h
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -std=c++17 -frtti -fexceptions -pthread -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $(WWISE_HOT_SRC) \
-	  $(WWISE_COLD_LIN_OBJS) $(WAVPACK_LIN_OBJS) $(BALROGG_VORBIS_LIN_OBJS) -lm -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-wwise/wwise.map -o $@
+	  $(WWISE_COLD_LIN_OBJS) $(WAVPACK_LIN_OBJS) $(BALROGG_WWISE_LIN_OBJS) -lm -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-wwise/wwise.map -o $@
 
 
 build/linux/obj_lzo/%.o: third_party/lzo/src/%.c
@@ -1350,6 +1367,10 @@ build/win64/obj_balrogg/blr_inproc_vorbis.o: cls-balrogg/blr_inproc.c cls-balrog
 	@mkdir -p $(dir $@)
 	$(CC_WIN64) -c -std=c99 -O3 -Wall -Wextra -Wno-unused-parameter -ffunction-sections -DBLR_VORBIS_ONLY $(BALROGG_INC) $< -o $@
 
+build/win64/obj_balrogg/blr_inproc_wwise.o: cls-balrogg/blr_inproc.c cls-balrogg/blr_inproc.h
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) -c -std=c99 -O3 -Wall -Wextra -Wno-unused-parameter -ffunction-sections -DBLR_VORBIS_ONLY -DBLR_WITH_OPUS $(BALROGG_INC) $< -o $@
+
 build/win64/obj_balrogg/simd/cmmix_sse2.o: third_party/balrogg/src/coder/cmmix.c cls-balrogg/blr_inproc_shims.h
 	@mkdir -p $(dir $@)
 	$(CC_WIN64) -c $(BALROGG_SHIM) -DBLR_CM_SSE2 -msse2 $(BALROGG_INC) $< -o $@
@@ -1394,9 +1415,9 @@ build/win64/obj_wwise/%.o: cls-wwise/ww2ogg/%.cpp $(wildcard cls-wwise/ww2ogg/*.
 	@mkdir -p $(dir $@)
 	$(CXX_WIN64) -c $(filter-out -s -Wl%,$(patsubst -O3,-Os,$(WIN64_CXXFLAGS))) -std=c++17 -frtti -fexceptions -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $< -o $@
 
-build/win64/cls-wwise.dll: $(WWISE_SRC) $(WWISE_COLD_WIN64_OBJS) $(WAVPACK_WIN64_OBJS) $(BALROGG_VORBIS_WIN64_OBJS) ../src/Compression/_CLS/cls.h
+build/win64/cls-wwise.dll: $(WWISE_SRC) $(WWISE_COLD_WIN64_OBJS) $(WAVPACK_WIN64_OBJS) $(BALROGG_WWISE_WIN64_OBJS) ../src/Compression/_CLS/cls.h
 	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -frtti -fexceptions -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $(WWISE_HOT_SRC) \
-	  $(WWISE_COLD_WIN64_OBJS) $(WAVPACK_WIN64_OBJS) $(BALROGG_VORBIS_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
+	  $(WWISE_COLD_WIN64_OBJS) $(WAVPACK_WIN64_OBJS) $(BALROGG_WWISE_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
 
 build/win64/obj_lzo/%.o: third_party/lzo/src/%.c
@@ -1778,6 +1799,10 @@ build/linux-arm64/obj_balrogg/blr_inproc_vorbis.o: cls-balrogg/blr_inproc.c cls-
 	@mkdir -p $(dir $@)
 	$(CC_ARM64) -c -std=c99 -O3 -Wall -Wextra -Wno-unused-parameter -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DBLR_VORBIS_ONLY $(BALROGG_INC) $< -o $@
 
+build/linux-arm64/obj_balrogg/blr_inproc_wwise.o: cls-balrogg/blr_inproc.c cls-balrogg/blr_inproc.h
+	@mkdir -p $(dir $@)
+	$(CC_ARM64) -c -std=c99 -O3 -Wall -Wextra -Wno-unused-parameter -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DBLR_VORBIS_ONLY -DBLR_WITH_OPUS $(BALROGG_INC) $< -o $@
+
 build/linux-arm64/obj_balrogg/simd/crcarm.o: third_party/balrogg/src/sys/crcarm.c cls-balrogg/blr_inproc_shims.h
 	@mkdir -p $(dir $@)
 	$(CC_ARM64) -c $(BALROGG_SHIM) -fdata-sections -fPIC -fvisibility=hidden -march=armv8-a+crc $(BALROGG_INC) $< -o $@
@@ -1794,9 +1819,9 @@ build/linux-arm64/obj_wwise/%.o: cls-wwise/ww2ogg/%.cpp $(wildcard cls-wwise/ww2
 	@mkdir -p $(dir $@)
 	$(CXX_ARM64) -c $(filter-out -s -Wl%,$(patsubst -O3,-Os,$(ARM64_CXXFLAGS))) -std=c++17 -frtti -fexceptions -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $< -o $@
 
-build/linux-arm64/cls-wwise.so: $(WWISE_SRC) cls-wwise/wwise.map $(WWISE_COLD_ARM64_OBJS) $(WAVPACK_ARM64_OBJS) $(BALROGG_VORBIS_ARM64_OBJS) ../src/Compression/_CLS/cls.h
+build/linux-arm64/cls-wwise.so: $(WWISE_SRC) cls-wwise/wwise.map $(WWISE_COLD_ARM64_OBJS) $(WAVPACK_ARM64_OBJS) $(BALROGG_WWISE_ARM64_OBJS) ../src/Compression/_CLS/cls.h
 	$(CXX_ARM64) -shared $(ARM64_CXXFLAGS) -std=c++17 -frtti -fexceptions -pthread -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $(WWISE_HOT_SRC) \
-	  $(WWISE_COLD_ARM64_OBJS) $(WAVPACK_ARM64_OBJS) $(BALROGG_VORBIS_ARM64_OBJS) -lm $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-wwise/wwise.map -o $@
+	  $(WWISE_COLD_ARM64_OBJS) $(WAVPACK_ARM64_OBJS) $(BALROGG_WWISE_ARM64_OBJS) -lm $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-wwise/wwise.map -o $@
 
 
 build/linux-arm64/obj_lzo/%.o: third_party/lzo/src/%.c

@@ -24,8 +24,10 @@
 #include "sys/file.h"
 #include "fmt/arc.h"
 #include "vorbis/vorbis.h"
-#ifndef BLR_VORBIS_ONLY
+#if !defined(BLR_VORBIS_ONLY) || defined(BLR_WITH_OPUS)
 #include "opus/opus.h"
+#endif
+#ifndef BLR_VORBIS_ONLY
 #include "mp3/mp3.h"
 #include "mod/mod.h"
 #include "it/it.h"
@@ -453,7 +455,7 @@ static int sniff_mem(const char* path, const uint8_t* data, size_t len,
       if (memcmp(data + at, "\001vorbis", 7) == 0) {
         return (fmt_mask & BLR_FMT_VORBIS) ? BLR_KIND_VORBIS : BLR_KIND_NONE;
       }
-#ifndef BLR_VORBIS_ONLY
+#if !defined(BLR_VORBIS_ONLY) || defined(BLR_WITH_OPUS)
       if (memcmp(data + at, "OpusHead", 8) == 0) {
         return (fmt_mask & BLR_FMT_OPUS) ? BLR_KIND_OPUS : BLR_KIND_NONE;
       }
@@ -495,7 +497,7 @@ static int take_vfs_output(const char* name, uint8_t** out_data,
 }
 
 static void abort_cleanup_all(void) {
-#ifndef BLR_VORBIS_ONLY
+#if !defined(BLR_VORBIS_ONLY) || defined(BLR_WITH_OPUS)
   blr_opus_inproc_abort();
 #endif
   bf_doom(NULL);
@@ -553,13 +555,15 @@ int balrogg_encode_mem(const uint8_t* in_data, size_t in_len, int level,
     case BLR_KIND_VORBIS:
       vb_pack("@in", "@out", vb_level_cfg(eff_level, vb_classify("@in")));
       break;
-#ifndef BLR_VORBIS_ONLY
+#if !defined(BLR_VORBIS_ONLY) || defined(BLR_WITH_OPUS)
     case BLR_KIND_OPUS: {
       int cfg[OC_N];
       for (int i = 0; i < OC_N; i++) cfg[i] = opus_level_cfg(eff_level, i);
       rc = opus_pack_classed("@in", "@out", cfg);
       break;
     }
+#endif
+#ifndef BLR_VORBIS_ONLY
     case BLR_KIND_MP3:
       rc = mp3_pack("@in", "@out", mp3_level_cfg(eff_level));
       break;
@@ -633,10 +637,13 @@ int balrogg_decode_mem(const uint8_t* in_data, size_t in_len,
   }
 
   int rc = BLR_EXIT_OK;
-#ifndef BLR_VORBIS_ONLY
+#if !defined(BLR_VORBIS_ONLY) || defined(BLR_WITH_OPUS)
   if (arc_is(in_data, in_len) && (in_data[ARC_MAGLEN + 1] & ARC_KOPUS)) {
     rc = opus_unpack("@in", "@out");
-  } else if (mp3_is_archive("@in")) {
+  } else
+#endif
+#ifndef BLR_VORBIS_ONLY
+  if (mp3_is_archive("@in")) {
     rc = mp3_unpack("@in", "@out");
   } else if (mod_is_archive("@in")) {
     rc = mod_unpack("@in", "@out");

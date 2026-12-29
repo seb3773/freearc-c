@@ -45,7 +45,7 @@ constexpr uint8_t kMagic[4] = {'W', 'W', 'A', 'V'};
 constexpr uint8_t kVer = 1;
 constexpr size_t kRec = 20;
 constexpr uint8_t kRaw = 0x00, kBank = 0x01, kEnd = 0xFF;
-constexpr uint8_t kSlotRaw = 0, kSlotWv = 1, kSlotVorbis = 2;
+constexpr uint8_t kSlotRaw = 0, kSlotWv = 1, kSlotVorbis = 2, kSlotOpus = 3;
 constexpr uint32_t kMaxFile = 128u * 1024u * 1024u;
 constexpr uint32_t kChunkMin = 64u * 1024u;
 constexpr uint32_t kChunkDef = 32u * 1024u * 1024u;
@@ -55,6 +55,7 @@ struct Opts {
   uint32_t chunk;
   int pcm;
   int vorbis;
+  int opus;
   int verify;
 };
 
@@ -336,11 +337,12 @@ struct BalroggLock {
 };
 #endif
 
-static bool balrogg_pack(const std::vector<uint8_t>& ogg, std::vector<uint8_t>& packed) {
+static bool balrogg_pack_fmt(const std::vector<uint8_t>& ogg, unsigned fmt_mask,
+                             std::vector<uint8_t>& packed) {
   BalroggLock lock;
   uint8_t* out = NULL;
   size_t out_len = 0;
-  int rc = balrogg_encode_mem(ogg.data(), ogg.size(), 8, BLR_FMT_VORBIS, &out, &out_len);
+  int rc = balrogg_encode_mem(ogg.data(), ogg.size(), 8, fmt_mask, &out, &out_len);
   if (rc != BLR_ENC_OK || !out || out_len == 0 || out_len >= ogg.size()) {
     free(out);
     return false;
@@ -354,6 +356,10 @@ static bool balrogg_pack(const std::vector<uint8_t>& ogg, std::vector<uint8_t>& 
   free(out);
   free(back);
   return ok;
+}
+
+static bool balrogg_pack(const std::vector<uint8_t>& ogg, std::vector<uint8_t>& packed) {
+  return balrogg_pack_fmt(ogg, BLR_FMT_VORBIS, packed);
 }
 
 static bool balrogg_unpack(const uint8_t* in, size_t n, std::vector<uint8_t>& ogg) {
@@ -370,7 +376,8 @@ static bool balrogg_unpack(const uint8_t* in, size_t n, std::vector<uint8_t>& og
   return true;
 }
 
-static bool ogg_packets(const uint8_t* ogg, size_t len, std::vector<std::vector<uint8_t> >& pkts) {
+static bool ogg_packets_skip(const uint8_t* ogg, size_t len, int skip_pkts,
+                             std::vector<std::vector<uint8_t> >& pkts) {
   pkts.clear();
   size_t o = 0;
   std::vector<uint8_t> cur;
@@ -389,7 +396,7 @@ static bool ogg_packets(const uint8_t* ogg, size_t len, std::vector<std::vector<
       cur.insert(cur.end(), ogg + p, ogg + p + lace);
       p += (size_t)lace;
       if (lace < 255) {
-        if (open >= 3) pkts.push_back(cur);
+        if (open >= skip_pkts) pkts.push_back(cur);
         open++;
         cur.clear();
       }
@@ -397,6 +404,169 @@ static bool ogg_packets(const uint8_t* ogg, size_t len, std::vector<std::vector<
     o = body + total;
   }
   return o == len;
+}
+
+static bool ogg_packets(const uint8_t* ogg, size_t len, std::vector<std::vector<uint8_t> >& pkts) {
+  return ogg_packets_skip(ogg, len, 3, pkts);
+}
+
+static uint32_t ogg_crc32(const uint8_t* data, size_t len) {
+  uint32_t crc = 0;
+  for (size_t i = 0; i < len; i++) {
+    crc ^= (uint32_t)data[i] << 24;
+    for (int b = 0; b < 8; b++)
+      crc = (crc & 0x80000000u) ? ((crc << 1) ^ 0x04C11DB7u) : (crc << 1);
+  }
+  return crc;
+}
+
+static void ogg_flush_page(std::vector<uint8_t>& out, uint8_t header_type,
+                           uint64_t granule, uint32_t serial, uint32_t seq,
+                           const std::vector<uint8_t>& segs,
+                           const std::vector<uint8_t>& body) {
+  size_t off = out.size();
+  out.push_back('O'); out.push_back('g'); out.push_back('g'); out.push_back('S');
+  out.push_back(0);
+  out.push_back(header_type);
+  append64(out, granule);
+  append32(out, serial);
+  append32(out, seq);
+  append32(out, 0); /* CRC placeholder */
+  out.push_back((uint8_t)segs.size());
+  out.insert(out.end(), segs.begin(), segs.end());
+  out.insert(out.end(), body.begin(), body.end());
+  uint32_t crc = ogg_crc32(out.data() + off, out.size() - off);
+  st32(out.data() + off + 22, crc);
+}
+
+/*
+ * Wrap raw Wwise OPUS_WEM (0x3041) packets into a deterministic RFC 7845 Ogg Opus
+ * stream accepted by balrogg (BLR_FMT_OPUS). On decode, ogg_packets_skip(..., 2)
+ * extracts the exact raw packet bytes back in order.
+ */
+static bool build_wwise_opus_ogg(const uint8_t* data, size_t data_len,
+                                 const uint8_t* seek, size_t seek_count,
+                                 uint16_t channels, uint16_t pre_skip,
+                                 uint16_t spf, uint8_t mapping,
+                                 uint32_t channel_type, uint32_t channel_layout,
+                                 std::vector<uint8_t>& ogg) {
+  if (channels == 0 || channels > 255 || seek_count == 0) return false;
+  std::vector<uint8_t> head;
+  head.insert(head.end(), {'O', 'p', 'u', 's', 'H', 'e', 'a', 'd'});
+  head.push_back(1); /* version */
+  head.push_back((uint8_t)channels);
+  head.push_back((uint8_t)(pre_skip & 0xFFu));
+  head.push_back((uint8_t)(pre_skip >> 8));
+  append32(head, 48000u);
+  head.push_back(0); head.push_back(0); /* output gain = 0 */
+  if (mapping == 1 && channel_type == 1 && channels <= 8) {
+    static const uint8_t kMapMatrix[8][8] = {
+      {0, 0, 0, 0, 0, 0, 0, 0},
+      {0, 1, 0, 0, 0, 0, 0, 0},
+      {0, 2, 1, 0, 0, 0, 0, 0},
+      {0, 1, 2, 3, 0, 0, 0, 0},
+      {0, 4, 1, 2, 3, 0, 0, 0},
+      {0, 4, 1, 2, 3, 5, 0, 0},
+      {0, 6, 1, 2, 3, 4, 5, 0},
+      {0, 6, 1, 2, 3, 4, 5, 7},
+    };
+    uint8_t coupled = 0;
+    switch (channel_layout) {
+      case 0x63Fu: coupled = 3; break; /* 7.1 */
+      case 0x60Fu:                     /* 5.1 */
+      case 0x607u: coupled = 2; break; /* 5.0 */
+      case 0x603u: coupled = 2; break; /* quad side */
+      case 0x007u:                     /* 2.1 xiph */
+      case 0x003u: coupled = 1; break; /* stereo */
+      default:     coupled = 0; break;
+    }
+    if (coupled > channels) return false;
+    uint8_t streams = (uint8_t)(channels - coupled);
+    if (streams == 0) return false;
+    head.push_back(1);
+    head.push_back(streams);
+    head.push_back(coupled);
+    for (uint16_t i = 0; i < channels; i++)
+      head.push_back(kMapMatrix[channels - 1][i]);
+  } else if (mapping == 255 && channel_type != 0) {
+    head.push_back(255);
+    head.push_back((uint8_t)channels);
+    head.push_back(0);
+    for (uint16_t i = 0; i < channels; i++) head.push_back((uint8_t)i);
+  } else if (channels <= 2) {
+    head.push_back(0); /* standard mono/stereo */
+  } else {
+    return false;
+  }
+
+  std::vector<uint8_t> tags;
+  tags.insert(tags.end(), {'O', 'p', 'u', 's', 'T', 'a', 'g', 's'});
+  append32(tags, 2u);
+  tags.push_back('w'); tags.push_back('w');
+  append32(tags, 0u);
+
+  /* Validate seek table covers data_len exactly with non-empty packets. */
+  size_t total_check = 0;
+  for (size_t i = 0; i < seek_count; i++) {
+    uint16_t psz = ld16(seek + i * 2u);
+    if (psz == 0 || psz > data_len - total_check) return false;
+    total_check += psz;
+  }
+  if (total_check != data_len) return false;
+
+  const uint32_t serial = 0x57574F50u; /* "WWOP" */
+  uint32_t seq = 0;
+  ogg.clear();
+  {
+    std::vector<uint8_t> s(1, (uint8_t)head.size());
+    ogg_flush_page(ogg, 0x02u, 0, serial, seq++, s, head);
+  }
+  {
+    std::vector<uint8_t> s(1, (uint8_t)tags.size());
+    ogg_flush_page(ogg, 0x00u, 0, serial, seq++, s, tags);
+  }
+
+  std::vector<uint8_t> segs, body;
+  uint64_t granule = 0;
+  uint64_t step = spf ? (uint64_t)spf : 960u;
+  size_t pos = 0;
+  bool cont = false;
+  for (size_t i = 0; i < seek_count; i++) {
+    uint16_t psz = ld16(seek + i * 2u);
+    const uint8_t* p = data + pos;
+    pos += psz;
+    size_t rem = psz;
+    size_t need_segs = (rem / 255u) + 1u;
+    if (!segs.empty() && segs.size() + need_segs > 255u) {
+      ogg_flush_page(ogg, cont ? 0x01u : 0x00u, granule, serial, seq++, segs, body);
+      segs.clear();
+      body.clear();
+      cont = false;
+    }
+    granule += step;
+    while (rem >= 255u) {
+      segs.push_back(255u);
+      body.insert(body.end(), p, p + 255u);
+      p += 255u;
+      rem -= 255u;
+      if (segs.size() == 255u) {
+        ogg_flush_page(ogg, cont ? 0x01u : 0x00u, granule, serial, seq++, segs, body);
+        segs.clear();
+        body.clear();
+        cont = true;
+      }
+    }
+    segs.push_back((uint8_t)rem);
+    if (rem) body.insert(body.end(), p, p + rem);
+    cont = false;
+    if (i + 1u == seek_count || body.size() >= 16384u) {
+      uint8_t flags = (i + 1u == seek_count) ? 0x04u : 0x00u;
+      ogg_flush_page(ogg, flags, granule, serial, seq++, segs, body);
+      segs.clear();
+      body.clear();
+    }
+  }
+  return true;
 }
 
 static int read_lsbits(const uint8_t* p, size_t n, size_t* bit, int k) {
@@ -452,17 +622,29 @@ static bool parse_wave_regions(const uint8_t* file, size_t len, size_t base,
   size_t riff_end = base + 8 + riff_sz;
   if (riff_end > len) riff_end = len;
   size_t o = base + 12;
-  uint16_t tag = 0, ch = 0, bps = 0;
+  uint16_t tag = 0, ch = 0, block_align = 0, bps = 0;
   uint32_t rate = 0;
+  size_t fmt_off = 0, fmt_sz = 0;
+  size_t seek_off = 0, seek_sz = 0;
+  size_t meta_off = 0, meta_sz = 0;
   size_t data_off = 0, data_len = 0;
   while (o + 8 <= riff_end) {
     uint32_t sz = u32(o + 4);
     if (o + 8 + sz > riff_end) return false;
     if (memcmp(file + o, "fmt ", 4) == 0 && sz >= 16) {
+      fmt_off = o + 8;
+      fmt_sz = sz;
       tag = u16(o + 8);
       ch = u16(o + 10);
       rate = u32(o + 12);
+      block_align = u16(o + 20);
       bps = u16(o + 22);
+    } else if (memcmp(file + o, "seek", 4) == 0) {
+      seek_off = o + 8;
+      seek_sz = sz;
+    } else if (memcmp(file + o, "meta", 4) == 0) {
+      meta_off = o + 8;
+      meta_sz = sz;
     } else if (memcmp(file + o, "data", 4) == 0) {
       data_off = o + 8;
       data_len = sz;
@@ -559,6 +741,68 @@ static bool parse_wave_regions(const uint8_t* file, size_t len, size_t base,
       }
     }
     (void)data;
+  } else if (opts.opus && tag == 0x3040 && block_align == 0 && bps == 0) {
+    size_t skip_meta = 0;
+    if (meta_off && meta_sz >= 8) {
+      uint32_t ms = u32(meta_off + 4);
+      if (ms < data_len) skip_meta = ms;
+    }
+    size_t ogg_len = data_len - skip_meta;
+    if (ogg_len >= 28 && memcmp(file + data_off + skip_meta, "OggS", 4) == 0) {
+      std::vector<uint8_t> ogg(file + data_off + skip_meta, file + data_off + data_len);
+      std::vector<uint8_t> packed;
+      if (balrogg_pack_fmt(ogg, BLR_FMT_OPUS, packed) && packed.size() + 36 < ogg_len) {
+        r.off = data_off + skip_meta;
+        r.len = ogg_len;
+        r.hdr_size = 1; /* 1 = standard Ogg Opus stream verbatim */
+        r.coded.swap(packed);
+        r.kind = kSlotOpus;
+      }
+    }
+  } else if (opts.opus && tag == 0x3041 && block_align == 0 && bps == 0 &&
+             fmt_off && fmt_sz >= 0x24 && seek_off && seek_sz >= 2 && (seek_sz & 1) == 0) {
+    uint16_t spf = u16(fmt_off + 0x12);
+    uint32_t table_count = u32(fmt_off + 0x1c);
+    uint16_t pre_skip = u16(fmt_off + 0x20);
+    uint8_t ver = file[fmt_off + 0x22];
+    uint8_t mapping = file[fmt_off + 0x23];
+    uint16_t extra_sz = u16(fmt_off + 0x10);
+    uint32_t ch_layout = 0, ch_type = 0;
+    if (extra_sz >= 6 && fmt_sz >= 0x18) {
+      ch_layout = u32(fmt_off + 0x14);
+      if ((ch_layout & 0xFFu) == ch) {
+        ch_type = (ch_layout >> 8) & 0x0Fu;
+        ch_layout >>= 12;
+      }
+    }
+    if (ver == 1 && !be && table_count == seek_sz / 2u) {
+      std::vector<uint8_t> ogg;
+      std::vector<std::vector<uint8_t> > check_pkts;
+      std::vector<uint8_t> packed;
+      if (build_wwise_opus_ogg(data, data_len, file + seek_off, table_count, ch, pre_skip,
+                               spf, mapping, ch_type, ch_layout, ogg) &&
+          ogg_packets_skip(ogg.data(), ogg.size(), 2, check_pkts) &&
+          check_pkts.size() == table_count &&
+          balrogg_pack_fmt(ogg, BLR_FMT_OPUS, packed) &&
+          packed.size() + 36 < data_len) {
+        bool same = true;
+        size_t pos = 0;
+        for (size_t i = 0; same && i < table_count; i++) {
+          uint16_t psz = ld16(file + seek_off + i * 2u);
+          if (check_pkts[i].size() != psz || pos + psz > data_len ||
+              memcmp(check_pkts[i].data(), data + pos, psz) != 0)
+            same = false;
+          pos += psz;
+        }
+        if (same && pos == data_len) {
+          r.off = data_off;
+          r.len = data_len;
+          r.hdr_size = 0; /* 0 = concatenated raw Opus packets from Ogg Opus */
+          r.coded.swap(packed);
+          r.kind = kSlotOpus;
+        }
+      }
+    }
   }
   if (r.kind != kSlotRaw) regs.push_back(std::move(r));
   return true;
@@ -815,6 +1059,21 @@ static bool rebuild(const uint8_t* pay, size_t pay_len, std::vector<uint8_t>& ou
         body.insert(body.end(), payload.begin(), payload.end());
       }
       (void)rate;
+      if (body.size() != ln) return false;
+    } else if (kind == kSlotOpus) {
+      std::vector<uint8_t> ogg;
+      if (!balrogg_unpack(coded, coded_len, ogg)) return false;
+      if (hdr == 1) {
+        body.swap(ogg);
+      } else if (hdr == 0) {
+        std::vector<std::vector<uint8_t> > pkts;
+        if (!ogg_packets_skip(ogg.data(), ogg.size(), 2, pkts) || pkts.empty())
+          return false;
+        body.reserve((size_t)ln);
+        for (size_t k = 0; k < pkts.size(); k++)
+          body.insert(body.end(), pkts[k].begin(), pkts[k].end());
+      } else
+        return false;
       if (body.size() != ln) return false;
     } else
       return false;
@@ -1118,6 +1377,7 @@ static int parse_opts(const char* s, Opts* o) {
   o->chunk = kChunkDef;
   o->pcm = 1;
   o->vorbis = 1;
+  o->opus = 1;
   o->verify = 1;
   if (!s || !*s) return CLS_OK;
   std::string str(s);
@@ -1156,11 +1416,12 @@ static int parse_opts(const char* s, Opts* o) {
       n *= mult;
       if (n < kChunkMin || n > kChunkMax) return CLS_ERROR_INVALID_COMPRESSOR;
       o->chunk = (uint32_t)n;
-    } else if (k == "pcm" || k == "vorbis" || k == "verify") {
+    } else if (k == "pcm" || k == "vorbis" || k == "opus" || k == "verify") {
       if (v != "0" && v != "1") return CLS_ERROR_INVALID_COMPRESSOR;
       int b = v == "1";
       if (k == "pcm") o->pcm = b;
       else if (k == "vorbis") o->vorbis = b;
+      else if (k == "opus") o->opus = b;
       else o->verify = b;
     } else
       return CLS_ERROR_INVALID_COMPRESSOR;
@@ -1180,7 +1441,7 @@ static int do_probe(CLS_CALLBACK cb, void* inst) {
       memcmp(b + 8, "WAVE", 4) == 0 && memcmp(b + 12, "fmt ", 4) == 0) {
     int be = memcmp(b, "RIFX", 4) == 0;
     uint16_t tag = be ? (uint16_t)((b[20] << 8) | b[21]) : ld16(b + 20);
-    if (tag == 0xFFFF) return 100;
+    if (tag == 0xFFFF || tag == 0x3040 || tag == 0x3041) return 100;
   }
   return 0;
 }
