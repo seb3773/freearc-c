@@ -515,7 +515,9 @@ static sint32 BWT_UnLF4(uint8 * Input,sint32 Size,const uint32 * T,const uint32 
 
 sint32 GRZip_StrongBWT_Decode(uint8 * Input,sint32 Size,sint32 FBP)
 {
-  if (Size <= 0 || FBP < 0 || FBP >= Size)
+  /* StrongBWT has Size + 1 rows (sentinel slot at FBP), so FBP == Size is valid
+   * (occurs e.g. on all-identical blocks such as 0x61*N with LZP disabled). */
+  if (Size <= 0 || FBP < 0 || FBP > Size)
     return (GRZ_CRC_ERROR);
   uint32 Count[BWT_MaxByte];
   sint32 i;
@@ -533,6 +535,8 @@ sint32 GRZip_StrongBWT_Decode(uint8 * Input,sint32 Size,sint32 FBP)
     uint8 c=Input[i];
     T[i]=((Count[c]++)<<8)|c;
   }
+
+  T[FBP]=0;
 
   for (i=FBP;i<Size;i++)
   {
