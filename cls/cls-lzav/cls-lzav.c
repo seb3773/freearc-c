@@ -1,6 +1,6 @@
 /*
  * cls-lzav.c - 64-bit FreeArc CLS v0.10 streaming LZAV plugin (Win64 & Linux)
- * Built on avaneev/lzav v7.0 (MIT License) with chunked raw-fallback framing.
+ * Built on avaneev/lzav v7.2 (MIT License) with chunked raw-fallback framing.
  */
 
 #include <ctype.h>
@@ -385,7 +385,7 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   switch (op) {
   case CLS_INIT:
     callback(instance, CLS_ID, (void *)"cls.lzav.70", 0);
-    callback(instance, CLS_VERSION, (void *)"7.0.0", 0);
+    callback(instance, CLS_VERSION, (void *)"7.2.0", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     return CLS_OK;
 

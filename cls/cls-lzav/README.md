@@ -1,6 +1,6 @@
 # cls-lzav (64-bit CLS v0.10 — Windows x64 & Linux)
 
-Native in-process **LZAV** (**avaneev/lzav v7.0**, MIT License) CLS plugin for FreeArc-c (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`), featuring chunked streaming with raw fallback on incompressible blocks.
+Native in-process **LZAV** (**avaneev/lzav v7.2**, MIT License) CLS plugin for FreeArc-c (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`), featuring chunked streaming with raw fallback on incompressible blocks.
 
 - **Windows x64**: `cls-lzav.dll` (self-contained, pure C, zero external runtime DLLs)
 - **Linux x86_64 / ARM64**: `cls-lzav.so`
