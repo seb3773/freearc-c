@@ -41,9 +41,11 @@ both:
 
 handbook:
 	python3 docs/minify_handbook.py docs/freearc-c-handbook.html docs/freearc-c-handbook.min.html
+	python3 docs/minify_handbook.py docs/freearc-c-handbook.ru.html docs/freearc-c-handbook.ru.min.html
 
 handbook-check:
 	python3 docs/minify_handbook.py --check docs/freearc-c-handbook.html docs/freearc-c-handbook.min.html
+	python3 docs/minify_handbook.py --check docs/freearc-c-handbook.ru.html docs/freearc-c-handbook.ru.min.html
 
 all-platforms:
 	$(MAKE) -C src all-platforms
@@ -162,8 +164,8 @@ help:
 	@echo "  make cls-rust    - Build optional Rust CLS plugins (precomp2, pco, orz, ...)"
 	@echo "  make cls-pascal  - Build optional Free Pascal CLS plugins (paia, ppa, ...)"
 	@echo "  make cls-all     - Build all CLS plugins (C/C++, Rust, Free Pascal)"
-	@echo "  make handbook    - Regenerate minified docs/freearc-c-handbook.min.html"
-	@echo "  make handbook-check - Verify docs/freearc-c-handbook.min.html is up to date"
+	@echo "  make handbook    - Regenerate minified EN/RU docs/freearc-c-handbook*.min.html"
+	@echo "  make handbook-check - Verify EN/RU docs/freearc-c-handbook*.min.html are up to date"
 	@echo "  make lib         - Build Linux x86_64 decoder libraries (libunarc.so, libunarc.a, unarc.h)"
 	@echo "  make dll         - Build Windows 64-bit decoder DLL (unarc.dll, libunarc.dll.a, unarc.h)"
 	@echo "  make lib-arm64   - Build Linux ARM64 decoder libraries (libunarc.so, libunarc.a, unarc.h)"
