@@ -54,6 +54,8 @@ FASTENC_DEPS = $(FASTENC_SRC) $(wildcard Compression/LZMA2/sdk25/*.h) Compressio
 GRZIP_DEPS = Compression/GRZip/libGRZip.h Compression/GRZip/WFC_MTF.h \
              Compression/GRZip/BWT.c Compression/GRZip/LZP.c Compression/GRZip/ST4.c \
              Compression/GRZip/MTF_Ari.c Compression/GRZip/WFC_Ari.c Compression/GRZip/Rec_Flt.c
+LIBSAIS_SRC  = ../cls/third_party/bcm/libsais.c
+LIBSAIS_DEPS = $(LIBSAIS_SRC) ../cls/third_party/bcm/libsais.h
 
 TORNADO_DEPS = Compression/Tornado/C_Tornado.cpp Compression/Tornado/C_Tornado.h \
                Compression/Tornado/Tornado.cpp Compression/Tornado/MatchFinder.cpp \
@@ -205,7 +207,7 @@ ENC_LINKOBJ = $(ENC_OBJDIR)/arc.o $(ENC_OBJDIR)/nbx_feat.o $(ENC_OBJDIR)/Recover
               $(ENC_OBJDIR)/C_Dict.o $(ENC_OBJDIR)/C_Delta.o $(ENC_OBJDIR)/C_REP.o $(ENC_OBJDIR)/C_SREP.o $(ENC_OBJDIR)/srep_dec.o $(ENC_OBJDIR)/srep_enc.o \
               $(ENC_OBJDIR)/C_LZP.o $(ENC_OBJDIR)/C_PPMD.o $(ENC_OBJDIR)/C_External.o $(ENC_OBJDIR)/C_CLS.o \
               $(ENC_OBJDIR)/C_MM.o $(ENC_OBJDIR)/C_TTA.o $(ENC_OBJDIR)/C_Tornado.o \
-              $(ENC_OBJDIR)/C_GRZip.o $(ENC_OBJDIR)/C_4x4.o $(ENC_OBJDIR)/C_Encryption.o
+              $(ENC_OBJDIR)/C_GRZip.o $(ENC_OBJDIR)/libsais.o $(ENC_OBJDIR)/C_4x4.o $(ENC_OBJDIR)/C_Encryption.o
 
 DEC_WIN64_LINKOBJ = $(DEC_WIN64_OBJDIR)/unarc.o $(DEC_WIN64_OBJDIR)/Environment.o $(DEC_WIN64_OBJDIR)/Common.o $(DEC_WIN64_OBJDIR)/Checksum.o $(DEC_WIN64_OBJDIR)/FpmHost.o \
                     $(DEC_WIN64_OBJDIR)/CompressionLibrary.o $(DEC_WIN64_OBJDIR)/C_LZMA.o $(DEC_WIN64_OBJDIR)/lzma_fastdec.o $(DEC_WIN64_OBJDIR)/LzmaDecOpt.o $(DEC_WIN64_OBJDIR)/C_BCJ.o \
@@ -234,7 +236,7 @@ ENC_WIN64_LINKOBJ = $(ENC_WIN64_OBJDIR)/arc.o $(ENC_WIN64_OBJDIR)/nbx_feat.o $(E
                     $(ENC_WIN64_OBJDIR)/C_Dict.o $(ENC_WIN64_OBJDIR)/C_Delta.o $(ENC_WIN64_OBJDIR)/C_REP.o $(ENC_WIN64_OBJDIR)/C_SREP.o $(ENC_WIN64_OBJDIR)/srep_dec.o $(ENC_WIN64_OBJDIR)/srep_enc.o \
                     $(ENC_WIN64_OBJDIR)/C_LZP.o $(ENC_WIN64_OBJDIR)/C_PPMD.o $(ENC_WIN64_OBJDIR)/C_External.o $(ENC_WIN64_OBJDIR)/C_CLS.o \
                     $(ENC_WIN64_OBJDIR)/C_MM.o $(ENC_WIN64_OBJDIR)/C_TTA.o $(ENC_WIN64_OBJDIR)/C_Tornado.o \
-                    $(ENC_WIN64_OBJDIR)/C_GRZip.o $(ENC_WIN64_OBJDIR)/C_4x4.o $(ENC_WIN64_OBJDIR)/C_Encryption.o
+                    $(ENC_WIN64_OBJDIR)/C_GRZip.o $(ENC_WIN64_OBJDIR)/libsais.o $(ENC_WIN64_OBJDIR)/C_4x4.o $(ENC_WIN64_OBJDIR)/C_Encryption.o
 
 DEC_ARM64_LINKOBJ = $(DEC_ARM64_OBJDIR)/unarc.o $(DEC_ARM64_OBJDIR)/Environment.o $(DEC_ARM64_OBJDIR)/Common.o $(DEC_ARM64_OBJDIR)/Checksum.o $(DEC_ARM64_OBJDIR)/FpmHost.o \
                     $(DEC_ARM64_OBJDIR)/CompressionLibrary.o $(DEC_ARM64_OBJDIR)/C_LZMA.o $(DEC_ARM64_OBJDIR)/lzma_fastdec.o $(LZMA_ASM_DEC_ARM64) $(DEC_ARM64_OBJDIR)/C_BCJ.o \
@@ -263,7 +265,7 @@ ENC_ARM64_LINKOBJ = $(ENC_ARM64_OBJDIR)/arc.o $(ENC_ARM64_OBJDIR)/nbx_feat.o $(E
                     $(ENC_ARM64_OBJDIR)/C_Dict.o $(ENC_ARM64_OBJDIR)/C_Delta.o $(ENC_ARM64_OBJDIR)/C_REP.o $(ENC_ARM64_OBJDIR)/C_SREP.o $(ENC_ARM64_OBJDIR)/srep_dec.o $(ENC_ARM64_OBJDIR)/srep_enc.o \
                     $(ENC_ARM64_OBJDIR)/C_LZP.o $(ENC_ARM64_OBJDIR)/C_PPMD.o $(ENC_ARM64_OBJDIR)/C_External.o $(ENC_ARM64_OBJDIR)/C_CLS.o \
                     $(ENC_ARM64_OBJDIR)/C_MM.o $(ENC_ARM64_OBJDIR)/C_TTA.o $(ENC_ARM64_OBJDIR)/C_Tornado.o \
-                    $(ENC_ARM64_OBJDIR)/C_GRZip.o $(ENC_ARM64_OBJDIR)/C_4x4.o $(ENC_ARM64_OBJDIR)/C_Encryption.o
+                    $(ENC_ARM64_OBJDIR)/C_GRZip.o $(ENC_ARM64_OBJDIR)/libsais.o $(ENC_ARM64_OBJDIR)/C_4x4.o $(ENC_ARM64_OBJDIR)/C_Encryption.o
 
 .PHONY: all win64 arm64 riscv64 both all-platforms debug clean info info_win64 info_arm64 info_riscv64 install uninstall lib dll lib-win64 lib-arm64 lib-riscv64 lib-all
 
@@ -540,8 +542,10 @@ $(ENC_OBJDIR)/C_TTA.o: Compression/MM/C_TTA.cpp Compression/MM/C_TTA.h Compressi
 $(ENC_OBJDIR)/C_Tornado.o: $(TORNADO_DEPS) $(HEADERS) | $(ENC_OBJDIR)
 	$(CXX) -c $(ENC_CFLAGS) $(ENC_TOR_FLAGS) $(MF_ASM_DEFS) -o $@ $<
 
-$(ENC_OBJDIR)/C_GRZip.o: Compression/GRZip/C_GRZip.cpp Compression/GRZip/C_GRZip.h $(GRZIP_DEPS) $(HEADERS) | $(ENC_OBJDIR)
-	$(CXX) -c $(ENC_CFLAGS) -o $@ $<
+$(ENC_OBJDIR)/C_GRZip.o: Compression/GRZip/C_GRZip.cpp Compression/GRZip/C_GRZip.h $(GRZIP_DEPS) $(LIBSAIS_DEPS) $(HEADERS) | $(ENC_OBJDIR)
+	$(CXX) -c $(ENC_CFLAGS) -DGRZ_USE_LIBSAIS -o $@ $<
+$(ENC_OBJDIR)/libsais.o: $(LIBSAIS_DEPS) | $(ENC_OBJDIR)
+	$(CC) -c -w $(MODE_CFLAGS) -I../cls/third_party/bcm -o $@ $(LIBSAIS_SRC)
 
 $(ENC_OBJDIR)/C_4x4.o: Compression/4x4/C_4x4.cpp Compression/4x4/C_4x4.h $(HEADERS) | $(ENC_OBJDIR)
 	$(CXX) -c $(ENC_CFLAGS) -o $@ $<
@@ -731,8 +735,10 @@ $(ENC_WIN64_OBJDIR)/C_TTA.o: Compression/MM/C_TTA.cpp Compression/MM/C_TTA.h Com
 $(ENC_WIN64_OBJDIR)/C_Tornado.o: $(TORNADO_DEPS) $(HEADERS) | $(ENC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) $(MF_ASM_WIN64_DEFS) -o $@ $<
 
-$(ENC_WIN64_OBJDIR)/C_GRZip.o: Compression/GRZip/C_GRZip.cpp Compression/GRZip/C_GRZip.h $(GRZIP_DEPS) $(HEADERS) | $(ENC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) -o $@ $<
+$(ENC_WIN64_OBJDIR)/C_GRZip.o: Compression/GRZip/C_GRZip.cpp Compression/GRZip/C_GRZip.h $(GRZIP_DEPS) $(LIBSAIS_DEPS) $(HEADERS) | $(ENC_WIN64_OBJDIR)
+	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) -DGRZ_USE_LIBSAIS -o $@ $<
+$(ENC_WIN64_OBJDIR)/libsais.o: $(LIBSAIS_DEPS) | $(ENC_WIN64_OBJDIR)
+	$(CC_WIN64) -c -w -O3 -ffunction-sections -fdata-sections -I../cls/third_party/bcm -o $@ $(LIBSAIS_SRC)
 
 $(ENC_WIN64_OBJDIR)/C_4x4.o: Compression/4x4/C_4x4.cpp Compression/4x4/C_4x4.h $(HEADERS) | $(ENC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) -o $@ $<
@@ -961,8 +967,10 @@ $(ENC_ARM64_OBJDIR)/C_TTA.o: Compression/MM/C_TTA.cpp Compression/MM/C_TTA.h Com
 $(ENC_ARM64_OBJDIR)/C_Tornado.o: $(TORNADO_DEPS) $(HEADERS) | $(ENC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS) -o $@ $<
 
-$(ENC_ARM64_OBJDIR)/C_GRZip.o: Compression/GRZip/C_GRZip.cpp Compression/GRZip/C_GRZip.h $(GRZIP_DEPS) $(HEADERS) | $(ENC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS) -o $@ $<
+$(ENC_ARM64_OBJDIR)/C_GRZip.o: Compression/GRZip/C_GRZip.cpp Compression/GRZip/C_GRZip.h $(GRZIP_DEPS) $(LIBSAIS_DEPS) $(HEADERS) | $(ENC_ARM64_OBJDIR)
+	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS) -DGRZ_USE_LIBSAIS -o $@ $<
+$(ENC_ARM64_OBJDIR)/libsais.o: $(LIBSAIS_DEPS) | $(ENC_ARM64_OBJDIR)
+	$(CC_ARM64) -c -w -O3 -ffunction-sections -fdata-sections -I../cls/third_party/bcm -o $@ $(LIBSAIS_SRC)
 
 $(ENC_ARM64_OBJDIR)/C_4x4.o: Compression/4x4/C_4x4.cpp Compression/4x4/C_4x4.h $(HEADERS) | $(ENC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS) -o $@ $<

@@ -94,6 +94,10 @@
 
 #ifndef FREEARC_DECOMPRESS_ONLY
 
+#ifdef GRZ_USE_LIBSAIS
+#include "../../../cls/third_party/bcm/libsais.h"
+#endif
+
 GINLINE static
 uint32 BWT_Med3(uint32 MA,uint32 MB,uint32 MC)
 {
@@ -273,6 +277,22 @@ void StrongBWT_TernarySort(sint32 * Index,uint32 * Group,sint32 Lo,sint32 Hi,sin
 
 sint32 GRZip_StrongBWT_Encode(uint8 * Input,sint32 Size,uint8 * Output)
 {
+#ifdef GRZ_USE_LIBSAIS
+  /* libsais_bwt (v2.12.3, Apache-2.0 WITH LLVM-exception) produces the exact same
+   * sentinel BWT string and primary index as GRZip's original StrongBWT sorter,
+   * in guaranteed O(n) time and ~5*n bytes instead of 9*n + 1 MB. */
+  if (Size > 0)
+  {
+    int32_t *A = (int32_t *)BigAlloc(((size_t)Size + 1u) * sizeof(int32_t));
+    if (A != NULL)
+    {
+      int32_t idx = libsais_bwt(Input, Output, A, Size, 0, NULL);
+      BigFree(A);
+      if (idx >= 0) return idx;
+      if (idx == -2) return GRZ_NOT_ENOUGH_MEMORY;
+    }
+  }
+#endif
   uint8     RunOrder[BWT_MaxByte],BigDone[BWT_MaxByte];
   sint32    CopyStart[BWT_MaxByte],CopyEnd[BWT_MaxByte];
 

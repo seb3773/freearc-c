@@ -280,7 +280,10 @@ sint32 GRZip_CompressBlock(uint8 * Input ,sint32 Size,
   if (Mode&GRZ_Compression_ST4)
     Result=GRZip_ST4_Encode(LZPBuffer,Size,LZPBuffer);
   else
-    Result=GRZip_BWT_Encode(LZPBuffer,Size,LZPBuffer,Mode&GRZ_BWTSorting_Fast);
+    // In -nobitexact mode, skip FastBWT and go straight to StrongBWT (libsais_bwt
+    // when GRZ_USE_LIBSAIS is defined): still 100% wire-compatible with FreeArc 0.67
+    // decoders (StrongBWT_Flag is already handled there), O(n) worst-case, ~5*n RAM.
+    Result=GRZip_BWT_Encode(LZPBuffer,Size,LZPBuffer,nobitexact_speed_mode ? 0 : (Mode&GRZ_BWTSorting_Fast));
 
   if (Result==GRZ_NOT_ENOUGH_MEMORY)
   {
