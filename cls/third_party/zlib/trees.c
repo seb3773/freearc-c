@@ -328,6 +328,10 @@ local void tr_static_init(void) {
      * overwrite length_code[255] to use the best encoding:
      */
     _length_code[length - 1] = (uch)code;
+    /* zlib-turbo: code 285 stands for length 258 alone, so its base is 255:
+     * then the extra-bits value lc - base_length[code] is 0 for every code
+     * without extra bits, which compress_block() relies on. */
+    base_length[code] = length - 1;
 
     /* Initialize the mapping dist (0..32K) -> dist code (0..29) */
     dist = 0;
@@ -506,25 +510,41 @@ void ZLIB_INTERNAL _tr_init(deflate_state *s) {
  * when the heap property is re-established (each father smaller than its
  * two sons).
  */
+/* zlib-turbo: the same moves, with the heap and its length in locals (a
+ * store into s->heap could otherwise change s->heap_len for the compiler) and
+ * smaller(tree, n, m, depth) as one comparison: key(n) <= key(m), where key(n)
+ * is tree[n].Freq * 256 + depth[n].
+ */
+#define heap_key(tree, n, depth) (((unsigned)(tree)[n].Freq << 8) | (depth)[n])
+
 local void pqdownheap(deflate_state *s, ct_data *tree, int k) {
-    int v = s->heap[k];
+    int *heap = s->heap;
+    uch *depth = s->depth;
+    int len = s->heap_len;
+    int v = heap[k];
+    unsigned kv = heap_key(tree, v, depth);
     int j = k << 1;  /* left son of k */
-    while (j <= s->heap_len) {
+    while (j <= len) {
+        unsigned kj = heap_key(tree, heap[j], depth);
+
         /* Set j to the smallest of the two sons: */
-        if (j < s->heap_len &&
-            smaller(tree, s->heap[j + 1], s->heap[j], s->depth)) {
-            j++;
+        if (j < len) {
+            unsigned kr = heap_key(tree, heap[j + 1], depth);
+            if (kr <= kj) {
+                j++;
+                kj = kr;
+            }
         }
         /* Exit if v is smaller than both sons */
-        if (smaller(tree, v, s->heap[j], s->depth)) break;
+        if (kv <= kj) break;
 
         /* Exchange v with the smallest son */
-        s->heap[k] = s->heap[j];  k = j;
+        heap[k] = heap[j];  k = j;
 
         /* And continue down the tree, setting j to the left son of k */
         j <<= 1;
     }
-    s->heap[k] = v;
+    heap[k] = v;
 }
 
 /* ===========================================================================
@@ -894,6 +914,118 @@ void ZLIB_INTERNAL _tr_align(deflate_state *s) {
     bi_flush(s);
 }
 
+#ifdef Z_U8
+/* Put the eight bytes of b at p, low byte first. */
+local void put64le(uchf *p, Z_U8 b) {
+    Z_U8 one = 1;
+
+    if (*(unsigned char *)&one)
+        zmemcpy(p, &b, 8);
+    else {
+        int i;
+        for (i = 0; i < 8; i++) {
+            p[i] = (uch)b;
+            b >>= 8;
+        }
+    }
+}
+
+/* Add the n low bits of v to the 64-bit bit buffer bb holding bv bits. */
+#ifdef ZLIB_DEBUG
+#  define put_bits64(v, n) { \
+    Assert((n) >= 0 && (n) <= 15, "invalid length"); \
+    Assert((n) > 0 || (v) == 0, "bits in a zero length"); \
+    s->bits_sent += (ulg)(n); \
+    bb |= (Z_U8)(v) << bv; \
+    bv += (n); }
+#else
+#  define put_bits64(v, n) { bb |= (Z_U8)(v) << bv; bv += (n); }
+#endif
+
+/* Store the whole bytes of bb at pend, keeping the remaining 0..7 bits. */
+#define flush_bits64() { \
+    put64le(buf + pend, bb); \
+    pend += bv >> 3; \
+    bb >>= bv & ~7U; \
+    bv &= 7; }
+
+/* ===========================================================================
+ * Send the block data compressed using the given Huffman trees. With a 64-bit
+ * type, the bits go through a local 64-bit buffer: a symbol adds at most 48
+ * bits (length code, extra length bits, distance code, extra distance bits),
+ * after which the whole bytes are stored with one eight-byte write. A write
+ * may reach up to seven bytes past the output so far, which stays clear of
+ * the unread symbols: see the overlay analysis in deflateInit2_(), which
+ * leaves at least 139 bits between them.
+ */
+local void compress_block(deflate_state *s, const ct_data *ltree,
+                          const ct_data *dtree) {
+    unsigned dist;      /* distance of matched string */
+    int lc;             /* match length or unmatched char (if dist == 0) */
+    unsigned sx = 0;    /* running index in symbol buffers */
+    unsigned code;      /* the code to send */
+    int extra;          /* number of extra bits to send */
+    uchf *buf = s->pending_buf;
+    ulg pend = s->pending;
+    Z_U8 bb = s->bi_buf;
+    unsigned bv = (unsigned)s->bi_valid;
+
+    if (bv >= 8)
+        flush_bits64();
+    if (s->sym_next != 0) do {
+#ifdef LIT_MEM
+        dist = s->d_buf[sx];
+        lc = s->l_buf[sx++];
+#else
+        dist = s->sym_buf[sx++] & 0xff;
+        dist += (unsigned)(s->sym_buf[sx++] & 0xff) << 8;
+        lc = s->sym_buf[sx++];
+#endif
+        if (dist == 0) {
+            put_bits64(ltree[lc].Code, ltree[lc].Len);  /* a literal byte */
+            Tracecv(isgraph(lc), (stderr," '%c' ", lc));
+        } else {
+            /* Here, lc is the match length - MIN_MATCH */
+            code = _length_code[lc];
+            put_bits64(ltree[code + LITERALS + 1].Code,
+                       ltree[code + LITERALS + 1].Len);  /* length code */
+            /* The extra bits, with no branch: a code without extra bits
+             * stands for one length or distance, so the value is then 0
+             * (see base_length[] for length 258). */
+            extra = extra_lbits[code];
+            lc -= base_length[code];
+            put_bits64(lc, extra);           /* the extra length bits */
+            dist--; /* dist is now the match distance - 1 */
+            code = d_code(dist);
+            Assert (code < D_CODES, "bad d_code");
+
+            put_bits64(dtree[code].Code, dtree[code].Len);  /* distance */
+            extra = extra_dbits[code];
+            dist -= (unsigned)base_dist[code];
+            put_bits64(dist, extra);         /* the extra distance bits */
+        } /* literal or match pair ? */
+        flush_bits64();
+
+        /* Check for no overlay of pending_buf on needed symbols */
+#ifdef LIT_MEM
+        Assert(pend < 2 * (s->lit_bufsize + sx), "pendingBuf overflow");
+#else
+        Assert(pend < s->lit_bufsize + sx, "pendingBuf overflow");
+#endif
+
+    } while (sx < s->sym_next);
+
+    put_bits64(ltree[END_BLOCK].Code, ltree[END_BLOCK].Len);
+    flush_bits64();
+    s->pending = pend;
+    s->bi_buf = (ush)bb;
+    s->bi_valid = (int)bv;
+}
+#undef put_bits64
+#undef flush_bits64
+
+#else /* !Z_U8 */
+
 /* ===========================================================================
  * Send the block data compressed using the given Huffman trees
  */
@@ -949,6 +1081,7 @@ local void compress_block(deflate_state *s, const ct_data *ltree,
 
     send_code(s, END_BLOCK, ltree);
 }
+#endif /* Z_U8 */
 
 /* ===========================================================================
  * Check if the data type is TEXT or BINARY, using the following algorithm:
@@ -994,6 +1127,41 @@ local int detect_data_type(deflate_state *s) {
  * Determine the best encoding for the current block: dynamic trees, static
  * trees or store, and write out the encoded block.
  */
+#ifdef Z_TURBO_THREADS
+/* ===========================================================================
+ * zlib-turbo: an upper bound on the bytes _tr_flush_block() writes for the
+ * current block. It writes at most the static trees' cost (static_len), plus
+ * the bits already in bi_buf and the last block's alignment.
+ */
+ulg ZLIB_INTERNAL _tr_block_bound(deflate_state *s) {
+    ulg bits = 0;
+    int n;
+
+    for (n = 0; n <= END_BLOCK; n++)
+        bits += (ulg)s->dyn_ltree[n].Freq * static_ltree[n].Len;
+    for (; n < L_CODES; n++)
+        bits += (ulg)s->dyn_ltree[n].Freq *
+                (static_ltree[n].Len + extra_lbits[n - END_BLOCK - 1]);
+    for (n = 0; n < D_CODES; n++)
+        bits += (ulg)s->dyn_dtree[n].Freq * (5 + extra_dbits[n]);
+    return ((bits + 3 + 7) >> 3) + 16;
+}
+
+/* ===========================================================================
+ * zlib-turbo: give the current block's trees and symbols to es, for
+ * _tr_flush_block(es, ...) on another thread, and start a new block in s.
+ */
+void ZLIB_INTERNAL _tr_hand_off(deflate_state *s, deflate_state *es) {
+    zmemcpy(es->dyn_ltree, s->dyn_ltree, sizeof(s->dyn_ltree));
+    zmemcpy(es->dyn_dtree, s->dyn_dtree, sizeof(s->dyn_dtree));
+    es->opt_len = s->opt_len;
+    es->static_len = s->static_len;
+    es->sym_next = s->sym_next;
+    es->matches = s->matches;
+    init_block(s);
+}
+#endif
+
 void ZLIB_INTERNAL _tr_flush_block(deflate_state *s, charf *buf,
                                    ulg stored_len, int last) {
     ulg opt_lenb, static_lenb; /* opt_len and static_len in bytes */

@@ -1,6 +1,6 @@
 # cls-zlib (64-bit CLS v0.10 — Windows x64 & Linux)
 
-Native in-process **zlib** streaming CLS plugin for **FreeArc-c** (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`), built on official **zlib v1.4** (zlib License).
+Native in-process **zlib** streaming CLS plugin for **FreeArc-c** (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`), built on **zlib-turbo v1.2.3** (based on **zlib v1.4**, zlib License, byte-identical output on levels `0..9`, compiled with `-DNO_TURBO_OPT`).
 
 - **Windows x64**: `cls-zlib.dll` (zero external runtime DLLs)
 - **Linux x86_64 / ARM64**: `cls-zlib.so` (zero external `.so` dependencies)

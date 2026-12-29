@@ -1,11 +1,12 @@
 CC ?= gcc
-CFLAGS_ZLIB ?= -O2 -fPIC -fvisibility=hidden -DZ_SOLO -w
+ZLIB_SOLO_FLAGS := -DNO_TURBO_OPT -include string.h -DHAVE_MEMCPY -DZ_U4=unsigned '-DZ_U8=unsigned long long'
+CFLAGS_ZLIB ?= -O2 -fPIC -fvisibility=hidden -DZ_SOLO $(ZLIB_SOLO_FLAGS) -w
 CXX ?= g++
 CXXFLAGS ?= -O2 -fPIC -fno-exceptions -fno-rtti -fvisibility=hidden -Wall -Wextra
 LDFLAGS_SO ?= -shared -Wl,--version-script=fpm-exports.map -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -Wl,-z,relro,-z,now -s
 
 CC_WIN64 ?= x86_64-w64-mingw32-gcc
-WIN64_CFLAGS_ZLIB ?= -O2 -fvisibility=hidden -DZ_SOLO -w
+WIN64_CFLAGS_ZLIB ?= -O2 -fvisibility=hidden -DZ_SOLO $(ZLIB_SOLO_FLAGS) -w
 CXX_WIN64 ?= x86_64-w64-mingw32-g++
 WIN64_CXXFLAGS ?= -O2 -fno-exceptions -fno-rtti -fvisibility=hidden -Wall -Wextra -DFREEARC_WIN
 WIN64_LDFLAGS_DLL ?= -shared -static-libgcc -static-libstdc++ -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -s

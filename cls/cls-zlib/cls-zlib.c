@@ -1,6 +1,6 @@
 /*
  * cls-zlib.c - 64-bit FreeArc CLS v0.10 streaming zlib plugin (Windows x64 & Linux)
- * Built on official zlib v1.4 (RFC 1950 streaming inflate/deflate).
+ * Built on zlib-turbo v1.2.3 (based on zlib v1.4, RFC 1950 streaming inflate/deflate).
  */
 
 #include <ctype.h>

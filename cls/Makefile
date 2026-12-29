@@ -31,6 +31,8 @@ LZAV_INC   = -Ithird_party/lzav
 BCM_INC    = -Ithird_party/bcm
 BSHUF_INC  = -Ithird_party/bitshuffle
 ZLIB_INC   = -Ithird_party/zlib
+ZLIB_TURBO_OPT_OFF = -DNO_TURBO_OPT
+ZLIB_SOLO_FLAGS    = $(ZLIB_TURBO_OPT_OFF) -include string.h -DHAVE_MEMCPY -DZ_U4=unsigned '-DZ_U8=unsigned long long'
 LDEF_INC   = -Ithird_party/libdeflate -Ithird_party/libdeflate/lib
 UHARC_INC  = -Ithird_party/uharc
 BASE64_INC = -Ithird_party/base64/include -Ithird_party/base64/lib
@@ -556,7 +558,7 @@ build/linux/cls-bitshuffle.so: $(BSHUF_SRCS) third_party/bitshuffle/bitshuffle_c
 
 build/linux/obj_reflate/zlib/%.o: third_party/zlib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DZ_SOLO $(ZLIB_INC) $< -o $@
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DZ_SOLO $(ZLIB_SOLO_FLAGS) $(ZLIB_INC) $< -o $@
 
 build/linux/obj_reflate/ldef/%.o: third_party/libdeflate/lib/%.c
 	@mkdir -p $(dir $@)
@@ -666,7 +668,7 @@ build/linux/obj_xtool/src/%.o: cls-xtool/%.cpp $(XTOOL_HEADERS) ../src/Compressi
 
 build/linux/obj_xtool/zlib/%.o: third_party/zlib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden -DZ_SOLO $(ZLIB_INC) $< -o $@
+	$(CC_LIN) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden -DZ_SOLO $(ZLIB_SOLO_FLAGS) $(ZLIB_INC) $< -o $@
 
 build/linux/obj_xtool/lz4/%.o: third_party/lz4/%.c
 	@mkdir -p $(dir $@)
@@ -698,7 +700,7 @@ build/linux/xtool-dbgen: cls-xtool/xtool_dbgen.cpp build/linux/obj_xtool/zlib/cr
 
 build/linux/obj_zlib/%.o: third_party/zlib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DZ_SOLO $(ZLIB_INC) $< -o $@
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DZ_SOLO $(ZLIB_SOLO_FLAGS) $(ZLIB_INC) $< -o $@
 
 build/linux/cls-zlib.so: cls-zlib/cls-zlib.c $(CLSZLIB_LIN_OBJS) third_party/zlib/zlib.h ../src/Compression/_CLS/cls.h
 	$(CC_LIN) -shared $(LIN_CFLAGS) -ffunction-sections -fdata-sections -DZ_SOLO $(CLS_INC) $(ZLIB_INC) cls-zlib/cls-zlib.c \
@@ -936,7 +938,7 @@ KTX2_MINIZ_FLAGS = -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_STDIO -DMINIZ_USE_UNALIGNE
 
 build/linux/obj_ktx2/zlib/%.o: third_party/zlib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -DNDEBUG -fPIC -fvisibility=hidden -Icls-ktx2 $(ZLIB_INC) $< -o $@
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -DNDEBUG -fPIC -fvisibility=hidden $(ZLIB_TURBO_OPT_OFF) -Icls-ktx2 $(ZLIB_INC) $< -o $@
 
 build/linux/obj_ktx2/miniz/%.o: cls-ktx2/miniz/%.c
 	@mkdir -p $(dir $@)
@@ -1212,7 +1214,7 @@ build/win64/cls-bitshuffle.dll: $(BSHUF_SRCS) third_party/bitshuffle/bitshuffle_
 
 build/win64/obj_reflate/zlib/%.o: third_party/zlib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) -DZ_SOLO $(ZLIB_INC) $< -o $@
+	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) -DZ_SOLO $(ZLIB_SOLO_FLAGS) $(ZLIB_INC) $< -o $@
 
 build/win64/obj_reflate/ldef/%.o: third_party/libdeflate/lib/%.c
 	@mkdir -p $(dir $@)
@@ -1320,7 +1322,7 @@ build/win64/obj_xtool/src/%.o: cls-xtool/%.cpp $(XTOOL_HEADERS) ../src/Compressi
 
 build/win64/obj_xtool/zlib/%.o: third_party/zlib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_WIN64) -c $(filter-out -fdata-sections,$(XTOOL_LIB_C)) -DZ_SOLO $(ZLIB_INC) $< -o $@
+	$(CC_WIN64) -c $(filter-out -fdata-sections,$(XTOOL_LIB_C)) -DZ_SOLO $(ZLIB_SOLO_FLAGS) $(ZLIB_INC) $< -o $@
 
 build/win64/obj_xtool/lz4/%.o: third_party/lz4/%.c
 	@mkdir -p $(dir $@)
@@ -1352,7 +1354,7 @@ build/win64/xtool-dbgen.exe: cls-xtool/xtool_dbgen.cpp build/win64/obj_xtool/zli
 
 build/win64/obj_zlib/%.o: third_party/zlib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) -ffunction-sections -DZ_SOLO $(ZLIB_INC) $< -o $@
+	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) -ffunction-sections -DZ_SOLO $(ZLIB_SOLO_FLAGS) $(ZLIB_INC) $< -o $@
 
 build/win64/cls-zlib.dll: cls-zlib/cls-zlib.c $(CLSZLIB_WIN64_OBJS) third_party/zlib/zlib.h ../src/Compression/_CLS/cls.h
 	$(CC_WIN64) -shared $(WIN64_CFLAGS) -ffunction-sections -DZ_SOLO $(CLS_INC) $(ZLIB_INC) cls-zlib/cls-zlib.c \
@@ -1537,7 +1539,7 @@ build/win64/cls-cso.dll: cls-cso/cls-cso.cpp $(CSO_PF_WIN_OBJS) build/win64/cls-
 
 build/win64/obj_ktx2/zlib/%.o: third_party/zlib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_WIN64) -c -O3 -DNDEBUG -fvisibility=hidden -Icls-ktx2 $(ZLIB_INC) $< -o $@
+	$(CC_WIN64) -c -O3 -DNDEBUG -fvisibility=hidden $(ZLIB_TURBO_OPT_OFF) -Icls-ktx2 $(ZLIB_INC) $< -o $@
 
 build/win64/obj_ktx2/miniz/%.o: cls-ktx2/miniz/%.c
 	@mkdir -p $(dir $@)
@@ -1705,7 +1707,7 @@ build/linux-arm64/cls-bitshuffle.so: $(BSHUF_SRCS) third_party/bitshuffle/bitshu
 
 build/linux-arm64/obj_reflate/zlib/%.o: third_party/zlib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DZ_SOLO $(ZLIB_INC) $< -o $@
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DZ_SOLO $(ZLIB_SOLO_FLAGS) $(ZLIB_INC) $< -o $@
 
 build/linux-arm64/obj_reflate/ldef/%.o: third_party/libdeflate/lib/%.c
 	@mkdir -p $(dir $@)
@@ -1785,7 +1787,7 @@ build/linux-arm64/obj_xtool/src/%.o: cls-xtool/%.cpp $(XTOOL_HEADERS) ../src/Com
 
 build/linux-arm64/obj_xtool/zlib/%.o: third_party/zlib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_ARM64) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden -DZ_SOLO $(ZLIB_INC) $< -o $@
+	$(CC_ARM64) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden -DZ_SOLO $(ZLIB_SOLO_FLAGS) $(ZLIB_INC) $< -o $@
 
 build/linux-arm64/obj_xtool/lz4/%.o: third_party/lz4/%.c
 	@mkdir -p $(dir $@)
@@ -1817,7 +1819,7 @@ build/linux-arm64/xtool-dbgen: cls-xtool/xtool_dbgen.cpp build/linux-arm64/obj_x
 
 build/linux-arm64/obj_zlib/%.o: third_party/zlib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DZ_SOLO $(ZLIB_INC) $< -o $@
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DZ_SOLO $(ZLIB_SOLO_FLAGS) $(ZLIB_INC) $< -o $@
 
 build/linux-arm64/cls-zlib.so: cls-zlib/cls-zlib.c $(CLSZLIB_ARM64_OBJS) third_party/zlib/zlib.h ../src/Compression/_CLS/cls.h
 	$(CC_ARM64) -shared $(ARM64_CFLAGS) -ffunction-sections -fdata-sections -DZ_SOLO $(CLS_INC) $(ZLIB_INC) cls-zlib/cls-zlib.c \
@@ -1966,7 +1968,7 @@ build/linux-arm64/cls-cso.so: cls-cso/cls-cso.cpp $(CSO_PF_ARM_OBJS) build/linux
 
 build/linux-arm64/obj_ktx2/zlib/%.o: third_party/zlib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -DNDEBUG -fPIC -fvisibility=hidden -Icls-ktx2 $(ZLIB_INC) $< -o $@
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) -DNDEBUG -fPIC -fvisibility=hidden $(ZLIB_TURBO_OPT_OFF) -Icls-ktx2 $(ZLIB_INC) $< -o $@
 
 build/linux-arm64/obj_ktx2/miniz/%.o: cls-ktx2/miniz/%.c
 	@mkdir -p $(dir $@)
