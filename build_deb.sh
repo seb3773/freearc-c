@@ -77,10 +77,15 @@ fi
 if [ -f "${SCRIPT_DIR}/arc.groups.example" ]; then
     cp "${SCRIPT_DIR}/arc.groups.example" "${PKG_DIR}/usr/share/doc/freearc/"
 fi
-if [ -f "${SCRIPT_DIR}/docs/freearc-c-handbook.min.html" ]; then
-    cp "${SCRIPT_DIR}/docs/freearc-c-handbook.min.html" "${PKG_DIR}/usr/share/doc/freearc/freearc-c-handbook.html"
+if [ -f "${SCRIPT_DIR}/docs/freearc-c-handbook.lz0.html" ]; then
+    cp "${SCRIPT_DIR}/docs/freearc-c-handbook.lz0.html" "${PKG_DIR}/usr/share/doc/freearc/freearc-c-handbook.lz0.html"
 elif [ -f "${SCRIPT_DIR}/docs/freearc-c-handbook.html" ]; then
     cp "${SCRIPT_DIR}/docs/freearc-c-handbook.html" "${PKG_DIR}/usr/share/doc/freearc/freearc-c-handbook.html"
+fi
+if [ -f "${SCRIPT_DIR}/docs/freearc-c-handbook.ru.lz0.html" ]; then
+    cp "${SCRIPT_DIR}/docs/freearc-c-handbook.ru.lz0.html" "${PKG_DIR}/usr/share/doc/freearc/freearc-c-handbook.ru.lz0.html"
+elif [ -f "${SCRIPT_DIR}/docs/freearc-c-handbook.ru.html" ]; then
+    cp "${SCRIPT_DIR}/docs/freearc-c-handbook.ru.html" "${PKG_DIR}/usr/share/doc/freearc/freearc-c-handbook.ru.html"
 fi
 if [ -f "${SCRIPT_DIR}/LICENSE" ]; then
     cp "${SCRIPT_DIR}/LICENSE" "${PKG_DIR}/usr/share/doc/freearc/copyright"

@@ -1728,11 +1728,11 @@ arc a -mnest:swap16=1+delta+lzma:max be16.arc raw_be/</code></pre></div>
 
 <script>
 (() => {
-  // Keep EN/RU switcher aligned between source (.html) and minified (.min.html) editions
-  const isMin = location.pathname.endsWith('.min.html');
+  // Keep EN/RU switcher aligned between .html, .lz0.html, and .min.html editions
+  const suf = location.pathname.endsWith('.lz0.html') ? '.lz0.html' : (location.pathname.endsWith('.min.html') ? '.min.html' : '.html');
   document.querySelectorAll('.lang-link').forEach(a => {
     const base = a.dataset.base;
-    if (base) a.setAttribute('href', base + (isMin ? '.min.html' : '.html'));
+    if (base) a.setAttribute('href', base + suf);
   });
 
   const root = document.documentElement;

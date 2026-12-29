@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Minify docs/freearc-c-handbook.html into a single release HTML file.
+"""Minify docs/freearc-c-handbook*.html into self-extracting LZ0 HTML files.
 
-Zero external dependencies (Python 3 stdlib only). Preserves <pre>, <code>,
-<textarea>, and JS string/template/regex semantics verbatim. Validates the
-generated output (50 CLS rows, balanced tags, and `node --check` if node is
-available).
+Zero external dependencies (Python 3 stdlib + sibling MIT docs/lz0.py from
+https://github.com/seb3773/lz0). Preserves <pre>, <code>, <textarea>, and JS
+string/template/regex semantics verbatim. Validates the minified payload (all
+CLS rows, balanced HTML tags, `node --check` on inner scripts, and exact JS
+LZ0 SHA-256 round-trip when `node` is available). Pass `--plain` to skip LZ0.
 """
 
+import base64
 import glob
 import gzip
 import os
@@ -286,41 +288,142 @@ def validate(html: str, repo_root: str) -> tuple:
     return len(rows), len(dirs), ("OK" if js_checked else "SKIPPED (node not found)")
 
 
+LZ0_BOOT_JS = (
+    '(()=>{try{'
+    'const r=atob(document.getElementById("z").textContent),n=r.length,s=new Uint8Array(n);'
+    'for(let i=0;i<n;i++)s[i]=r.charCodeAt(i);'
+    'if(s[0]!==76||s[1]!==90||s[2]!==48||s[3]!==49)throw 1;'
+    'const z=(s[4]|s[5]<<8|s[6]<<16|s[7]<<24)>>>0,o=new Uint8Array(z);'
+    'let p=8,q=0,t=0,l=1;'
+    'const b=()=>{const c=t,h=c<<1&255;if(h){t=h;return c>>>7}const v=s[p++];t=(v<<1|1)&255;return v>>>7},'
+    'g=k=>{let v=1;while(!b())v=v<<1|b()^k;return v},'
+    'w=(d,m)=>{for(let i=0;i<m;i++)o[q+i]=o[q-d+i];q+=m};'
+    'L:for(;;){let m=g(0);o.set(s.subarray(p,p+m),q);p+=m;q+=m;if(!b()){w(l,g(0));if(!b())continue}'
+    'for(;;){if(!b())break L;l=g(1)*256-s[p++];const x=b()<<2|b()<<1|b();w(l,x<7?x+2:8+g(0));if(!b())break}}'
+    'if(q!==z)throw 2;'
+    'const h=new TextDecoder().decode(o);'
+    'document.open();document.write(h);document.close();'
+    'if(location.hash)setTimeout(()=>{const e=document.getElementById(location.hash.slice(1));if(e)e.scrollIntoView()},0)'
+    '}catch(e){document.body.textContent="LZ0 decompress error: "+e}})();'
+)
+
+
+def wrap_lz0(minified: str, script_dir: str, src_name: str) -> tuple:
+    """Compress minified HTML with LZ0 level 9 and wrap in a self-extracting HTML shell."""
+    if script_dir not in sys.path:
+        sys.path.insert(0, script_dir)
+    import lz0
+
+    raw_b = minified.encode("utf-8")
+    comp = lz0.encode(raw_b, level=9)
+    if lz0.decode(comp) != raw_b:
+        raise RuntimeError("LZ0 Python round-trip verification failed")
+
+    lang_m = re.search(r'<html\b[^>]*\blang="([^"]+)"', minified, flags=re.I)
+    title_m = re.search(r"<title>(.*?)</title>", minified, flags=re.S | re.I)
+    lang = lang_m.group(1) if lang_m else "en"
+    title = title_m.group(1) if title_m else "The FreeArc-c Handbook"
+    if lang.lower().startswith("ru"):
+        noscript = f"Включите JavaScript для распаковки этого LZ0-руководства или откройте {src_name}."
+    else:
+        noscript = f"Enable JavaScript to decompress this LZ0 handbook, or open {src_name}."
+
+    b64 = base64.b64encode(comp).decode("ascii")
+    wrapped = (
+        f'<!DOCTYPE html><html lang="{lang}"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f"<title>{title}</title></head><body>"
+        f"<noscript>{noscript}</noscript>"
+        f'<script type="text/plain" id="z">{b64}</script>'
+        f"<script>{LZ0_BOOT_JS}</script>"
+        "</body></html>\n"
+    )
+
+    lz0_js_status = "SKIPPED (node not found)"
+    verify_js = (
+        "const fs=require('fs'),c=require('crypto');"
+        "const h=fs.readFileSync(process.argv[1],'utf8');"
+        "const e=fs.readFileSync(process.argv[2]);"
+        "const b=h.match(/id=\"z\">([^<]+)<\\/script>/)[1];"
+        "const j=h.match(/<\\/script><script>(.*)<\\/script>/s)[1];"
+        "let w=null;"
+        "const d={getElementById:i=>i==='z'?{textContent:b}:null,open(){},write(s){w=s},close(){},body:{textContent:''}};"
+        "new Function('document','location','setTimeout',j)(d,{hash:''},()=>{});"
+        "if(d.body.textContent)throw new Error(d.body.textContent);"
+        "const g=Buffer.from(w,'utf8');"
+        "const h1=c.createHash('sha256').update(e).digest('hex');"
+        "const h2=c.createHash('sha256').update(g).digest('hex');"
+        "if(h1!==h2)throw new Error('SHA mismatch '+h1+' != '+h2);"
+    )
+    with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False, encoding="utf-8") as fw, \
+         tempfile.NamedTemporaryFile("wb", suffix=".html", delete=False) as fe:
+        fw.write(wrapped)
+        fe.write(raw_b)
+        tw, te = fw.name, fe.name
+    try:
+        r = subprocess.run(["node", "-e", verify_js, tw, te], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError(f"LZ0 JS round-trip failed: {r.stderr.strip()}")
+        lz0_js_status = "OK"
+    except FileNotFoundError:
+        pass
+    finally:
+        os.unlink(tw)
+        os.unlink(te)
+
+    return wrapped, len(comp), lz0_js_status
+
+
 def main() -> int:
     script_dir = os.path.dirname(os.path.abspath(__file__))
     repo_root = os.path.dirname(script_dir)
     args = sys.argv[1:]
     check_only = False
+    use_lz0 = True
     if "--check" in args:
         check_only = True
         args = [a for a in args if a != "--check"]
+    if "--plain" in args:
+        use_lz0 = False
+        args = [a for a in args if a != "--plain"]
 
     src = args[0] if len(args) > 0 else os.path.join(script_dir, "freearc-c-handbook.html")
-    dst = args[1] if len(args) > 1 else os.path.join(script_dir, "freearc-c-handbook.min.html")
+    dst = args[1] if len(args) > 1 else os.path.join(script_dir, "freearc-c-handbook.lz0.html" if use_lz0 else "freearc-c-handbook.min.html")
 
     raw = open(src, "r", encoding="utf-8").read()
     minified = minify_html(raw)
     n_rows, n_dirs, js_status = validate(minified, repo_root)
 
+    if use_lz0:
+        out_html, lz0_raw_b, lz0_status = wrap_lz0(minified, script_dir, os.path.basename(src))
+        extra = f", LZ0 JS SHA-256 {lz0_status}"
+    else:
+        out_html, lz0_raw_b, extra = minified, 0, ""
+
     if check_only:
         existing = open(dst, "r", encoding="utf-8").read() if os.path.isfile(dst) else ""
-        if existing != minified:
-            print(f"OUT OF DATE: {dst} does not match minified {src} (run `make handbook`)", file=sys.stderr)
+        if existing != out_html:
+            print(f"OUT OF DATE: {dst} does not match generated output from {src} (run `make handbook`)", file=sys.stderr)
             return 1
-        print(f"UP TO DATE: {dst} ({n_rows}/{n_dirs} CLS rows, HTML balanced, JS syntax {js_status})")
+        print(f"UP TO DATE: {dst} ({n_rows}/{n_dirs} CLS rows, HTML balanced, JS syntax {js_status}{extra})")
         return 0
 
     with open(dst, "w", encoding="utf-8") as f:
-        f.write(minified)
+        f.write(out_html)
 
     raw_b = len(raw.encode("utf-8"))
     min_b = len(minified.encode("utf-8"))
-    gz_b = len(gzip.compress(minified.encode("utf-8"), compresslevel=9))
-    pct = 100.0 * (1.0 - min_b / raw_b)
+    out_b = len(out_html.encode("utf-8"))
+    pct = 100.0 * (1.0 - out_b / raw_b)
     print(f"Source  : {src} ({raw_b:,} B)")
-    print(f"Minified: {dst} ({min_b:,} B, -{pct:.1f}%)")
-    print(f"Gzip -9 : {gz_b:,} B ({100.0 * gz_b / raw_b:.1f}% of source)")
-    print(f"Checks  : {n_rows}/{n_dirs} CLS rows, HTML balanced, JS syntax {js_status}")
+    print(f"Minified: {min_b:,} B")
+    if use_lz0:
+        print(f"LZ0 raw : {lz0_raw_b:,} B ({100.0 * lz0_raw_b / min_b:.1f}% of minified)")
+        print(f"Output  : {dst} ({out_b:,} B, -{pct:.1f}% vs source, -{100.0 * (1.0 - out_b / min_b):.1f}% vs minified)")
+    else:
+        gz_b = len(gzip.compress(minified.encode("utf-8"), compresslevel=9))
+        print(f"Output  : {dst} ({out_b:,} B, -{pct:.1f}%), gzip -9: {gz_b:,} B")
+    print(f"Checks  : {n_rows}/{n_dirs} CLS rows, HTML balanced, JS syntax {js_status}{extra}")
     return 0
 
 
