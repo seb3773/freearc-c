@@ -1,4 +1,4 @@
-# Build 48 native C/C++ 64-bit CLS v0.10/v0.11 plugins (+ 3 optional Rust & 4 Free Pascal = 55 total) for Linux, Windows x64, and Linux ARM64
+# Build 49 native C/C++ 64-bit CLS v0.10/v0.11 plugins (+ 3 optional Rust & 4 Free Pascal = 56 total) for Linux, Windows x64, and Linux ARM64
 #
 # Targets:
 #   make               - Build Linux x86_64 (.so) plugins into cls/build/linux/
@@ -477,15 +477,15 @@ PASCAL_CLS_PLUGINS ?= paia ppa tovyct pja
 
 all: linux
 
-linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so build/linux/cls-precomp.so build/linux/cls-xtool.so build/linux/xtool-dbgen build/linux/cls-zlib.so build/linux/cls-bsc.so build/linux/cls-lzma2.so build/linux/cls-webp.so build/linux/cls-unpackmp2.so build/linux/cls-dds.so build/linux/cls-pcap.so build/linux/cls-lzham.so build/linux/cls-ecm.so build/linux/cls-brunsli.so build/linux/cls-balrogg.so build/linux/cls-lzo.so build/linux/cls-mp12.so build/linux/cls-packpnm.so build/linux/cls-glza.so build/linux/cls-raw16.so build/linux/cls-cso.so build/linux/cls-ktx2.so build/linux/cls-wwise.so build/linux/cls-mesh.so build/linux/cls-nest.so build/linux/cls-minecraftw.so build/linux/cls-balz.so build/linux/cls-hatanaka.so build/linux/cls-mcm.so build/linux/cls-lz6.so build/linux/cls-decalpha.so build/linux/cls-zxc.so build/linux/cls-flac.so build/linux/cls-zipnn.so build/linux/cls-dispack.so
+linux: build/linux/cls-lz4.so build/linux/cls-zstd.so build/linux/cls-zpaq.so build/linux/cls-brotli.so build/linux/cls-bzip3.so build/linux/cls-lizard.so build/linux/cls-lzav.so build/linux/cls-bcm.so build/linux/cls-bitshuffle.so build/linux/cls-reflate.so build/linux/cls-base64.so build/linux/cls-wavpack.so build/linux/cls-uharc.so build/linux/cls-kanzi.so build/linux/cls-nanozip.so build/linux/cls-precomp.so build/linux/cls-xtool.so build/linux/xtool-dbgen build/linux/cls-zlib.so build/linux/cls-bsc.so build/linux/cls-lzma2.so build/linux/cls-webp.so build/linux/cls-unpackmp2.so build/linux/cls-dds.so build/linux/cls-pcap.so build/linux/cls-lzham.so build/linux/cls-ecm.so build/linux/cls-brunsli.so build/linux/cls-balrogg.so build/linux/cls-lzo.so build/linux/cls-mp12.so build/linux/cls-packpnm.so build/linux/cls-glza.so build/linux/cls-raw16.so build/linux/cls-cso.so build/linux/cls-ktx2.so build/linux/cls-wwise.so build/linux/cls-mesh.so build/linux/cls-nest.so build/linux/cls-minecraftw.so build/linux/cls-balz.so build/linux/cls-hatanaka.so build/linux/cls-mcm.so build/linux/cls-lz6.so build/linux/cls-decalpha.so build/linux/cls-zxc.so build/linux/cls-flac.so build/linux/cls-zipnn.so build/linux/cls-dispack.so build/linux/cls-misa77.so
 	@echo "=== Linux x86_64 CLS plugins updated in cls/build/linux/ ==="
 	@ls -lh build/linux/
 
-win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll build/win64/cls-precomp.dll build/win64/cls-xtool.dll build/win64/xtool-dbgen.exe build/win64/cls-zlib.dll build/win64/cls-bsc.dll build/win64/cls-lzma2.dll build/win64/cls-webp.dll build/win64/cls-unpackmp2.dll build/win64/cls-dds.dll build/win64/cls-pcap.dll build/win64/cls-lzham.dll build/win64/cls-ecm.dll build/win64/cls-brunsli.dll build/win64/cls-balrogg.dll build/win64/cls-lzo.dll build/win64/cls-mp12.dll build/win64/cls-packpnm.dll build/win64/cls-glza.dll build/win64/cls-raw16.dll build/win64/cls-cso.dll build/win64/cls-ktx2.dll build/win64/cls-wwise.dll build/win64/cls-mesh.dll build/win64/cls-nest.dll build/win64/cls-minecraftw.dll build/win64/cls-balz.dll build/win64/cls-hatanaka.dll build/win64/cls-mcm.dll build/win64/cls-lz6.dll build/win64/cls-decalpha.dll build/win64/cls-zxc.dll build/win64/cls-flac.dll build/win64/cls-zipnn.dll build/win64/cls-dispack.dll
+win64: build/win64/cls-lz4.dll build/win64/cls-zstd.dll build/win64/cls-zpaq.dll build/win64/cls-brotli.dll build/win64/cls-bzip3.dll build/win64/cls-lizard.dll build/win64/cls-lzav.dll build/win64/cls-bcm.dll build/win64/cls-bitshuffle.dll build/win64/cls-reflate.dll build/win64/cls-base64.dll build/win64/cls-wavpack.dll build/win64/cls-uharc.dll build/win64/cls-kanzi.dll build/win64/cls-nanozip.dll build/win64/cls-precomp.dll build/win64/cls-xtool.dll build/win64/xtool-dbgen.exe build/win64/cls-zlib.dll build/win64/cls-bsc.dll build/win64/cls-lzma2.dll build/win64/cls-webp.dll build/win64/cls-unpackmp2.dll build/win64/cls-dds.dll build/win64/cls-pcap.dll build/win64/cls-lzham.dll build/win64/cls-ecm.dll build/win64/cls-brunsli.dll build/win64/cls-balrogg.dll build/win64/cls-lzo.dll build/win64/cls-mp12.dll build/win64/cls-packpnm.dll build/win64/cls-glza.dll build/win64/cls-raw16.dll build/win64/cls-cso.dll build/win64/cls-ktx2.dll build/win64/cls-wwise.dll build/win64/cls-mesh.dll build/win64/cls-nest.dll build/win64/cls-minecraftw.dll build/win64/cls-balz.dll build/win64/cls-hatanaka.dll build/win64/cls-mcm.dll build/win64/cls-lz6.dll build/win64/cls-decalpha.dll build/win64/cls-zxc.dll build/win64/cls-flac.dll build/win64/cls-zipnn.dll build/win64/cls-dispack.dll build/win64/cls-misa77.dll
 	@echo "=== Windows x64 CLS plugins updated in cls/build/win64/ ==="
 	@ls -lh build/win64/
 
-arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so build/linux-arm64/cls-precomp.so build/linux-arm64/cls-xtool.so build/linux-arm64/xtool-dbgen build/linux-arm64/cls-zlib.so build/linux-arm64/cls-bsc.so build/linux-arm64/cls-lzma2.so build/linux-arm64/cls-webp.so build/linux-arm64/cls-unpackmp2.so build/linux-arm64/cls-dds.so build/linux-arm64/cls-pcap.so build/linux-arm64/cls-lzham.so build/linux-arm64/cls-ecm.so build/linux-arm64/cls-brunsli.so build/linux-arm64/cls-balrogg.so build/linux-arm64/cls-lzo.so build/linux-arm64/cls-mp12.so build/linux-arm64/cls-packpnm.so build/linux-arm64/cls-glza.so build/linux-arm64/cls-raw16.so build/linux-arm64/cls-cso.so build/linux-arm64/cls-ktx2.so build/linux-arm64/cls-wwise.so build/linux-arm64/cls-mesh.so build/linux-arm64/cls-nest.so build/linux-arm64/cls-minecraftw.so build/linux-arm64/cls-balz.so build/linux-arm64/cls-hatanaka.so build/linux-arm64/cls-mcm.so build/linux-arm64/cls-lz6.so build/linux-arm64/cls-decalpha.so build/linux-arm64/cls-zxc.so build/linux-arm64/cls-flac.so build/linux-arm64/cls-zipnn.so build/linux-arm64/cls-dispack.so
+arm64: build/linux-arm64/cls-lz4.so build/linux-arm64/cls-zstd.so build/linux-arm64/cls-zpaq.so build/linux-arm64/cls-brotli.so build/linux-arm64/cls-bzip3.so build/linux-arm64/cls-lizard.so build/linux-arm64/cls-lzav.so build/linux-arm64/cls-bcm.so build/linux-arm64/cls-bitshuffle.so build/linux-arm64/cls-reflate.so build/linux-arm64/cls-base64.so build/linux-arm64/cls-wavpack.so build/linux-arm64/cls-uharc.so build/linux-arm64/cls-kanzi.so build/linux-arm64/cls-nanozip.so build/linux-arm64/cls-precomp.so build/linux-arm64/cls-xtool.so build/linux-arm64/xtool-dbgen build/linux-arm64/cls-zlib.so build/linux-arm64/cls-bsc.so build/linux-arm64/cls-lzma2.so build/linux-arm64/cls-webp.so build/linux-arm64/cls-unpackmp2.so build/linux-arm64/cls-dds.so build/linux-arm64/cls-pcap.so build/linux-arm64/cls-lzham.so build/linux-arm64/cls-ecm.so build/linux-arm64/cls-brunsli.so build/linux-arm64/cls-balrogg.so build/linux-arm64/cls-lzo.so build/linux-arm64/cls-mp12.so build/linux-arm64/cls-packpnm.so build/linux-arm64/cls-glza.so build/linux-arm64/cls-raw16.so build/linux-arm64/cls-cso.so build/linux-arm64/cls-ktx2.so build/linux-arm64/cls-wwise.so build/linux-arm64/cls-mesh.so build/linux-arm64/cls-nest.so build/linux-arm64/cls-minecraftw.so build/linux-arm64/cls-balz.so build/linux-arm64/cls-hatanaka.so build/linux-arm64/cls-mcm.so build/linux-arm64/cls-lz6.so build/linux-arm64/cls-decalpha.so build/linux-arm64/cls-zxc.so build/linux-arm64/cls-flac.so build/linux-arm64/cls-zipnn.so build/linux-arm64/cls-dispack.so build/linux-arm64/cls-misa77.so
 	@echo "=== Linux ARM64 CLS plugins updated in cls/build/linux-arm64/ ==="
 	@ls -lh build/linux-arm64/
 
@@ -1076,6 +1076,65 @@ build/linux/cls-dispack.so: cls-dispack/cls-dispack.c cls_crc32.h cls-exports.ma
 	$(CC_LIN) -shared $(LIN_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-dispack/cls-dispack.c \
 	  -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -o $@
 
+# cls-misa77: welcome-to-the-sunny-side/misa77 v0.9.1 (commit 5769bd9b, MIT).
+# Strict link order on x86-64: target_sse2.o MUST precede target_avx2.o (no LTO)
+# so shared inline helpers stay baseline x86-64 (no SIGILL on non-AVX2 CPUs).
+MISA77_DIR      = third_party/misa77
+MISA77_INC      = -I$(MISA77_DIR)/include -I$(MISA77_DIR)/src
+MISA77_CXXFLAGS = -O3 -std=c++20 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections -Wall -Wextra -Wno-unused-parameter -fvisibility=hidden -fvisibility-inlines-hidden
+MISA77_X64_ASM  = $(MISA77_DIR)/src/decompressor_zoo/light_safe_kernels/x86_64_sse2.S \
+                  $(MISA77_DIR)/src/decompressor_zoo/light_safe_kernels/x86_64_avx2.S \
+                  $(MISA77_DIR)/src/decompressor_zoo/heavy_safe_kernels/x86_64_sse2.S \
+                  $(MISA77_DIR)/src/decompressor_zoo/heavy_safe_kernels/x86_64_avx2.S \
+                  $(MISA77_DIR)/src/decompressor_zoo/entropy_safe_kernels/x86_64_sse2.S \
+                  $(MISA77_DIR)/src/decompressor_zoo/entropy_safe_kernels/x86_64_avx2.S
+MISA77_ARM_ASM  = $(MISA77_DIR)/src/decompressor_zoo/light_safe_kernels/aarch64_neon.S \
+                  $(MISA77_DIR)/src/decompressor_zoo/heavy_safe_kernels/aarch64_neon.S \
+                  $(MISA77_DIR)/src/decompressor_zoo/entropy_safe_kernels/aarch64_neon.S
+MISA77_DEPS     = cls-misa77/cls-misa77.c cls_crc32.h cls-exports.map ../src/Compression/_CLS/cls.h \
+                  $(wildcard $(MISA77_DIR)/include/misa77/*.h) \
+                  $(wildcard $(MISA77_DIR)/src/*.h) $(wildcard $(MISA77_DIR)/src/*.cpp) \
+                  $(wildcard $(MISA77_DIR)/src/*/*.h) $(wildcard $(MISA77_DIR)/src/*/*.cpp) \
+                  $(wildcard $(MISA77_DIR)/src/decompressor_zoo/*/*.h) \
+                  $(wildcard $(MISA77_DIR)/src/decompressor_zoo/*/*.inc) \
+                  $(wildcard $(MISA77_DIR)/src/decompressor_zoo/*/*.S)
+
+build/linux/cls-misa77.so: $(MISA77_DEPS)
+	@mkdir -p build/linux build/linux/obj_misa77
+	@rm -f build/linux/obj_misa77/*.o
+ifneq ($(filter x86_64% i%86%,$(LIN_ARCH)),)
+	$(CXX_LIN) $(MISA77_CXXFLAGS) -fPIC -march=x86-64 -DMISA77_ASM_KERNELS=1 $(MISA77_INC) -c $(MISA77_DIR)/src/isa/target_sse2.cpp -o build/linux/obj_misa77/target_sse2.o
+	$(CXX_LIN) $(MISA77_CXXFLAGS) -fPIC -march=x86-64 -DMISA77_ASM_KERNELS=1 $(MISA77_INC) -c $(MISA77_DIR)/src/isa/target_portable.cpp -o build/linux/obj_misa77/target_portable.o
+	$(CXX_LIN) $(MISA77_CXXFLAGS) -fPIC -march=x86-64 -mavx2 -DMISA77_ASM_KERNELS=1 $(MISA77_INC) -c $(MISA77_DIR)/src/isa/target_avx2.cpp -o build/linux/obj_misa77/target_avx2.o
+	$(CXX_LIN) $(MISA77_CXXFLAGS) -fPIC -march=x86-64 -DMISA77_ASM_KERNELS=1 $(MISA77_INC) -c $(MISA77_DIR)/src/compress.cpp -o build/linux/obj_misa77/compress.o
+	$(CXX_LIN) $(MISA77_CXXFLAGS) -fPIC -march=x86-64 -DMISA77_ASM_KERNELS=1 $(MISA77_INC) -c $(MISA77_DIR)/src/decompress.cpp -o build/linux/obj_misa77/decompress.o
+	$(CXX_LIN) $(MISA77_CXXFLAGS) -fPIC -march=x86-64 -DMISA77_ASM_KERNELS=1 $(MISA77_INC) -c $(MISA77_DIR)/src/misa77_c.cpp -o build/linux/obj_misa77/misa77_c.o
+	@i=0; for s in $(MISA77_X64_ASM); do \
+	  $(CC_LIN) -fPIC -c $$s -o build/linux/obj_misa77/asm_$$i.o || exit 1; \
+	  i=$$((i+1)); \
+	done
+	$(CC_LIN) $(LIN_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) -I$(MISA77_DIR)/include -c cls-misa77/cls-misa77.c -o build/linux/obj_misa77/cls_misa77.o
+	$(CXX_LIN) -shared build/linux/obj_misa77/target_sse2.o build/linux/obj_misa77/target_portable.o build/linux/obj_misa77/target_avx2.o \
+	  build/linux/obj_misa77/compress.o build/linux/obj_misa77/decompress.o build/linux/obj_misa77/misa77_c.o \
+	  build/linux/obj_misa77/asm_*.o build/linux/obj_misa77/cls_misa77.o \
+	  -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -s -o $@
+else
+	$(CXX_LIN) $(MISA77_CXXFLAGS) -fPIC -march=armv8-a -DMISA77_ASM_KERNELS=1 $(MISA77_INC) -c $(MISA77_DIR)/src/isa/target_neon.cpp -o build/linux/obj_misa77/target_neon.o
+	$(CXX_LIN) $(MISA77_CXXFLAGS) -fPIC -march=armv8-a -DMISA77_ASM_KERNELS=1 $(MISA77_INC) -c $(MISA77_DIR)/src/isa/target_portable.cpp -o build/linux/obj_misa77/target_portable.o
+	$(CXX_LIN) $(MISA77_CXXFLAGS) -fPIC -march=armv8-a -DMISA77_ASM_KERNELS=1 $(MISA77_INC) -c $(MISA77_DIR)/src/compress.cpp -o build/linux/obj_misa77/compress.o
+	$(CXX_LIN) $(MISA77_CXXFLAGS) -fPIC -march=armv8-a -DMISA77_ASM_KERNELS=1 $(MISA77_INC) -c $(MISA77_DIR)/src/decompress.cpp -o build/linux/obj_misa77/decompress.o
+	$(CXX_LIN) $(MISA77_CXXFLAGS) -fPIC -march=armv8-a -DMISA77_ASM_KERNELS=1 $(MISA77_INC) -c $(MISA77_DIR)/src/misa77_c.cpp -o build/linux/obj_misa77/misa77_c.o
+	@i=0; for s in $(MISA77_ARM_ASM); do \
+	  $(CC_LIN) -fPIC -c $$s -o build/linux/obj_misa77/asm_$$i.o || exit 1; \
+	  i=$$((i+1)); \
+	done
+	$(CC_LIN) $(LIN_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) -I$(MISA77_DIR)/include -c cls-misa77/cls-misa77.c -o build/linux/obj_misa77/cls_misa77.o
+	$(CXX_LIN) -shared build/linux/obj_misa77/target_neon.o build/linux/obj_misa77/target_portable.o \
+	  build/linux/obj_misa77/compress.o build/linux/obj_misa77/decompress.o build/linux/obj_misa77/misa77_c.o \
+	  build/linux/obj_misa77/asm_*.o build/linux/obj_misa77/cls_misa77.o \
+	  -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -s -o $@
+endif
+
 build/linux/cls-flac.so: cls-flac/cls-flac.c cls-flac/flac.map cls_crc32.h ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux
 	$(CC_LIN) -shared $(LIN_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) -I. cls-flac/cls-flac.c \
@@ -1557,6 +1616,22 @@ build/win64/cls-dispack.dll: cls-dispack/cls-dispack.c cls_crc32.h ../src/Compre
 	$(CC_WIN64) -shared $(WIN64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-dispack/cls-dispack.c \
 	  -static-libgcc -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
+# Win64 MinGW (PE/COFF): use safe C++ decode paths (no ELF .S kernels), strict sse2-before-avx2 link order.
+build/win64/cls-misa77.dll: $(MISA77_DEPS)
+	@mkdir -p build/win64 build/win64/obj_misa77
+	@rm -f build/win64/obj_misa77/*.o
+	$(CXX_WIN64) $(MISA77_CXXFLAGS) -march=x86-64 -Wa,-muse-unaligned-vector-move $(MISA77_INC) -c $(MISA77_DIR)/src/isa/target_sse2.cpp -o build/win64/obj_misa77/target_sse2.o
+	$(CXX_WIN64) $(MISA77_CXXFLAGS) -march=x86-64 -Wa,-muse-unaligned-vector-move $(MISA77_INC) -c $(MISA77_DIR)/src/isa/target_portable.cpp -o build/win64/obj_misa77/target_portable.o
+	$(CXX_WIN64) $(MISA77_CXXFLAGS) -march=x86-64 -mavx2 -Wa,-muse-unaligned-vector-move $(MISA77_INC) -c $(MISA77_DIR)/src/isa/target_avx2.cpp -o build/win64/obj_misa77/target_avx2.o
+	$(CXX_WIN64) $(MISA77_CXXFLAGS) -march=x86-64 -Wa,-muse-unaligned-vector-move $(MISA77_INC) -c $(MISA77_DIR)/src/compress.cpp -o build/win64/obj_misa77/compress.o
+	$(CXX_WIN64) $(MISA77_CXXFLAGS) -march=x86-64 -Wa,-muse-unaligned-vector-move $(MISA77_INC) -c $(MISA77_DIR)/src/decompress.cpp -o build/win64/obj_misa77/decompress.o
+	$(CXX_WIN64) $(MISA77_CXXFLAGS) -march=x86-64 -Wa,-muse-unaligned-vector-move $(MISA77_INC) -c $(MISA77_DIR)/src/misa77_c.cpp -o build/win64/obj_misa77/misa77_c.o
+	$(CC_WIN64) $(WIN64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) -I$(MISA77_DIR)/include -c cls-misa77/cls-misa77.c -o build/win64/obj_misa77/cls_misa77.o
+	$(CXX_WIN64) -shared build/win64/obj_misa77/target_sse2.o build/win64/obj_misa77/target_portable.o build/win64/obj_misa77/target_avx2.o \
+	  build/win64/obj_misa77/compress.o build/win64/obj_misa77/decompress.o build/win64/obj_misa77/misa77_c.o \
+	  build/win64/obj_misa77/cls_misa77.o \
+	  -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,--exclude-all-symbols -s -o $@
+
 build/win64/cls-flac.dll: cls-flac/cls-flac.c cls_crc32.h ../src/Compression/_CLS/cls.h
 	@mkdir -p build/win64
 	$(CC_WIN64) -shared $(WIN64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) -I. cls-flac/cls-flac.c \
@@ -1967,6 +2042,24 @@ build/linux-arm64/cls-dispack.so: cls-dispack/cls-dispack.c cls_crc32.h cls-expo
 	@mkdir -p $(dir $@)
 	$(CC_ARM64) -shared $(ARM64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-dispack/cls-dispack.c \
 	  -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -o $@
+
+build/linux-arm64/cls-misa77.so: $(MISA77_DEPS)
+	@mkdir -p build/linux-arm64 build/linux-arm64/obj_misa77
+	@rm -f build/linux-arm64/obj_misa77/*.o
+	$(CXX_ARM64) $(MISA77_CXXFLAGS) -fPIC -march=armv8-a -DMISA77_ASM_KERNELS=1 $(MISA77_INC) -c $(MISA77_DIR)/src/isa/target_neon.cpp -o build/linux-arm64/obj_misa77/target_neon.o
+	$(CXX_ARM64) $(MISA77_CXXFLAGS) -fPIC -march=armv8-a -DMISA77_ASM_KERNELS=1 $(MISA77_INC) -c $(MISA77_DIR)/src/isa/target_portable.cpp -o build/linux-arm64/obj_misa77/target_portable.o
+	$(CXX_ARM64) $(MISA77_CXXFLAGS) -fPIC -march=armv8-a -DMISA77_ASM_KERNELS=1 $(MISA77_INC) -c $(MISA77_DIR)/src/compress.cpp -o build/linux-arm64/obj_misa77/compress.o
+	$(CXX_ARM64) $(MISA77_CXXFLAGS) -fPIC -march=armv8-a -DMISA77_ASM_KERNELS=1 $(MISA77_INC) -c $(MISA77_DIR)/src/decompress.cpp -o build/linux-arm64/obj_misa77/decompress.o
+	$(CXX_ARM64) $(MISA77_CXXFLAGS) -fPIC -march=armv8-a -DMISA77_ASM_KERNELS=1 $(MISA77_INC) -c $(MISA77_DIR)/src/misa77_c.cpp -o build/linux-arm64/obj_misa77/misa77_c.o
+	@i=0; for s in $(MISA77_ARM_ASM); do \
+	  $(CC_ARM64) -fPIC -c $$s -o build/linux-arm64/obj_misa77/asm_$$i.o || exit 1; \
+	  i=$$((i+1)); \
+	done
+	$(CC_ARM64) $(ARM64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) -I$(MISA77_DIR)/include -c cls-misa77/cls-misa77.c -o build/linux-arm64/obj_misa77/cls_misa77.o
+	$(CXX_ARM64) -shared build/linux-arm64/obj_misa77/target_neon.o build/linux-arm64/obj_misa77/target_portable.o \
+	  build/linux-arm64/obj_misa77/compress.o build/linux-arm64/obj_misa77/decompress.o build/linux-arm64/obj_misa77/misa77_c.o \
+	  build/linux-arm64/obj_misa77/asm_*.o build/linux-arm64/obj_misa77/cls_misa77.o \
+	  $(NANOZIP_ARM_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -s -o $@
 
 build/linux-arm64/cls-flac.so: cls-flac/cls-flac.c cls-flac/flac.map cls_crc32.h ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-arm64
