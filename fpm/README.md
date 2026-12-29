@@ -14,7 +14,7 @@ fpm/
 ├── fpm-exports.map      # Linker version script exporting only FpmMain
 ├── Makefile             # Build targets for bundled FPM plugins (Linux & Win64)
 ├── README.md            # This overview
-└── common/              # Shared header-only helpers (b3.h, sha256.h, gzip_stream.h, lang_detect.h, utf8.h)
+└── common/              # Shared header-only helpers (b3.h, sha256.h, md5.h, crc32.h, gzip_stream.h, lang_detect.h, utf8.h)
 └── fpm-manifest/        # Pilot plugin: JSONL / CSV archive manifest sidecar
     ├── fpm-manifest.cpp
     └── README.md
@@ -24,7 +24,7 @@ fpm/
 └── fpm-notify/          # Completion & error notifications (cmd/webhook/libnotify/syslog)
     ├── fpm-notify.cpp
     └── README.md
-└── fpm-hash/            # Streaming in-flight BLAKE3 & XXH3-128 sidecar hashes
+└── fpm-hash/            # Streaming in-flight BLAKE3 / SHA-256 / MD5 / SFV / XXH3-64 / XXH3-128 volume sidecars
     ├── fpm-hash.cpp
     └── README.md
 └── fpm-pathcheck/       # Cross-platform path & collision validator (pre_add + audit)
@@ -33,7 +33,7 @@ fpm/
 └── fpm-probe/           # Pre-flight entropy, duplicate & CLS recommender (dry_run)
     ├── fpm-probe.cpp
     └── README.md
-└── fpm-filehash/        # Per-file BLAKE3 / SHA-256 sidecar writer & verifier
+└── fpm-filehash/        # Per-file BLAKE3 / SHA-256 / MD5 / SFV / XXH3-64 / XXH3-128 writer & verifier
     ├── fpm-filehash.cpp
     └── README.md
 └── fpm-repack/          # Game-directory repack inventory & arc.groups generator
