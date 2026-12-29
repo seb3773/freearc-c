@@ -109,9 +109,11 @@ LDEF_ARM64_OBJS  = $(patsubst third_party/libdeflate/lib/%.c,build/linux-arm64/o
 LIZARD_LIB_SRCS = third_party/lizard/lib/lizard_compress.c \
                   third_party/lizard/lib/lizard_decompress.c \
                   third_party/lizard/lib/lizard_frame.c \
+                  third_party/lizard/lib/entropy/debug.c \
                   third_party/lizard/lib/entropy/entropy_common.c \
                   third_party/lizard/lib/entropy/fse_compress.c \
                   third_party/lizard/lib/entropy/fse_decompress.c \
+                  third_party/lizard/lib/entropy/hist.c \
                   third_party/lizard/lib/entropy/huf_compress.c \
                   third_party/lizard/lib/entropy/huf_decompress.c \
                   third_party/lizard/lib/xxhash/xxhash.c

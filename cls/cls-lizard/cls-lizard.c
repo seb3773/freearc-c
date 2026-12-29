@@ -1,6 +1,6 @@
 /*
  * cls-lizard.c - 64-bit FreeArc CLS v0.10 streaming Lizard plugin (Win64 & Linux)
- * Built on inikep/lizard v1.0 LizardF streaming frame API (BSD 2-Clause).
+ * Built on inikep/lizard v2.2 LizardF streaming frame API (BSD 2-Clause).
  */
 
 #include <ctype.h>
@@ -338,7 +338,7 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   switch (op) {
   case CLS_INIT:
     callback(instance, CLS_ID, (void *)"cls.lizard.10", 0);
-    callback(instance, CLS_VERSION, (void *)"1.0.0", 0);
+    callback(instance, CLS_VERSION, (void *)"2.2.0", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     return CLS_OK;
 

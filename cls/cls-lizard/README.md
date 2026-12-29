@@ -1,6 +1,6 @@
 # cls-lizard (64-bit CLS v0.10 — Windows x64 & Linux)
 
-Native in-process **Lizard** (**inikep/lizard v1.0**, BSD 2-Clause) CLS plugin for FreeArc-c (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`), using the official `LizardF` streaming frame format.
+Native in-process **Lizard** (**inikep/lizard v2.2**, BSD 2-Clause) CLS plugin for FreeArc-c (`arc`, `unarc`, `unarc.dll`, `libunarc.so`, `arc.sfx`, `arc.sfx.exe`), using the official `LizardF` streaming frame format.
 
 - **Windows x64**: `cls-lizard.dll` (self-contained, pure C, zero external runtime DLLs)
 - **Linux x86_64 / ARM64**: `cls-lizard.so`

@@ -14,7 +14,7 @@ See [**`CLS_64BITS.md`**](../CLS_64BITS.md) for the full 64-bit CLS architecture
 | [`cls-zpaq/`](cls-zpaq/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming ZPAQ (`libzpaq` v7.12, `0..5`, `b=`, `sha1`/`nosha1`, `x=`) + `arc.ini` aliases |
 | [`cls-brotli/`](cls-brotli/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming Brotli v1.2.1 (`q=`, `w=`, `t`/`text`/`font`) + `arc.ini` aliases |
 | [`cls-bzip3/`](cls-bzip3/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming BZip3 v1.5.5 (`BZ3v1`, `b=`, `l=`, `LGPL-3.0-or-later`) + `arc.ini` aliases |
-| [`cls-lizard/`](cls-lizard/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming Lizard v1.0 (`LizardF`, `l=10..49`, `b=`, `indep`, `BSD-2-Clause`) + `arc.ini` aliases |
+| [`cls-lizard/`](cls-lizard/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming Lizard v2.2 (`LizardF`, `l=10..49`, `b=`, `indep`, `BSD-2-Clause`) + `arc.ini` aliases |
 | [`cls-lzav/`](cls-lzav/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming LZAV v7.0 (`default`/`hi`, `b=`, raw fallback, `MIT`) + `arc.ini` aliases |
 | [`cls-bcm/`](cls-bcm/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming BCM (`libsais` BWT + CM, `b=`, zero globals, `Apache-2.0`) + `arc.ini` aliases |
 | [`cls-bitshuffle/`](cls-bitshuffle/) | Native CLS v0.10 (`ClsMain`) | Win64 `.dll`, Linux `.so` (`x86_64`, `arm64`) | Streaming Bitshuffle SSE2/NEON float/tensor preprocessor (`e=`, `b=`, `MIT`) + `arc.ini` |

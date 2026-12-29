@@ -51,7 +51,7 @@ The [`cls/`](cls/) directory provides portable, self-contained native CLS v0.10/
 | [`cls-zpaq`](cls/cls-zpaq/) | [`zpaq/zpaq`](https://github.com/zpaq/zpaq) (`libzpaq` v7.12) | Maximum-ratio compact / hard archives | High-ratio context mixing (`0..5`, strict level-2 format, JIT on x64) |
 | [`cls-brotli`](cls/cls-brotli/) | [`google/brotli`](https://github.com/google/brotli) v1.2.1 | Web assets, JSON/HTML/JS/CSS, text | Excellent text/HTML/JSON/JS ratio (`q=0..11`, `:t`, large window) |
 | [`cls-bzip3`](cls/cls-bzip3/) | [`iczelia/bzip3`](https://github.com/iczelia/bzip3) v1.5.5 | Text corpora, source trees, logs | Strong BWT+LZP+CM ratio (`BZ3v1`, LGPL-3.0-or-later plugin) |
-| [`cls-lizard`](cls/cls-lizard/) | [`inikep/lizard`](https://github.com/inikep/lizard) v1.0 | Fast-decode pipelines stronger than LZ4 | Fast LZ + optional Huffman (`10..49`) with GB/s decoding |
+| [`cls-lizard`](cls/cls-lizard/) | [`inikep/lizard`](https://github.com/inikep/lizard) v2.2 | Fast-decode pipelines stronger than LZ4 | Fast LZ + optional Huffman (`10..49`) with GB/s decoding |
 | [`cls-lzav`](cls/cls-lzav/) | [`avaneev/lzav`](https://github.com/avaneev/lzav) v7.0 | Lightweight general streams | Minimal-footprint LZ (`default`/`hi`) with raw fallback |
 | [`cls-bcm`](cls/cls-bcm/) | [`encode84/bcm`](https://github.com/encode84/bcm) + [`libsais`](https://github.com/IlyaGrebnov/libsais) | Text & homogeneous binary streams | Compact thread-safe BWT+CM (`BCM!`, zero globals) |
 | [`cls-bitshuffle`](cls/cls-bitshuffle/) | [`kiyo-masui/bitshuffle`](https://github.com/kiyo-masui/bitshuffle) | Float32/64 tensors, `.npy`, scientific data | SSE2/NEON float & tensor bit-transposition preprocessor |
@@ -352,7 +352,7 @@ The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed un
 | `cls-zpaq` | [zpaq/zpaq](https://github.com/zpaq/zpaq) / [mattmahoney.net/zpaq](https://mattmahoney.net/zpaq/) (`libzpaq`, Matt Mahoney) | v7.12 | Public Domain / Unlicense |
 | `cls-brotli` | [google/brotli](https://github.com/google/brotli) (Google) | v1.2.1 | MIT |
 | `cls-bzip3` | [iczelia/bzip3](https://github.com/iczelia/bzip3) (Kamila Szewczyk) | v1.5.5 | LGPL-3.0-or-later |
-| `cls-lizard` | [inikep/lizard](https://github.com/inikep/lizard) (Przemysław Skibiński) | v1.0 | BSD-2-Clause |
+| `cls-lizard` | [inikep/lizard](https://github.com/inikep/lizard) (Przemysław Skibiński) | v2.2 (`87e9a2a`) | BSD-2-Clause |
 | `cls-lzav` | [avaneev/lzav](https://github.com/avaneev/lzav) (Aleksey Vaneev) | v7.0 | MIT |
 | `cls-bcm` | [encode84/bcm](https://github.com/encode84/bcm) (Ilya Muravyov) & [IlyaGrebnov/libsais](https://github.com/IlyaGrebnov/libsais) | — | Apache-2.0 (+ LLVM Exceptions for `libsais`) |
 | `cls-bitshuffle` | [kiyo-masui/bitshuffle](https://github.com/kiyo-masui/bitshuffle) (Kiyoshi Masui) | — | MIT |

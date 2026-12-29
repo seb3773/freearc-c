@@ -192,6 +192,13 @@ struct Lizard_stream_s
     const BYTE* destBase;
 };
 
+struct Lizard_streamDecode_s {
+    const BYTE* externalDict;
+    size_t extDictSize;
+    const BYTE* prefixEnd;
+    size_t prefixSize;
+};
+
 struct Lizard_dstream_s
 {
     const BYTE*  offset16Ptr;
@@ -298,6 +305,12 @@ static const Lizard_parameters Lizard_defaultParameters[LIZARD_MAX_CLEVEL+1-LIZA
 #  endif   /* __STDC_VERSION__ */
 #endif  /* _MSC_VER */
 
+#ifdef __clang__
+#define NO_SANITIZE_MEMORY __attribute__((no_sanitize("memory")))
+#else
+#define NO_SANITIZE_MEMORY
+#endif
+
 #define LIZARD_GCC_VERSION (__GNUC__ * 100 + __GNUC_MINOR__)
 #if (LIZARD_GCC_VERSION >= 302) || (__INTEL_COMPILER >= 800) || defined(__clang__)
 #  define expect(expr,value)    (__builtin_expect ((expr),(value)) )
@@ -381,14 +394,13 @@ MEM_STATIC void Lizard_wildCopy16(BYTE* dstPtr, const BYTE* srcPtr, BYTE* dstEnd
 /* **************************************
 *  Function body to include for inlining
 ****************************************/
-MEM_STATIC U32 Lizard_highbit32(U32 val)
+MEM_STATIC U32 Lizard_highbit32(U32 val) NO_SANITIZE_MEMORY
 {
 #   if defined(_MSC_VER)   /* Visual */
     unsigned long r=0;
-    _BitScanReverse(&r, val);
-    return (unsigned)r;
+    return _BitScanReverse(&r, val) ? (unsigned)r : 0;
 #   elif defined(__GNUC__) && (__GNUC__ >= 3)   /* GCC Intrinsic */
-    return 31 - __builtin_clz(val);
+    return val ? 31 - __builtin_clz(val) : 0;
 #   else   /* Software version */
     static const int DeBruijnClz[32] = { 0, 9, 1, 10, 13, 21, 2, 29, 11, 14, 16, 18, 22, 25, 3, 30, 8, 12, 20, 28, 15, 17, 24, 7, 19, 27, 23, 6, 26, 5, 4, 31 };
     U32 v = val;
@@ -407,7 +419,7 @@ MEM_STATIC U32 Lizard_highbit32(U32 val)
 /*-************************************
 *  Common functions
 **************************************/
-MEM_STATIC unsigned Lizard_NbCommonBytes (register size_t val)
+MEM_STATIC unsigned Lizard_NbCommonBytes (size_t val)
 {
     if (MEM_isLittleEndian()) {
         if (MEM_64bits()) {
