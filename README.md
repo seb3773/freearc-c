@@ -163,7 +163,7 @@ make lib-all      # all of the above (plus riscv64 if cross-compiler is installe
 # Compile 64-bit CLS v0.10/v0.11 plugins across all available platforms
 make -C cls all-platforms   # or: make cls (45 default C/C++ plugins)
 make cls-rust               # optional Rust plugins (precomp2, pco, orz)
-make cls-pascal             # optional Free Pascal plugins (paia, ppa, tovyct)
+make cls-pascal             # optional Free Pascal plugins (paia, ppa, tovyct, pja)
 
 # Run the automated CLI validation suites
 make test         # Linux x86_64 CLI suite
@@ -330,7 +330,7 @@ Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit are 
   * `[Compression methods]`: Custom compression method aliases, multi-group pipelines with `/` (e.g. `$text=ppmd / $wav=tta / lzma`), and numeric wildcard `#` (e.g. `lzma# = lzma:#m`).
   * `[External compressor:NAME]`: Registration and piping rules for external tools (`lolz`, `xtool`, etc.) across `arc`, `unarc`, and `unarc.dll` (including Inno Setup wrappers: `unarc.dll` auto-discovers `arc.ini` in its own directory and resolves relative tool binaries next to `arc.ini` or `unarc.dll` before falling back to `PATH`). For `srep`, both compression (`arc`) and decompression (`unarc` / `unarc.dll`) use the built-in engine automatically by default; pass `--external-srep` to force `[External compressor:srep]` explicitly.
   * **Native 64-Bit CLS Plugins (`cls-*.dll` / `cls-*.so`)**: FreeArc-c includes a modernized cross-platform CLS v0.10/v0.11 host (`C_CLS.cpp`) supporting **64-bit `cls-*.dll`** on Windows x64 (`LoadLibraryW`, searched alongside `unarc.dll`, the executable, and `arc.ini`) and **`cls-*.so`** on Linux x86_64/ARM64 (`dlopen`).
-    * *Why dedicated 64-bit CLS builds?* Legacy FreeArc `0.67` binaries were 32-bit, so older community `cls-*.dll` files (including 32-bit bridge DLLs like `cls-lolz.dll`) are 32-bit (`i386`) and cannot be loaded in-process by 64-bit `arc.exe` / `unarc.dll`. FreeArc-c ships open-source portable **64-bit Win64 + Linux** plugins in [`cls/`](cls/) (53 plugins in total: 47 default C/C++ plus 3 optional Rust and 3 optional Free Pascal — see [`CLS_64BITS.md`](CLS_64BITS.md) for the full table, plus [`cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp)) that build natively for both OSes and stream in-memory without temporary files:
+    * *Why dedicated 64-bit CLS builds?* Legacy FreeArc `0.67` binaries were 32-bit, so older community `cls-*.dll` files (including 32-bit bridge DLLs like `cls-lolz.dll`) are 32-bit (`i386`) and cannot be loaded in-process by 64-bit `arc.exe` / `unarc.dll`. FreeArc-c ships open-source portable **64-bit Win64 + Linux** plugins in [`cls/`](cls/) (54 plugins in total: 47 default C/C++ plus 3 optional Rust and 4 optional Free Pascal — see [`CLS_64BITS.md`](CLS_64BITS.md) for the full table, plus [`cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp)) that build natively for both OSes and stream in-memory without temporary files:
       ```bash
       make -C cls all-platforms
       # Drop cls-zstd.dll (Win64) or cls-zstd.so (Linux) beside arc / unarc / unarc.dll:
@@ -655,6 +655,7 @@ sudo dpkg -i freearc_1.5.1_amd64.deb
   * `cls-paia` *(optional Free Pascal)*: [YadeWira/PAIA](https://github.com/YadeWira/PAIA) (`151dc87`, MIT; includes [FLIF-hub/FLIF](https://github.com/FLIF-hub/FLIF) v0.4 decoder Apache-2.0, [libwebp](https://github.com/webmproject/libwebp) 1.5.0 tables BSD-3-Clause, & [YadeWira/PJA](https://github.com/YadeWira/PJA) helpers MIT)
   * `cls-ppa` *(optional Free Pascal)*: [YadeWira/PPA](https://github.com/YadeWira/PPA) (v0.9.0, `0d5412a`, MIT; vendors [YadeWira/PJA](https://github.com/YadeWira/PJA) 0.9.18, [YadeWira/pBLAKE3](https://github.com/YadeWira/pBLAKE3), [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) 1.26, [zlib-ng/zlib-ng](https://github.com/zlib-ng/zlib-ng) 2.3.3, & [google/zopfli](https://github.com/google/zopfli) 1.0.3)
   * `cls-tovyct` *(optional Free Pascal)*: [YadeWira/tovyCT](https://github.com/YadeWira/tovyCT) (v1.2.0, `d977e10`, MIT; vendors [IlyaGrebnov/libsais](https://github.com/IlyaGrebnov/libsais) 2.10.4 Apache-2.0, [IlyaGrebnov/libbsc](https://github.com/IlyaGrebnov/libbsc) 3.4.0 QLFC Apache-2.0, & `pjablake3` from [YadeWira/PJA](https://github.com/YadeWira/PJA) `542504b` MIT)
+  * `cls-pja` *(optional Free Pascal)*: [YadeWira/PJA](https://github.com/YadeWira/PJA) (v0.9.25, `227c84a`, MIT; lossless JPEG / JPEG-LS / JPEG 2000 / HTJ2K recompressor)
   * `cls-pco` *(optional Rust)*: [pcodec/pcodec](https://github.com/pcodec/pcodec) (`pco` v1.1.0, Apache-2.0)
   * `cls-balz`: BALZ v1.20 by Ilya Muravyov (ROLZ + CM + E8/E9, Public Domain; wrapper GPL-2.0)
   * `cls-orz` *(optional Rust)*: [richox/orz](https://github.com/richox/orz) (v1.6.1, `29414c6`, stable Rust port, MIT OR Apache-2.0)

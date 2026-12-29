@@ -1,4 +1,4 @@
-# Build 44 native C/C++ 64-bit CLS v0.10/v0.11 plugins (+ 3 optional Rust & 3 Free Pascal = 50 total) for Linux, Windows x64, and Linux ARM64
+# Build 47 native C/C++ 64-bit CLS v0.10/v0.11 plugins (+ 3 optional Rust & 4 Free Pascal = 54 total) for Linux, Windows x64, and Linux ARM64
 #
 # Targets:
 #   make               - Build Linux x86_64 (.so) plugins into cls/build/linux/
@@ -9,7 +9,7 @@
 #   make pascal        - Build all optional Free Pascal CLS plugins ($(PASCAL_CLS_PLUGINS))
 #   make optional      - Build all optional Rust + Free Pascal CLS plugins
 #   make precomp2|pco  - Build an individual optional Rust CLS plugin
-#   make paia|ppa|tovyct - Build an individual optional Free Pascal CLS plugin
+#   make paia|ppa|tovyct|pja - Build an individual optional Free Pascal CLS plugin
 #   make clean         - Remove build outputs
 
 CC_LIN    ?= gcc
@@ -471,9 +471,9 @@ LIB_FLAGS_O3_C   = -O3 -w
 LIB_FLAGS_O3_CPP = -O3 -std=c++11 -fno-rtti -w
 
 RUST_CLS_PLUGINS   ?= precomp2 pco orz
-PASCAL_CLS_PLUGINS ?= paia ppa tovyct
+PASCAL_CLS_PLUGINS ?= paia ppa tovyct pja
 
-.PHONY: all linux win64 arm64 all-platforms rust rust-linux rust-win64 rust-arm64 pascal pascal-linux pascal-win64 pascal-arm64 optional precomp2 precomp2-linux precomp2-win64 precomp2-arm64 pco pco-linux pco-win64 pco-arm64 orz orz-linux orz-win64 orz-arm64 paia paia-linux paia-win64 paia-arm64 ppa ppa-linux ppa-win64 ppa-arm64 tovyct tovyct-linux tovyct-win64 tovyct-arm64 clean
+.PHONY: all linux win64 arm64 all-platforms rust rust-linux rust-win64 rust-arm64 pascal pascal-linux pascal-win64 pascal-arm64 optional precomp2 precomp2-linux precomp2-win64 precomp2-arm64 pco pco-linux pco-win64 pco-arm64 orz orz-linux orz-win64 orz-arm64 paia paia-linux paia-win64 paia-arm64 ppa ppa-linux ppa-win64 ppa-arm64 tovyct tovyct-linux tovyct-win64 tovyct-arm64 pja pja-linux pja-win64 pja-arm64 clean
 
 all: linux
 
@@ -2044,6 +2044,19 @@ tovyct-arm64:
 tovyct: tovyct-linux
 	@if [ -d "$(HOME)/.local/fpc/units/x86_64-win64/rtl" ] && command -v $(CC_WIN64) >/dev/null 2>&1; then $(MAKE) tovyct-win64; else echo "Note: FPC Win64 cross-RTL not found; skipping Win64 cls-tovyct"; fi
 	@if [ -x "$(HOME)/.local/fpc/bin/ppcrossa64" ] && [ -d "$(HOME)/.local/fpc/units/aarch64-linux/rtl" ]; then $(MAKE) tovyct-arm64; else echo "Note: FPC ARM64 cross-compiler/RTL not found; skipping ARM64 cls-tovyct"; fi
+
+pja-linux:
+	$(MAKE) -C cls-pja linux
+
+pja-win64:
+	$(MAKE) -C cls-pja win64
+
+pja-arm64:
+	$(MAKE) -C cls-pja arm64
+
+pja: pja-linux
+	@if [ -d "$(HOME)/.local/fpc/units/x86_64-win64/rtl" ] && command -v $(CC_WIN64) >/dev/null 2>&1; then $(MAKE) pja-win64; else echo "Note: FPC Win64 cross-RTL not found; skipping Win64 cls-pja"; fi
+	@if [ -x "$(HOME)/.local/fpc/bin/ppcrossa64" ] && [ -d "$(HOME)/.local/fpc/units/aarch64-linux/rtl" ]; then $(MAKE) pja-arm64; else echo "Note: FPC ARM64 cross-compiler/RTL not found; skipping ARM64 cls-pja"; fi
 
 # Grouped optional targets (add future Rust / Free Pascal plugins to RUST_CLS_PLUGINS / PASCAL_CLS_PLUGINS)
 rust-linux:

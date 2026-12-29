@@ -1,0 +1,175 @@
+{ pja_io - CLS callback I/O helpers for cls-pja.
+
+  Owns chunked 256 KiB read/write loops (trickle-safe), exact full reads and
+  verbatim propagation of negative callback codes (including -9). No PJA1
+  framing and no PJA codec logic. }
+unit pja_io;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  ctypes, SysUtils, cls;
+
+function WriteAll(cb: TClsCallback; inst: Pointer; p: Pointer; len: SizeInt): cint;
+function ReadFull(cb: TClsCallback; inst: Pointer; p: Pointer; len: SizeInt): cint;
+function ReadChunk(cb: TClsCallback; inst: Pointer; var chunk: TBytes;
+                   maxLen: SizeInt): cint;
+function ReadPayload(cb: TClsCallback; inst: Pointer; var dst: TBytes;
+                     len: SizeInt): cint;
+
+implementation
+
+const
+  IO_QUANTUM = 256 * 1024;             { 256 KiB read slices }
+  MAX_CINT = 2147483647;
+
+function WriteAll(cb: TClsCallback; inst: Pointer; p: Pointer; len: SizeInt): cint;
+var
+  off, chunk: SizeInt;
+  rc: cint;
+begin
+  off := 0;
+  while off < len do
+  begin
+    chunk := len - off;
+    if chunk > MAX_CINT then chunk := MAX_CINT;
+    rc := cb(inst, CLS_FULL_WRITE, PByte(p) + off, cint(chunk));
+    if rc < 0 then
+    begin
+      Result := rc;                 { verbatim, including -9 }
+      Exit;
+    end;
+    if rc = 0 then
+    begin
+      Result := CLS_ERROR_WRITE;
+      Exit;
+    end;
+    if SizeInt(rc) > chunk then
+    begin
+      Result := CLS_ERROR_WRITE;
+      Exit;
+    end;
+    Inc(off, SizeInt(rc));
+  end;
+  Result := CLS_OK;
+end;
+
+function ReadFull(cb: TClsCallback; inst: Pointer; p: Pointer; len: SizeInt): cint;
+var
+  off, chunk: SizeInt;
+  rc: cint;
+begin
+  off := 0;
+  while off < len do
+  begin
+    chunk := len - off;
+    if chunk > MAX_CINT then chunk := MAX_CINT;
+    rc := cb(inst, CLS_FULL_READ, PByte(p) + off, cint(chunk));
+    if rc < 0 then
+    begin
+      Result := rc;
+      Exit;
+    end;
+    if rc = 0 then Break;
+    if SizeInt(rc) > chunk then
+    begin
+      Result := CLS_ERROR_READ;
+      Exit;
+    end;
+    Inc(off, SizeInt(rc));
+  end;
+  if off > MAX_CINT then
+  begin
+    Result := CLS_ERROR_READ;
+    Exit;
+  end;
+  Result := cint(off);
+end;
+
+function ReadChunk(cb: TClsCallback; inst: Pointer; var chunk: TBytes;
+                   maxLen: SizeInt): cint;
+var
+  got, cap, want, newCap: SizeInt;
+  r: cint;
+begin
+  chunk := nil;
+  got := 0;
+  cap := 0;
+  while got < maxLen do
+  begin
+    want := maxLen - got;
+    if want > IO_QUANTUM then want := IO_QUANTUM;
+    if got + want > cap then
+    begin
+      newCap := cap * 2;
+      if newCap < got + want then newCap := got + want;
+      if newCap > maxLen then newCap := maxLen;
+      SetLength(chunk, newCap);
+      cap := newCap;
+    end;
+    r := cb(inst, CLS_PARTIAL_READ, @chunk[got], cint(want));
+    if r = CLS_ERROR_NOT_IMPLEMENTED then
+      r := cb(inst, CLS_FULL_READ, @chunk[got], cint(want));
+    if r < 0 then
+    begin
+      chunk := nil;
+      Result := r;
+      Exit;
+    end;
+    if SizeInt(r) > want then
+    begin
+      chunk := nil;
+      Result := CLS_ERROR_READ;
+      Exit;
+    end;
+    if r = 0 then Break;
+    Inc(got, SizeInt(r));
+  end;
+  SetLength(chunk, got);
+  Result := CLS_OK;
+end;
+
+function ReadPayload(cb: TClsCallback; inst: Pointer; var dst: TBytes;
+                     len: SizeInt): cint;
+var
+  got, cap, take, newCap: SizeInt;
+  r: cint;
+begin
+  dst := nil;
+  got := 0;
+  cap := 0;
+  while got < len do
+  begin
+    take := len - got;
+    if take > IO_QUANTUM then take := IO_QUANTUM;
+    if got + take > cap then
+    begin
+      newCap := cap * 2;
+      if newCap < got + take then newCap := got + take;
+      if newCap > len then newCap := len;
+      SetLength(dst, newCap);
+      cap := newCap;
+    end;
+    r := ReadFull(cb, inst, @dst[got], take);
+    if r < 0 then
+    begin
+      dst := nil;
+      Result := r;
+      Exit;
+    end;
+    if SizeInt(r) <> take then
+    begin
+      dst := nil;
+      Result := CLS_ERROR_BAD_COMPRESSED_DATA;
+      Exit;
+    end;
+    Inc(got, take);
+  end;
+  if got <> cap then SetLength(dst, got);
+  Result := CLS_OK;
+end;
+
+end.
+

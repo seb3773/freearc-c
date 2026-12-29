@@ -765,7 +765,7 @@
       <a href="#pipelines">6. Цепочки, кодеки и группы</a>
 
       <span class="toc-group">Расширения и упаковка</span>
-      <a href="#cls">7. Экосистема из 53 CLS-плагинов</a>
+      <a href="#cls">7. Экосистема из 54 CLS-плагинов</a>
       <a href="#fpm">7b. Плагины расширений FPM (19)</a>
       <a href="#config">8. arc.ini, группы и внешние утилиты</a>
       <a href="#security">9. Шифрование, восстановление и тома</a>
@@ -782,12 +782,12 @@
       <span class="hero-eyebrow">Новичок → Продвинутый → Репакер</span>
       <h1>Руководство FreeArc-c</h1>
       <p class="lead">
-        Полное практическое автономное руководство по <strong>FreeArc-c</strong> — современному 64-битному порту легендарного архиватора FreeArc на C/C++. Научитесь создавать первый архив за 30 секунд, разберитесь с непрерывным (solid) сжатием и <code>-nobitexact</code>, собирайте цепочки фильтров и ориентируйтесь во всех <strong>53 нативных 64-битных CLS-плагинах</strong>.
+        Полное практическое автономное руководство по <strong>FreeArc-c</strong> — современному 64-битному порту легендарного архиватора FreeArc на C/C++. Научитесь создавать первый архив за 30 секунд, разберитесь с непрерывным (solid) сжатием и <code>-nobitexact</code>, собирайте цепочки фильтров и ориентируйтесь во всех <strong>54 нативных 64-битных CLS-плагинах</strong>.
       </p>
       <div class="stat-strip">
         <div class="stat"><strong>64-bit</strong><span>Linux x64 / ARM64 / RV64 и Win64</span></div>
         <div class="stat"><strong>13 встроенных</strong><span>Кодеки и фильтры (вкл. SREP v1–v4)</span></div>
-        <div class="stat"><strong>53 CLS</strong><span>47 штатных C/C++ + 6 Rust / FPC</span></div>
+        <div class="stat"><strong>54 CLS</strong><span>47 штатных C/C++ + 7 Rust / FPC</span></div>
         <div class="stat"><strong>Паритет 0.67</strong><span>Побитно по умолч., ускорение <code>-nobitexact</code></span></div>
       </div>
     </header>
@@ -1189,7 +1189,7 @@ arc a -bcj -delta -mlzma:32m bin.arc bin_dir/   # раскрывается в de
     <section class="chapter" id="cls">
       <header>
         <span class="ch-num">Глава 7</span>
-        <h2>Экосистема из 53 CLS-плагинов <span class="badge badge-int">Средний</span> <span class="badge badge-exp">Эксперт</span></h2>
+        <h2>Экосистема из 54 CLS-плагинов <span class="badge badge-int">Средний</span> <span class="badge badge-exp">Эксперт</span></h2>
       </header>
 
       <p><strong>CLS (Compression Library Standard)</strong> позволяет FreeArc-c загружать нативные потоковые плагины кодеков и прекомпрессоров прямо в памяти (<code>cls-&lt;name&gt;.dll</code> на Windows x64, <code>cls-&lt;name&gt;.so</code> на Linux x64, ARM64 и RISC-V 64) без необходимости в <code>arc.ini</code> (и без временных файлов для всех нативных кодеков; лишь опциональная ветка <code>.ini</code>/PrecompEXE внутри <code>cls-xtool</code> использует приватную временную папку и удаляет её до возврата). Для упаковки плагин должен лежать рядом с <code>arc</code>, для распаковки — рядом с <code>unarc</code> (или быть встроенным в SFX через <code>--embed-cls</code>). Команда <code>unarc l</code> показывает содержимое и без плагина, а <code>unarc t</code> завершится ошибкой, пока библиотека не будет найдена.</p>
@@ -1227,10 +1227,10 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
         Флаги <code>--auto-cls</code>, <code>--auto-cls-copy</code> и <code>--copy-cls</code> строго <strong>опциональны</strong>. Без <code>--auto-cls</code> (или с <code>--auto-cls-</code>) явная цепочка вроде <code>-mktx2+dds+wwise+srep+lzma:max</code> выполняется без какого-либо зондирования. Учитывайте, что на совсем маленьких файлах прекомпрессор иногда даёт чуть больший размер из-за собственного заголовка (<code>cls-mesh</code> на <code>Box.glb</code>: 831 против 800 байт у <code>-mlzma</code>; тестовый 112-байтный <code>.wem</code> с <code>-mwwise+lzma</code>: 286 против 253).
       </div>
 
-      <h3>Полный интерактивный каталог — все 53 CLS-плагина</h3>
+      <h3>Полный интерактивный каталог — все 54 CLS-плагина</h3>
       <div class="cls-toolbar">
-        <input type="search" id="clsFilter" placeholder="Фильтр 53 плагинов по имени, формату, лицензии… (wwise, rust, ktx2, zipnn)">
-        <button class="pill active" data-cat="all">Все (53)</button>
+        <input type="search" id="clsFilter" placeholder="Фильтр 54 плагинов по имени, формату, лицензии… (wwise, rust, ktx2, zipnn)">
+        <button class="pill active" data-cat="all">Все (54)</button>
         <button class="pill" data-cat="general">Общие</button>
         <button class="pill" data-cat="fast">Быстр. расп.</button>
         <button class="pill" data-cat="precomp">Контейнеры / Precomp</button>
@@ -1300,13 +1300,14 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="niche"><td><code>cls-hatanaka</code></td><td>Наука</td><td>Файлы наблюдений GNSS Compact RINEX 2/3/4 (<code>CLS_PROBE</code>)</td><td>GSI Terms · v4.1.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="niche"><td><code>cls-decalpha</code></td><td>Нишевые</td><td>Биективный фильтр переходов <code>BR</code>/<code>BSR</code> 21-бит для DEC Alpha (26 КиБ Linux)</td><td>GPL-2.0 (чистый C99) · TS=1</td></tr>
 
-            <!-- Optional Rust / Free Pascal (6) -->
+            <!-- Optional Rust / Free Pascal (7) -->
             <tr class="cls-row" data-cat="opt"><td><code>cls-precomp2</code></td><td>Опц. Rust</td><td>Rust <code>precomp2</code>: PNG alpha=0→WebP, PDF, JPEG/Lepton, Base64, bzip2, UnityFS (<code>CLS_PROBE</code>)</td><td>Apache-2.0 · TS=1 · SM=11 · <code>make cls-rust</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-pco</code></td><td>Опц. Rust</td><td>Pcodec: побитный числовой / <code>.npy</code> компрессор IEEE-754 (<code>CLS_PROBE</code>)</td><td>Apache-2.0 · TS=1 · SM=11 · <code>make cls-rust</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-orz</code></td><td>Опц. Rust</td><td>Быстрый ROLZ+MTF+Huffman (~в 13× быстрее сжатие, чем <code>zstd -19</code>)</td><td>MIT / Apache-2.0 · TS=1 · SM=13 · <code>make cls-rust</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-paia</code></td><td>Опц. FPC</td><td>Рекомпрессор GIF, WebP, FLI/FLC, ANI, IFF ANIM, FLIF (<code>CLS_PROBE</code>)</td><td>MIT · TS=1 · SM=11 · <code>make cls-pascal</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-ppa</code></td><td>Опц. FPC</td><td>Рекомпрессор PNG, APNG, MNG, JNG, Apple CgBI (<code>CLS_PROBE</code>)</td><td>MIT · TS=1 · SM=11 · <code>make cls-pascal</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-tovyct</code></td><td>Опц. FPC</td><td>Быстрый универсальный BWT+QLFC (побитно идентичный <code>TVC1</code> между архит.)</td><td>MIT · TS=1 · SM=13 · <code>make cls-pascal</code></td></tr>
+            <tr class="cls-row" data-cat="opt"><td><code>cls-pja</code></td><td>Опц. FPC</td><td>Побитный JPEG (arith/12-bit/lossless/MPO), JPEG-LS, JPEG 2000 и HTJ2K (<code>PJA1</code>)</td><td>MIT · v0.9.25 · TS=1 · SM=11 · <code>make cls-pascal</code></td></tr>
           </tbody>
         </table>
       </div>

@@ -8175,7 +8175,7 @@ for p in ("bsc", "lz4", "lzma2", "unpackmp2", "webp", "zlib", "zstd"):
 for p in ("balz", "minecraftw", "ecm"):
     assert call(p, CLS_PREPARE_METHOD, override={CLS_GET_PARAMSTR: -2})[0] == 0
 assert call("ecm", CLS_PREPARE_METHOD, override={CLS_GET_PARAMSTR: -9})[0] == -9
-for p in ("mcm", "paia", "ppa", "tovyct"):
+for p in ("mcm", "paia", "ppa", "tovyct", "pja"):
     if os.path.isfile(os.path.join(cls_dir, f"cls-{p}.so")):
         assert call(p, CLS_INIT, override={CLS_THREAD_SAFE: -2})[0] == 0
 def cso_hdr(blk_sz, shift):

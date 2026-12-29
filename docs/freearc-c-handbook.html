@@ -764,7 +764,7 @@
       <a href="#pipelines">6. Pipelines, Codecs &amp; Groups</a>
 
       <span class="toc-group">Extensions &amp; Packaging</span>
-      <a href="#cls">7. The 53-Plugin CLS Ecosystem</a>
+      <a href="#cls">7. The 54-Plugin CLS Ecosystem</a>
       <a href="#fpm">7b. FPM Extension Plugins (19 Plugins)</a>
       <a href="#config">8. arc.ini, Groups &amp; External Tools</a>
       <a href="#security">9. Encryption, Recovery &amp; Volumes</a>
@@ -781,12 +781,12 @@
       <span class="hero-eyebrow">Beginner → Power User → Repacker</span>
       <h1>The FreeArc-c Handbook</h1>
       <p class="lead">
-        A complete, practical, offline guide to <strong>FreeArc-c</strong> — the modern 64-bit C/C++ port of the legendary FreeArc archiver. Learn how to create your first archive in 30 seconds, understand solid compression and <code>-nobitexact</code>, chain filters like a pro, and navigate all <strong>53 native 64-bit CLS plugins</strong>.
+        A complete, practical, offline guide to <strong>FreeArc-c</strong> — the modern 64-bit C/C++ port of the legendary FreeArc archiver. Learn how to create your first archive in 30 seconds, understand solid compression and <code>-nobitexact</code>, chain filters like a pro, and navigate all <strong>54 native 64-bit CLS plugins</strong>.
       </p>
       <div class="stat-strip">
         <div class="stat"><strong>64-bit</strong><span>Linux x64 / ARM64 / RV64 &amp; Win64</span></div>
         <div class="stat"><strong>13 Built-in</strong><span>Codecs &amp; filters (incl. SREP v1–v4)</span></div>
-        <div class="stat"><strong>53 CLS</strong><span>47 default C/C++ + 6 Rust / FPC</span></div>
+        <div class="stat"><strong>54 CLS</strong><span>47 default C/C++ + 7 Rust / FPC</span></div>
         <div class="stat"><strong>0.67 Parity</strong><span>Bit-exact default, <code>-nobitexact</code> boost</span></div>
       </div>
     </header>
@@ -1188,7 +1188,7 @@ arc a -bcj -delta -mlzma:32m bin.arc bin_dir/   # expands to delta+exe+lzma:32m<
     <section class="chapter" id="cls">
       <header>
         <span class="ch-num">Chapter 7</span>
-        <h2>The 53-Plugin CLS Ecosystem <span class="badge badge-int">Intermediate</span> <span class="badge badge-exp">Expert</span></h2>
+        <h2>The 54-Plugin CLS Ecosystem <span class="badge badge-int">Intermediate</span> <span class="badge badge-exp">Expert</span></h2>
       </header>
 
       <p><strong>CLS (Compression Library Standard)</strong> lets FreeArc-c load native in-memory streaming codec and precompressor plugins (<code>cls-&lt;name&gt;.dll</code> on Windows x64, <code>cls-&lt;name&gt;.so</code> on Linux x64, ARM64, and RISC-V 64) with no <code>arc.ini</code> required (and zero temporary files for all native codecs; only <code>cls-xtool</code>'s optional <code>.ini</code>/PrecompEXE CLI sub-path stages a private temp directory that is deleted before return). Compression needs the plugin beside <code>arc</code>. Extraction needs the same plugin beside <code>unarc</code>, or embedded in an SFX with <code>--embed-cls</code>. <code>unarc l</code> can list the archive without that plugin. <code>unarc t</code> fails until the plugin is found. Search order is the list below, including <code>/usr/local/lib/freearc</code> and <code>/usr/lib/freearc</code>.</p>
@@ -1226,10 +1226,10 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
         <code>--auto-cls</code>, <code>--auto-cls-copy</code>, and <code>--copy-cls</code> are strictly <strong>opt-in</strong>. Omit <code>--auto-cls</code> (or pass <code>--auto-cls-</code>) when running an explicit manual chain such as <code>-mktx2+dds+wwise+srep+lzma:max</code> so no probing happens; when <code>--auto-cls</code> <em>is</em> passed alongside a backend like <code>-mlzma:max</code>, it probes installed v0.11 plugins and feeds them into that backend. A precompressor can also leave a small file slightly larger than plain <code>lzma</code>, because of its frame. <code>cls-mesh</code> on <code>Box.glb</code> wrote 831 bytes against 800 for <code>-mlzma</code>. A 112-byte fake <code>.wem</code> with <code>-mwwise+lzma</code> wrote 286 bytes against 253.
       </div>
 
-      <h3>Complete Interactive Catalog — All 53 CLS Plugins</h3>
+      <h3>Complete Interactive Catalog — All 54 CLS Plugins</h3>
       <div class="cls-toolbar">
-        <input type="search" id="clsFilter" placeholder="Filter 53 plugins by name, format, license… (e.g. wwise, rust, ktx2, zipnn)">
-        <button class="pill active" data-cat="all">All (53)</button>
+        <input type="search" id="clsFilter" placeholder="Filter 54 plugins by name, format, license… (e.g. wwise, rust, ktx2, zipnn)">
+        <button class="pill active" data-cat="all">All (54)</button>
         <button class="pill" data-cat="general">General</button>
         <button class="pill" data-cat="fast">Fast-Decode</button>
         <button class="pill" data-cat="precomp">Containers / Precomp</button>
@@ -1299,13 +1299,14 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="niche"><td><code>cls-hatanaka</code></td><td>Scientific</td><td>GNSS Compact RINEX 2/3/4 observation files (<code>CLS_PROBE</code>)</td><td>GSI Terms · v4.1.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="niche"><td><code>cls-decalpha</code></td><td>Niche</td><td>Bijective DEC Alpha <code>BR</code>/<code>BSR</code> 21-bit branch filter (26 KiB Linux)</td><td>GPL-2.0 (clean-room C99) · TS=1</td></tr>
 
-            <!-- Optional Rust / Free Pascal (6) -->
+            <!-- Optional Rust / Free Pascal (7) -->
             <tr class="cls-row" data-cat="opt"><td><code>cls-precomp2</code></td><td>Opt. Rust</td><td>Rust <code>precomp2</code>: PNG alpha=0→WebP, PDF, JPEG/Lepton, Base64, bzip2, UnityFS (<code>CLS_PROBE</code>)</td><td>Apache-2.0 · TS=1 · SM=11 · <code>make cls-rust</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-pco</code></td><td>Opt. Rust</td><td>Pcodec IEEE-754 bit-exact numeric / <code>.npy</code> compressor (<code>CLS_PROBE</code>)</td><td>Apache-2.0 · TS=1 · SM=11 · <code>make cls-rust</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-orz</code></td><td>Opt. Rust</td><td>High-speed ROLZ+MTF+Huffman (~13× faster encode than <code>zstd -19</code>)</td><td>MIT / Apache-2.0 · TS=1 · SM=13 · <code>make cls-rust</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-paia</code></td><td>Opt. FPC</td><td>GIF, WebP, FLI/FLC, ANI, IFF ANIM, FLIF recompressor (<code>CLS_PROBE</code>)</td><td>MIT · TS=1 · SM=11 · <code>make cls-pascal</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-ppa</code></td><td>Opt. FPC</td><td>PNG, APNG, MNG, JNG, Apple CgBI recompressor (<code>CLS_PROBE</code>)</td><td>MIT · TS=1 · SM=11 · <code>make cls-pascal</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-tovyct</code></td><td>Opt. FPC</td><td>Fast BWT+QLFC general compressor (cross-arch byte-identical <code>TVC1</code>)</td><td>MIT · TS=1 · SM=13 · <code>make cls-pascal</code></td></tr>
+            <tr class="cls-row" data-cat="opt"><td><code>cls-pja</code></td><td>Opt. FPC</td><td>Bit-exact JPEG (arith/12-bit/lossless/MPO), JPEG-LS, JPEG 2000 &amp; HTJ2K (<code>PJA1</code>)</td><td>MIT · v0.9.25 · TS=1 · SM=11 · <code>make cls-pascal</code></td></tr>
           </tbody>
         </table>
       </div>
