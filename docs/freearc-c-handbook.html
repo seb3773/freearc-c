@@ -1209,7 +1209,8 @@ arc a -bcj -delta -mlzma:32m bin.arc bin_dir/   # expands to delta+exe+lzma:32m<
 
       <div class="code-wrap"><pre><code># List every detected CLS plugin (with short Description) &amp; inspect options
 arc --list-cls
-arc --cls-info lz4
+arc --cls-dir=./cls/build/linux --list-cls
+arc --cls-dir=./cls/build/linux --cls-info lz4
 
 # Opt-in content-based auto-routing. Probes these 18 plugins, in this order:
 # cso, minecraftw, hatanaka, pco, ecm, pcap, dds, ktx2, mesh, wwise,

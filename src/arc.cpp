@@ -260,6 +260,7 @@ static const char *g_usage =
     "  --copy-cls, --auto-cls-copy  copy used CLS plugins beside the output "
     "archive (skipped with --embed-cls)\n"
     "  --list-cls                 list all detected CLS plugins and exit\n"
+    "  --cls-dir=<dir>            explicit search directory for CLS plugins\n"
     "  --cls-info <name>          show metadata & options help for a CLS plugin\n"
     "  --list-fpm                 list detected FPM plugins (never CWD) and exit\n"
     "  --fpm-info <name|path>     show metadata & options help for an FPM plugin\n"
@@ -11853,6 +11854,10 @@ int main(int argc, char **argv) {
         fpm_host_set_dir(a + 10);
       } else if (strequ(a, "--fpm-dir") && i + 1 < argc) {
         fpm_host_set_dir(argv[++i]);
+      } else if (strncasecmp(a, "--cls-dir=", 10) == 0) {
+        SetClsExplicitDir(a + 10);
+      } else if (strcasecmp(a, "--cls-dir") == 0 && i + 1 < argc) {
+        SetClsExplicitDir(argv[++i]);
       } else if (strcasecmp(a, "--list-cls") == 0) {
         do_list_cls = true;
       } else if (strcasecmp(a, "--list-fpm") == 0) {
@@ -12332,6 +12337,10 @@ int main(int argc, char **argv) {
         fpm_host_set_dir(a + 10);
       } else if (strcasecmp(a, "--fpm-dir") == 0 && argi + 1 < argc) {
         fpm_host_set_dir(argv[++argi]);
+      } else if (strncasecmp(a, "--cls-dir=", 10) == 0) {
+        SetClsExplicitDir(a + 10);
+      } else if (strcasecmp(a, "--cls-dir") == 0 && argi + 1 < argc) {
+        SetClsExplicitDir(argv[++argi]);
       } else if (strequ(a, "--groups-")) {
         g_opt_groups_file = "";
       } else if (strncasecmp(a, "--groups=", 9) == 0) {

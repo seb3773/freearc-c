@@ -8,6 +8,7 @@ extern "C" {
 #endif
 
 void SetClsSearchDirs(const char *ini_dir, const char *exe_dir);
+void SetClsExplicitDir(const char *dir);
 int  RefreshClsCompressors(void);
 void CleanupClsCompressors(void);
 void UnwindClsThreadState(void);

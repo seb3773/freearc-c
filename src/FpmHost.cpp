@@ -758,6 +758,51 @@ static void collect_fpm_files_in_dir(const std::string &dir,
 #endif
 }
 
+static bool fpm_dir_has_ext(const std::string &dir, const char *ext) {
+  if (dir.empty() || !ext)
+    return false;
+  size_t elen = strlen(ext);
+#ifdef FREEARC_WIN
+  std::string pat = join_path(dir, std::string("fpm-*") + ext);
+  int wn = MultiByteToWideChar(CP_UTF8, 0, pat.c_str(), -1, NULL, 0);
+  if (wn <= 0)
+    return false;
+  std::wstring wpat((size_t)wn, L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, pat.c_str(), -1, &wpat[0], wn);
+  WIN32_FIND_DATAW fd;
+  HANDLE h = FindFirstFileW(wpat.c_str(), &fd);
+  if (h == INVALID_HANDLE_VALUE)
+    return false;
+  bool found = false;
+  do {
+    if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+      found = true;
+      break;
+    }
+  } while (FindNextFileW(h, &fd));
+  FindClose(h);
+  return found;
+#else
+  DIR *dp = opendir(dir.c_str());
+  if (!dp)
+    return false;
+  bool found = false;
+  struct dirent *de;
+  while ((de = readdir(dp)) != NULL) {
+    std::string fn(de->d_name);
+    for (size_t i = 0; i < fn.size(); i++)
+      fn[i] = (char)tolower((unsigned char)fn[i]);
+    if (fn.size() > 4 + elen && fn.compare(0, 4, "fpm-") == 0 &&
+        fn.compare(fn.size() - elen, elen, ext) == 0) {
+      found = true;
+      break;
+    }
+  }
+  closedir(dp);
+  return found;
+#endif
+}
+
 int fpm_host_list_plugins(void) {
   resolve_exe_dir_default();
   std::vector<std::string> seen;
@@ -776,7 +821,22 @@ int fpm_host_list_plugins(void) {
     }
   }
   if (files.empty()) {
-    puts("No FPM plugins detected (use --fpm-dir=<dir> or place in <exe_dir>/fpm/).");
+#ifdef FREEARC_WIN
+    const char *want_ext = ".dll";
+    const char *other_ext = ".so";
+#else
+    const char *want_ext = ".so";
+    const char *other_ext = ".dll";
+#endif
+    printf("No FPM plugins (fpm-*%s) detected (use --fpm-dir=<dir> or place in "
+           "<exe_dir>/fpm/).\n",
+           want_ext);
+    if (!g_fpm_explicit_dir.empty() &&
+        fpm_dir_has_ext(g_fpm_explicit_dir, other_ext)) {
+      printf("Note: '%s' contains fpm-*%s plugins for another platform (this "
+             "binary loads %s).\n",
+             g_fpm_explicit_dir.c_str(), other_ext, want_ext);
+    }
     return 0;
   }
   printf("%-14s %-9s %-22s %s\n", "Name", "Version", "Caps", "Description");

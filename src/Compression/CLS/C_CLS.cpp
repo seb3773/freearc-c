@@ -86,6 +86,7 @@ static std::vector<ClsPluginInfo *> g_cls_plugins;
 static std::vector<std::string> g_cls_scanned_dirs;
 static std::string g_cls_ini_dir;
 static std::string g_cls_exe_dir;
+static std::string g_cls_explicit_dir;
 static std::string g_cls_embedded_dir;
 static bool g_cls_initialized = false;
 
@@ -710,6 +711,7 @@ static void scan_dir_locked(const std::string &dir) {
 static int refresh_cls_locked(void) {
   std::vector<std::string> dirs;
   add_unique_dir(dirs, g_cls_embedded_dir);
+  add_unique_dir(dirs, g_cls_explicit_dir);
 #ifdef FREEARC_WIN
   add_unique_dir(dirs, get_module_dir_win(true));
   add_unique_dir(dirs, get_module_dir_win(false));
@@ -736,6 +738,16 @@ extern "C" void SetClsSearchDirs(const char *ini_dir, const char *exe_dir) {
   if (exe_dir && *exe_dir)
     g_cls_exe_dir = exe_dir;
   refresh_cls_locked();
+}
+
+extern "C" void SetClsExplicitDir(const char *dir) {
+  ClsLock lock;
+  std::string next = (dir && *dir) ? dir : "";
+  if (next != g_cls_explicit_dir) {
+    g_cls_explicit_dir = next;
+    g_cls_scanned_dirs.clear();
+    g_cls_initialized = false;
+  }
 }
 
 extern "C" int RefreshClsCompressors(void) {
@@ -1103,6 +1115,50 @@ static std::string format_cls_stream_mode(int mode) {
   return num;
 }
 
+static bool dir_has_cls_with_ext(const std::string &dir, const char *ext) {
+  if (dir.empty() || !ext)
+    return false;
+  size_t elen = strlen(ext);
+#ifdef FREEARC_WIN
+  std::string pat = join_dir_file(dir, std::string("cls-*") + ext);
+  int wn = MultiByteToWideChar(CP_UTF8, 0, pat.c_str(), -1, NULL, 0);
+  if (wn <= 0)
+    return false;
+  std::wstring wpat((size_t)wn, L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, pat.c_str(), -1, &wpat[0], wn);
+  WIN32_FIND_DATAW fd;
+  HANDLE h = FindFirstFileW(wpat.c_str(), &fd);
+  if (h == INVALID_HANDLE_VALUE)
+    return false;
+  bool found = false;
+  do {
+    if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+      found = true;
+      break;
+    }
+  } while (FindNextFileW(h, &fd));
+  FindClose(h);
+  return found;
+#else
+  DIR *d = opendir(dir.c_str());
+  if (!d)
+    return false;
+  bool found = false;
+  struct dirent *de;
+  while ((de = readdir(d)) != NULL) {
+    std::string fn(de->d_name);
+    ascii_tolower(fn);
+    if (fn.size() > 4 + elen && fn.compare(0, 4, "cls-") == 0 &&
+        fn.compare(fn.size() - elen, elen, ext) == 0) {
+      found = true;
+      break;
+    }
+  }
+  closedir(d);
+  return found;
+#endif
+}
+
 extern "C" int ListClsPlugins(void) {
   struct Entry {
     std::string name, lib, id, version, mode_str, desc, path;
@@ -1136,7 +1192,22 @@ extern "C" int ListClsPlugins(void) {
     }
   }
   if (entries.empty()) {
-    puts("No CLS plugins detected.");
+#ifdef FREEARC_WIN
+    const char *want_ext = ".dll";
+    const char *other_ext = ".so";
+#else
+    const char *want_ext = ".so";
+    const char *other_ext = ".dll";
+#endif
+    printf("No CLS plugins (cls-*%s) detected (use --cls-dir=<dir>, place "
+           "beside arc, or pass -cfg=<arc.ini>).\n",
+           want_ext);
+    if (!g_cls_explicit_dir.empty() &&
+        dir_has_cls_with_ext(g_cls_explicit_dir, other_ext)) {
+      printf("Note: '%s' contains cls-*%s plugins for another platform (this "
+             "binary loads %s).\n",
+             g_cls_explicit_dir.c_str(), other_ext, want_ext);
+    }
     return 0;
   }
   printf("%-14s %-18s %-18s %-9s %-3s %-5s %-22s %-42s %s\n", "Name", "Library",

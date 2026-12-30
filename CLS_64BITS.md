@@ -28,7 +28,8 @@ FreeArc-c automatically scans and loads `cls-<method>.dll` (Windows x64) or `cls
 1. **Module directory** of `unarc.dll` (`GetModuleHandleExW`) or `libunarc.so` (`dladdr`) — crucial for Inno Setup / `FAExtract` or host apps whose `.exe` lives in a different folder from `unarc.dll`.
 2. **Executable directory** of `arc` / `unarc` / `arc.sfx` (`GetModuleFileNameW(NULL)` / `/proc/self/exe`).
 3. **Active `arc.ini` directory** (discovered automatically or passed via `-cfg=/path/to/arc.ini`).
-4. **Linux system library paths** (fallback): `/usr/local/lib/freearc` and `/usr/lib/freearc`.
+4. **Explicit `--cls-dir=<dir>`** (CLI flag on `arc`/`unarc`, checked first after any embedded SFX directory).
+5. **Linux system library paths** (fallback): `/usr/local/lib/freearc` and `/usr/lib/freearc`.
 
 ### Key Runtime Guarantees
 - **No `arc.ini` required:** Drop `cls-zstd.dll` (Windows) or `cls-zstd.so` (Linux) beside `arc` / `unarc` and run `arc a -mzstd ...` even with `-cfg-` / `--no-config`.

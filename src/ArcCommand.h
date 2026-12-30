@@ -6,6 +6,9 @@
 #ifndef FREEARC_SFX_MINI
 #include "Checksum.h"
 #endif
+#if !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+extern "C" void SetClsExplicitDir(const char *dir);
+#endif
 
 // SFX module is just unarc.cpp compiled with FREEARC_SFX defined
 #ifdef FREEARC_SFX
@@ -917,6 +920,14 @@ COMMAND::COMMAND (int argc, char *argv[])
         }
         else if (strcasecmp(argv[0], "--fpm-dir") == 0 && argv[1]) {
           fpm_host_set_dir(*++argv);
+        }
+#endif
+#if !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+        else if (strncasecmp(argv[0], "--cls-dir=", 10) == 0) {
+          SetClsExplicitDir(argv[0] + 10);
+        }
+        else if (strcasecmp(argv[0], "--cls-dir") == 0 && argv[1]) {
+          SetClsExplicitDir(*++argv);
         }
 #endif
         else if (is_limit_decomp_opt(argv[0], opt_val, opt_next)) {

@@ -1210,7 +1210,8 @@ arc a -bcj -delta -mlzma:32m bin.arc bin_dir/   # раскрывается в de
 
       <div class="code-wrap"><pre><code># Показать все найденные CLS-плагины (с кратким описанием) и справку по опциям
 arc --list-cls
-arc --cls-info lz4
+arc --cls-dir=./cls/build/linux --list-cls
+arc --cls-dir=./cls/build/linux --cls-info lz4
 
 # Опциональная автомаршрутизация по содержимому. Проверяет эти 18 плагинов по порядку:
 # cso, minecraftw, hatanaka, pco, ecm, pcap, dds, ktx2, mesh, wwise,
