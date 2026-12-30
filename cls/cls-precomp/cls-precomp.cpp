@@ -560,6 +560,8 @@ extern "C" CLS_PC_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void
                 MutexGuard lock;
                 callback(instance, CLS_ID, const_cast<char*>("cls.precomp.10"), 0);
                 callback(instance, CLS_VERSION, const_cast<char*>("1.0.0"), 0);
+                (void)callback(instance, CLS_DESC, const_cast<char *>("Legacy deflate/stream precompressor (precomp)"), 0);
+                (void)callback(instance, CLS_HELP, const_cast<char *>("Usage: -mprecomp[:b=size][:d=0..10][:min=bytes]"), 0);
                 callback(instance, CLS_THREAD_SAFE, NULL, 0);
                 return CLS_OK;
             }

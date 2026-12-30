@@ -1058,6 +1058,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"UTF-8 path, Cyrillic NFC/case collision & legacy text encoding auditor",
              0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=charset[:opt1,opt2,...]\n  out=<path>          JSONL report path\n  scan=<dir>          Scan directory directly without archive input\n  fail=off|names|any  Abort PRE_ADD on bad names or encoding issues\n  text=0|1, nfc=0|1   Toggle text encoding / NFC collision checks\n  all=0|1, lists=0|1  Include clean entries / emit @listfiles\n  maxread=<bytes>     Max bytes sampled per text file\n  dry_run=0|1, stem=0|1, soft=0|1", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
     char params[1024];
     params[0] = '\0';

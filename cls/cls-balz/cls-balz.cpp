@@ -798,6 +798,8 @@ CLS_EXPORT int __cdecl ClsMain(int operation, CLS_CALLBACK callback, void* insta
       case CLS_INIT: {
         callback(instance, CLS_ID, (void*)"balz", 0);
         callback(instance, CLS_VERSION, (void*)"1.20-cls1", 0);
+        (void)callback(instance, CLS_DESC, (void *)"ROLZ lossless compressor (fast/max modes)", 0);
+        (void)callback(instance, CLS_HELP, (void *)"Usage: -mbalz[:l=0|1]  (l=0 fast, l=1 max; default 1)", 0);
         callback(instance, CLS_THREAD_SAFE, NULL, 1);
         int sm = callback(
             instance, CLS_STREAM_MODE, NULL,

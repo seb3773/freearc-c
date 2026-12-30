@@ -654,6 +654,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"FITS/FITS.GZ header & HDU cataloger (zero pixel loading)",
              0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=fits[:opt1,opt2,...]\n  out=<path>          JSONL catalog path (default: <archive>.fitscat.jsonl)\n  gz_all=0|1          Scan full .fits.gz streams for all HDUs\n  max_gz_mb=<n>       Decompression cap for .fits.gz\n  dry_run=0|1         Stop cleanly before writing archive (alias: dry)", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
     char params[1024];
     params[0] = '\0';

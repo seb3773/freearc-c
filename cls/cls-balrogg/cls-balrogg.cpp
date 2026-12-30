@@ -784,6 +784,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
     case CLS_INIT:
       callback(instance, CLS_ID, (void*)"cls.balrogg.10", 0);
       callback(instance, CLS_VERSION, (void*)"1.0.0", 0);
+      (void)callback(instance, CLS_DESC, (void *)"Lossless Ogg/Opus/MP3/MOD/IT audio transcoder", 0);
+      (void)callback(instance, CLS_HELP, (void *)"Usage: -mbalrogg[:l=1..20][:b=size][:vorbis=0|1][:opus=0|1][:mp3=0|1][:verify=0|1]", 0);
       callback(instance, CLS_THREAD_SAFE, nullptr, 0);
       return CLS_OK;
     case CLS_DONE:

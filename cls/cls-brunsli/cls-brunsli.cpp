@@ -664,6 +664,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
     case CLS_INIT: {
       callback(instance, CLS_ID, (void*)"cls.brunsli.10", 0);
       callback(instance, CLS_VERSION, (void*)"1.0.0", 0);
+      (void)callback(instance, CLS_DESC, (void *)"Lossless JPEG <-> Brunsli transcoder", 0);
+      (void)callback(instance, CLS_HELP, (void *)"Usage: -mbrunsli[:brotli=0|1][:b=size][:min=size][:verify=0|1]", 0);
       callback(instance, CLS_THREAD_SAFE, nullptr, 1);
       int sm_rc = callback(instance, CLS_STREAM_MODE, nullptr,
                            CLS_MODE_STREAMING | CLS_MODE_BLOCK_SAFE | CLS_MODE_DETERMINISTIC);

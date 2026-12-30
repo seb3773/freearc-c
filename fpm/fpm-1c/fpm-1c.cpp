@@ -853,6 +853,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"1C:Enterprise backup inventory & cold-backup lock checker",
              0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=1c[:opt1,opt2,...]\n  out=<path>          JSONL report path (default: <archive>.1c.jsonl)\n  lists=0|1           Emit @listfile splits\n  live=warn|fail|off  Detect live locks (.1CL, 1Cv8tmp.*)\n  hash=0|1            Compute streaming SHA-256\n  deep=0|1            Read deeper header metadata\n  dry_run=0|1         Stop cleanly before writing archive\n  stem=0|1, soft=0|1  Override --checksum-stem / soft-fail", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
     char params[1024];
     params[0] = '\0';

@@ -1196,6 +1196,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"TIFF/BigTIFF/GeoTIFF IFD & GeoKeys cataloger (zero pixel loading)",
              0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=geo[:opt1,opt2,...]\n  out=<path>          JSONL catalog path (default: <archive>.geocat.jsonl)\n  max_ifds=<n>        Max IFDs inspected per TIFF/GeoTIFF\n  dry_run=0|1         Stop cleanly before writing archive (alias: dry)", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
     char params[1024];
     params[0] = '\0';

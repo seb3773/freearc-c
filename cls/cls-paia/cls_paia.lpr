@@ -88,6 +88,9 @@ begin
           Result := rc;
           Exit;
         end;
+        { Optional CLS v0.11 metadata hints; old hosts answer -2. }
+        callback(instance, 105, PChar('Lossless GIF/WebP/FLI/ANI animation codec (FPC)'), 0);
+        callback(instance, 106, PChar('Usage: -mpaia[:b=size][:maxout=size][:gif=0|1][:webp=0|1][:fli=0|1][:ani=0|1]'), 0);
         Result := CLS_OK;
       end;
 

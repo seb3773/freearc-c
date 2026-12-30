@@ -279,6 +279,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   case CLS_INIT:
     callback(instance, CLS_ID, (void *)"lz4.lz4.org", 0);
     callback(instance, CLS_VERSION, (void *)"1.11.1", 0);
+    (void)callback(instance, CLS_DESC, (void *)"LZ4 / LZ4-HC fast frame compressor", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mlz4[:m=default|hc][:l=1..12][:b=64k|256k|1m|4m]  (default b=4m)", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     return CLS_OK;
   case CLS_DONE:

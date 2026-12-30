@@ -526,6 +526,8 @@ extern "C" CLS_NZ_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void
                 ensure_ready();
                 callback(instance, CLS_ID, const_cast<char*>("cls.nanozip.10"), 0);
                 callback(instance, CLS_VERSION, const_cast<char*>("1.0.0"), 0);
+                (void)callback(instance, CLS_DESC, const_cast<char *>("NanoZip CM/BWT lossless compressor"), 0);
+                (void)callback(instance, CLS_HELP, const_cast<char *>("Usage: -mnanozip[:mem=size][:b=size]  (default mem=128m, b=16m)"), 0);
                 callback(instance, CLS_THREAD_SAFE, NULL, 0);
                 return CLS_OK;
             }

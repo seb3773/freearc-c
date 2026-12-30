@@ -1286,6 +1286,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"Zero-dependency privacy-safe DICOM header & series cataloger",
              0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=dicom[:opt1,opt2,...]\n  out=<path>          JSONL catalog path (default: <archive>.dicomcat.jsonl)\n  pii=0|1             Include patient PII tags (default: 0)\n  hashuid=0|1         Hash DICOM UIDs with SHA-256\n  salt=<str>          Optional salt for UID hashing\n  maxread=<bytes>     Max header bytes scanned per file\n  dry_run=0|1, stem=0|1, soft=0|1", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
     char params[1024];
     params[0] = '\0';

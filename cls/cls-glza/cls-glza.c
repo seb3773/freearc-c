@@ -632,6 +632,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   case CLS_INIT:
     callback(instance, CLS_ID, (void *)"glza.freearc-c", 0);
     callback(instance, CLS_VERSION, (void *)"1.6.0", 0);
+    (void)callback(instance, CLS_DESC, (void *)"GLZA grammar/LZ compressor", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mglza[:b=size][:r=mb][:x=0|1][:d=0|1][:l=0|1][:c=0..2][:m=0..2]", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 0);
     callback(instance, CLS_STREAM_MODE, NULL,
              CLS_MODE_STREAMING | CLS_MODE_BLOCK_SAFE | CLS_MODE_DETERMINISTIC);

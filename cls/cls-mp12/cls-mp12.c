@@ -475,6 +475,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     case CLS_INIT:
         callback(instance, CLS_ID, (void *)"mp12.freearc", 0);
         callback(instance, CLS_VERSION, (void *)"1.0.0", 0);
+        (void)callback(instance, CLS_DESC, (void *)"Lossless MP1/MP2 audio stream expander", 0);
+        (void)callback(instance, CLS_HELP, (void *)"Usage: -mmp12[:raw=0|1][:b=size][:verify=0|1]", 0);
         callback(instance, CLS_THREAD_SAFE, NULL, 1);
         return CLS_OK;
     case CLS_DONE:

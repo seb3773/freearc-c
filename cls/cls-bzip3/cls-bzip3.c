@@ -393,6 +393,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   case CLS_INIT:
     callback(instance, CLS_ID, (void *)"cls.bzip3.155", 0);
     callback(instance, CLS_VERSION, (void *)"1.5.5", 0);
+    (void)callback(instance, CLS_DESC, (void *)"BWT + LZP + range-coded compressor (bzip3)", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mbzip3[:b=65k..511m]  (default b=16m)", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     return CLS_OK;
 

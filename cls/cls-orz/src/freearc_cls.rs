@@ -55,6 +55,8 @@ pub const CLS_VERSION: c_int = 102;
 pub const CLS_THREAD_SAFE: c_int = 103;
 /// Optional (v0.11): bitmask of `CLS_MODE_*` flags passed in `n` (`ptr == NULL`).
 pub const CLS_STREAM_MODE: c_int = 104;
+pub const CLS_DESC: c_int = 105;
+pub const CLS_HELP: c_int = 106;
 
 // CLS_STREAM_MODE bitmask flags (0 = unspecified)
 pub const CLS_MODE_STREAMING: c_int = 1 << 0;
@@ -353,6 +355,34 @@ impl ClsHost {
         Ok(())
     }
 
+    /// Reports optional CLS v0.11 short one-line description during `CLS_INIT` (`CLS_DESC`).
+    pub fn set_desc(&self, desc: &str) -> Result<(), ClsError> {
+        if desc.is_empty() {
+            return Ok(());
+        }
+        let cstr = CString::new(desc).map_err(|_| ClsError::InvalidCompressor)?;
+        let rc = self.raw_call(CLS_DESC, cstr.as_ptr() as *mut c_void, 0);
+        if rc == CLS_ERROR_NOT_IMPLEMENTED {
+            return Ok(());
+        }
+        self.check_status(rc)?;
+        Ok(())
+    }
+
+    /// Reports optional CLS v0.11 concise usage/options help during `CLS_INIT` (`CLS_HELP`).
+    pub fn set_help(&self, help: &str) -> Result<(), ClsError> {
+        if help.is_empty() {
+            return Ok(());
+        }
+        let cstr = CString::new(help).map_err(|_| ClsError::InvalidCompressor)?;
+        let rc = self.raw_call(CLS_HELP, cstr.as_ptr() as *mut c_void, 0);
+        if rc == CLS_ERROR_NOT_IMPLEMENTED {
+            return Ok(());
+        }
+        self.check_status(rc)?;
+        Ok(())
+    }
+
     /// Declares optional CLS v0.11 stream capability flags during `CLS_INIT` (`CLS_STREAM_MODE`).
     /// Safely ignored on legacy CLS v0.10 hosts that return `CLS_ERROR_NOT_IMPLEMENTED`.
     pub fn set_stream_mode(&self, mode_flags: c_int) -> Result<(), ClsError> {
@@ -528,6 +558,10 @@ pub trait ClsPlugin {
     const THREAD_SAFE: bool = false;
     /// Optional CLS v0.11 `CLS_MODE_*` bitmask reported during `CLS_INIT` (`0` = unspecified).
     const STREAM_MODE: c_int = 0;
+    /// Optional CLS v0.11 short one-line description (`CLS_DESC`).
+    const DESC: &'static str = "";
+    /// Optional CLS v0.11 concise usage/options help (`CLS_HELP`).
+    const HELP: &'static str = "";
 
     /// Called once on plugin load (`CLS_INIT`).
     fn init(host: &ClsHost) -> Result<(), ClsError> {
@@ -535,6 +569,8 @@ pub trait ClsPlugin {
         host.set_version(Self::VERSION)?;
         host.set_thread_safe(Self::THREAD_SAFE)?;
         host.set_stream_mode(Self::STREAM_MODE)?;
+        host.set_desc(Self::DESC)?;
+        host.set_help(Self::HELP)?;
         Ok(())
     }
 

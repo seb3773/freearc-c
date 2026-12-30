@@ -1284,6 +1284,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"GNSS RINEX/CRINEX metadata & epoch completeness inspector",
              0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=rinex[:opt1,opt2,...]\n  fmt=jsonl|csv       Output format (alias: format)\n  out=<path>          Report path\n  body=0|1            Scan epochs for completeness, gaps & flags\n  dry_run=0|1         Stop cleanly before writing archive (alias: dry)", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
     char params[1024];
     params[0] = '\0';

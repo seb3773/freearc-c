@@ -354,6 +354,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"Validate paths for Windows/POSIX portability and collisions",
              0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=pathcheck[:opt1,opt2,...]\n  action=warn|skip|abort  PRE_ADD action on violations (alias: on_error)\n  os=both|win|linux|posix Target platform rules (alias: target)\n  max_path=<n>            Max total path length\n  max_seg=<n>             Max single path component length\n  strict=0|1              Enable stricter portability checks", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
     char params[1024];
     params[0] = '\0';

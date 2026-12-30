@@ -360,6 +360,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   case CLS_INIT:
     callback(instance, CLS_ID, (void *)"cls.bitshuffle.04", 0);
     callback(instance, CLS_VERSION, (void *)"0.5.2", 0);
+    (void)callback(instance, CLS_DESC, (void *)"Bit-transpose filter for typed numeric arrays", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mbitshuffle[:e=1..64][:b=64k..16m]  (aliases: elem=<n>, default e=4, b=1m)", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     return CLS_OK;
 

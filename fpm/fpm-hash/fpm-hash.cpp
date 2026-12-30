@@ -439,6 +439,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"In-flight streaming BLAKE3 / SHA-256 / MD5 / SFV (CRC-32) / XXH3-64 / XXH3-128 volume sidecars",
              0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=hash[:opt1,opt2,...]\n  alg=<list>          blake3|sha256|md5|sfv|xxh64|xxh128|both|repack|all\n  out=<path>          Explicit sidecar path (single alg / single volume)\n  eol=lf|crlf         Line endings (aliases: lf, crlf)\n  mode=gnu|bsd        Digest format marker (aliases: gnu, bsd)\n  stem=0|1            Override --checksum-stem", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_ARC_TAP);
     char params[1024];
     params[0] = '\0';

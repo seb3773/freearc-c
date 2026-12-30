@@ -1112,6 +1112,8 @@ extern "C" CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback,
     base64_stream_encode_init(&st, 0);
     callback(instance, CLS_ID, (void *)"cls.base64.10", 0);
     callback(instance, CLS_VERSION, (void *)"1.0.0", 0);
+    (void)callback(instance, CLS_DESC, (void *)"Lossless inline Base64 stream decoder/restorer", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mbase64[:b=256k..64m][:min=32..65536]  (default b=8m, min=128)", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     return CLS_OK;
   }

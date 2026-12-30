@@ -3215,6 +3215,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
              (void *)"Zero-dependency HDF5/NetCDF-4/MAT v7.3/NetCDF Classic "
                      "metadata cataloger",
              0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=hdf5[:opt1,opt2,...]\n  out=<path>          JSONL catalog path (default: <archive>.h5cat.jsonl)\n  depth=<n>           Max group traversal depth (default: 8)\n  attrs=0|1           Emit short scalar/vlen attributes\n  max_objs=<n>        Max objects visited per file\n  max_attrs=<n>       Max attributes per object\n  dry_run=0|1, stem=0|1, soft=0|1", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
     char params[1024];
     params[0] = '\0';

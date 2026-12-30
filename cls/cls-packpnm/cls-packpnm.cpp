@@ -682,6 +682,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
     case CLS_INIT:
       callback(instance, CLS_ID, (void*)"packpnm.freearc-c", 0);
       callback(instance, CLS_VERSION, (void*)"1.6.0", 0);
+      (void)callback(instance, CLS_DESC, (void *)"Lossless BMP/PNM image compressor", 0);
+      (void)callback(instance, CLS_HELP, (void *)"Usage: -mpackpnm[:b=size][:min=size][:bmp=0|1][:pnm=0|1][:verify=0|1]", 0);
       callback(instance, CLS_THREAD_SAFE, NULL, 0);
       callback(instance, CLS_STREAM_MODE, NULL,
                CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC);

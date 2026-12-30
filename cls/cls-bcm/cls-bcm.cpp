@@ -594,6 +594,8 @@ extern "C" CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback,
   case CLS_INIT:
     callback(instance, CLS_ID, (void *)"cls.bcm.muravyov", 0);
     callback(instance, CLS_VERSION, (void *)"1.3.0", 0);
+    (void)callback(instance, CLS_DESC, (void *)"High-ratio BWT+CM lossless compressor (BCM)", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mbcm[:b=64k..64m]  (default b=16m)", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     return CLS_OK;
 

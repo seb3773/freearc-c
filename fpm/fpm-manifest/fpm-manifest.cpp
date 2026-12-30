@@ -253,6 +253,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_VERSION, (void *)"1.0.0", 0);
     callback(instance, FPM_CB_SET_DESC,
              (void *)"Write JSONL or CSV archive manifest sidecar", 0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=manifest[:opt1,opt2,...]\n  fmt=jsonl|csv       Output format (aliases: jsonl, json, csv)\n  out=<path>          Explicit sidecar path (alias: file)\n  summary=0|1         Include archive summary record\n  stem=0|1            Override --checksum-stem", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK);
     char params[1024];
     params[0] = '\0';

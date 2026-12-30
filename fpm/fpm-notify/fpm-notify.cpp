@@ -350,6 +350,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"Send completion/error notifications (cmd/webhook/desktop/syslog)",
              0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=notify[:opt1,opt2,...]\n  on=always|ok|error  Trigger condition (alias: when)\n  cmd=<command>       Run shell command with FPM_* env vars\n  url=<url>           POST JSON webhook via curl (alias: webhook)\n  desktop=0|1         libnotify.so.4 / notify-send notification\n  syslog=0|1          Log summary to syslog; tag=<name>; soft=0|1", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK);
     char params[2048];
     params[0] = '\0';

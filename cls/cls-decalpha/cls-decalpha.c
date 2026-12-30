@@ -299,6 +299,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
     case CLS_INIT:
       callback(instance, CLS_ID, (void*)"decalpha.freearc-c", 0);
       callback(instance, CLS_VERSION, (void*)"1.0.0", 0);
+      (void)callback(instance, CLS_DESC, (void *)"DEC Alpha executable branch filter", 0);
+      (void)callback(instance, CLS_HELP, (void *)"Usage: -mdecalpha[:b=size]  (no required options; bit-exact)", 0);
       callback(instance, CLS_THREAD_SAFE, NULL, 1);
       callback(instance, CLS_STREAM_MODE, NULL,
                CLS_MODE_STREAMING | CLS_MODE_BLOCK_SAFE |

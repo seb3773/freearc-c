@@ -694,6 +694,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     case CLS_INIT:
       callback(instance, CLS_ID, (void *)"lzham.1.1", 0);
       callback(instance, CLS_VERSION, (void *)"1.0.0", 0);
+      (void)callback(instance, CLS_DESC, (void *)"LZHAM lossless dictionary compressor", 0);
+      (void)callback(instance, CLS_HELP, (void *)"Usage: -mlzham[:l=0..4][:d=15..29][:x=N]  (default d=29)", 0);
       callback(instance, CLS_THREAD_SAFE, NULL, 1);
       return CLS_OK;
     case CLS_DONE:

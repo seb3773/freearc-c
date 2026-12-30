@@ -999,6 +999,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"Selective game-tree classifier & @listfile exporter (rules + heuristics)",
              0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=selective[:opt1,opt2,...]\n  rules=<path>        Custom classification rules file\n  keep_lang=<list>    Languages kept in required set (alias: keep_langs)\n  lang=<list>         Target language list (alias: langs)\n  minconf=<n>         Minimum heuristic confidence threshold\n  out=<path>, prefix=<str>, lists=0|1, jsonl=0|1\n  dry_run=0|1, stem=0|1, soft=0|1", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
     char params[2048];
     params[0] = '\0';

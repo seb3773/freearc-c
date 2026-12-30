@@ -90,6 +90,9 @@ begin
           Result := rc;
           Exit;
         end;
+        { Optional CLS v0.11 metadata hints; old hosts answer -2. }
+        callback(instance, 105, PChar('Lossless JPEG transcoder PJA (FPC)'), 0);
+        callback(instance, 106, PChar('Usage: -mpja[:fast=0|1][:v7=0|1][:t=1..64][:b=size][:maxout=size][:jpg=0|1]'), 0);
         Result := CLS_OK;
       end;
 

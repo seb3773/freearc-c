@@ -884,6 +884,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   case CLS_INIT:
     callback(instance, CLS_ID, (void *)"lzo.oberhumer.com", 0);
     callback(instance, CLS_VERSION, (void *)"2.10", 0);
+    (void)callback(instance, CLS_DESC, (void *)"LZO1X/1Y/2A real-time compressor", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mlzo[:a=1x|1y|2a][:l=1|999][:b=size]", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     return CLS_OK;
   case CLS_DONE:

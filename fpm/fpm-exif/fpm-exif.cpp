@@ -1940,6 +1940,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"Zero-dependency JPEG/PNG/TIFF/WebP/GIF metadata & EXIF auditor",
              0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=exif[:opt1,opt2,...]\n  out=<path>          Report path (default: <archive>.exif.jsonl/.csv)\n  fmt=jsonl|csv       Output format\n  gps=0|1             Include GPS coordinates (default: 0)\n  thumb=0|1           Report thumbnail IFD1 presence\n  list=<path>         Export @listfile of files with metadata\n  fail=off|gps|meta   Abort PRE_ADD on GPS or metadata presence\n  maxread=<bytes>     Header scan limit; dry_run=0|1, stem=0|1, soft=0|1", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
     char params[1024];
     params[0] = '\0';

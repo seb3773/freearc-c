@@ -405,6 +405,8 @@ impl ClsPlugin for OrzPlugin {
     const THREAD_SAFE: bool = true;
     const STREAM_MODE: std::ffi::c_int =
         CLS_MODE_STREAMING | CLS_MODE_BLOCK_SAFE | CLS_MODE_DETERMINISTIC;
+    const DESC: &'static str = "ORZ fast ROLZ+MTF+Huffman compressor (Rust)";
+    const HELP: &'static str = "Usage: -morz[:l=0|1|2][:b=64k..256m][:maxout=1m..512m][:verify=0|1]";
 
     fn prepare(host: &ClsHost, params: &str) -> Result<(), ClsError> {
         let opts = parse_options(params)?;

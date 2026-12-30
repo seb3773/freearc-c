@@ -339,6 +339,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   case CLS_INIT:
     callback(instance, CLS_ID, (void *)"cls.lizard.10", 0);
     callback(instance, CLS_VERSION, (void *)"2.2.0", 0);
+    (void)callback(instance, CLS_DESC, (void *)"Lizard fast LZ / LZ+Huffman compressor (v2.2)", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mlizard[:l=10..49][:b=128k..256m]  (default l=17, b=4m)", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     return CLS_OK;
 

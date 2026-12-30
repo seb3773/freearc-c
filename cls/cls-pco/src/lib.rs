@@ -958,6 +958,8 @@ impl ClsPlugin for PcoPlugin {
     const THREAD_SAFE: bool = true;
     const STREAM_MODE: std::ffi::c_int =
         CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC;
+    const DESC: &'static str = "Pcodec lossless numeric/NPY compressor (Rust)";
+    const HELP: &'static str = "Usage: -mpco[:type=f16|f32|f64|i8..i64|u8..u64][:be=0|1][:hdr=N][:cols=N][:maxout=size]";
 
     fn probe(host: &ClsHost) -> Result<std::ffi::c_int, ClsError> {
         let mut buf = [0u8; 256];

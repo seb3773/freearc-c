@@ -604,6 +604,8 @@ extern "C" CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback,
     case CLS_INIT:
       callback(instance, CLS_ID, (void *)"cls.kanzi.v260", 0);
       callback(instance, CLS_VERSION, (void *)"2.6.0", 0);
+      (void)callback(instance, CLS_DESC, (void *)"Kanzi modular transform + entropy compressor", 0);
+      (void)callback(instance, CLS_HELP, (void *)"Usage: -mkanzi[:l=0..9][:t=transforms][:e=entropy][:b=size]", 0);
       callback(instance, CLS_THREAD_SAFE, NULL, 1);
       return CLS_OK;
 

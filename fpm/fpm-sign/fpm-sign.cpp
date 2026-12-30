@@ -1036,6 +1036,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"Minisign-compatible Ed25519 archive signing & pre-extraction verification",
              0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=sign[:opt1;opt2;...]\n  mode=auto|sign|verify|keygen  Operation mode (default: auto)\n  key=<path>          Unencrypted Minisign .key for signing (alias: sec)\n  pub=<b64>           Inline Minisign public key (alias: pubkey)\n  pubfile=<path>      Minisign .pub file for verification\n  sig=<path>          Explicit .minisig path (alias: out)\n  keygen=<prefix>     Generate <prefix>.key (0600) & <prefix>.pub\n  comment=<text>      Trusted comment suffix (no CR/LF)\n  force=0|1, optional=0|1, stem=0|1, eol=lf|crlf, dry_run=0|1", 0);
     char params[2048];
     params[0] = '\0';
     int n = callback(instance, FPM_CB_GET_PARAMSTR, params,

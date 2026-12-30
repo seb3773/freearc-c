@@ -855,6 +855,8 @@ CLS_EXPORT int __cdecl ClsMain(int operation, CLS_CALLBACK callback, void *insta
             return CLS_ERROR_GENERAL;
         callback(instance, CLS_ID, (void *)HTK_ID, 0);
         callback(instance, CLS_VERSION, (void *)HTK_VERSION, 0);
+        (void)callback(instance, CLS_DESC, (void *)"Lossless GNSS RINEX <-> CRINEX Hatanaka codec", 0);
+        (void)callback(instance, CLS_HELP, (void *)"Usage: -mhatanaka[:version=1][:flags=0][:crlf=0|1][:verify=0|1]", 0);
         callback(instance, CLS_THREAD_SAFE, NULL, 1);
         rc = callback(instance, CLS_STREAM_MODE, NULL,
                       CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC);

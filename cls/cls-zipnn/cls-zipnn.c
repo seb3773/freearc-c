@@ -1867,6 +1867,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   case CLS_INIT:
     callback(instance, CLS_ID, (void *)"zipnn", 0);
     callback(instance, CLS_VERSION, (void *)ZNN_VERSION_STR, 0);
+    (void)callback(instance, CLS_DESC, (void *)"Lossless BF16/FP16/FP32 AI tensor compressor", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mzipnn[:raw=bf16|fp16|fp32][:dtype=1|2|3][:b=size]", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     callback(instance, CLS_STREAM_MODE, NULL,
              CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE |

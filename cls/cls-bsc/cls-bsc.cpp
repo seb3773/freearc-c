@@ -542,6 +542,8 @@ extern "C" CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback,
      * so load-only/probe processes avoid touching the ~5 MiB QLFC .bss tables. */
     callback(instance, CLS_ID, (void *)"bsc.libbsc.com", 0);
     callback(instance, CLS_VERSION, (void *)LIBBSC_VERSION_STRING, 0);
+    (void)callback(instance, CLS_DESC, (void *)"libbsc BWT + QLFC block-sorting compressor", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mbsc[:b=size][:m=0|3..8][:e=1|2][:lzp=0|1]  (default m=6, e=2)", 0);
     callback(instance, CLS_THREAD_SAFE, nullptr, 1);
     return CLS_OK;
   case CLS_DONE:

@@ -658,6 +658,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"Save and restore POSIX xattrs / Win32 attributes sidecar",
              0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=xattr[:opt1,opt2,...]\n  out=<path>          Sidecar path (default: <archive>.xattr; alias: file)\n  ns=<prefix>         POSIX xattr namespace filter (default: user.)\n  security=0|1        Allow security.* namespace restore\n  optional=0|1        Warn instead of failing if sidecar missing\n  stem=0|1            Override --checksum-stem", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK);
     char params[1024];
     params[0] = '\0';

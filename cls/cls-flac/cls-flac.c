@@ -1942,6 +1942,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   case CLS_INIT:
     callback(instance, CLS_ID, (void *)"flac", 0);
     callback(instance, CLS_VERSION, (void *)FLC_VERSION_STR, 0);
+    (void)callback(instance, CLS_DESC, (void *)"Lossless FLAC -> PCM expander (libFLAC)", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mflac[:b=64k..64m]  (default b=16m PCM group size)", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     callback(instance, CLS_STREAM_MODE, NULL,
              CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE |

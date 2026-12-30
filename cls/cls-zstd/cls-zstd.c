@@ -285,6 +285,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   case CLS_INIT:
     callback(instance, CLS_ID, (void *)"zstd.facebook.com", 0);
     callback(instance, CLS_VERSION, (void *)"1.5.7", 0);
+    (void)callback(instance, CLS_DESC, (void *)"Zstandard lossless stream compressor", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mzstd[:l=1..22][:ws=10..31][:ldm=0|1][:t=N]", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     return CLS_OK;
   case CLS_DONE:

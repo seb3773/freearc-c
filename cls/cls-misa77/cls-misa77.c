@@ -604,6 +604,8 @@ CLS_EXPORT int __cdecl ClsMain(int operation, CLS_CALLBACK callback, void *insta
         if (r < 0 && r != CLS_ERROR_NOT_IMPLEMENTED)
             return r;
         r = callback(instance, CLS_VERSION, (void *)M77_CLS_VERSION, 0);
+        (void)callback(instance, CLS_DESC, (void *)"misa77 fast-decode LZ77 compressor (v0.9.1)", 0);
+        (void)callback(instance, CLS_HELP, (void *)"Usage: -mmisa77[:l=1..9][:b=64k..64m]  (default b=4m)", 0);
         if (r < 0 && r != CLS_ERROR_NOT_IMPLEMENTED)
             return r;
         r = callback(instance, CLS_THREAD_SAFE, NULL, 1);

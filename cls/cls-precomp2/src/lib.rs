@@ -522,6 +522,8 @@ impl ClsPlugin for Precomp2Plugin {
     const THREAD_SAFE: bool = true;
     const STREAM_MODE: std::ffi::c_int =
         CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC;
+    const DESC: &'static str = "Modern deflate/PNG/WebP/PDF precompressor (Rust)";
+    const HELP: &'static str = "Usage: -mprecomp2[:b=size][:depth=n][:ratio=f][:maxout=size][:pngwebp=0|1][:verify=0|1]";
 
     fn probe(host: &ClsHost) -> Result<std::ffi::c_int, ClsError> {
         let mut buf = [0u8; 64];

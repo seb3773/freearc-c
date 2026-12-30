@@ -595,6 +595,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"Command-level JSON/JSONL/Prometheus textfile metrics exporter",
              0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=metrics[:opt1,opt2,...]\n  fmt=json|jsonl|prom Output format (alias: format)\n  out=<path>          Metrics file path\n  job=<name>          Prometheus job label\n  label_archive=0|1   Include archive label\n  soft=0|1            Treat write errors as warnings (default: 1)", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK);
     char params[1024];
     params[0] = '\0';

@@ -756,6 +756,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"Per-file BLAKE3 / SHA-256 / MD5 / SFV (CRC-32) / XXH3-64 / XXH3-128 writer and verifier",
              0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=filehash[:opt1,opt2,...]\n  alg=<list>          blake3|sha256|md5|sfv|xxh64|xxh128|both|repack|all\n  out=<path>          Explicit output file path (single algorithm)\n  check=<path>        Verify extracted files against checksum list\n  verify=0|1, strict=0|1, optional=0|1, on_mismatch=<act>\n  eol=lf|crlf         Line endings; mode=gnu|bsd; sep=<str>; stem=0|1", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK);
     char params[1024];
     params[0] = '\0';

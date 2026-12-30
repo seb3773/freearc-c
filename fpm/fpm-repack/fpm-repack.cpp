@@ -2189,6 +2189,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"Game-directory repack inventory, installed-CLS matcher, nested & redist/PE inspector, arc.groups generator",
              0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=repack[:opt1,opt2,...]\n  out=<path>          JSON/JSONL inventory path (alias: file)\n  cls_dir=<dir>       Directory scanned for installed CLS plugins\n  groups=<path>       Emit arc.groups file (emit_groups=0|1)\n  nested=0|1, depth=<n>, maxcd=<n>  Inspect nested containers (nested_out=)\n  redist_out=<path>, redist_lst=<path>, noredist_lst=<path>\n  dry_run=0|1         Stop cleanly before writing archive (alias: dry)", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
     char params[1024];
     params[0] = '\0';

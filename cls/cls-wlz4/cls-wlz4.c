@@ -662,6 +662,8 @@ CLS_EXPORT int __cdecl ClsMain(int operation, CLS_CALLBACK callback, void *insta
         if (r < 0 && r != CLS_ERROR_NOT_IMPLEMENTED)
             return r;
         r = callback(instance, CLS_VERSION, (void *)WLZ4_CLS_VERSION, 0);
+        (void)callback(instance, CLS_DESC, (void *)"Ultra-light WLZ4 compressor (WZIP v1.3.0)", 0);
+        (void)callback(instance, CLS_HELP, (void *)"Usage: -mwlz4[:l=-2..12|fast|lazy][:b=64k..64m]  (default b=8m)", 0);
         if (r < 0 && r != CLS_ERROR_NOT_IMPLEMENTED)
             return r;
         r = callback(instance, CLS_THREAD_SAFE, NULL, 1);

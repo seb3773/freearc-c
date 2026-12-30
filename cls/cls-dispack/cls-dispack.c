@@ -2038,6 +2038,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   case CLS_INIT:
     callback(instance, CLS_ID, (void *)"dispack.parc", 0);
     callback(instance, CLS_VERSION, (void *)"1.0.0", 0);
+    (void)callback(instance, CLS_DESC, (void *)"x86/x64 executable instruction filter (DisPack)", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mdispack[:b=64k..64m]  (default b=8m)", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     callback(instance, CLS_STREAM_MODE, NULL,
              CLS_MODE_STREAMING | CLS_MODE_BLOCK_SAFE | CLS_MODE_DETERMINISTIC);
