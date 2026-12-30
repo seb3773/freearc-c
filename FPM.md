@@ -1,5 +1,7 @@
 # FreeArc Plugin Modules (FPM) Guide & C SDK
 
+> **Language:** **English** · [Русский](FPM.ru.md)
+
 This guide explains **FPM (FreeArc Plugin Modules)** — FreeArc-c's lightweight, high-level extension plugin system (ABI v1, [`fpm/fpm.h`](fpm/fpm.h)) designed to sit above stream-level [`cls/`](cls/) codecs without altering the legacy `.arc` container format or adding overhead when unused.
 
 ---
@@ -248,9 +250,6 @@ Reuse these audited, zero-dependency headers instead of reimplementing crypto or
 | `common/sha256.h` | SHA-256 streaming hasher. |
 | `common/sha512.h` | SHA-512 streaming hasher (used by Ed25519). |
 | `common/utf8.h` | UTF-8 validator, Cyrillic NFC/case-folding, legacy encoding detector. |
-| `FPM_ARCHIVE_END` | `12` | `const FpmArchiveSummary *` |
-| `FPM_ARC_BYTES` | `13` | `const FpmArcBytes *` (streaming write-tap during archive write, requires `FPM_CAP_ARC_TAP`) |
-| `FPM_CONTAINER_EXTRACT` | `14` | `FpmContainerRequest *` (probe or extract external container into host temp dir, requires `FPM_CAP_CONTAINER`) |
 
 ### Host Callbacks (`op`)
 | Callback | Value | Semantics |

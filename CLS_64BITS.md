@@ -1,5 +1,7 @@
 # FreeArc-c 64-Bit CLS Guide (Windows x64 & Linux)
 
+> **Language:** **English** · [Русский](CLS_64BITS.ru.md)
+
 This guide explains how **CLS (Compression Library Standard)** plugins work in **FreeArc-c**, why dedicated **64-bit** builds are required compared to legacy FreeArc `0.67`, how to build and use the bundled plugin suite ([`cls/`](cls/)), and how to write your own cross-platform CLS plugin (or wrap an external CLI tool via [`cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp)) for **Windows** and **Linux**.
 
 ---

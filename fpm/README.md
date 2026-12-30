@@ -4,7 +4,7 @@ This directory holds **FreeArc Plugin Modules (FPM)** — high-level extension p
 
 Whereas a `cls-*` plugin transforms a byte stream inside a solid block, an `fpm-*` plugin integrates with archive-level operations (manifests, sidecars, verification, hooks, and future external containers, remote storage backends, or key providers) **without modifying the `.arc` format**.
 
-For the full ABI v1 specification, C SDK example, security model, and binary size measurements, see [**`FPM.md`**](../FPM.md) at the repository root.
+For the full ABI v1 specification, C SDK example, security model, and binary size measurements, see [**`FPM.md`**](../FPM.md) ([Русская версия](../FPM.ru.md)) at the repository root.
 
 ## Layout
 
