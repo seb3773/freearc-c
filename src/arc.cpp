@@ -11533,6 +11533,167 @@ static void emit_fpm_file_rec(const FileRec &f, int32_t block_index,
   CHECK(erc == 0, (s, "ERROR: FPM entry hook failed (%d)", erc));
 }
 
+static std::string fpm_container_stem(const std::string &name) {
+  size_t sl = name.find_last_of("/\\");
+  std::string base = (sl == std::string::npos) ? name : name.substr(sl + 1);
+  static const char *const tar_exts[] = {
+      ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz4",
+      ".tar.lz", ".tar.lzma", ".tar.sz", ".tar.br", ".tar.z", NULL};
+  std::string low = base;
+  for (size_t i = 0; i < low.size(); i++)
+    low[i] = (char)tolower((unsigned char)low[i]);
+  for (int i = 0; tar_exts[i]; i++) {
+    size_t elen = strlen(tar_exts[i]);
+    if (low.size() > elen && low.compare(low.size() - elen, elen, tar_exts[i]) == 0)
+      return base.substr(0, base.size() - elen);
+  }
+  size_t dot = base.find_last_of('.');
+  if (dot != std::string::npos && dot > 0)
+    return base.substr(0, dot);
+  return base;
+}
+
+static void fpm_release_temp_dir(const std::string &dir) {
+  if (dir.empty())
+    return;
+  remove_dir_recursive(dir);
+  for (size_t i = g_active_temp_dirs.size(); i > 0; i--) {
+    if (g_active_temp_dirs[i - 1] == dir) {
+      g_active_temp_dirs.erase(g_active_temp_dirs.begin() + (ptrdiff_t)(i - 1));
+      break;
+    }
+  }
+}
+
+static int run_fpm_containers(
+    int cmd, const std::string &target_arc, std::vector<FileRec> &files,
+    std::set<std::string> &seen, const struct stat *skip_arc,
+    const std::vector<std::string> &ex, const std::vector<std::string> &inc,
+    const std::string &ap, const char *skip_arc_path, bool include_dirs,
+    bool stem_naming, uint64_t start_ms,
+    std::vector<std::string> &container_temp_dirs, bool &converted_any) {
+  converted_any = false;
+  if (!fpm_host_has_plugins())
+    return FPM_ACTION_ALLOW;
+  fpm_host_set_quiet(g_quiet);
+  fpm_host_set_stem_naming(stem_naming ? 1 : 0);
+  int lrc = fpm_host_load_all();
+  CHECK(lrc == 0, (s, "ERROR: failed to initialize FPM plugin(s) (%d)", lrc));
+  if (!fpm_host_has_container())
+    return FPM_ACTION_ALLOW;
+
+  std::vector<FileRec> out_files;
+  std::set<std::string> out_seen;
+  out_files.reserve(files.size());
+
+  for (size_t i = 0; i < files.size(); i++) {
+    const FileRec &f = files[i];
+    if (f.isdir || f.is_symlink || f.path.empty()) {
+      out_files.push_back(f);
+      std::string key = normalize_stored(join_stored(f.dir, f.name.c_str()).c_str());
+      if (!key.empty())
+        out_seen.insert(key);
+      continue;
+    }
+
+    FpmContainerRequest probe;
+    memset(&probe, 0, sizeof(probe));
+    probe.struct_size = (uint32_t)sizeof(probe);
+    probe.flags = FPM_CONTAINER_FLAG_PROBE;
+    probe.src_path = f.path.c_str();
+    int prc = fpm_host_container_extract(&probe);
+    if (prc == FPM_ACTION_SKIP) {
+      out_files.push_back(f);
+      std::string key = normalize_stored(join_stored(f.dir, f.name.c_str()).c_str());
+      if (!key.empty())
+        out_seen.insert(key);
+      continue;
+    }
+    if (prc == FPM_ACTION_ABORT || prc < 0) {
+      uint64_t now_ms = fpm_host_now_ms();
+      FpmArchiveSummary sum;
+      memset(&sum, 0, sizeof(sum));
+      sum.struct_size = (uint32_t)sizeof(sum);
+      sum.cmd = (int32_t)cmd;
+      sum.exit_code = FREEARC_EXIT_ERROR;
+      sum.error_count = 1;
+      sum.elapsed_ms = (now_ms >= start_ms) ? (now_ms - start_ms) : 0;
+      sum.archive_path = target_arc.c_str();
+      sum.first_volume_path = target_arc.c_str();
+      (void)fpm_host_archive_end(&sum);
+      g_fpm_armed = false;
+      fpm_host_unload_all();
+      return FPM_ACTION_ABORT;
+    }
+
+    std::string tdir = make_temp_dir();
+    FpmContainerRequest req;
+    memset(&req, 0, sizeof(req));
+    req.struct_size = (uint32_t)sizeof(req);
+    req.flags = 0;
+    req.src_path = f.path.c_str();
+    req.dest_dir = tdir.c_str();
+    int erc = fpm_host_container_extract(&req);
+    if (erc == FPM_ACTION_SKIP) {
+      fpm_release_temp_dir(tdir);
+      out_files.push_back(f);
+      std::string key = normalize_stored(join_stored(f.dir, f.name.c_str()).c_str());
+      if (!key.empty())
+        out_seen.insert(key);
+      continue;
+    }
+    if (erc == FPM_ACTION_ABORT || erc < 0) {
+      fpm_release_temp_dir(tdir);
+      uint64_t now_ms = fpm_host_now_ms();
+      FpmArchiveSummary sum;
+      memset(&sum, 0, sizeof(sum));
+      sum.struct_size = (uint32_t)sizeof(sum);
+      sum.cmd = (int32_t)cmd;
+      sum.exit_code = FREEARC_EXIT_ERROR;
+      sum.error_count = 1;
+      sum.elapsed_ms = (now_ms >= start_ms) ? (now_ms - start_ms) : 0;
+      sum.archive_path = target_arc.c_str();
+      sum.first_volume_path = target_arc.c_str();
+      (void)fpm_host_archive_end(&sum);
+      g_fpm_armed = false;
+      fpm_host_unload_all();
+      return FPM_ACTION_ABORT;
+    }
+
+    converted_any = true;
+    container_temp_dirs.push_back(tdir);
+    std::string root_stored =
+        (req.out_flags & FPM_CONTAINER_FLAG_KEEP_ROOT)
+            ? fpm_container_stem(f.name.empty() ? f.path : f.name)
+            : std::string();
+    if (!root_stored.empty()) {
+      walk_path(out_files, out_seen, tdir.c_str(), root_stored, skip_arc, 1, 0,
+                ex, inc, ap, skip_arc_path, include_dirs);
+    } else if (!g_opt_nobitexact) {
+      legacy_walk_dir_children(out_files, out_seen, tdir, std::string(),
+                               skip_arc, 0, ex, inc, ap, skip_arc_path,
+                               include_dirs);
+    } else {
+      DIR *d = opendir(tdir.c_str());
+      if (d) {
+        while (struct dirent *e = readdir(d)) {
+          if (strequ(e->d_name, ".") || strequ(e->d_name, ".."))
+            continue;
+          std::string child_fs = tdir + "/" + e->d_name;
+          walk_path(out_files, out_seen, child_fs.c_str(),
+                    std::string(e->d_name), skip_arc, 1, 0, ex, inc, ap,
+                    skip_arc_path, include_dirs);
+        }
+        closedir(d);
+      }
+    }
+  }
+
+  files.swap(out_files);
+  seen.swap(out_seen);
+  return FPM_ACTION_ALLOW;
+}
+
 static int run_fpm_pre_add(int cmd, const std::string &target_arc,
                            std::vector<FileRec> &files, int solid,
                            const char *method, bool encrypted, bool is_sfx,
@@ -11715,6 +11876,23 @@ static void emit_fpm_after_write(
 }
 #else
 static inline void fpm_arc_atexit_hook() {}
+static inline int run_fpm_containers(int, const std::string &,
+                                     std::vector<FileRec> &,
+                                     std::set<std::string> &,
+                                     const struct stat *,
+                                     const std::vector<std::string> &,
+                                     const std::vector<std::string> &,
+                                     const std::string &, const char *, bool,
+                                     bool, uint64_t,
+                                     std::vector<std::string> &,
+                                     bool &converted_any) {
+  converted_any = false;
+  return 0;
+}
+static inline void fpm_release_temp_dir(const std::string &dir) {
+  if (!dir.empty())
+    remove_dir_recursive(dir);
+}
 static inline int run_fpm_pre_add(int, const std::string &,
                                   std::vector<FileRec> &, int, const char *,
                                   bool, bool, bool, uint64_t) {
@@ -13889,6 +14067,19 @@ int main(int argc, char **argv) {
                  includes, arcprefix, check_arc.c_str(), include_dirs);
   CHECK(!files.empty(), (s, "ERROR: no files to archive"));
 
+  std::vector<std::string> container_temp_dirs;
+  bool containers_converted = false;
+  {
+    int crc = run_fpm_containers(
+        cmd, arcname, files, seen, skip_arc, excludes, includes, arcprefix,
+        check_arc.c_str(), include_dirs, checksum_stem, fpm_start_ms,
+        container_temp_dirs, containers_converted);
+    if (crc == FPM_ACTION_ABORT || crc < 0)
+      return FREEARC_EXIT_ERROR;
+    CHECK(!files.empty(),
+          (s, "ERROR: no files left to archive after FPM container conversion"));
+  }
+
   {
     int prc = run_fpm_pre_add(
         cmd, arcname, files, solid, method,
@@ -13924,21 +14115,28 @@ int main(int argc, char **argv) {
                        (password != NULL || hp_password != NULL || has_keyfile),
                        !active_sfx_stub.empty(), checksum_stem, fpm_start_ms);
   if (cmd == 'm' || cmd == 'M') {
-    int moved = 0;
-    for (size_t i = 0; i < files.size(); i++) {
-      if (!files[i].isdir) {
-        if (unlink(files[i].path.c_str()) == 0)
-          moved++;
+    if (containers_converted) {
+      msg("WARNING: container conversion active; original source archives were not deleted.\n");
+    } else {
+      int moved = 0;
+      for (size_t i = 0; i < files.size(); i++) {
+        if (!files[i].isdir) {
+          if (unlink(files[i].path.c_str()) == 0)
+            moved++;
+        }
       }
-    }
-    if (cmd == 'm') {
-      for (int i = (int)files.size() - 1; i >= 0; i--) {
-        if (files[i].isdir)
-          rmdir(files[i].path.c_str());
+      if (cmd == 'm') {
+        for (int i = (int)files.size() - 1; i >= 0; i--) {
+          if (files[i].isdir)
+            rmdir(files[i].path.c_str());
+        }
       }
+      msg("Moved %d file(s) into archive.\n", moved);
     }
-    msg("Moved %d file(s) into archive.\n", moved);
   }
+  for (size_t i = 0; i < container_temp_dirs.size(); i++)
+    fpm_release_temp_dir(container_temp_dirs[i]);
+  container_temp_dirs.clear();
   emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
                          checksum_stem);
   msg("All OK\n");

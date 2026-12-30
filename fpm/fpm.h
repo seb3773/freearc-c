@@ -50,7 +50,8 @@ enum FpmOperation {
   FPM_ARCHIVE_BEGIN = 10,  /* Event payload: FpmArchiveInfo (via FPM_CB_GET_EVENT_DATA) */
   FPM_ENTRY         = 11,  /* Event payload: FpmEntryInfo   (via FPM_CB_GET_EVENT_DATA) */
   FPM_ARCHIVE_END   = 12,  /* Event payload: FpmArchiveSummary (via FPM_CB_GET_EVENT_DATA) */
-  FPM_ARC_BYTES     = 13   /* Event payload: FpmArcBytes (streaming write-tap during archive write) */
+  FPM_ARC_BYTES     = 13,  /* Event payload: FpmArcBytes (streaming write-tap during archive write) */
+  FPM_CONTAINER_EXTRACT = 14 /* Event payload: FpmContainerRequest (probe or extract container) */
 };
 
 /* --- Host callback operations --- */
@@ -91,7 +92,7 @@ enum FpmResult {
 enum FpmCaps {
   FPM_CAP_HOOK      = 1 << 0, /* Lifecycle/metadata hooks (BEGIN/ENTRY/END) */
   FPM_CAP_VERIFY    = 1 << 1, /* Reserved: archive signing/verification */
-  FPM_CAP_CONTAINER = 1 << 2, /* Reserved: external container read/convert */
+  FPM_CAP_CONTAINER = 1 << 2, /* External container read/convert (FPM_CONTAINER_EXTRACT) */
   FPM_CAP_STORAGE   = 1 << 3, /* Reserved: remote/virtual archive I/O */
   FPM_CAP_KEY       = 1 << 4, /* Reserved: external key/secret provider */
   FPM_CAP_ARC_TAP   = 1 << 5, /* Streaming write-tap (FPM_ARC_BYTES during archive write) */
@@ -203,6 +204,26 @@ typedef struct FpmArcBytes {
   uint64_t    len;          /* Number of bytes in data */
   const void *data;         /* Read-only byte buffer for this write */
 } FpmArcBytes;
+
+/* Flags for FpmContainerRequest */
+enum FpmContainerFlags {
+  FPM_CONTAINER_FLAG_PROBE     = 1 << 0, /* Probe only (dest_dir may be NULL): OK to claim, SKIP otherwise */
+  FPM_CONTAINER_FLAG_KEEP_ROOT = 1 << 1  /* Output flag: host prefixes extracted entries with archive stem */
+};
+
+/* Passed on FPM_CONTAINER_EXTRACT before PRE_ADD / write_archive */
+typedef struct FpmContainerRequest {
+  uint32_t    struct_size;     /* sizeof(FpmContainerRequest) */
+  uint32_t    flags;           /* Input: FpmContainerFlags */
+  uint32_t    out_flags;       /* Output: FpmContainerFlags */
+  uint32_t    reserved;        /* Reserved, set to 0 */
+  const char *src_path;        /* UTF-8 source container path on disk */
+  const char *dest_dir;        /* UTF-8 host-owned temp dir (NULL when PROBE) */
+  uint64_t    max_files;       /* Optional host hint (0 = plugin default) */
+  uint64_t    max_bytes;       /* Optional host hint (0 = plugin default) */
+  uint64_t    out_file_count;  /* Output: extracted non-directory count */
+  uint64_t    out_total_bytes; /* Output: total extracted bytes */
+} FpmContainerRequest;
 
 #ifdef __cplusplus
 }
