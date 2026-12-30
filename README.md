@@ -204,7 +204,7 @@ Print version and codename with `arc --version` / `unarc --version`.
 ## Command-Line Usage
 
 > [!TIP]
-> For a **Quick Decision Guide** (recommended profiles & why **`-nobitexact`** outperforms legacy Bit-Exact presets while staying 100% compatible with `unarc 0.67`), the complete list of commands, compression method chains, all `arc` / `unarc` / `arc.sfx` switches, and option compatibility rules, see [**`CLI_REFERENCE.md`**](CLI_REFERENCE.md) and the single-page interactive guide [**`docs/freearc-c-handbook.lz0.html`**](docs/freearc-c-handbook.lz0.html) ([Русская версия](docs/freearc-c-handbook.ru.lz0.html); LZ0 self-extracting offline editions built from [`docs/freearc-c-handbook.html`](docs/freearc-c-handbook.html) and [`docs/freearc-c-handbook.ru.html`](docs/freearc-c-handbook.ru.html) via [`seb3773/lz0`](https://github.com/seb3773/lz0)).
+> For a **Quick Decision Guide** (recommended profiles & why **`-nobitexact`** outperforms legacy Bit-Exact presets while staying 100% compatible with `unarc 0.67`), the complete list of commands, compression method chains, all `arc` / `unarc` / `arc.sfx` switches, and option compatibility rules, see [**`CLI_REFERENCE.md`**](CLI_REFERENCE.md) and the single-page interactive guide [**`docs/freearc-c-handbook.lz0.html`**](docs/freearc-c-handbook.lz0.html) ([Version française](docs/freearc-c-handbook.fr.lz0.html) · [Русская версия](docs/freearc-c-handbook.ru.lz0.html); LZ0 self-extracting offline editions built from [`docs/freearc-c-handbook.html`](docs/freearc-c-handbook.html), [`docs/freearc-c-handbook.fr.html`](docs/freearc-c-handbook.fr.html), and [`docs/freearc-c-handbook.ru.html`](docs/freearc-c-handbook.ru.html) via [`seb3773/lz0`](https://github.com/seb3773/lz0)).
 
 ### Creating Archives
 
