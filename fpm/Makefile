@@ -105,7 +105,7 @@ $(OUT_DIR)/fpm-hash.so: fpm-hash/fpm-hash.cpp common/b3.h common/sha256.h common
 $(OUT_DIR)/fpm-pathcheck.so: fpm-pathcheck/fpm-pathcheck.cpp common/utf8.h fpm.h fpm-exports.map | $(OUT_DIR)
 	$(CXX) $(CXXFLAGS) -I. $< $(LDFLAGS_SO) -o $@
 
-$(OUT_DIR)/fpm-probe.so: fpm-probe/fpm-probe.cpp common/cls_detect.h fpm.h fpm-exports.map | $(OUT_DIR)
+$(OUT_DIR)/fpm-probe.so: fpm-probe/fpm-probe.cpp common/b3.h common/cls_detect.h fpm.h fpm-exports.map | $(OUT_DIR)
 	$(CXX) $(CXXFLAGS) -I. $< $(LDFLAGS_SO) -o $@
 
 $(OUT_DIR)/fpm-filehash.so: fpm-filehash/fpm-filehash.cpp common/b3.h common/sha256.h common/md5.h common/crc32.h fpm.h fpm-exports.map | $(OUT_DIR)
@@ -165,7 +165,7 @@ $(WIN64_OUT_DIR)/fpm-hash.dll: fpm-hash/fpm-hash.cpp common/b3.h common/sha256.h
 $(WIN64_OUT_DIR)/fpm-pathcheck.dll: fpm-pathcheck/fpm-pathcheck.cpp common/utf8.h fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
-$(WIN64_OUT_DIR)/fpm-probe.dll: fpm-probe/fpm-probe.cpp common/cls_detect.h fpm.h | $(WIN64_OUT_DIR)
+$(WIN64_OUT_DIR)/fpm-probe.dll: fpm-probe/fpm-probe.cpp common/b3.h common/cls_detect.h fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
 $(WIN64_OUT_DIR)/fpm-filehash.dll: fpm-filehash/fpm-filehash.cpp common/b3.h common/sha256.h common/md5.h common/crc32.h fpm.h | $(WIN64_OUT_DIR)

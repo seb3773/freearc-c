@@ -6,7 +6,7 @@ Runs during **`FPM_STAGE_PRE_ADD`** using fast sampled reads (head + middle + ta
 
 - Size-weighted **Shannon entropy** (`0.00..8.00` bits/byte)
 - Category breakdown (`text/code`, `executable/bin`, `audio/pcm`, `image/texture`, `zip/png/deflate`, `already_compressed`, `data/other`)
-- Probable **duplicate files** (exact size + sampled `XXH3-64` fingerprint via vendored [`xxhash.h`](../../cls/third_party/xtool/xxhash/xxhash.h))
+- Probable **duplicate files** (exact size + sampled `XXH3-64` fingerprint via vendored [`xxhash.h`](../../cls/third_party/xtool/xxhash/xxhash.h)), or **exact BLAKE3-confirmed duplicates** with `exact=1` (lazy full [`b3.h`](../common/b3.h) hashing only on `(size, sample_xxh3)` collisions; `dup_out=<path>` JSONL export)
 - Actionable FreeArc-c **recommendations** (`-m` profile, `-nobitexact`, `-ms`), split cleanly into:
   - **`--auto-cls`** candidates (strictly aligned with `kAutoClsOrder` in `src/arc.cpp`: `cso`, `minecraftw`, `hatanaka`, `pco`, `ecm`, `pcap`, `dds`, `ktx2`, `mesh`, `wwise`, `wavpack`, `brunsli`, `ppa`, `paia`, `raw16`, `packpnm`, `precomp2`, `nest`)
   - **explicit `-m` CLS** codecs (`dispack`, `flac`, `zipnn`, `balrogg`, `mp12`/`unpackmp2`, `pja`, `bitshuffle`, `precomp`, `reflate`, `webp`)
@@ -20,6 +20,9 @@ arc a --fpm=probe:dry_run=1 report.arc ./data
 
 # Analyze and save a full JSON report
 arc a --fpm=probe:dry_run=1,out=probe.json report.arc ./data
+
+# Analyze and confirm exact duplicates via lazy full BLAKE3
+arc a --fpm=probe:dry_run=1,exact=1,dup_out=dups.jsonl report.arc ./data
 
 # Analyze with larger sample window and proceed directly to archiving
 arc a --fpm=probe:sample_kb=128 backup.arc ./data
@@ -35,12 +38,14 @@ Options follow `--fpm=probe:` separated by `,` or `;`:
 | `sample_kb=N` | `64` | Sample window size in KiB per region (head / middle / tail; max `1024`). |
 | `out=<path>` | *(none)* | Optional path to write the full JSON report (includes `cls_scan`, `auto_cls`, `explicit_cls`, `missing_cls`, `general_cls_available`). |
 | `cls_dir=<dir>` | host exe dir | Scan only this directory for installed `cls-*.so` / `cls-*.dll` plugins (deterministic override). |
+| `exact=0\|1` | `0` | Confirm duplicate collisions with full BLAKE3-256 hashing (`common/b3.h`, lazy — only reads collided files in full). |
+| `dup_out=<path>` | *(none)* | Write JSONL duplicate groups report (`kind="dup_group"`, `size`, `sample_xxh3`, `blake3` when `exact=1`, `count`, `wasted_bytes`, `paths[]` + summary). |
 
 ## Build
 
 ```bash
-make -C fpm all win64
+make -C fpm all win64 riscv64
 ```
 
-Outputs: `fpm/build/linux/fpm-probe.so` and `fpm/build/win64/fpm-probe.dll`.
+Outputs: `fpm/build/linux/fpm-probe.so`, `fpm/build/win64/fpm-probe.dll`, and `fpm/build/linux-riscv64/fpm-probe.so`.
 

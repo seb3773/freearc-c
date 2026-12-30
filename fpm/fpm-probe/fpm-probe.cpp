@@ -35,6 +35,7 @@
 
 #define XXH_INLINE_ALL
 #include "../../cls/third_party/xtool/xxhash/xxhash.h"
+#include "../common/b3.h"
 #include "../common/cls_detect.h"
 #include "../fpm.h"
 
@@ -63,10 +64,29 @@ struct DupKey {
   }
 };
 
+struct DupEntry {
+  std::string rel_path;
+  std::string disk_path;
+  bool has_b3;
+  bool b3_failed;
+  char b3_hex[65];
+  DupEntry() : has_b3(false), b3_failed(false) { b3_hex[0] = '\0'; }
+};
+
+struct ExactDupKey {
+  uint64_t size;
+  std::string b3_hex;
+  bool operator<(const ExactDupKey &o) const {
+    return (size != o.size) ? (size < o.size) : (b3_hex < o.b3_hex);
+  }
+};
+
 struct ProbeState {
   bool dry_run;
+  bool exact_dups;
   size_t sample_bytes;
   std::string out_path;
+  std::string dup_out_path;
   std::string cls_dir;
   fpm_cls::ClsInventory cls_inv;
   uint64_t expected_entries;
@@ -81,7 +101,9 @@ struct ProbeState {
   uint64_t cat_files[CAT_COUNT];
   uint64_t dup_files;
   uint64_t dup_bytes;
+  uint64_t b3_hashed_files;
   std::map<DupKey, uint64_t> dup_map;
+  std::map<DupKey, std::vector<DupEntry> > dup_buckets;
   std::vector<unsigned char> buf;
   bool has_exec;
   bool has_dds;
@@ -110,10 +132,10 @@ struct ProbeState {
   bool has_npy;
 
   ProbeState()
-      : dry_run(false), sample_bytes(64 * 1024), expected_entries(0),
-        seen_entries(0), files(0), dirs(0), total_bytes(0), sampled_bytes(0),
-        entropy_weighted_sum(0.0), high_ent_bytes(0), dup_files(0),
-        dup_bytes(0) {
+      : dry_run(false), exact_dups(false), sample_bytes(64 * 1024),
+        expected_entries(0), seen_entries(0), files(0), dirs(0),
+        total_bytes(0), sampled_bytes(0), entropy_weighted_sum(0.0),
+        high_ent_bytes(0), dup_files(0), dup_bytes(0), b3_hashed_files(0) {
     reset_flags();
     memset(cat_bytes, 0, sizeof(cat_bytes));
     memset(cat_files, 0, sizeof(cat_files));
@@ -148,7 +170,9 @@ struct ProbeState {
     memset(cat_files, 0, sizeof(cat_files));
     dup_files = 0;
     dup_bytes = 0;
+    b3_hashed_files = 0;
     dup_map.clear();
+    dup_buckets.clear();
     reset_flags();
   }
 };
@@ -206,6 +230,8 @@ static bool parse_params(const char *params, ProbeState &st) {
     if (eq == std::string::npos) {
       if (tok == "dry_run" || tok == "dry-run" || tok == "dry")
         st.dry_run = true;
+      else if (tok == "exact")
+        st.exact_dups = true;
       continue;
     }
     std::string k = tok.substr(0, eq);
@@ -214,6 +240,10 @@ static bool parse_params(const char *params, ProbeState &st) {
     trim_inplace(v);
     if (k == "dry_run" || k == "dry-run" || k == "dry") {
       st.dry_run = parse_bool(v, st.dry_run);
+    } else if (k == "exact") {
+      st.exact_dups = parse_bool(v, st.exact_dups);
+    } else if (k == "dup_out") {
+      st.dup_out_path = v;
     } else if (k == "sample_kb") {
       unsigned long kb = strtoul(v.c_str(), NULL, 10);
       if (kb == 0)
@@ -544,18 +574,166 @@ static void probe_file(const FpmEntryInfo *e, ProbeState &st) {
     DupKey dk;
     dk.size = sz;
     dk.hash = XXH3_64bits_digest(&xxh);
-    std::map<DupKey, uint64_t>::iterator it = st.dup_map.find(dk);
-    if (it != st.dup_map.end()) {
-      it->second++;
-      st.dup_files++;
-      st.dup_bytes += sz;
+    if (st.exact_dups || !st.dup_out_path.empty()) {
+      DupEntry de;
+      de.rel_path = e->rel_path ? e->rel_path : "";
+      de.disk_path = e->disk_path ? e->disk_path : "";
+      st.dup_buckets[dk].push_back(de);
     } else {
-      st.dup_map[dk] = 1;
+      std::map<DupKey, uint64_t>::iterator it = st.dup_map.find(dk);
+      if (it != st.dup_map.end()) {
+        it->second++;
+        st.dup_files++;
+        st.dup_bytes += sz;
+      } else {
+        st.dup_map[dk] = 1;
+      }
     }
   }
 }
 
+static bool compute_file_blake3_hex(const std::string &path, char out_hex[65]) {
+  static const char kHex[17] = "0123456789abcdef";
+  FILE *fp = open_utf8(path.c_str(), "rb");
+  if (!fp)
+    return false;
+  fpm_b3::B3Hasher h;
+  h.reset();
+  std::vector<uint8_t> chunk(256u * 1024u);
+  for (;;) {
+    size_t nr = fread(&chunk[0], 1, chunk.size(), fp);
+    if (nr > 0)
+      h.update(&chunk[0], nr);
+    if (nr < chunk.size()) {
+      if (ferror(fp)) {
+        fclose(fp);
+        return false;
+      }
+      break;
+    }
+  }
+  fclose(fp);
+  uint8_t digest[32];
+  h.finalize(digest);
+  for (int i = 0; i < 32; i++) {
+    out_hex[i * 2] = kHex[(digest[i] >> 4) & 0xFu];
+    out_hex[i * 2 + 1] = kHex[digest[i] & 0xFu];
+  }
+  out_hex[64] = '\0';
+  return true;
+}
+
+static void finalize_dups_and_emit(ProbeState &st, FPM_CALLBACK cb, void *inst) {
+  if (!st.exact_dups && st.dup_out_path.empty())
+    return;
+  st.dup_files = 0;
+  st.dup_bytes = 0;
+  FILE *dfp = NULL;
+  if (!st.dup_out_path.empty()) {
+    dfp = open_utf8(st.dup_out_path.c_str(), "wb");
+    if (!dfp) {
+      std::string err = "cannot write duplicate report: " + st.dup_out_path;
+      cb(inst, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_WARN);
+    }
+  }
+  uint64_t dup_groups = 0;
+  if (st.exact_dups) {
+    for (std::map<DupKey, std::vector<DupEntry> >::iterator it =
+             st.dup_buckets.begin();
+         it != st.dup_buckets.end(); ++it) {
+      std::vector<DupEntry> &vec = it->second;
+      if (vec.size() < 2)
+        continue;
+      std::map<ExactDupKey, std::vector<std::string> > confirmed;
+      for (size_t i = 0; i < vec.size(); i++) {
+        if (!vec[i].has_b3 && !vec[i].b3_failed) {
+          if (compute_file_blake3_hex(vec[i].disk_path, vec[i].b3_hex)) {
+            vec[i].has_b3 = true;
+            st.b3_hashed_files++;
+          } else {
+            vec[i].b3_failed = true;
+          }
+        }
+        if (vec[i].has_b3) {
+          ExactDupKey ek;
+          ek.size = it->first.size;
+          ek.b3_hex = vec[i].b3_hex;
+          confirmed[ek].push_back(vec[i].rel_path);
+        }
+      }
+      for (std::map<ExactDupKey, std::vector<std::string> >::iterator cit =
+               confirmed.begin();
+           cit != confirmed.end(); ++cit) {
+        const std::vector<std::string> &paths = cit->second;
+        if (paths.size() < 2)
+          continue;
+        uint64_t extra = (uint64_t)(paths.size() - 1);
+        uint64_t wasted = cit->first.size * extra;
+        dup_groups++;
+        st.dup_files += extra;
+        st.dup_bytes += wasted;
+        if (dfp) {
+          fprintf(dfp,
+                  "{\"kind\":\"dup_group\",\"mode\":\"exact_blake3\","
+                  "\"size\":%llu,\"sample_xxh3\":\"%016llx\","
+                  "\"blake3\":\"%s\",\"count\":%llu,\"wasted_bytes\":%llu,"
+                  "\"paths\":",
+                  (unsigned long long)cit->first.size,
+                  (unsigned long long)it->first.hash,
+                  cit->first.b3_hex.c_str(),
+                  (unsigned long long)paths.size(),
+                  (unsigned long long)wasted);
+          fpm_cls::write_json_str_array(dfp, paths);
+          fputs("}\n", dfp);
+        }
+      }
+    }
+  } else {
+    for (std::map<DupKey, std::vector<DupEntry> >::iterator it =
+             st.dup_buckets.begin();
+         it != st.dup_buckets.end(); ++it) {
+      const std::vector<DupEntry> &vec = it->second;
+      if (vec.size() < 2)
+        continue;
+      uint64_t extra = (uint64_t)(vec.size() - 1);
+      uint64_t wasted = it->first.size * extra;
+      dup_groups++;
+      st.dup_files += extra;
+      st.dup_bytes += wasted;
+      if (dfp) {
+        std::vector<std::string> paths;
+        paths.reserve(vec.size());
+        for (size_t i = 0; i < vec.size(); i++)
+          paths.push_back(vec[i].rel_path);
+        fprintf(dfp,
+                "{\"kind\":\"dup_group\",\"mode\":\"sampled_xxh3\","
+                "\"size\":%llu,\"sample_xxh3\":\"%016llx\","
+                "\"count\":%llu,\"wasted_bytes\":%llu,\"paths\":",
+                (unsigned long long)it->first.size,
+                (unsigned long long)it->first.hash,
+                (unsigned long long)vec.size(),
+                (unsigned long long)wasted);
+        fpm_cls::write_json_str_array(dfp, paths);
+        fputs("}\n", dfp);
+      }
+    }
+  }
+  if (dfp) {
+    fprintf(dfp,
+            "{\"kind\":\"summary\",\"mode\":\"%s\",\"groups\":%llu,"
+            "\"duplicate_files\":%llu,\"wasted_bytes\":%llu,"
+            "\"b3_hashed_files\":%llu}\n",
+            st.exact_dups ? "exact_blake3" : "sampled_xxh3",
+            (unsigned long long)dup_groups,
+            (unsigned long long)st.dup_files,
+            (unsigned long long)st.dup_bytes,
+            (unsigned long long)st.b3_hashed_files);
+    fclose(dfp);
+  }
+}
+
 static void emit_report(ProbeState &st, FPM_CALLBACK cb, void *inst) {
+  finalize_dups_and_emit(st, cb, inst);
   double avg_ent = (st.total_bytes > 0)
                        ? (st.entropy_weighted_sum / (double)st.total_bytes)
                        : 0.0;
@@ -733,10 +911,11 @@ static void emit_report(ProbeState &st, FPM_CALLBACK cb, void *inst) {
   char line[512];
   snprintf(line, sizeof(line),
            "files=%llu dirs=%llu bytes=%llu sampled=%llu entropy=%.2f/8.00 "
-           "compressed=%.1f%% text=%.1f%% dups=%llu (%llu bytes, %.1f%%)",
+           "compressed=%.1f%% text=%.1f%% %s=%llu (%llu bytes, %.1f%%)",
            (unsigned long long)st.files, (unsigned long long)st.dirs,
            (unsigned long long)st.total_bytes,
            (unsigned long long)st.sampled_bytes, avg_ent, comp_pct, text_pct,
+           st.exact_dups ? "dups_exact" : "dups",
            (unsigned long long)st.dup_files, (unsigned long long)st.dup_bytes,
            dup_pct);
   cb(inst, FPM_CB_LOG, line, FPM_LOG_INFO);
@@ -768,13 +947,17 @@ static void emit_report(ProbeState &st, FPM_CALLBACK cb, void *inst) {
               "  \"high_entropy_bytes\": %llu,\n"
               "  \"duplicate_files\": %llu,\n"
               "  \"duplicate_bytes\": %llu,\n"
+              "  \"duplicate_mode\": \"%s\",\n"
+              "  \"b3_hashed_files\": %llu,\n"
               "  \"categories\": {\n",
               (unsigned long long)st.files, (unsigned long long)st.dirs,
               (unsigned long long)st.total_bytes,
               (unsigned long long)st.sampled_bytes, avg_ent,
               (unsigned long long)st.high_ent_bytes,
               (unsigned long long)st.dup_files,
-              (unsigned long long)st.dup_bytes);
+              (unsigned long long)st.dup_bytes,
+              st.exact_dups ? "exact_blake3" : "sampled_xxh3",
+              (unsigned long long)st.b3_hashed_files);
       for (int c = 0; c < CAT_COUNT; c++) {
         fprintf(fp, "    \"%s\": {\"files\": %llu, \"bytes\": %llu}%s\n",
                 kCatNames[c], (unsigned long long)st.cat_files[c],
@@ -817,11 +1000,11 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     ProbeState &g_st = states()[instance];
     g_st = ProbeState();
     callback(instance, FPM_CB_SET_ID, (void *)"probe", 0);
-    callback(instance, FPM_CB_SET_VERSION, (void *)"1.1.0", 0);
+    callback(instance, FPM_CB_SET_VERSION, (void *)"1.2.0", 0);
     callback(instance, FPM_CB_SET_DESC,
-             (void *)"Pre-flight corpus entropy, duplicate & installed-CLS recommender",
+             (void *)"Pre-flight corpus entropy, duplicate (optional exact BLAKE3) & installed-CLS recommender",
              0);
-    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=probe[:opt1,opt2,...]\n  out=<path>          Optional JSON report path (alias: file)\n  cls_dir=<dir>       Directory scanned for installed CLS plugins\n  sample_kb=<n>       Sample size per file in KiB\n  dry_run=0|1         Stop cleanly before writing archive (alias: dry)", 0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=probe[:opt1,opt2,...]\n  out=<path>          Optional JSON report path (alias: file)\n  cls_dir=<dir>       Directory scanned for installed CLS plugins\n  sample_kb=<n>       Sample size per file in KiB (default: 64)\n  exact=0|1           Confirm duplicate collisions with full BLAKE3\n  dup_out=<path>      Write JSONL duplicate groups report\n  dry_run=0|1         Stop cleanly before writing archive (alias: dry)", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
     char params[1024];
     params[0] = '\0';
