@@ -1,0 +1,260 @@
+# Minimal static read-only libarchive 3.8.12 + decoder-only compression deps
+# for fpm-convert (Linux x86_64, Win64, Linux RISC-V 64).
+# Reuses vendored zlib, bzip2, zstd, and lz4 from ../cls/third_party/.
+# Zero external library dependencies (no libxml2, libacl, nettle, openssl, cng).
+
+LA_DIR     := third_party/libarchive
+XZ_DIR     := third_party/xz
+BZ2_DIR    := ../cls/third_party/precomp/contrib/bzip2
+ZSTD_DIR   := ../cls/third_party/zstd
+LZ4_DIR    := ../cls/third_party/lz4
+
+LA_COMMON_SRCS := \
+  archive_acl.c \
+  archive_blake2s_ref.c \
+  archive_blake2sp_ref.c \
+  archive_check_magic.c \
+  archive_crc32.c \
+  archive_cryptor.c \
+  archive_digest.c \
+  archive_entry.c \
+  archive_entry_copy_stat.c \
+  archive_entry_link_resolver.c \
+  archive_entry_sparse.c \
+  archive_entry_stat.c \
+  archive_entry_strmode.c \
+  archive_entry_xattr.c \
+  archive_hmac.c \
+  archive_options.c \
+  archive_pack_dev.c \
+  archive_parse_date.c \
+  archive_pathmatch.c \
+  archive_ppmd7.c \
+  archive_ppmd8.c \
+  archive_rb.c \
+  archive_read.c \
+  archive_read_add_passphrase.c \
+  archive_read_open_filename.c \
+  archive_read_set_format.c \
+  archive_read_set_options.c \
+  archive_read_support_filter_bzip2.c \
+  archive_read_support_filter_compress.c \
+  archive_read_support_filter_gzip.c \
+  archive_read_support_filter_lz4.c \
+  archive_read_support_filter_none.c \
+  archive_read_support_filter_xz.c \
+  archive_read_support_filter_zstd.c \
+  archive_read_support_format_7zip.c \
+  archive_read_support_format_ar.c \
+  archive_read_support_format_cab.c \
+  archive_read_support_format_cpio.c \
+  archive_read_support_format_empty.c \
+  archive_read_support_format_iso9660.c \
+  archive_read_support_format_lha.c \
+  archive_read_support_format_rar.c \
+  archive_read_support_format_rar5.c \
+  archive_read_support_format_tar.c \
+  archive_read_support_format_zip.c \
+  archive_string.c \
+  archive_string_sprintf.c \
+  archive_time.c \
+  archive_util.c \
+  archive_version_details.c \
+  archive_virtual.c \
+  la_stubs.c \
+  xxhash.c
+
+LA_POSIX_SRCS := $(LA_COMMON_SRCS)
+LA_WIN64_SRCS := $(LA_COMMON_SRCS) archive_entry_copy_bhfi.c archive_windows.c
+
+XZ_SRCS := \
+  src/common/tuklib_physmem.c \
+  src/common/tuklib_cgroup.c \
+  src/liblzma/check/check.c \
+  src/liblzma/check/crc32_fast.c \
+  src/liblzma/check/crc64_fast.c \
+  src/liblzma/check/sha256.c \
+  src/liblzma/common/alone_decoder.c \
+  src/liblzma/common/auto_decoder.c \
+  src/liblzma/common/block_buffer_decoder.c \
+  src/liblzma/common/block_decoder.c \
+  src/liblzma/common/block_header_decoder.c \
+  src/liblzma/common/block_util.c \
+  src/liblzma/common/common.c \
+  src/liblzma/common/easy_decoder_memusage.c \
+  src/liblzma/common/easy_preset.c \
+  src/liblzma/common/file_info.c \
+  src/liblzma/common/filter_buffer_decoder.c \
+  src/liblzma/common/filter_common.c \
+  src/liblzma/common/filter_decoder.c \
+  src/liblzma/common/filter_flags_decoder.c \
+  src/liblzma/common/hardware_physmem.c \
+  src/liblzma/common/index.c \
+  src/liblzma/common/index_decoder.c \
+  src/liblzma/common/index_hash.c \
+  src/liblzma/common/lzip_decoder.c \
+  src/liblzma/common/stream_buffer_decoder.c \
+  src/liblzma/common/stream_decoder.c \
+  src/liblzma/common/stream_flags_common.c \
+  src/liblzma/common/stream_flags_decoder.c \
+  src/liblzma/common/vli_decoder.c \
+  src/liblzma/common/vli_size.c \
+  src/liblzma/delta/delta_common.c \
+  src/liblzma/delta/delta_decoder.c \
+  src/liblzma/lz/lz_decoder.c \
+  src/liblzma/lzma/lzma2_decoder.c \
+  src/liblzma/lzma/lzma_decoder.c \
+  src/liblzma/lzma/lzma_encoder_presets.c \
+  src/liblzma/simple/arm.c \
+  src/liblzma/simple/arm64.c \
+  src/liblzma/simple/armthumb.c \
+  src/liblzma/simple/ia64.c \
+  src/liblzma/simple/powerpc.c \
+  src/liblzma/simple/riscv.c \
+  src/liblzma/simple/simple_coder.c \
+  src/liblzma/simple/simple_decoder.c \
+  src/liblzma/simple/sparc.c \
+  src/liblzma/simple/x86.c
+
+BZ2_SRCS := bzlib.c crctable.c decompress.c huffman.c randtable.c
+LZ4_SRCS := lz4.c lz4hc.c lz4frame.c xxhash.c
+ZSTD_SRCS := zstd.c
+
+XZ_INCS := -I$(XZ_DIR) -I$(XZ_DIR)/src/common -I$(XZ_DIR)/src/liblzma/api \
+           -I$(XZ_DIR)/src/liblzma/common -I$(XZ_DIR)/src/liblzma/check \
+           -I$(XZ_DIR)/src/liblzma/lz -I$(XZ_DIR)/src/liblzma/rangecoder \
+           -I$(XZ_DIR)/src/liblzma/lzma -I$(XZ_DIR)/src/liblzma/delta \
+           -I$(XZ_DIR)/src/liblzma/simple
+
+LA_INCS := -I$(LA_DIR) -I$(ZLIB_DIR) -I$(BZ2_DIR) -I$(XZ_DIR)/src/liblzma/api \
+           -I$(ZSTD_DIR) -I$(LZ4_DIR)
+
+CONVERT_BASE_CFLAGS := -Os -ffunction-sections -fdata-sections -fvisibility=hidden -w
+CONVERT_LA_DEFS     := -DHAVE_CONFIG_H -DLIBARCHIVE_STATIC -DLZMA_API_STATIC
+CONVERT_XZ_DEFS     := -DHAVE_CONFIG_H -DLZMA_API_STATIC
+CONVERT_ZSTD_DEFS   := -DZSTD_DISABLE_ASM -DZSTD_LEGACY_SUPPORT=0 -DZSTDLIB_VISIBILITY= -DZSTDERRORLIB_VISIBILITY= -DHUF_PUBLIC_API= -DFSE_PUBLIC_API=
+
+# Object paths
+CV_LIN_DIR   := $(OUT_DIR)/convert_deps
+CV_WIN64_DIR := $(WIN64_OUT_DIR)/convert_deps
+CV_RV64_DIR  := $(RISCV64_OUT_DIR)/convert_deps
+
+CV_LA_LIN_OBJS    := $(patsubst %.c,$(CV_LIN_DIR)/la/%.o,$(LA_POSIX_SRCS))
+CV_XZ_LIN_OBJS    := $(patsubst %.c,$(CV_LIN_DIR)/xz/%.o,$(XZ_SRCS))
+CV_BZ2_LIN_OBJS   := $(patsubst %.c,$(CV_LIN_DIR)/bz2/%.o,$(BZ2_SRCS))
+CV_ZSTD_LIN_OBJS  := $(CV_LIN_DIR)/zstd/zstd.o
+CV_LZ4_LIN_OBJS   := $(patsubst %.c,$(CV_LIN_DIR)/lz4/%.o,$(LZ4_SRCS))
+CV_ZLIB_LIN_OBJS  := $(patsubst %.c,$(CV_LIN_DIR)/zlib/%.o,$(ZLIB_SRCS))
+CV_DEPS_LIN       := $(CV_LA_LIN_OBJS) $(CV_XZ_LIN_OBJS) $(CV_BZ2_LIN_OBJS) $(CV_ZSTD_LIN_OBJS) $(CV_LZ4_LIN_OBJS) $(CV_ZLIB_LIN_OBJS)
+
+CV_LA_WIN_OBJS    := $(patsubst %.c,$(CV_WIN64_DIR)/la/%.o,$(LA_WIN64_SRCS))
+CV_XZ_WIN_OBJS    := $(patsubst %.c,$(CV_WIN64_DIR)/xz/%.o,$(XZ_SRCS))
+CV_BZ2_WIN_OBJS   := $(patsubst %.c,$(CV_WIN64_DIR)/bz2/%.o,$(BZ2_SRCS))
+CV_ZSTD_WIN_OBJS  := $(CV_WIN64_DIR)/zstd/zstd.o
+CV_LZ4_WIN_OBJS   := $(patsubst %.c,$(CV_WIN64_DIR)/lz4/%.o,$(LZ4_SRCS))
+CV_ZLIB_WIN_OBJS  := $(patsubst %.c,$(CV_WIN64_DIR)/zlib/%.o,$(ZLIB_SRCS))
+CV_DEPS_WIN       := $(CV_LA_WIN_OBJS) $(CV_XZ_WIN_OBJS) $(CV_BZ2_WIN_OBJS) $(CV_ZSTD_WIN_OBJS) $(CV_LZ4_WIN_OBJS) $(CV_ZLIB_WIN_OBJS)
+
+CV_LA_RV_OBJS     := $(patsubst %.c,$(CV_RV64_DIR)/la/%.o,$(LA_POSIX_SRCS))
+CV_XZ_RV_OBJS     := $(patsubst %.c,$(CV_RV64_DIR)/xz/%.o,$(XZ_SRCS))
+CV_BZ2_RV_OBJS    := $(patsubst %.c,$(CV_RV64_DIR)/bz2/%.o,$(BZ2_SRCS))
+CV_ZSTD_RV_OBJS   := $(CV_RV64_DIR)/zstd/zstd.o
+CV_LZ4_RV_OBJS    := $(patsubst %.c,$(CV_RV64_DIR)/lz4/%.o,$(LZ4_SRCS))
+CV_ZLIB_RV_OBJS   := $(patsubst %.c,$(CV_RV64_DIR)/zlib/%.o,$(ZLIB_SRCS))
+CV_DEPS_RV        := $(CV_LA_RV_OBJS) $(CV_XZ_RV_OBJS) $(CV_BZ2_RV_OBJS) $(CV_ZSTD_RV_OBJS) $(CV_LZ4_RV_OBJS) $(CV_ZLIB_RV_OBJS)
+
+# --- Linux x86_64 ---
+$(CV_LIN_DIR)/la/%.o: $(LA_DIR)/%.c $(LA_DIR)/config.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CONVERT_BASE_CFLAGS) -fPIC $(CONVERT_LA_DEFS) $(LA_INCS) -c $< -o $@
+
+$(CV_LIN_DIR)/xz/%.o: $(XZ_DIR)/%.c $(XZ_DIR)/config.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CONVERT_BASE_CFLAGS) -fPIC $(CONVERT_XZ_DEFS) $(XZ_INCS) -c $< -o $@
+
+$(CV_LIN_DIR)/bz2/%.o: $(BZ2_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CONVERT_BASE_CFLAGS) -fPIC -DBZ_NO_STDIO -I$(BZ2_DIR) -c $< -o $@
+
+$(CV_LIN_DIR)/zstd/%.o: $(ZSTD_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CONVERT_BASE_CFLAGS) -fPIC $(CONVERT_ZSTD_DEFS) -I$(ZSTD_DIR) -c $< -o $@
+
+$(CV_LIN_DIR)/lz4/%.o: $(LZ4_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CONVERT_BASE_CFLAGS) -fPIC -DXXH_NAMESPACE=FPMCV_ -I$(LZ4_DIR) -c $< -o $@
+
+$(CV_LIN_DIR)/zlib/zutil.o: $(ZLIB_DIR)/zutil.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CONVERT_BASE_CFLAGS) -fPIC -DZ_SOLO $(ZLIB_SOLO_FLAGS) -I$(ZLIB_DIR) -c $< -o $@
+
+$(CV_LIN_DIR)/zlib/%.o: $(ZLIB_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CONVERT_BASE_CFLAGS) -fPIC $(ZLIB_SOLO_FLAGS) -I$(ZLIB_DIR) -c $< -o $@
+
+$(OUT_DIR)/fpm-convert.so: fpm-convert/fpm-convert.cpp fpm.h fpm-exports.map $(CV_DEPS_LIN) | $(OUT_DIR)
+	$(CXX) $(CXXFLAGS) -DLIBARCHIVE_STATIC -I. -I$(LA_DIR) $< $(CV_DEPS_LIN) $(LDFLAGS_SO) -o $@
+
+# --- Windows x64 (MinGW-w64) ---
+$(CV_WIN64_DIR)/la/%.o: $(LA_DIR)/%.c $(LA_DIR)/config.h
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) $(CONVERT_BASE_CFLAGS) $(CONVERT_LA_DEFS) $(LA_INCS) -c $< -o $@
+
+$(CV_WIN64_DIR)/xz/%.o: $(XZ_DIR)/%.c $(XZ_DIR)/config.h
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) $(CONVERT_BASE_CFLAGS) $(CONVERT_XZ_DEFS) $(XZ_INCS) -c $< -o $@
+
+$(CV_WIN64_DIR)/bz2/%.o: $(BZ2_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) $(CONVERT_BASE_CFLAGS) -DBZ_NO_STDIO -I$(BZ2_DIR) -c $< -o $@
+
+$(CV_WIN64_DIR)/zstd/%.o: $(ZSTD_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) $(CONVERT_BASE_CFLAGS) $(CONVERT_ZSTD_DEFS) -I$(ZSTD_DIR) -c $< -o $@
+
+$(CV_WIN64_DIR)/lz4/%.o: $(LZ4_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) $(CONVERT_BASE_CFLAGS) -DXXH_NAMESPACE=FPMCV_ -I$(LZ4_DIR) -c $< -o $@
+
+$(CV_WIN64_DIR)/zlib/zutil.o: $(ZLIB_DIR)/zutil.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) $(CONVERT_BASE_CFLAGS) -DZ_SOLO $(ZLIB_SOLO_FLAGS) -I$(ZLIB_DIR) -c $< -o $@
+
+$(CV_WIN64_DIR)/zlib/%.o: $(ZLIB_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC_WIN64) $(CONVERT_BASE_CFLAGS) $(ZLIB_SOLO_FLAGS) -I$(ZLIB_DIR) -c $< -o $@
+
+$(WIN64_OUT_DIR)/fpm-convert.dll: fpm-convert/fpm-convert.cpp fpm.h $(CV_DEPS_WIN) | $(WIN64_OUT_DIR)
+	$(CXX_WIN64) $(WIN64_CXXFLAGS) -DLIBARCHIVE_STATIC -I. -I$(LA_DIR) $< $(CV_DEPS_WIN) $(WIN64_LDFLAGS_DLL) -o $@
+
+# --- Linux RISC-V 64 ---
+$(CV_RV64_DIR)/la/%.o: $(LA_DIR)/%.c $(LA_DIR)/config.h
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) $(CONVERT_BASE_CFLAGS) -fPIC $(CONVERT_LA_DEFS) $(LA_INCS) -c $< -o $@
+
+$(CV_RV64_DIR)/xz/%.o: $(XZ_DIR)/%.c $(XZ_DIR)/config.h
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) $(CONVERT_BASE_CFLAGS) -fPIC $(CONVERT_XZ_DEFS) $(XZ_INCS) -c $< -o $@
+
+$(CV_RV64_DIR)/bz2/%.o: $(BZ2_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) $(CONVERT_BASE_CFLAGS) -fPIC -DBZ_NO_STDIO -I$(BZ2_DIR) -c $< -o $@
+
+$(CV_RV64_DIR)/zstd/%.o: $(ZSTD_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) $(CONVERT_BASE_CFLAGS) -fPIC $(CONVERT_ZSTD_DEFS) -I$(ZSTD_DIR) -c $< -o $@
+
+$(CV_RV64_DIR)/lz4/%.o: $(LZ4_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) $(CONVERT_BASE_CFLAGS) -fPIC -DXXH_NAMESPACE=FPMCV_ -I$(LZ4_DIR) -c $< -o $@
+
+$(CV_RV64_DIR)/zlib/zutil.o: $(ZLIB_DIR)/zutil.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) $(CONVERT_BASE_CFLAGS) -fPIC -DZ_SOLO $(ZLIB_SOLO_FLAGS) -I$(ZLIB_DIR) -c $< -o $@
+
+$(CV_RV64_DIR)/zlib/%.o: $(ZLIB_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) $(CONVERT_BASE_CFLAGS) -fPIC $(ZLIB_SOLO_FLAGS) -I$(ZLIB_DIR) -c $< -o $@
+
+$(RISCV64_OUT_DIR)/fpm-convert.so: fpm-convert/fpm-convert.cpp fpm.h fpm-exports.map $(CV_DEPS_RV) | $(RISCV64_OUT_DIR)
+	$(CXX_RISCV64) $(CXXFLAGS) -DLIBARCHIVE_STATIC -I. -I$(LA_DIR) $< $(CV_DEPS_RV) $(LDFLAGS_SO) -o $@

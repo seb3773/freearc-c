@@ -157,9 +157,6 @@ $(OUT_DIR)/fpm-sign.so: fpm-sign/fpm-sign.cpp common/sha512.h common/blake2b.h c
 $(OUT_DIR)/fpm-ignore.so: fpm-ignore/fpm-ignore.cpp fpm.h fpm-exports.map | $(OUT_DIR)
 	$(CXX) $(CXXFLAGS) -I. $< $(LDFLAGS_SO) -o $@
 
-$(OUT_DIR)/fpm-convert.so: fpm-convert/fpm-convert.cpp fpm.h fpm-exports.map | $(OUT_DIR)
-	$(CXX) $(CXXFLAGS) -I. $< $(LDFLAGS_SO) -o $@
-
 $(WIN64_OUT_DIR)/fpm-manifest.dll: fpm-manifest/fpm-manifest.cpp fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
@@ -223,9 +220,6 @@ $(WIN64_OUT_DIR)/fpm-sign.dll: fpm-sign/fpm-sign.cpp common/sha512.h common/blak
 $(WIN64_OUT_DIR)/fpm-ignore.dll: fpm-ignore/fpm-ignore.cpp fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
-$(WIN64_OUT_DIR)/fpm-convert.dll: fpm-convert/fpm-convert.cpp fpm.h | $(WIN64_OUT_DIR)
-	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
-
 clean:
 	rm -rf build
 
@@ -245,6 +239,8 @@ $(RISCV64_OUT_DIR)/fpm-fits.so: fpm-fits/fpm-fits.cpp common/gzip_stream.h $(ZLI
 
 $(RISCV64_OUT_DIR)/fpm-fastq.so: fpm-fastq/fpm-fastq.cpp common/gzip_stream.h $(ZLIB_RISCV64_OBJS) fpm.h fpm-exports.map | $(RISCV64_OUT_DIR)
 	$(CXX_RISCV64) $(CXXFLAGS) -DZ_SOLO -I. $< $(ZLIB_RISCV64_OBJS) $(LDFLAGS_SO) -o $@
+
+-include Makefile.convert
 
 .SECONDEXPANSION:
 $(RISCV64_OUT_DIR)/fpm-%.so: fpm-$$*/fpm-$$*.cpp fpm.h fpm-exports.map | $(RISCV64_OUT_DIR)

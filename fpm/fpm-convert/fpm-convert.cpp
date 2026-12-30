@@ -4,8 +4,8 @@
  *               standalone .arc archives in one step.
  *
  * Capabilities: FPM_CAP_HOOK | FPM_CAP_CONTAINER
- * Zero hard library dependencies: loads libarchive dynamically (dlopen /
- * LoadLibrary), with optional CLI fallback to 7z and unar (no shell).
+ * Self-contained static read-only libarchive 3.8.12 (zlib, bzip2, liblzma,
+ * zstd, lz4) with optional CLI fallback to 7z and unar (no shell).
  *
  * Usage:
  *   arc a --fpm=convert out.arc input.7z -m5
@@ -43,7 +43,6 @@
 #include <direct.h>
 #else
 #include <dirent.h>
-#include <dlfcn.h>
 #include <limits.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -51,6 +50,11 @@
 #include <utime.h>
 #endif
 
+#ifndef LIBARCHIVE_STATIC
+#define LIBARCHIVE_STATIC 1
+#endif
+#include "archive.h"
+#include "archive_entry.h"
 #include "../fpm.h"
 
 namespace {
@@ -60,65 +64,16 @@ static const uint64_t kDefaultMaxBytes = 16ULL * 1024ULL * 1024ULL * 1024ULL;
 static const uint64_t kDefaultMaxRatio = 200ULL;
 static const uint64_t kDefaultRatioFloor = 16ULL * 1024ULL * 1024ULL;
 
-/* Minimal libarchive 3.x C ABI declarations (loaded via dlopen/LoadLibrary) */
-struct la_archive;
-struct la_entry;
+#define LA_EOF    ARCHIVE_EOF
+#define LA_OK     ARCHIVE_OK
+#define LA_WARN   ARCHIVE_WARN
+#define LA_FAILED ARCHIVE_FAILED
+#define LA_FATAL  ARCHIVE_FATAL
 
-#define LA_EOF    1
-#define LA_OK     0
-#define LA_RETRY  (-10)
-#define LA_WARN   (-20)
-#define LA_FAILED (-25)
-#define LA_FATAL  (-30)
-
-#define LA_AE_IFMT  0170000
-#define LA_AE_IFREG 0100000
-#define LA_AE_IFLNK 0120000
-#define LA_AE_IFDIR 0040000
-
-struct LibArchiveApi {
-  bool tried;
-  bool loaded;
-#ifdef _WIN32
-  HMODULE handle;
-#else
-  void *handle;
-#endif
-  la_archive *(*read_new)(void);
-  int (*read_support_filter_all)(la_archive *);
-  int (*read_support_format_all)(la_archive *);
-  int (*read_add_passphrase)(la_archive *, const char *);
-  int (*read_open_filename)(la_archive *, const char *, size_t);
-  int (*read_open_filename_w)(la_archive *, const wchar_t *, size_t);
-  int (*read_next_header)(la_archive *, la_entry **);
-  int (*read_data_block)(la_archive *, const void **, size_t *, int64_t *);
-  int (*read_close)(la_archive *);
-  int (*read_free)(la_archive *);
-  const char *(*error_string)(la_archive *);
-
-  const char *(*entry_pathname_utf8)(la_entry *);
-  const char *(*entry_pathname)(la_entry *);
-  unsigned int (*entry_filetype)(la_entry *);
-  int (*entry_size_is_set)(la_entry *);
-  int64_t (*entry_size)(la_entry *);
-  int (*entry_mtime_is_set)(la_entry *);
-  int64_t (*entry_mtime)(la_entry *);
-  unsigned int (*entry_perm)(la_entry *);
-  const char *(*entry_symlink_utf8)(la_entry *);
-  const char *(*entry_symlink)(la_entry *);
-  const char *(*entry_hardlink_utf8)(la_entry *);
-  const char *(*entry_hardlink)(la_entry *);
-
-  LibArchiveApi() { memset(this, 0, sizeof(*this)); }
-};
-
-static LibArchiveApi *g_la = NULL;
-
-static LibArchiveApi &la_api() {
-  if (!g_la)
-    g_la = new LibArchiveApi();
-  return *g_la;
-}
+#define LA_AE_IFMT  AE_IFMT
+#define LA_AE_IFREG AE_IFREG
+#define LA_AE_IFLNK AE_IFLNK
+#define LA_AE_IFDIR AE_IFDIR
 
 enum BackendMode {
   BACKEND_AUTO = 0,
@@ -261,20 +216,6 @@ static std::string get_param_str(FPM_CALLBACK cb, void *inst) {
   buf[sizeof(buf) - 1] = '\0';
   return std::string(buf);
 }
-
-#ifdef _WIN32
-static std::string get_exe_dir(FPM_CALLBACK cb, void *inst) {
-  if (!cb)
-    return std::string();
-  char buf[4096];
-  buf[0] = '\0';
-  int n = cb(inst, FPM_CB_GET_EXE_DIR, buf, (int64_t)sizeof(buf));
-  if (n <= 0)
-    return std::string();
-  buf[sizeof(buf) - 1] = '\0';
-  return std::string(buf);
-}
-#endif
 
 static bool parse_options(const std::string &params, ConvertState &st,
                           std::string &err) {
@@ -845,104 +786,30 @@ static void apply_file_meta(const std::string &path, unsigned int perm,
 #endif
 }
 
-/* --- Backend 1: dynamically loaded libarchive --- */
+/* --- Backend 1: statically linked minimal read-only libarchive 3.8.12 --- */
 
-static void *la_sym(LibArchiveApi &api, const char *name) {
-#ifdef _WIN32
-  return (void *)GetProcAddress(api.handle, name);
-#else
-  return dlsym(api.handle, name);
-#endif
-}
+static void enable_minimal_libarchive(struct archive *a) {
+  archive_read_support_filter_none(a);
+  archive_read_support_filter_gzip(a);
+  archive_read_support_filter_bzip2(a);
+  archive_read_support_filter_xz(a);
+  archive_read_support_filter_lzma(a);
+  archive_read_support_filter_lzip(a);
+  archive_read_support_filter_zstd(a);
+  archive_read_support_filter_lz4(a);
+  archive_read_support_filter_compress(a);
 
-template <typename Fn>
-static bool load_req_sym(LibArchiveApi &api, const char *name, Fn &out) {
-  out = (Fn)la_sym(api, name);
-  return out != NULL;
-}
-
-static bool load_libarchive(FPM_CALLBACK cb, void *inst) {
-  LibArchiveApi &api = la_api();
-  if (api.tried)
-    return api.loaded;
-  api.tried = true;
-
-#ifdef _WIN32
-  std::string exe_dir = get_exe_dir(cb, inst);
-  std::vector<std::string> candidates;
-  if (!exe_dir.empty()) {
-    candidates.push_back(join_os(exe_dir, "libarchive.dll"));
-    candidates.push_back(join_os(exe_dir, "archive.dll"));
-  }
-  candidates.push_back("libarchive.dll");
-  candidates.push_back("archive.dll");
-  for (size_t i = 0; i < candidates.size(); i++) {
-    std::wstring wp = utf8_to_wide(candidates[i]);
-    if (!wp.empty()) {
-      api.handle = LoadLibraryW(wp.c_str());
-      if (api.handle)
-        break;
-    }
-  }
-#else
-  (void)cb;
-  (void)inst;
-  static const char *const kNames[] = {
-      "libarchive.so.13", "libarchive.so", "libarchive.so.14", NULL};
-  for (int i = 0; kNames[i]; i++) {
-    api.handle = dlopen(kNames[i], RTLD_NOW | RTLD_LOCAL);
-    if (api.handle)
-      break;
-  }
-#endif
-  if (!api.handle)
-    return false;
-
-  bool ok = true;
-  ok &= load_req_sym(api, "archive_read_new", api.read_new);
-  ok &= load_req_sym(api, "archive_read_support_filter_all",
-                     api.read_support_filter_all);
-  ok &= load_req_sym(api, "archive_read_support_format_all",
-                     api.read_support_format_all);
-  ok &= load_req_sym(api, "archive_read_open_filename", api.read_open_filename);
-  ok &= load_req_sym(api, "archive_read_next_header", api.read_next_header);
-  ok &= load_req_sym(api, "archive_read_data_block", api.read_data_block);
-  ok &= load_req_sym(api, "archive_read_close", api.read_close);
-  ok &= load_req_sym(api, "archive_read_free", api.read_free);
-  ok &= load_req_sym(api, "archive_error_string", api.error_string);
-  ok &= load_req_sym(api, "archive_entry_pathname", api.entry_pathname);
-  ok &= load_req_sym(api, "archive_entry_filetype", api.entry_filetype);
-  ok &= load_req_sym(api, "archive_entry_size_is_set", api.entry_size_is_set);
-  ok &= load_req_sym(api, "archive_entry_size", api.entry_size);
-  ok &= load_req_sym(api, "archive_entry_mtime_is_set", api.entry_mtime_is_set);
-  ok &= load_req_sym(api, "archive_entry_mtime", api.entry_mtime);
-  ok &= load_req_sym(api, "archive_entry_perm", api.entry_perm);
-  ok &= load_req_sym(api, "archive_entry_symlink", api.entry_symlink);
-  ok &= load_req_sym(api, "archive_entry_hardlink", api.entry_hardlink);
-
-  /* Optional newer symbols */
-  api.read_add_passphrase = (int (*)(la_archive *, const char *))la_sym(
-      api, "archive_read_add_passphrase");
-  api.read_open_filename_w = (int (*)(la_archive *, const wchar_t *, size_t))
-      la_sym(api, "archive_read_open_filename_w");
-  api.entry_pathname_utf8 = (const char *(*)(la_entry *))la_sym(
-      api, "archive_entry_pathname_utf8");
-  api.entry_symlink_utf8 = (const char *(*)(la_entry *))la_sym(
-      api, "archive_entry_symlink_utf8");
-  api.entry_hardlink_utf8 = (const char *(*)(la_entry *))la_sym(
-      api, "archive_entry_hardlink_utf8");
-
-  if (!ok) {
-#ifdef _WIN32
-    FreeLibrary(api.handle);
-#else
-    dlclose(api.handle);
-#endif
-    api.handle = NULL;
-    return false;
-  }
-  api.loaded = true;
-  return true;
+  archive_read_support_format_empty(a);
+  archive_read_support_format_zip(a);
+  archive_read_support_format_7zip(a);
+  archive_read_support_format_tar(a);
+  archive_read_support_format_rar(a);
+  archive_read_support_format_rar5(a);
+  archive_read_support_format_iso9660(a);
+  archive_read_support_format_cab(a);
+  archive_read_support_format_cpio(a);
+  archive_read_support_format_ar(a);
+  archive_read_support_format_lha(a);
 }
 
 static bool copy_file_bytes(const std::string &src, const std::string &dst,
@@ -991,38 +858,34 @@ static ExtractStatus extract_via_libarchive(
     const std::string &src_path, uint64_t src_size, const std::string &dest_dir,
     uint64_t max_files, uint64_t max_bytes, uint64_t &out_files,
     uint64_t &out_bytes, std::string &err) {
+  (void)cb;
+  (void)inst;
   out_files = 0;
   out_bytes = 0;
-  if (!load_libarchive(cb, inst)) {
-    err = "libarchive library not available";
-    return EX_FAILED;
-  }
-  LibArchiveApi &api = la_api();
-  la_archive *a = api.read_new();
+  struct archive *a = archive_read_new();
   if (!a) {
     err = "archive_read_new failed";
     return EX_FAILED;
   }
-  api.read_support_filter_all(a);
-  api.read_support_format_all(a);
-  if (!st.password.empty() && api.read_add_passphrase)
-    api.read_add_passphrase(a, st.password.c_str());
+  enable_minimal_libarchive(a);
+  if (!st.password.empty())
+    archive_read_add_passphrase(a, st.password.c_str());
 
   int open_rc;
 #ifdef _WIN32
   std::wstring wsrc = utf8_to_wide(src_path);
-  if (api.read_open_filename_w && !wsrc.empty())
-    open_rc = api.read_open_filename_w(a, wsrc.c_str(), 65536);
+  if (!wsrc.empty())
+    open_rc = archive_read_open_filename_w(a, wsrc.c_str(), 65536);
   else
-    open_rc = api.read_open_filename(a, src_path.c_str(), 65536);
+    open_rc = archive_read_open_filename(a, src_path.c_str(), 65536);
 #else
-  open_rc = api.read_open_filename(a, src_path.c_str(), 65536);
+  open_rc = archive_read_open_filename(a, src_path.c_str(), 65536);
 #endif
   if (open_rc != LA_OK && open_rc != LA_WARN) {
-    const char *es = api.error_string(a);
+    const char *es = archive_error_string(a);
     err = es ? es : "cannot open archive with libarchive";
-    api.read_close(a);
-    api.read_free(a);
+    archive_read_close(a);
+    archive_read_free(a);
     return EX_FAILED;
   }
 
@@ -1031,23 +894,21 @@ static ExtractStatus extract_via_libarchive(
   uint64_t files_written = 0;
   uint64_t total_written = 0;
 
-  la_entry *ae = NULL;
+  struct archive_entry *ae = NULL;
   for (;;) {
-    int r = api.read_next_header(a, &ae);
+    int r = archive_read_next_header(a, &ae);
     if (r == LA_EOF)
       break;
     if (r == LA_FAILED || r == LA_FATAL) {
-      const char *es = api.error_string(a);
+      const char *es = archive_error_string(a);
       err = es ? es : "libarchive header error";
       status = EX_FAILED;
       break;
     }
 
-    const char *raw_name = api.entry_pathname_utf8
-                               ? api.entry_pathname_utf8(ae)
-                               : NULL;
+    const char *raw_name = archive_entry_pathname_utf8(ae);
     if (!raw_name)
-      raw_name = api.entry_pathname(ae);
+      raw_name = archive_entry_pathname(ae);
     if (!raw_name) {
       err = "archive entry has NULL path";
       status = EX_SECURITY;
@@ -1070,10 +931,10 @@ static ExtractStatus extract_via_libarchive(
       break;
     }
 
-    unsigned int ftype = api.entry_filetype(ae) & LA_AE_IFMT;
-    unsigned int perm = api.entry_perm(ae);
-    bool has_mtime = api.entry_mtime_is_set(ae) != 0;
-    int64_t mtime = has_mtime ? api.entry_mtime(ae) : 0;
+    unsigned int ftype = (unsigned int)archive_entry_filetype(ae) & LA_AE_IFMT;
+    unsigned int perm = (unsigned int)archive_entry_perm(ae);
+    bool has_mtime = archive_entry_mtime_is_set(ae) != 0;
+    int64_t mtime = has_mtime ? (int64_t)archive_entry_mtime(ae) : 0;
     std::string dst_full = join_os(dest_dir, rel);
 
     size_t sl = rel.find_last_of('/');
@@ -1087,11 +948,9 @@ static ExtractStatus extract_via_libarchive(
       continue;
     }
 
-    const char *hlink = api.entry_hardlink_utf8
-                            ? api.entry_hardlink_utf8(ae)
-                            : NULL;
+    const char *hlink = archive_entry_hardlink_utf8(ae);
     if (!hlink)
-      hlink = api.entry_hardlink(ae);
+      hlink = archive_entry_hardlink(ae);
     if (hlink && *hlink) {
       std::string hrel;
       bool hdot = false;
@@ -1125,11 +984,9 @@ static ExtractStatus extract_via_libarchive(
     }
 
     if (ftype == LA_AE_IFLNK) {
-      const char *target = api.entry_symlink_utf8
-                               ? api.entry_symlink_utf8(ae)
-                               : NULL;
+      const char *target = archive_entry_symlink_utf8(ae);
       if (!target)
-        target = api.entry_symlink(ae);
+        target = archive_entry_symlink(ae);
       if (!target)
         continue;
       if (symlink_target_escapes(rel, target)) {
@@ -1159,8 +1016,8 @@ static ExtractStatus extract_via_libarchive(
     if (ftype != LA_AE_IFREG && ftype != 0)
       continue; /* Skip FIFOs, device nodes, sockets */
 
-    if (api.entry_size_is_set(ae)) {
-      int64_t declared = api.entry_size(ae);
+    if (archive_entry_size_is_set(ae)) {
+      int64_t declared = (int64_t)archive_entry_size(ae);
       if (declared < 0 || (uint64_t)declared > max_bytes ||
           total_written > max_bytes - (uint64_t)declared) {
         err = "archive entry exceeds max_bytes limit";
@@ -1199,13 +1056,13 @@ static ExtractStatus extract_via_libarchive(
     uint64_t file_pos = 0;
     const void *buff = NULL;
     size_t size = 0;
-    int64_t offset = 0;
+    la_int64_t offset = 0;
     for (;;) {
-      int br = api.read_data_block(a, &buff, &size, &offset);
+      int br = archive_read_data_block(a, &buff, &size, &offset);
       if (br == LA_EOF)
         break;
       if (br == LA_FAILED || br == LA_FATAL) {
-        const char *es = api.error_string(a);
+        const char *es = archive_error_string(a);
         err = es ? es : "libarchive read error";
         status = EX_FAILED;
         break;
@@ -1269,8 +1126,8 @@ static ExtractStatus extract_via_libarchive(
     files_written++;
   }
 
-  api.read_close(a);
-  api.read_free(a);
+  archive_read_close(a);
+  archive_read_free(a);
 
   if (status != EX_OK) {
     clear_dir_contents(dest_dir);
@@ -1579,7 +1436,7 @@ static ExtractStatus extract_via_unar(const ConvertState &st,
 
 static const char *kConvertHelp =
     "Convert external archive containers (.zip, .7z, .tar.*, .rar, .iso, .cab, ...)\n"
-    "into standalone .arc archives in one step (libarchive via dlopen + 7z/unar fallback).\n"
+    "into standalone .arc archives in one step (static libarchive + 7z/unar fallback).\n"
     "\n"
     "Example:\n"
     "  arc a --fpm=convert out.arc input.7z -m5\n"
