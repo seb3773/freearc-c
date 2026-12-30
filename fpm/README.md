@@ -14,7 +14,7 @@ fpm/
 ├── fpm-exports.map      # Linker version script exporting only FpmMain
 ├── Makefile             # Build targets for bundled FPM plugins (Linux & Win64)
 ├── README.md            # This overview
-└── common/              # Shared header-only helpers (b3.h, cls_detect.h, crc32.h, gzip_stream.h, lang_detect.h, md5.h, sha256.h, utf8.h)
+└── common/              # Shared header-only helpers (b3.h, blake2b.h, cls_detect.h, crc32.h, ed25519.h, gzip_stream.h, lang_detect.h, md5.h, sha256.h, sha512.h, utf8.h)
 └── fpm-manifest/        # Pilot plugin: JSONL / CSV archive manifest sidecar
     ├── fpm-manifest.cpp
     └── README.md
@@ -74,6 +74,9 @@ fpm/
 └── fpm-hdf5/            # Zero-dependency HDF5 / NetCDF-4 / MAT v7.3 / NetCDF Classic cataloger
     ├── fpm-hdf5.cpp
     └── README.md
+└── fpm-sign/            # Zero-dependency Minisign-compatible Ed25519 signing & pre-extraction verification
+    ├── fpm-sign.cpp
+    └── README.md
 ```
 
 ## Bundled Plugins
@@ -99,6 +102,7 @@ fpm/
 | [`fpm-1c`](fpm-1c/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency **1C:Enterprise** backup inventory & cold-backup checker (`1CD` `1CDBMSV8` 4K/8K–64K, `.dt` `1CIBDmpF0..3`, `.cf`/`.cfe`/`.epf`/`.erf`/`.cfu` headers, disk+entry `live=warn\|fail\|off` catching `.1CL`/`1Cv8tmp.*` even under `-x`, streaming SHA-256, `.1c.jsonl` & `@listfile`s, EN + [`RU`](fpm-1c/README.ru.md) docs). |
 | [`fpm-charset`](fpm-charset/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-ICU UTF-8 path (`raw_path_hex` JSONL-safe), Cyrillic NFC/case-collision, and legacy text encoding auditor (`CP1251`, `CP866`, `KOI8-R`, `ISO-8859-5`, `UTF-16`, `CP437` `.nfo` guard, `scan=<dir>`, `fail=off\|names\|any`, shared `common/utf8.h`, EN + [`RU`](fpm-charset/README.ru.md) docs). |
 | [`fpm-hdf5`](fpm-hdf5/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency **HDF5 / NetCDF-4 / MATLAB v7.3 / NetCDF Classic** (`CDF-1/2/5`) metadata cataloger (superblock v0–v3 + userblock, `OHDR` v1/v2 + `OCHK` + shared msgs, `TREE`/`SNOD`/`HEAP` + dense `FRHP`/`FHDB`/`FHIB` + `BTHD`/`BTIN`/`BTLF`, layouts v1–v4, filters v1/v2, `GCOL` `vlen` attrs, `.h5cat.jsonl`, `dry_run=1`, `LIST` `no_source`). |
+| [`fpm-sign`](fpm-sign/) | `FPM_CAP_HOOK`, `FPM_CAP_ARC_TAP`, `FPM_CAP_PRE_ADD` *(keygen dry-run)* | Zero-dependency **Minisign-compatible Ed25519** archive signing & pre-extraction verification (`.minisig` prehashed `"ED"`, in-flight `FPM_ARC_BYTES` hashing, multi-volume sign & verify, fail-closed before extraction, `keygen=` `0600` POSIX, rejects scrypt `"Sc"` keys in v1). |
 
 ## Building
 

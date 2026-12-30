@@ -766,7 +766,7 @@
 
       <span class="toc-group">Расширения и упаковка</span>
       <a href="#cls">7. Экосистема из 57 CLS-плагинов</a>
-      <a href="#fpm">7b. Плагины расширений FPM (19)</a>
+      <a href="#fpm">7b. Плагины расширений FPM (20)</a>
       <a href="#config">8. arc.ini, группы и внешние утилиты</a>
       <a href="#security">9. Шифрование, восстановление и тома</a>
       <a href="#sfx">10. Самораспаковывающиеся архивы (SFX)</a>
@@ -1380,7 +1380,7 @@ arc a --fpm- --fpm=manifest backup.arc ./data</code></pre></div>
         <li><strong>Накладные расходы:</strong> <code>make ENABLE_FPM=0</code> полностью исключает код хоста FPM. С <code>ENABLE_FPM=1</code> прирост хоста минимален (<code>+12 КБ</code> <code>arc</code> / <code>+4 КБ</code> <code>unarc</code> Linux, <code>+0 Б</code> во всех SFX и <code>libunarc</code>). Без флага <code>--fpm=</code> нет ни одного <code>dlopen</code>, ни сканирования папок, ни замедления горячего цикла.</li>
       </ul>
 
-      <h3>Встроенные FPM-плагины (19 плагинов)</h3>
+      <h3>Встроенные FPM-плагины (20 плагинов)</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Плагин</th><th>Возможности</th><th>Назначение</th><th>Размер (Linux / Win64)</th></tr></thead>
@@ -1404,13 +1404,14 @@ arc a --fpm- --fpm=manifest backup.arc ./data</code></pre></div>
             <tr><td><code>fpm-charset</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Аудитор UTF-8 путей (<code>raw_path_hex</code>), кириллической NFC/коллизий регистра и старых текстовых кодировок без ICU (<code>CP1251</code>/<code>CP866</code>/<code>KOI8-R</code>/<code>ISO-8859-5</code>/<code>UTF-16</code>, <code>scan=&lt;dir&gt;</code>, <code>fail=off|names|any</code>, общий <code>common/utf8.h</code>, доки EN/RU)</td><td>63.3 KB / 212.5 KB</td></tr>
             <tr><td><code>fpm-hdf5</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Каталогизатор метаданных HDF5 / NetCDF-4 / MATLAB v7.3 / NetCDF Classic (<code>CDF-1/2/5</code>) без зависимостей (суперблок v0–v3 + userblock, <code>OHDR</code> v1/v2 + <code>OCHK</code>, <code>TREE</code>/<code>SNOD</code>/<code>HEAP</code> + плотные <code>FRHP</code>/<code>FHDB</code>/<code>FHIB</code> + <code>BTHD</code>/<code>BTIN</code>/<code>BTLF</code>, layouts v1–v4, filters v1/v2, <code>GCOL</code> <code>vlen</code>, <code>.h5cat.jsonl</code>)</td><td>108.4 KB / 252.4 KB</td></tr>
             <tr><td><code>fpm-fits</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Каталогизатор заголовков и HDU FITS / <code>.fits.gz</code> без CFITSIO (карты по 80 симв., блоки 2880 Б, без чтения пикселей, подсказки <code>raw16</code> / <code>bitshuffle</code>, <code>.fitscat.jsonl</code>)</td><td>71.5 KB / 229.9 KB</td></tr>
+            <tr><td><code>fpm-sign</code></td><td><code>HOOK</code>, <code>ARC_TAP</code>, <code>PRE_ADD</code>*</td><td>Подпись архивов Ed25519 (совместимо с Minisign <code>.minisig</code> <code>ED</code>) и проверка до распаковки без зависимостей (потоковый <code>FPM_ARC_BYTES</code>, многотомная подпись и проверка, <code>keygen=</code> <code>0600</code> POSIX, <code>optional=0|1</code>, <code>--checksum-stem</code>; ключи scrypt <code>Sc</code> отклоняются в v1; *<code>PRE_ADD</code> только для <code>keygen</code> dry-run)</td><td>83.7 KB / 228.4 KB</td></tr>
           </tbody>
         </table>
       </div>
 
       <div class="callout tip">
         <strong class="ctitle">Сборка и написание своего FPM-плагина</strong>
-        Соберите все встроенные плагины командами <code>make -C fpm</code> (Linux <code>fpm/build/linux/*.so</code>) или <code>make -C fpm win64</code> (Win64 <code>fpm/build/win64/*.dll</code>). Полная спецификация ABI v1, руководство по C SDK и опции каждого плагина находятся в <code>FPM.md</code>, <code>fpm/README.md</code> и <code>fpm/fpm-&lt;name&gt;/README.md</code>.
+        Соберите все встроенные плагины командами <code>make -C fpm</code> (Linux <code>fpm/build/linux/*.so</code>) или <code>make -C fpm win64</code> (Win64 <code>fpm/build/win64/*.dll</code>) и проверьте ABI v1 / hardening с помощью <code>python3 tests/test_fpm_abi.py</code>. Полная спецификация ABI v1, руководство по C SDK и опции каждого плагина находятся в <code>FPM.md</code>, <code>fpm/README.md</code> и <code>fpm/fpm-&lt;name&gt;/README.md</code>.
       </div>
     </section>
 
