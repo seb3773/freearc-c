@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Руководство FreeArc-c — от первого архива до экспертной перепаковки</title>
-<meta name="description" content="Полное автономное одностраничное руководство по FreeArc-c (arc, unarc, arc.sfx, встроенные кодеки, SREP, восстановление Рида–Соломона, шифрование и все 53 нативных 64-битных CLS-плагина).">
+<meta name="description" content="Полное автономное одностраничное руководство по FreeArc-c (arc, unarc, arc.sfx, встроенные кодеки, SREP, восстановление Рида–Соломона, шифрование и все 57 нативных 64-битных CLS-плагинов).">
 <style>
   :root {
     --bg: #fafaf9;
@@ -757,6 +757,7 @@
       <span class="toc-group">Основы</span>
       <a href="#intro">1. Что такое FreeArc-c?</a>
       <a href="#quickstart">2. Быстрый старт за 5 минут</a>
+      <a href="#profiles">2b. Выбор профиля (быстрые гиды)</a>
       <a href="#concepts">3. Ключевые понятия и режимы</a>
 
       <span class="toc-group">Осваиваем CLI</span>
@@ -813,7 +814,7 @@
           <ul>
             <li>Произвольные <strong>цепочки фильтров и кодеков</strong> (<code>+</code>) и <strong>маршрутизация по группам файлов</strong> (<code>/</code>).</li>
             <li>Встроенная <strong>дедупликация SREP с огромным словарём</strong> (<code>v1</code>–<code>v4</code>) — без внешних утилит.</li>
-            <li><strong>53 нативных 64-битных CLS-плагина</strong> (медиа, текстуры, меши, Wwise, KTX2, Minecraft, веса ИИ, научные данные, современные кодеки).</li>
+            <li><strong>57 нативных 64-битных CLS-плагинов</strong> (медиа, текстуры, меши, Wwise, KTX2, Minecraft, веса ИИ, научные данные, современные кодеки).</li>
             <li><strong>Восстановление Рида–Соломона</strong>, <strong>AES-256-GCM + Argon2id</strong>, нативная <strong>разбивка на тома</strong> и <strong>кроссплатформенные SFX</strong>.</li>
           </ul>
         </div>
@@ -907,6 +908,103 @@ unarc p backup.arc path/inside/archive.txt &gt; extracted.txt</code></pre></div>
             <tr><td>Побитный паритет с 0.67</td><td><code>arc a -m5 out.arc dir/</code></td><td>Без <code>-nobitexact</code> вывод идентичен FreeArc 0.67.</td></tr>
           </tbody>
         </table>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- CHAPTER 2b -->
+    <!-- ============================================================ -->
+    <section class="chapter" id="profiles">
+      <header>
+        <span class="ch-num">Глава 2b</span>
+        <h2>Выбор профиля — быстрые гиды <span class="badge badge-beg">Новичок</span> <span class="badge badge-int">Про</span> <span class="badge badge-exp">Ниша</span></h2>
+      </header>
+
+      <p>Из <strong>57 CLS</strong> и <strong>22 FPM</strong> плагинов в конкретной задаче обычно нужны лишь несколько. Выберите свою карточку, скопируйте стартовую команду, а за деталями переходите к <a href="#cls">гл. 7</a>, <a href="#fpm">гл. 7b</a> или <a href="#recipes">конструктору команд (гл. 11)</a>.</p>
+
+      <div class="callout tip" style="margin-top:1rem;">
+        <strong class="ctitle">1. Обычные бэкапы и личный архив</strong>
+        Сценарий WinRAR / 7-Zip: просто, быстро, надёжно. Стандартные <code>.arc</code> с <code>-m3</code>/<code>-m5</code> распаковываются штатным <code>unarc</code> без плагинов.
+        <ul style="margin:.5rem 0 .6rem 1.2rem;">
+          <li><strong>Методы:</strong> <code>-m3</code> / <code>-m5</code> (встроенные) или <code>-mzstd</code> (<code>cls-zstd</code>, очень быстро).</li>
+          <li><strong>Полезные FPM:</strong> <code>fpm-ignore</code> (исключение кэшей / <code>.gitignore</code> / крупных файлов), <code>fpm-convert</code> (перепаковка <code>.zip</code>/<code>.7z</code>/<code>.tar.*</code> в один шаг), <code>fpm-hash</code> (<code>.sha256</code> / <code>.b3</code>).</li>
+          <li><strong>Не нужно:</strong> остальные 50+ специализированных CLS и узкопрофильных FPM.</li>
+        </ul>
+        <pre><code># Обычный сбалансированный бэкап (распаковка без плагинов)
+arc a -nobitexact -m5 backup.arc docs/
+# Исключить мусор разработки и кэши
+arc a --fpm=ignore:preset=dev -m5 proj.arc my_project/
+# Конвертировать .7z или .zip сразу в .arc
+arc a --fpm=convert out.arc input.7z -m5
+# Зашифрованный архив с 3% восстановления и SHA-256
+arc a -hp -rr3% --fpm=hash:algo=sha256 -m5 vault.arc docs/</code></pre>
+      </div>
+
+      <div class="callout info" style="margin-top:1rem;">
+        <strong class="ctitle">2. Максимальное сжатие (полупро / про)</strong>
+        Выжимаем каждый процент для долгого хранения или медленных каналов ценой времени CPU и памяти.
+        <ul style="margin:.5rem 0 .6rem 1.2rem;">
+          <li><strong>Плотные методы и CLS:</strong> <code>-mx</code>, <code>srep+lzma:max</code>, <code>cls-bsc</code>, <code>cls-bzip3</code>, <code>cls-lzma2</code>, <code>cls-bcm</code>, <code>cls-mcm</code>, <code>cls-kanzi</code>, <code>cls-glza</code>, <code>cls-zpaq</code>, <code>cls-nanozip</code>, <code>cls-uharc</code>.</li>
+          <li><strong>Предраспаковка контейнеров:</strong> <code>cls-reflate</code>, <code>cls-precomp</code>, <code>cls-precomp2</code>, <code>cls-nest</code> (ZIP / DOCX / PNG).</li>
+          <li><strong>Полезные FPM:</strong> <code>fpm-probe</code> (энтропия, точные дубликаты BLAKE3 и подсказки CLS), <code>fpm-ignore</code>, <code>fpm-pathcheck</code>, <code>fpm-manifest</code>, <code>fpm-filehash</code> / <code>fpm-hash</code>, <code>fpm-sign</code> (Ed25519), <code>fpm-metrics</code>, <code>fpm-notify</code>.</li>
+        </ul>
+        <pre><code># Анализ энтропии и точных дубликатов BLAKE3 (без создания архива)
+arc a --fpm=probe:exact=1,dry_run=1 archive.arc data/
+# Плотное solid-сжатие с дедупликацией SREP + LZMA max
+arc a -nobitexact -msrep+lzma:max archive.arc data/
+# Архив с отчётом, проверками путей, хэшами и подписью Ed25519
+arc a --fpm=ignore --fpm=pathcheck --fpm=manifest --fpm=hash \
+      --fpm=sign:key=arc.key -msrep+bsc archive.arc data/</code></pre>
+      </div>
+
+      <div class="callout warn" style="margin-top:1rem;">
+        <strong class="ctitle">3. Мультимедиа (аудио, фото, текстуры, видео)</strong>
+        Побитно-точное (lossless) пережатие уже сжатых медиафайлов, где обычные кодеки почти бессильны.
+        <ul style="margin:.5rem 0 .6rem 1.2rem;">
+          <li><strong>Аудио:</strong> <code>cls-flac</code> (пара <code>flac+tta</code> для 16 бит, <code>flac+wavpack</code> для 24 бит), <code>cls-wavpack</code>, <code>cls-balrogg</code> / <code>cls-mp12</code> / <code>cls-unpackmp2</code> (MP3/MP2/MP1), <code>cls-wwise</code> (<code>.wem</code> / <code>FSB5</code>).</li>
+          <li><strong>Фото / текстуры / 3D:</strong> <code>cls-brunsli</code> (JPEG), <code>cls-webp</code>, <code>cls-packpnm</code>, <code>cls-dds</code>, <code>cls-ktx2</code>, <code>cls-mesh</code>.</li>
+          <li><strong>Полезные FPM:</strong> <code>fpm-exif</code> (аудит EXIF/GPS/XMP перед публикацией или архивированием), <code>fpm-probe</code> (поиск несжимаемых потоков и дубликатов).</li>
+        </ul>
+        <pre><code># Побитно-точное пережатие коллекции FLAC (16 бит)
+arc a -mflac+tta music_flac.arc flac_dir/
+# Пережатие MP3 без потерь через Balrogg
+arc a -mbalrogg+lzma mp3_backup.arc mp3_dir/
+# Проверка фото на наличие GPS и метаданных
+arc a --fpm=exif:fail=gps,dry_run=1 photos.arc jpg_dir/
+# Видео без лишней нагрузки на CPU
+arc a -m0 videos.arc mp4_dir/</code></pre>
+        <p style="font-size:.88em;margin:.5rem 0 0;"><strong>Совет:</strong> современное видео H.264 / H.265 / AV1 / VP9 уже предельно сжато — храните его с <code>-m0</code> (или вынесите в отдельную группу <code>arc.groups</code>).</p>
+      </div>
+
+      <div class="callout legacy" style="margin-top:1rem;">
+        <strong class="ctitle">4. Репаки (игры и крупные установщики)</strong>
+        Разделение файлов по типам через <code>arc.groups</code>, предраспаковка игровых контейнеров и контроль ОЗУ при распаковке (<code>-ld</code>).
+        <ul style="margin:.5rem 0 .6rem 1.2rem;">
+          <li><strong>Основные CLS:</strong> <code>srep</code>, <code>cls-xtool</code>, <code>cls-reflate</code>, <code>cls-precomp</code> / <code>cls-precomp2</code>, <code>cls-dispack</code> (x86/x64), <code>cls-wwise</code>, <code>cls-dds</code>, <code>cls-ktx2</code>, <code>cls-mesh</code>, <code>cls-cso</code> / <code>cls-ecm</code> (ISO/PSP/PS1).</li>
+          <li><strong>Финальный кодек:</strong> <code>cls-lzma2</code> / <code>lzma</code> (коэффициент) или <code>cls-lz6</code> / <code>cls-lzav</code> / <code>cls-zstd</code> (скорость распаковки).</li>
+          <li><strong>Полезные FPM:</strong> <code>fpm-repack</code> (инвентарь + <code>arc.groups</code>), <code>fpm-selective</code> (списки <code>@listfile</code> для языков / 4K / DLC / бонусов), <code>fpm-hash</code> / <code>fpm-filehash</code> (SFV/BLAKE3/MD5/XXH3 под RSFV/RapidCRC/NewCrc), <code>fpm-sign</code>, <code>fpm-pathcheck</code>.</li>
+        </ul>
+        <pre><code># Инвентарь игры и генерация рекомендуемого arc.groups
+arc a --fpm=repack:dry_run=1 game.arc game_dir/
+# Разделить опциональные языки по файлам @listfile
+arc a --fpm=selective:keep_lang=ru,dry_run=1 game.arc game_dir/
+# Разбивка под DVD5, ограничение ОЗУ и контрольные суммы для репака
+arc a -msrep+xtool+lzma2 -ld512m -v4200m,4480m \
+      --fpm=hash:mode=repack data.arc game_dir/</code></pre>
+      </div>
+
+      <div class="callout expert" style="margin-top:1rem;">
+        <strong class="ctitle">5. Нишевые профессиональные сценарии</strong>
+        Узкоспециализированные кодеки и инспекторы FPM — нужны только для соответствующих форматов:
+        <ul style="margin:.5rem 0 .6rem 1.2rem;">
+          <li><strong>Наука / астрономия / био / гео / ML:</strong> <code>cls-bitshuffle</code>, <code>cls-zipnn</code> (тензоры ИИ), <code>cls-raw16</code> (16-битные растры), <code>cls-pja</code> / <code>cls-ppa</code> / <code>cls-paia</code>, <code>cls-pco</code> · FPM: <code>fpm-fits</code>, <code>fpm-fastq</code>, <code>fpm-geo</code>, <code>fpm-hdf5</code>.</li>
+          <li><strong>GNSS / сети / песочницы / старые архитектуры:</strong> <code>cls-hatanaka</code> + <code>fpm-rinex</code>, <code>cls-pcap</code>, <code>cls-minecraftw</code>, <code>cls-decalpha</code>, <code>cls-base64</code>.</li>
+          <li><strong>Медицина / 1С:Предприятие / кодировки:</strong> <code>fpm-dicom</code> (каталог Part 10 без ПДн, <code>pii=0</code>), <code>fpm-1c</code> (проверка «холодной» копии и блокировок <code>.1CL</code>), <code>fpm-charset</code> (UTF-8 / кириллица / <code>CP1251</code> / <code>KOI8-R</code>).</li>
+        </ul>
+        <pre><code># Проверка холодного бэкапа 1С (ошибка при наличии файлов блокировки)
+arc a --fpm=1c:live=fail,dry_run=1 db.arc 1c_base/
+# Безопасный каталог DICOM с солёными хэшами UID (без персональных данных)
+arc a --fpm=dicom:hashuid=1,dry_run=1 study.arc dicom_dir/</code></pre>
       </div>
     </section>
 
