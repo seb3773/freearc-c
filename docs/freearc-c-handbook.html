@@ -764,7 +764,7 @@
       <a href="#pipelines">6. Pipelines, Codecs &amp; Groups</a>
 
       <span class="toc-group">Extensions &amp; Packaging</span>
-      <a href="#cls">7. The 56-Plugin CLS Ecosystem</a>
+      <a href="#cls">7. The 57-Plugin CLS Ecosystem</a>
       <a href="#fpm">7b. FPM Extension Plugins (19 Plugins)</a>
       <a href="#config">8. arc.ini, Groups &amp; External Tools</a>
       <a href="#security">9. Encryption, Recovery &amp; Volumes</a>
@@ -781,12 +781,12 @@
       <span class="hero-eyebrow">Beginner → Power User → Repacker</span>
       <h1>The FreeArc-c Handbook</h1>
       <p class="lead">
-        A complete, practical, offline guide to <strong>FreeArc-c</strong> — the modern 64-bit C/C++ port of the legendary FreeArc archiver. Learn how to create your first archive in 30 seconds, understand solid compression and <code>-nobitexact</code>, chain filters like a pro, and navigate all <strong>56 native 64-bit CLS plugins</strong>.
+        A complete, practical, offline guide to <strong>FreeArc-c</strong> — the modern 64-bit C/C++ port of the legendary FreeArc archiver. Learn how to create your first archive in 30 seconds, understand solid compression and <code>-nobitexact</code>, chain filters like a pro, and navigate all <strong>57 native 64-bit CLS plugins</strong>.
       </p>
       <div class="stat-strip">
         <div class="stat"><strong>64-bit</strong><span>Linux x64 / ARM64 / RV64 &amp; Win64</span></div>
         <div class="stat"><strong>13 Built-in</strong><span>Codecs &amp; filters (incl. SREP v1–v4)</span></div>
-        <div class="stat"><strong>56 CLS</strong><span>49 default C/C++ + 7 Rust / FPC</span></div>
+        <div class="stat"><strong>57 CLS</strong><span>50 default C/C++ + 7 Rust / FPC</span></div>
         <div class="stat"><strong>0.67 Parity</strong><span>Bit-exact default, <code>-nobitexact</code> boost</span></div>
       </div>
     </header>
@@ -1188,7 +1188,7 @@ arc a -bcj -delta -mlzma:32m bin.arc bin_dir/   # expands to delta+exe+lzma:32m<
     <section class="chapter" id="cls">
       <header>
         <span class="ch-num">Chapter 7</span>
-        <h2>The 56-Plugin CLS Ecosystem <span class="badge badge-int">Intermediate</span> <span class="badge badge-exp">Expert</span></h2>
+        <h2>The 57-Plugin CLS Ecosystem <span class="badge badge-int">Intermediate</span> <span class="badge badge-exp">Expert</span></h2>
       </header>
 
       <p><strong>CLS (Compression Library Standard)</strong> lets FreeArc-c load native in-memory streaming codec and precompressor plugins (<code>cls-&lt;name&gt;.dll</code> on Windows x64, <code>cls-&lt;name&gt;.so</code> on Linux x64, ARM64, and RISC-V 64) with no <code>arc.ini</code> required (and zero temporary files for all native codecs; only <code>cls-xtool</code>'s optional <code>.ini</code>/PrecompEXE CLI sub-path stages a private temp directory that is deleted before return). Compression needs the plugin beside <code>arc</code>. Extraction needs the same plugin beside <code>unarc</code>, or embedded in an SFX with <code>--embed-cls</code>. <code>unarc l</code> can list the archive without that plugin. <code>unarc t</code> fails until the plugin is found. Search order is the list below, including <code>/usr/local/lib/freearc</code> and <code>/usr/lib/freearc</code>.</p>
@@ -1226,10 +1226,10 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
         <code>--auto-cls</code>, <code>--auto-cls-copy</code>, and <code>--copy-cls</code> are strictly <strong>opt-in</strong>. Omit <code>--auto-cls</code> (or pass <code>--auto-cls-</code>) when running an explicit manual chain such as <code>-mktx2+dds+wwise+srep+lzma:max</code> so no probing happens; when <code>--auto-cls</code> <em>is</em> passed alongside a backend like <code>-mlzma:max</code>, it probes installed v0.11 plugins and feeds them into that backend. A precompressor can also leave a small file slightly larger than plain <code>lzma</code>, because of its frame. <code>cls-mesh</code> on <code>Box.glb</code> wrote 831 bytes against 800 for <code>-mlzma</code>. A 112-byte fake <code>.wem</code> with <code>-mwwise+lzma</code> wrote 286 bytes against 253.
       </div>
 
-      <h3>Complete Interactive Catalog — All 56 CLS Plugins</h3>
+      <h3>Complete Interactive Catalog — All 57 CLS Plugins</h3>
       <div class="cls-toolbar">
-        <input type="search" id="clsFilter" placeholder="Filter 56 plugins by name, format, license… (e.g. wwise, rust, ktx2, misa77)">
-        <button class="pill active" data-cat="all">All (56)</button>
+        <input type="search" id="clsFilter" placeholder="Filter 57 plugins by name, format, license… (e.g. wwise, rust, ktx2, wlz4)">
+        <button class="pill active" data-cat="all">All (57)</button>
         <button class="pill" data-cat="general">General</button>
         <button class="pill" data-cat="fast">Fast-Decode</button>
         <button class="pill" data-cat="precomp">Containers / Precomp</button>
@@ -1266,6 +1266,7 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lzham</code></td><td>Fast-Decode</td><td>Legacy fast-decode game archives (<code>l=0..4</code>, <code>d=15..29</code>)</td><td>PD / MIT · v1.0.0 (LZHAM 1.1) · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-zxc</code></td><td>Fast-Decode</td><td>Asymmetric fast-decode compressor (runtime SSE2/AVX2/AVX-512/NEON; <code>ZXC1</code> dual CRC-32)</td><td>BSD-3 · v1.0.0 (zxc v1.1.0) · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-misa77</code></td><td>Fast-Decode</td><td>Write-once read-many ultra-fast decode (<code>l=1..6</code> pure LZ, <code>l=11..13</code> LZ+Entropy; pinned <code>M771</code> v1 dual CRC-32, SSE2/AVX2/NEON + Linux <code>.S</code>)</td><td>MIT · v0.9.1 (pre-1.0) · TS=1</td></tr>
+            <tr class="cls-row" data-cat="fast"><td><code>cls-wlz4</code></td><td>Fast-Decode</td><td>Multi-window byte-aligned LZ4-class fast-decode (256 B / 32 KiB / 8 MiB windows, <code>l=-2..12</code>, <code>b=64k..64m</code>; safe decoder, <code>WLZ1</code> v1 dual CRC-32)</td><td>BSD-2 · v1.3.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lzo</code></td><td>Fast-Decode</td><td>LZO 2.10 all 9 algos (<code>lzo1..lzo2a</code>) &amp; legacy compat</td><td>GPL-2.0+ · v2.10 · TS=1</td></tr>
 
             <!-- Containers / Precomp (7) -->
@@ -1388,7 +1389,7 @@ arc a --fpm- --fpm=manifest backup.arc ./data</code></pre></div>
             <tr><td><code>fpm-pathcheck</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Cross-platform path validator: invalid UTF-8, Windows reserved/forbidden names, trailing dot/space, case collisions, long paths, escaping symlinks (<code>warn</code> / <code>skip</code> / <code>abort</code> + <code>unarc</code> audit)</td><td>26.4 KB / 177.2 KB</td></tr>
             <tr><td><code>fpm-hash</code></td><td><code>HOOK</code>, <code>ARC_TAP</code></td><td>Streaming in-flight BLAKE3 (<code>.b3</code>), SHA-256 (<code>.sha256</code>), MD5 (<code>.md5</code>), SFV/CRC-32 (<code>.sfv</code>), XXH3-64 (<code>.xxh3</code>), and XXH3-128 (<code>.xxh128</code>) volume sidecars with zero second disk read (<code>repack</code>/<code>all</code>, <code>eol=</code>, <code>mode=</code>, multi-volume aware)</td><td>55.1 KB / 227.8 KB</td></tr>
             <tr><td><code>fpm-metrics</code></td><td><code>HOOK</code></td><td>Command-level metrics on <code>FPM_ARCHIVE_END</code> (errors included): atomic JSON / Prometheus textfile (<code>.prom</code> gauges, low-cardinality labels) and append JSONL; <code>soft=1</code> default</td><td>42.7 KB / 185.9 KB</td></tr>
-            <tr><td><code>fpm-probe</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Fast sampled pre-flight corpus analyzer (Shannon entropy, categories, duplicates, installed-CLS scanner via <code>cls_dir=</code> aligned with all 56 CLS plugins, <code>--auto-cls</code> vs explicit <code>-m</code> hints, <code>dry_run=1</code> clean stop)</td><td>57.8 KB / 201.0 KB</td></tr>
+            <tr><td><code>fpm-probe</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Fast sampled pre-flight corpus analyzer (Shannon entropy, categories, duplicates, installed-CLS scanner via <code>cls_dir=</code> aligned with all 57 CLS plugins, <code>--auto-cls</code> vs explicit <code>-m</code> hints, <code>dry_run=1</code> clean stop)</td><td>57.8 KB / 201.0 KB</td></tr>
             <tr><td><code>fpm-repack</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td><strong>WIP</strong> — Game-directory inventory (21 families incl. <code>dispack</code>, <code>wwise</code>/<code>.wem</code>/<code>FSB5</code>, <code>flac</code>, <code>balrogg</code>/<code>mp12</code>, <code>zipnn</code>, <code>mesh</code>, <code>pja</code>/<code>ppa</code>/<code>paia</code>/<code>raw16</code>, <code>cso</code>/<code>ecm</code>, scientific), installed-CLS scanner (<code>cls_dir=</code>), nested containers (ZIP CD/bit-3, UE <code>.pak</code>, <code>.Z</code>), redist/PE <code>VERSIONINFO</code>, languages, JSON/JSONL/<code>.lst</code> &amp; <code>arc.groups</code> export. Work in progress; contributions welcome.</td><td>121.8 KB / 259.0 KB</td></tr>
             <tr><td><code>fpm-filehash</code></td><td><code>HOOK</code></td><td>Per-file BLAKE3 (<code>.files.b3</code>), SHA-256 (<code>.files.sha256</code>), MD5 (<code>.files.md5</code>), SFV/CRC-32 (<code>.files.sfv</code>), XXH3-64 (<code>.files.xxh3</code>), and XXH3-128 (<code>.files.xxh128</code>) lists (<code>b3sum</code>/<code>sha256sum</code>/<code>md5sum</code>/<code>xxhsum</code>/RSFV/RapidCRC/NewCrc compatible; <code>eol=</code>, <code>sep=</code>, <code>mode=</code>, <code>check=&lt;path&gt;</code>) respecting <code>-n</code></td><td>71.5 KB / 244.2 KB</td></tr>
             <tr><td><code>fpm-xattr</code></td><td><code>HOOK</code></td><td>Saves &amp; restores POSIX xattrs (safe <code>user.*</code> default, no symlink follow) or Win32 portable attributes in <code>&lt;archive&gt;.xattr</code> / <code>&lt;stem&gt;.xattr</code>, respecting <code>-n</code></td><td>59.1 KB / 217.6 KB</td></tr>

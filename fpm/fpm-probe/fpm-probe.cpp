@@ -688,8 +688,8 @@ static void emit_report(ProbeState &st, FPM_CALLBACK cb, void *inst) {
 
   std::vector<std::string> gp_cls;
   static const char *const kGpNames[] = {"lzma2", "bsc",    "mcm",   "tovyct",
-                                         "lz6",   "zxc",    "misa77","orz",
-                                         "balz",  "lizard", "lzav"};
+                                         "lz6",   "zxc",    "wlz4",  "misa77",
+                                         "orz",   "balz",   "lizard","lzav"};
   for (size_t i = 0; i < sizeof(kGpNames) / sizeof(kGpNames[0]); i++) {
     if (st.cls_inv.has(kGpNames[i]))
       gp_cls.push_back(kGpNames[i]);
