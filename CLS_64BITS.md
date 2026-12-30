@@ -343,6 +343,139 @@ For CLI tools that read `stdin` and write `stdout` (e.g., `paq8px`, or future Li
 1. **Always propagate negative `CLS_FULL_WRITE` return codes**: During solid extraction (`unarc x` extracting a subset of files, or multi-block end), FreeArc may return `CLS_ERROR_NO_MORE_DATA_REQUIRED` (`-9`) from `CLS_FULL_WRITE`. Returning `w` (`-9`) instead of overwriting it with `CLS_ERROR_WRITE` (`-5`) ensures extraction succeeds cleanly.
 2. **Always report `CLS_THREAD_SAFE` honestly**: If your codec keeps zero shared mutable globals, call `callback(instance, CLS_THREAD_SAFE, NULL, 1)` during `CLS_INIT` so `4x4` and parallel block extraction run concurrently. Otherwise omit it (`false`) and FreeArc-c will serialize access automatically.
 3. **Never ship mixed 32-bit/64-bit DLLs**: Place 64-bit `cls-*.dll` beside 64-bit `arc.exe` / `unarc.exe` / `unarc.dll` / `arc.sfx.exe` on Windows, and `cls-*.so` beside Linux binaries (or in `/usr/local/lib/freearc`).
+4. **Always reject `NULL` callback pointers** at the top of `ClsMain`: `if (!callback) return CLS_ERROR_INVALID_COMPRESSOR;` (or `CLS_ERROR_GENERAL`).
+5. **Never write to `stdout`**: Keep diagnostic output out of `stdout` (and silent by default) so pipe extraction (`unarc p` / `-so`) is never corrupted.
+6. **Never let C++/Rust/Pascal exceptions cross the C ABI**: Build C++ plugins with `-fno-exceptions -fno-rtti` (or wrap `ClsMain` in `try`/`catch`), Rust plugins with `catch_unwind` (handled automatically by `freearc_cls.rs`), and FPC plugins with `try ... except`.
+
+---
+
+### Complete CLS v0.11 ABI Reference (`src/Compression/_CLS/cls.h`)
+
+All constants below match [`src/Compression/_CLS/cls.h`](src/Compression/_CLS/cls.h) (`#pragma pack(push, CLS, 1)`, `CLS_API_VERSION = 11`).
+
+#### Operations (`operation` passed to `ClsMain`)
+| Constant | Value | Required? | Purpose & Return Value |
+|---|---:|---|---|
+| `CLS_INIT` | `1` | Yes | Called once on load. Register `CLS_ID`, `CLS_VERSION`, `CLS_THREAD_SAFE`, and optionally `CLS_STREAM_MODE`, `CLS_DESC`, `CLS_HELP`. Return `CLS_OK` (`0`). |
+| `CLS_DONE` | `2` | Yes | Called before unload. Release global resources if any. Return `CLS_OK` (`0`). |
+| `CLS_COMPRESS` | `3` | Yes | Encode input stream via `CLS_*_READ`, emit encoded stream via `CLS_*_WRITE`. Return `CLS_OK` (`0`) or negative `CLS_ERROR_*`. |
+| `CLS_DECOMPRESS` | `4` | Yes | Decode input stream via `CLS_*_READ`, emit original bytes via `CLS_*_WRITE`. Return `CLS_OK` (`0`) or negative `CLS_ERROR_*`. |
+| `CLS_PREPARE_METHOD` | `5` | Yes | Validate/normalize parameters from `CLS_GET_PARAMSTR` (and optionally rewrite via `CLS_SET_PARAMSTR` or report `CLS_MEMORY`, `CLS_DECOMPRESSION_MEMORY`, `CLS_THREADS`, `CLS_BLOCK`, `CLS_EXPAND_DATA`). Return `CLS_ERROR_INVALID_COMPRESSOR` (`-7`) on bad syntax. |
+| `CLS_FLUSH` | `6` | Optional | Release reusable scratch/model caches after a batch. Return `CLS_OK` or `CLS_ERROR_NOT_IMPLEMENTED` (`-2`). |
+| `CLS_PROBE` | `7` | Optional (v0.11) | Inspect an in-memory prefix read via `CLS_PARTIAL_READ` (fall back to `CLS_FULL_READ` if `-2`). Return confidence `0..100` (high confidence only on unmistakable format magic/headers), or `CLS_ERROR_NOT_IMPLEMENTED` (`-2`) if unsupported. |
+
+#### Callback Operations (`callback_operation` passed to `callback`)
+| Constant | Value | Direction / Semantics |
+|---|---:|---|
+| `CLS_MALLOC` | `1` | Allocate `n` bytes; stores pointer into `*(void**)ptr`. |
+| `CLS_FREE` | `2` | Free pointer `ptr` previously allocated with `CLS_MALLOC`. |
+| `CLS_GET_PARAMSTR` | `3` | Copy ASCIIZ option string (after `<method>:`) into `ptr` (capacity `n`, max `CLS_MAX_PARAMSTR_SIZE = 256`). |
+| `CLS_SET_PARAMSTR` | `4` | Write normalized ASCIIZ option string `ptr` back to host (during `CLS_PREPARE_METHOD`). |
+| `CLS_THREADS` | `5` | Report thread count × 100 (`n`). |
+| `CLS_MEMORY` | `6` | Report/query compression RAM budget (bytes or host convention). |
+| `CLS_DECOMPRESSION_MEMORY` | `7` | Report/query decompression RAM budget. |
+| `CLS_DECOMPRESSOR_VERSION` | `8` | Report minimum decoder version. |
+| `CLS_BLOCK` | `9` | Report block size (for block-wise transforms). |
+| `CLS_EXPAND_DATA` | `10` | Non-zero if transform can expand input (e.g. `precomp`, `reflate`). |
+| `CLS_ID` | `101` | (`CLS_INIT`) Unique ASCIIZ ID string (`ptr`, `n = 0`), e.g. `"mycodec.freearc-c"`. |
+| `CLS_VERSION` | `102` | (`CLS_INIT`) ASCIIZ version string (`ptr`, `n = 0`), e.g. `"1.0.0"`. |
+| `CLS_THREAD_SAFE` | `103` | (`CLS_INIT`) `n = 1` if concurrent `ClsMain()` calls are safe; `n = 0` (or omit) to let host serialize. |
+| `CLS_STREAM_MODE` | `104` | (`CLS_INIT`, v0.11) Bitmask in `n` (`ptr = NULL`): `CLS_MODE_STREAMING (1<<0)`, `CLS_MODE_WHOLE_FILE (1<<1)`, `CLS_MODE_BLOCK_SAFE (1<<2)`, `CLS_MODE_DETERMINISTIC (1<<3)`. |
+| `CLS_DESC` | `105` | (`CLS_INIT`, v0.11) Short one-line ASCIIZ description (`ptr`, `n = 0`) shown by `arc --list-cls` and `--cls-info`. |
+| `CLS_HELP` | `106` | (`CLS_INIT`, v0.11) Concise multi-line ASCIIZ usage & options help (`ptr`, `n = 0`) shown by `arc --cls-info <name>`. |
+| `CLS_FULL_READ` | `4096` | Fill buffer `ptr:n` completely (short read only at EOF). `+i` selects stream `i`. Returns `<0` error, `0` EOF, `>0` bytes read. |
+| `CLS_PARTIAL_READ` | `5120` | Read available bytes up to `n` (may return `< n` before EOF). `+i` selects stream `i`. Same return contract. |
+| `CLS_FULL_WRITE` | `6144` | Write all `n` bytes from `ptr`. `+i` selects stream `i`. **Propagate any negative return verbatim (especially `-9`).** |
+| `CLS_PARTIAL_WRITE` | `7168` | Write up to `n` bytes; returns actual count or negative error. |
+
+#### Error / Status Codes
+| Constant | Value | Meaning |
+|---|---:|---|
+| `CLS_OK` | `0` | Success. |
+| `CLS_ERROR_GENERAL` | `-1` | Unclassified internal error. |
+| `CLS_ERROR_NOT_IMPLEMENTED` | `-2` | Unsupported operation (must be returned for unknown opcodes and unsupported `CLS_PROBE`). |
+| `CLS_ERROR_NOT_ENOUGH_MEMORY` | `-3` | Allocation failure / budget exceeded. |
+| `CLS_ERROR_READ` | `-4` | Input I/O failure or unexpected EOF / truncation. |
+| `CLS_ERROR_WRITE` | `-5` | Output I/O failure. |
+| `CLS_ERROR_ONLY_DECOMPRESS` | `-6` | Plugin supports decoding only. |
+| `CLS_ERROR_INVALID_COMPRESSOR` | `-7` | Invalid parameter syntax or out-of-range value. |
+| `CLS_ERROR_BAD_COMPRESSED_DATA` | `-8` | Corrupt header, bad CRC-32, trailing garbage, or malformed payload. |
+| `CLS_ERROR_NO_MORE_DATA_REQUIRED` | `-9` | Host already extracted all needed bytes from a solid block — **propagate verbatim!** |
+| `CLS_ERROR_OUTBLOCK_TOO_SMALL` | `-10` | Output buffer insufficient in memory-to-memory helper paths. |
+
+---
+
+### Recommended Framed Container Convention (Dual CRC-32)
+
+For new codecs or precompressors whose native format lacks strict framing, length limits, or integrity checks, wrap every stream in a simple versioned container:
+
+```text
+Header (fixed size, little-endian):
+  magic[4]       = ASCII tag + '1' (e.g. "DSP1", "WLZ1", "FLC1", "M771")
+  version        = uint8_t  (1)
+  flags          = uint8_t  (codec options / raw fallback bits)
+  block_size     = uint32_t (max uncompressed block size, validated <= max cap)
+  header_crc32   = uint32_t (CRC-32 over preceding header bytes)
+
+Repeated Record:
+  rec_type       = uint8_t  (0 = REC_EOF, 1 = REC_COMPRESSED, 2 = REC_RAW)
+  orig_len       = uint32_t (0 for REC_EOF; strictly validated <= block_size)
+  comp_len       = uint32_t (0 for REC_EOF; == orig_len for REC_RAW; bounded against bombs)
+  payload_crc32  = uint32_t (CRC-32 over raw/uncompressed bytes — or both orig & comp CRC-32)
+  payload[comp_len]
+```
+
+**Security & correctness requirements enforced by `tests/test_cls_abi.py`:**
+- **Raw fallback (`REC_RAW`)**: if encoding does not shrink a block (or fails to beat raw length), store verbatim as `REC_RAW` so incompressible data never inflates badly.
+- **Strict truncation & trailing-byte checks**: missing `REC_EOF`, truncated record, or **extra garbage bytes after `REC_EOF`** must return `CLS_ERROR_BAD_COMPRESSED_DATA` (`-8`) or `CLS_ERROR_READ` (`-4`).
+- **Corruption detection**: verify header CRC-32 and payload CRC-32 before/after decoding; byte flips in the header or payload must return a negative error (never silent garbage).
+- **Hard allocation & size bounds**: reject absurd `block_size` / `orig_len` / `comp_len` before calling `malloc`; guard against integer overflow (`uint64_t` math) and zip-bombs (`MAX_OUT_BYTES` check).
+- **Deterministic output**: identical input + params should emit byte-identical output across repeated runs (and across x86-64 / Win64 / ARM64 / RISC-V 64 whenever feasible).
+- **Memory hygiene**: zero leaked allocations across repeated `CLS_INIT` → `CLS_COMPRESS` → `CLS_DECOMPRESS` → `CLS_DONE` cycles (check with `RUN_VALGRIND=1`).
+
+---
+
+### Build, Hardening & Multi-Platform Rules
+
+Every bundled plugin must compile cleanly with **only system runtime dependencies** and pass all static hardening checks in [`tests/test_cls_abi.py`](tests/test_cls_abi.py):
+
+| Target | Toolchain / Output | Required Hardening & Export Rules |
+|---|---|---|
+| **Linux x86-64** | `gcc`/`g++` → `cls/build/linux/cls-<name>.so` | `-O2/-O3 -fPIC -fvisibility=hidden -Wl,--version-script=cls-exports.map -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -Wl,-z,relro,-z,now -s` (exports **`ClsMain` only**, Full RELRO, NX stack, no RPATH, stripped). |
+| **Linux ARM64** | `aarch64-linux-gnu-gcc`/`g++` → `cls/build/linux-arm64/cls-<name>.so` | Same ELF hardening flags; guard x86 SIMD (`#if defined(__x86_64__)`) with NEON or scalar fallback. |
+| **Linux RISC-V 64** | `riscv64-linux-gnu-gcc`/`g++` → `cls/build/linux-riscv64/cls-<name>.so` | Add rule in [`cls/Makefile.riscv64`](cls/Makefile.riscv64) (pure scalar fallback where x86/ARM asm or SIMD is used; `-latomic` if using 1-byte atomics). |
+| **Windows x64** | `x86_64-w64-mingw32-gcc`/`g++` → `cls/build/win64/cls-<name>.dll` | `-shared -static-libgcc -static-libstdc++ -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -s` + run `python3 cls/common/pe_harden.py <dll>` so PE32+ header has `DllCharacteristics & 0x0160 == 0x0160` (`HIGH_ENTROPY_VA \| DYNAMIC_BASE \| NX_COMPAT`). Exports **`ClsMain` only**; clean imports (`KERNEL32.dll`, `msvcrt.dll`). |
+
+**Allowed Linux `DT_NEEDED` libraries:** `libc.so.6`, `libstdc++.so.6`, `libm.so.6`, `libgcc_s.so.1`, `libpthread.so.0`, `libdl.so.2` (and `libatomic.so.1` on RISC-V 64 only if strictly needed). Never link dynamic third-party `.so`/`.dll` libraries into a plugin.
+
+**Critical link & ABI caveats:**
+- **Mixed SSE2/AVX2 translation units**: keep runtime-dispatched `target_sse2.cpp` strictly *before* `target_avx2.cpp` on the link line without LTO (otherwise shared inline helpers may emit AVX2 instructions → `SIGILL` on older CPUs).
+- **Rust FFI copies**: `cls/cls-{orz,pco,precomp2}/src/freearc_cls.rs` must stay **byte-identical** to canonical `src/Compression/_CLS/freearc_cls.rs`.
+- **Free Pascal**: include `cthreads` first in `uses` on Unix, wrap `ClsMain` in `try ... except`, and keep Win64 DLL heap fixes (`*heap`) for thread safety. Note RISC-V 64 requires FPC `3.3.1` (`ppcrossrv64`).
+
+---
+
+### Contributor Integration Checklist & Verification
+
+1. Create `cls/cls-<name>/` containing `cls-<name>.{c,cpp}` (or Rust/FPC project), `README.md` (options, format, benchmarks, upstream credit), and `arc.ini` alias snippet (optional).
+2. Vendor minimal upstream sources in `cls/third_party/<name>/` with `LICENSE` / `NOTICE` preserved verbatim. Do **not** pull CLI `programs/`, test suites, or GPL binaries unnecessarily.
+3. Implement `CLS_INIT` (`CLS_ID`, `CLS_VERSION`, `CLS_THREAD_SAFE`, `CLS_STREAM_MODE`, **`CLS_DESC`**, **`CLS_HELP`**), `CLS_DONE`, `CLS_PREPARE_METHOD`, `CLS_COMPRESS`, `CLS_DECOMPRESS`, and optional `CLS_PROBE`.
+4. Add build rules in [`cls/Makefile`](cls/Makefile) (`all`, `win64`, `arm64`, plus `pe_harden.py` for Win64) and [`cls/Makefile.riscv64`](cls/Makefile.riscv64).
+5. Run verification:
+   ```bash
+   make -C cls -j4 build/linux/cls-<name>.so build/win64/cls-<name>.dll build/linux-arm64/cls-<name>.so build/linux-riscv64/cls-<name>.so
+   python3 tests/test_cls_abi.py                      # All 6 suites: ELF/PE hardening, lifecycle, corruption, probe, -9 propagation
+   RUN_VALGRIND=1 python3 tests/test_cls_abi.py       # Optional leak check
+   build/linux/arc --cls-dir=cls/build/linux --list-cls
+   build/linux/arc --cls-dir=cls/build/linux --cls-info <name>
+   # Round-trip test (including empty file, 1 B, incompressible random, large multi-block, -so pipe, -m4x4 if TS=1)
+   build/linux/arc a --cls-dir=cls/build/linux -m<name> test.arc sample_dir/
+   build/linux/unarc t --cls-dir=cls/build/linux test.arc
+   build/linux/unarc x --cls-dir=cls/build/linux test.arc -dpout/ && diff -rq sample_dir/ out/
+   wine build/win64/arc.exe --cls-dir=cls/build/win64 --cls-info <name>
+   qemu-riscv64 -L /usr/riscv64-linux-gnu build/linux-riscv64/arc --cls-dir=cls/build/linux-riscv64 --cls-info <name>
+   ```
+6. Update docs: `CLS_64BITS.md` (table + credits), `cls/README.md`, `README.md`, `docs/freearc-c-handbook.{html,ru.html}` + regenerate `.lz0.html` via `python3 docs/minify_handbook.py`, and (if appropriate) `fpm/common/cls_detect.h` / `fpm/fpm-repack/`.
 
 ---
 

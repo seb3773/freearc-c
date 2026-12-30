@@ -118,10 +118,136 @@ All structures use `#pragma pack(push, FPM, 1)` and begin with `uint32_t struct_
 ### Operations (`operation`)
 | Operation | Value | Payload via `FPM_CB_GET_EVENT_DATA` |
 |---|---:|---|
-| `FPM_INIT` | `1` | — (register ID, version, description, caps, read params) |
+| `FPM_INIT` | `1` | — (register ID, version, description, help, caps, read params) |
 | `FPM_DONE` | `2` | — (release resources before unload) |
 | `FPM_ARCHIVE_BEGIN` | `10` | `const FpmArchiveInfo *` |
 | `FPM_ENTRY` | `11` | `const FpmEntryInfo *` |
+| `FPM_ARCHIVE_END` | `12` | `const FpmArchiveSummary *` |
+| `FPM_ARC_BYTES` | `13` | `const FpmArcBytes *` (streaming write-tap during archive write, requires `FPM_CAP_ARC_TAP`) |
+| `FPM_CONTAINER_EXTRACT` | `14` | `FpmContainerRequest *` (probe or extract external container into host temp dir, requires `FPM_CAP_CONTAINER`) |
+
+### Exact Host Lifecycle Ordering (Critical!)
+
+Understanding exact call order prevents subtle state-reset bugs:
+
+- **On `arc` creation (`a` / `m` / `M`):**
+  1. `FPM_INIT` (once per `--fpm=` spec; repeated flags get distinct `instance` pointers)
+  2. `FPM_CONTAINER_EXTRACT` (`FPM_CAP_CONTAINER` only):
+     - First pass with `flags = FPM_CONTAINER_FLAG_PROBE`, `dest_dir = NULL` — return `FPM_ACTION_SKIP` fast for non-containers (zero temp dirs created).
+     - Second pass with `flags = 0`, `dest_dir = <host temp dir>` — extract, set `out_file_count`, `out_total_bytes`, and optional `out_flags |= FPM_CONTAINER_FLAG_KEEP_ROOT`.
+  3. `FPM_ARCHIVE_BEGIN` + `FPM_ENTRY` (`stage = FPM_STAGE_PRE_ADD`) (`FPM_CAP_PRE_ADD` only) — return `FPM_ACTION_ALLOW` (`0`), `FPM_ACTION_SKIP` (`1`), `FPM_ACTION_ABORT` (`2`, exit ≠ 0), or `FPM_ACTION_STOP` (`3`, clean dry-run exit `0`).
+  4. `write_archive`: **`FPM_ARC_BYTES` (`FPM_CAP_ARC_TAP` only) streams bytes *during* archive write — *before* the post-write `FPM_ARCHIVE_BEGIN`!**
+     - **Rule:** Never reset streaming hash/signature buffers inside `FPM_ARCHIVE_BEGIN`! Reset per-run state inside `FPM_ARCHIVE_END` (and initialize lazily on `FPM_INIT`).
+  5. `FPM_ARCHIVE_BEGIN` (`FPM_CAP_HOOK` only) — skipped if `begin_sent` was already delivered for this plugin instance.
+  6. `FPM_ENTRY` (`stage = FPM_STAGE_ADD`, `FPM_CAP_HOOK` only) — emits all regular files and verbatim blocks with exact `block_index` and `compressor`.
+  7. `FPM_ARCHIVE_END` (`FPM_CAP_HOOK` only) — guaranteed even on fatal error exits (called from `atexit()` with `exit_code != 0`).
+  8. Host deletes any container temp directories **after** `FPM_ARCHIVE_END` (so post-write hooks can still inspect extracted files).
+  9. `FPM_DONE` (called in reverse load order before `dlclose`/`FreeLibrary`).
+- **On `unarc` (`l` / `v` / `lt` / `lb` / `t` / `x` / `e` / `p`):**
+  1. `FPM_INIT` → `FPM_ARCHIVE_BEGIN` (note: fail-closed plugins such as `fpm-sign` verify signatures **here** before extraction writes any file!) → `FPM_ENTRY` (`LIST`/`TEST`/`EXTRACT`) → `FPM_ARCHIVE_END` → `FPM_DONE`.
+
+### Capability Bitmask (`FPM_CB_SET_CAPS`, `n`)
+| Flag | Bit | Description |
+|---|---:|---|
+| `FPM_CAP_HOOK` | `1 << 0` | Lifecycle hooks (`FPM_ARCHIVE_BEGIN`, `FPM_ENTRY`, `FPM_ARCHIVE_END`). |
+| `FPM_CAP_VERIFY` | `1 << 1` | Reserved for future dedicated verify-only host op. |
+| `FPM_CAP_CONTAINER` | `1 << 2` | Active in v1: external container probe/extract (`FPM_CONTAINER_EXTRACT`). |
+| `FPM_CAP_STORAGE` | `1 << 3` | Reserved for remote/virtual archive I/O backends. |
+| `FPM_CAP_KEY` | `1 << 4` | Reserved for external key/secret providers. |
+| `FPM_CAP_ARC_TAP` | `1 << 5` | Active in v1: streaming in-flight write-tap (`FPM_ARC_BYTES`). |
+| `FPM_CAP_PRE_ADD` | `1 << 6` | Active in v1: opt-in pre-write entry filter/analyzer (`FPM_STAGE_PRE_ADD`). |
+
+### Complete Packed Event Structs (`#pragma pack(push, FPM, 1)`)
+
+```c
+typedef struct FpmArchiveInfo {
+  uint32_t    struct_size;    /* sizeof(FpmArchiveInfo) */
+  uint32_t    flags;          /* FPM_ARC_FLAG_SOLID(1), MULTIVOL(2), ENCRYPTED(4), SFX(8), STEM_NAME(16) */
+  int32_t     cmd;            /* 'a','u','f','m','M','l','v','L','b','t','x','e','p' */
+  uint32_t    volume_count;   /* Number of volumes (1 for single-file) */
+  uint64_t    entry_count;    /* Known entry count (0 if unknown) */
+  uint64_t    archive_size;   /* Total archive size in bytes (0 if unknown) */
+  const char *archive_path;   /* UTF-8 base archive path */
+  const char *method;         /* UTF-8 compression method (may be NULL/empty) */
+} FpmArchiveInfo;
+
+typedef struct FpmEntryInfo {
+  uint32_t    struct_size;        /* sizeof(FpmEntryInfo) */
+  uint32_t    flags;              /* IS_DIR(1), IS_SYMLINK(2), HAS_CRC(4), HAS_MODE(8), HAS_COMPSIZE(16), HAS_UID_GID(32), HAS_VOL_INDEX(64) */
+  int32_t     stage;              /* ADD(1), LIST(2), TEST(3), EXTRACT(4), PRE_ADD(5) */
+  int32_t     status;             /* OK/EXTRACTED(0), SKIPPED(1), ERROR(2), OVERWRITTEN(3) */
+  int32_t     block_index;        /* Solid block index (-1 if unknown) */
+  uint32_t    crc32;              /* Valid when FPM_ENTRY_HAS_CRC */
+  uint32_t    mode;               /* POSIX mode/attrs when FPM_ENTRY_HAS_MODE */
+  uint32_t    reserved;           /* Set to 0 */
+  int64_t     mtime;              /* Unix timestamp seconds (0 if unknown) */
+  uint64_t    size;               /* Uncompressed size in bytes */
+  uint64_t    compsize;           /* Solid-block packed size when FPM_ENTRY_HAS_COMPSIZE */
+  const char *rel_path;           /* UTF-8 stored path inside archive */
+  const char *disk_path;          /* UTF-8 source/dest disk path (may be NULL) */
+  const char *symlink_target;     /* UTF-8 symlink target (may be NULL) */
+  const char *compressor;         /* UTF-8 solid-block compressor (may be NULL) */
+  uint32_t    uid;                /* POSIX uid when FPM_ENTRY_HAS_UID_GID */
+  uint32_t    gid;                /* POSIX gid when FPM_ENTRY_HAS_UID_GID */
+  uint32_t    first_volume_index; /* 1-based volume when FPM_ENTRY_HAS_VOL_INDEX */
+} FpmEntryInfo;
+
+typedef struct FpmArchiveSummary {
+  uint32_t    struct_size;        /* sizeof(FpmArchiveSummary) */
+  int32_t     cmd;
+  int32_t     exit_code;          /* 0 on success, non-zero on error */
+  uint32_t    volume_count;
+  uint64_t    elapsed_ms;
+  uint64_t    entry_count;
+  uint64_t    file_count;
+  uint64_t    dir_count;
+  uint64_t    skipped_count;
+  uint64_t    error_count;
+  uint64_t    total_orig_bytes;
+  uint64_t    total_packed_bytes;
+  const char *archive_path;
+  const char *first_volume_path;  /* Always check this first for multi-volume verify! */
+} FpmArchiveSummary;
+
+typedef struct FpmArcBytes {
+  uint32_t    struct_size;  /* sizeof(FpmArcBytes) */
+  uint32_t    volume_index; /* 1-based volume index */
+  uint64_t    offset;       /* Byte offset within this volume */
+  uint64_t    len;          /* Number of bytes in data */
+  const void *data;         /* Read-only byte buffer */
+} FpmArcBytes;
+
+typedef struct FpmContainerRequest {
+  uint32_t    struct_size;     /* sizeof(FpmContainerRequest) */
+  uint32_t    flags;           /* Input: FPM_CONTAINER_FLAG_PROBE (1<<0) */
+  uint32_t    out_flags;       /* Output: FPM_CONTAINER_FLAG_KEEP_ROOT (1<<1) */
+  uint32_t    reserved;        /* Set to 0 */
+  const char *src_path;        /* UTF-8 source container path on disk */
+  const char *dest_dir;        /* UTF-8 host-owned temp dir (NULL during PROBE) */
+  uint64_t    max_files;       /* Optional host hint (0 = plugin default) */
+  uint64_t    max_bytes;       /* Optional host hint (0 = plugin default) */
+  uint64_t    out_file_count;  /* Output: extracted non-dir count */
+  uint64_t    out_total_bytes; /* Output: total extracted bytes */
+} FpmContainerRequest;
+```
+
+### Shared Header-Only Helpers (`fpm/common/`)
+
+Reuse these audited, zero-dependency headers instead of reimplementing crypto or detection logic:
+
+| Header | Purpose |
+|---|---|
+| `common/b3.h` | Standalone BLAKE3 hasher (streaming + full-file dedup). |
+| `common/blake2b.h` | BLAKE2b-512 / variable-output hasher (used by `fpm-sign`). |
+| `common/cls_detect.h` | Scans installed `cls-*` plugins and maps file families to all 57 CLS codecs. |
+| `common/crc32.h` | Fast CRC-32 (SFV/IEEE). |
+| `common/ed25519.h` | Portable Ed25519 sign/verify (Minisign-compatible). |
+| `common/gzip_stream.h` | Streaming gzip/BGZF reader (uses vendored `Z_SOLO` zlib subset). |
+| `common/lang_detect.h` | Context-guarded language/region heuristics for game trees. |
+| `common/md5.h` | MD5 streaming hasher. |
+| `common/sha256.h` | SHA-256 streaming hasher. |
+| `common/sha512.h` | SHA-512 streaming hasher (used by Ed25519). |
+| `common/utf8.h` | UTF-8 validator, Cyrillic NFC/case-folding, legacy encoding detector. |
 | `FPM_ARCHIVE_END` | `12` | `const FpmArchiveSummary *` |
 | `FPM_ARC_BYTES` | `13` | `const FpmArcBytes *` (streaming write-tap during archive write, requires `FPM_CAP_ARC_TAP`) |
 | `FPM_CONTAINER_EXTRACT` | `14` | `FpmContainerRequest *` (probe or extract external container into host temp dir, requires `FPM_CAP_CONTAINER`) |
@@ -239,6 +365,27 @@ arc a --fpm-dir=fpm/build/linux --fpm=hello test.arc ./some_dir
 - Match `#pragma pack(push, FPM, 1)` (`#[repr(C, packed)]` in Rust, `packed record` in Free Pascal) and always verify `struct_size` returned by `FPM_CB_GET_EVENT_DATA`.
 - **No static C++ destructors & per-instance state**: on POSIX, `FPM_ARCHIVE_END` may run from the host's `atexit()` handler *after* `dlopen()`ed `__cxa_atexit` destructors execute in LIFO order, and repeated `--fpm=<name>:...` flags share one library mapping. All bundled C++ plugins store state in a heap-allocated `std::map<void *, State> *` keyed by `instance` and release it in `FPM_DONE`.
 - Dedicated Rust and Free Pascal templates will be added in `fpm/templates/` as FPM expands.
+
+### Hardening, Build & Verification Checklist
+- **Exports & dependencies (enforced by `python3 tests/test_fpm_abi.py`)**:
+  - Linux / RISC-V 64: export **`FpmMain` only** (`-Wl,--version-script=fpm-exports.map -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -Wl,-z,relro,-z,now -s`, `-fno-exceptions -fno-rtti -fvisibility=hidden`). Allowed `DT_NEEDED`: `libc.so.6`, `libstdc++.so.6`, `libm.so.6`, `libgcc_s.so.1`, `libpthread.so.0`, `libdl.so.2`.
+  - Windows x64: export **`FpmMain` only** (`-static-libgcc -static-libstdc++ -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -s`). Allowed imports: **`KERNEL32.dll`, `msvcrt.dll` only** (`dlopen`/`LoadLibraryW` optional external runtimes like `libarchive` or `libnotify` instead of linking them).
+  - Always guard `if (!cb) return FPM_ERROR_INVALID_PARAM;` at the very top of `FpmMain`.
+  - Always check `sz >= (int)sizeof(Struct)` on every `FPM_CB_GET_EVENT_DATA` call.
+  - Use **UTF-16 wide Win32 APIs** (`CreateFileW`, `_wfopen`, `FindFirstFileW`, `CreateProcessW`) for Unicode paths on Windows.
+  - **Zero shell injection**: never call `system()` or `/bin/sh -c`; use `fork`/`execvp` (POSIX) or `CreateProcessW` (Win32).
+  - **Sidecar paths**: query `FPM_CB_GET_SIDECAR_PATH` so `--checksum-stem` is honored automatically.
+  - **Container plugins (`FPM_CAP_CONTAINER`)**: always enforce anti zip-slip (`..`, absolute paths, drive letters, control chars, escaping symlinks), `max_files`, `max_bytes`, and `max_ratio` on *every* backend (returning `FPM_ACTION_ABORT` even when `soft=1`).
+- **Build & test commands**:
+  ```bash
+  # Add <name> to FPM_PLUGINS, all, win64 in fpm/Makefile (riscv64 picks up FPM_PLUGINS automatically)
+  make -C fpm -j4 build/linux/fpm-<name>.so build/win64/fpm-<name>.dll build/linux-riscv64/fpm-<name>.so
+  python3 tests/test_fpm_abi.py
+  build/linux/arc --fpm-dir=fpm/build/linux --list-fpm
+  build/linux/arc --fpm-dir=fpm/build/linux --fpm-info <name>
+  wine build/win64/arc.exe --fpm-dir=fpm/build/win64 --list-fpm
+  qemu-riscv64 -L /usr/riscv64-linux-gnu build/linux-riscv64/arc --fpm-dir=fpm/build/linux-riscv64 --list-fpm
+  ```
 
 ---
 
