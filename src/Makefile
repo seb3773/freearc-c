@@ -1165,8 +1165,8 @@ lib-arm64: libunarc-arm64.so libunarc-arm64.a
 	@ls -lh ../build/linux-arm64/libunarc.so ../build/linux-arm64/libunarc.a ../build/linux-arm64/unarc.h
 
 # --- Linux RISC-V 64 (riscv64) CLI & Libraries ---
-DEC_RISCV64_LINKOBJ = $(subst $(DEC_LIB_RISCV64_OBJDIR),$(DEC_RISCV64_OBJDIR),$(subst unarc_dll.o,unarc.o,$(call LIB_DEC_OBJECTS,$(DEC_LIB_RISCV64_OBJDIR),)))
-SFX_RISCV64_LINKOBJ = $(subst unarc.o,unarc_sfx.o,$(DEC_RISCV64_LINKOBJ))
+DEC_RISCV64_LINKOBJ = $(subst $(DEC_LIB_RISCV64_OBJDIR),$(DEC_RISCV64_OBJDIR),$(subst unarc_dll.o,unarc.o,$(call LIB_DEC_OBJECTS,$(DEC_LIB_RISCV64_OBJDIR),))) $(DEC_RISCV64_OBJDIR)/FpmHost.o
+SFX_RISCV64_LINKOBJ = $(filter-out $(DEC_RISCV64_OBJDIR)/FpmHost.o,$(subst unarc.o,unarc_sfx.o,$(DEC_RISCV64_LINKOBJ)))
 SFX_MINI_RISCV64_LINKOBJ = $(DEC_RISCV64_OBJDIR)/unarc_sfx_mini.o $(DEC_RISCV64_OBJDIR)/Environment.o $(DEC_RISCV64_OBJDIR)/Common.o \
                            $(DEC_RISCV64_OBJDIR)/CompressionLibrary.o $(DEC_RISCV64_OBJDIR)/C_LZMA.o $(DEC_RISCV64_OBJDIR)/lzma_fastdec.o $(DEC_RISCV64_OBJDIR)/C_BCJ.o \
                            $(DEC_RISCV64_OBJDIR)/C_Delta.o $(DEC_RISCV64_OBJDIR)/C_REP.o $(DEC_RISCV64_OBJDIR)/C_SREP.o $(DEC_RISCV64_OBJDIR)/srep_dec.o \
@@ -1177,8 +1177,10 @@ ENC_RISCV64_LINKOBJ = $(ENC_RISCV64_OBJDIR)/arc.o $(ENC_RISCV64_OBJDIR)/nbx_feat
 DEC_LIB_RISCV64_LINKOBJ = $(call LIB_DEC_OBJECTS,$(DEC_LIB_RISCV64_OBJDIR),)
 
 $(eval $(call FREEARC_CODEC_RULES,$(DEC_RISCV64_OBJDIR),$(CXX_RISCV64),$(CC_RISCV64),$(RISCV64_CFLAGS),$(RISCV64_CFLAGS_NO_SA),-O3))
-$(DEC_RISCV64_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_RISCV64_OBJDIR)
-	$(CXX_RISCV64) -c $(call AS_OWNED,$(call AS_COLD,$(RISCV64_CFLAGS))) -o $@ $<
+$(DEC_RISCV64_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) FpmHost.h ../fpm/fpm.h | $(DEC_RISCV64_OBJDIR)
+	$(CXX_RISCV64) -c $(call AS_OWNED,$(call AS_COLD,$(RISCV64_CFLAGS))) $(FPM_DEFS) -o $@ $<
+$(DEC_RISCV64_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(DEC_RISCV64_OBJDIR)
+	$(CXX_RISCV64) -c $(call AS_OWNED,$(call AS_COLD,$(RISCV64_CFLAGS))) $(FPM_DEFS) -o $@ $<
 $(DEC_RISCV64_OBJDIR)/unarc_sfx.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_RISCV64_OBJDIR)
 	$(CXX_RISCV64) -c $(call AS_OWNED,$(call AS_COLD,$(RISCV64_CFLAGS))) -DFREEARC_SFX -o $@ $<
 $(DEC_RISCV64_OBJDIR)/unarc_sfx_mini.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_RISCV64_OBJDIR)
@@ -1189,8 +1191,10 @@ $(DEC_RISCV64_OBJDIR)/unarc_sfx_inst.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_RISCV
 	$(CXX_RISCV64) -c $(call AS_OWNED,$(call AS_COLD,$(RISCV64_CFLAGS))) -DFREEARC_SFX -DFREEARC_INSTALLER -o $@ $<
 
 $(eval $(call FREEARC_CODEC_RULES,$(ENC_RISCV64_OBJDIR),$(CXX_RISCV64),$(CC_RISCV64),$(RISCV64_ENC_CFLAGS),$(RISCV64_ENC_CFLAGS_NO_SA),-O3))
-$(ENC_RISCV64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h SfxEmbedCls.h $(HEADERS) | $(ENC_RISCV64_OBJDIR)
-	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_ENC_CFLAGS)) -o $@ $<
+$(ENC_RISCV64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h SfxEmbedCls.h FpmHost.h ../fpm/fpm.h $(HEADERS) | $(ENC_RISCV64_OBJDIR)
+	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_ENC_CFLAGS)) $(FPM_DEFS) -o $@ $<
+$(ENC_RISCV64_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(ENC_RISCV64_OBJDIR)
+	$(CXX_RISCV64) -c $(call AS_OWNED,$(call AS_COLD,$(RISCV64_ENC_CFLAGS))) $(FPM_DEFS) -o $@ $<
 $(ENC_RISCV64_OBJDIR)/nbx_feat.o: nbx_feat.cpp nbx_feat.h | $(ENC_RISCV64_OBJDIR)
 	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_ENC_CFLAGS)) -o $@ $<
 
