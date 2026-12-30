@@ -40,6 +40,7 @@ FPM_CB_SET_ID = 102
 FPM_CB_SET_VERSION = 103
 FPM_CB_SET_DESC = 104
 FPM_CB_SET_SOFT_FAIL = 105
+FPM_CB_SET_HELP = 106
 
 FPM_OK = 0
 FPM_ACTION_ABORT = 2
@@ -282,6 +283,9 @@ class FpmHandle:
             if op == FPM_CB_SET_DESC:
                 state["desc"] = ctypes.string_at(ptr).decode("utf-8", "replace") if ptr else ""
                 return FPM_OK
+            if op == FPM_CB_SET_HELP:
+                state["help"] = ctypes.string_at(ptr).decode("utf-8", "replace") if ptr else ""
+                return FPM_OK
             if op == FPM_CB_SET_SOFT_FAIL:
                 state["soft_fail"] = int(n)
                 return FPM_OK
@@ -290,7 +294,7 @@ class FpmHandle:
         return CB_TYPE(cb)
 
     def call(self, op, inst, params=b"", arc_path=b"", event=None):
-        st = {"logs": [], "caps": 0, "id": "", "version": "", "desc": "", "soft_fail": 0}
+        st = {"logs": [], "caps": 0, "id": "", "version": "", "desc": "", "help": "", "soft_fail": 0}
         ev_ptr = ctypes.addressof(event) if event is not None else 0
         ev_sz = ctypes.sizeof(event) if event is not None else 0
         cb = self.make_cb(st, params=params, arc_path=arc_path, event_ptr=ev_ptr, event_size=ev_sz)
@@ -367,6 +371,7 @@ def main():
             assert st["id"] == name, f"{name}: registered ID {st['id']!r} != {name!r}"
             assert st["version"], f"{name}: empty version"
             assert st["desc"], f"{name}: empty desc"
+            assert st["help"], f"{name}: empty help (FPM_CB_SET_HELP)"
             assert st["caps"] != 0 and (st["caps"] & ~KNOWN_CAPS) == 0, (
                 f"{name}: invalid caps bitmask {st['caps']:#x}"
             )

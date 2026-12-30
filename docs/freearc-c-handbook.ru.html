@@ -1208,8 +1208,9 @@ arc a -bcj -delta -mlzma:32m bin.arc bin_dir/   # раскрывается в de
         <li><strong>Системные каталоги Linux:</strong> <code>/usr/local/lib/freearc</code>, <code>/usr/lib/freearc</code></li>
       </ol>
 
-      <div class="code-wrap"><pre><code># Показать все найденные CLS-плагины (Name, Library, ID, Version, TS, Probe, Mode, Path)
+      <div class="code-wrap"><pre><code># Показать все найденные CLS-плагины (с кратким описанием) и справку по опциям
 arc --list-cls
+arc --cls-info lz4
 
 # Опциональная автомаршрутизация по содержимому. Проверяет эти 18 плагинов по порядку:
 # cso, minecraftw, hatanaka, pco, ecm, pcap, dds, ktx2, mesh, wwise,
@@ -1362,7 +1363,11 @@ arc x --fpm=filehash:check=checksums.sfv game.arc -dp./out
 
 # Отключить trusted arc.ini на один запуск (или переопределить список)
 arc a --no-fpm backup.arc ./data
-arc a --fpm- --fpm=manifest backup.arc ./data</code></pre></div>
+arc a --fpm- --fpm=manifest backup.arc ./data
+
+# Список найденных FPM-плагинов (без сканирования CWD) и справка по опциям
+arc --list-fpm
+arc --fpm-dir=./fpm/build/linux --fpm-info sign</code></pre></div>
       <ul>
         <li><strong>Команды <code>arc</code>:</strong> <code>a</code>, <code>m</code>, <code>M</code>, <code>u</code>, <code>f</code>, <code>d</code>, <code>j</code> (хуки выполняются до <code>unlink()</code> при <code>m</code>/<code>M</code> и включают как новые записи, так и перенесённые блоки с полем <code>compressor</code>).</li>
         <li><strong>Команды <code>unarc</code>:</strong> <code>l</code>, <code>v</code>, <code>lt</code>, <code>lb</code>, <code>t</code>, <code>x</code>, <code>e</code>, <code>p</code> (передают реальный статус: <code>extracted</code>, <code>skipped</code>, <code>overwritten</code>, <code>error</code>).</li>

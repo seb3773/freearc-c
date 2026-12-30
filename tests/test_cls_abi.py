@@ -43,6 +43,8 @@ CLS_ID = 101
 CLS_VERSION = 102
 CLS_THREAD_SAFE = 103
 CLS_STREAM_MODE = 104
+CLS_DESC = 105
+CLS_HELP = 106
 
 CLS_FULL_READ = 4096
 CLS_PARTIAL_READ = 5120
@@ -221,7 +223,7 @@ class PluginHandle:
                 if ptr:
                     info[oper] = ctypes.string_at(ptr)
                 return CLS_OK
-            if oper in (CLS_ID, CLS_VERSION):
+            if oper in (CLS_ID, CLS_VERSION, CLS_DESC, CLS_HELP):
                 if ptr:
                     info[oper] = ctypes.string_at(ptr)
                 return CLS_OK
@@ -508,11 +510,14 @@ def main():
         assert live == 0, f"{name}: CLS_INIT leaked {live} allocs"
         assert info.get(CLS_ID), f"{name}: empty CLS_ID"
         assert info.get(CLS_VERSION), f"{name}: empty CLS_VERSION"
+        assert info.get(CLS_DESC), f"{name}: empty CLS_DESC"
+        assert info.get(CLS_HELP), f"{name}: empty CLS_HELP"
 
         rc, _, _, _, _, _, _ = h.call(
-            CLS_INIT, override={CLS_THREAD_SAFE: -2, CLS_STREAM_MODE: -2}
+            CLS_INIT,
+            override={CLS_THREAD_SAFE: -2, CLS_STREAM_MODE: -2, CLS_DESC: -2, CLS_HELP: -2},
         )
-        assert rc == CLS_OK, f"{name}: CLS_INIT failed when TS/SM return -2 ({rc})"
+        assert rc == CLS_OK, f"{name}: CLS_INIT failed when TS/SM/DESC/HELP return -2 ({rc})"
 
         rc, _, info, _, live, _, _ = h.call(CLS_PREPARE_METHOD)
         assert rc == CLS_OK, f"{name}: default CLS_PREPARE_METHOD returned {rc}"

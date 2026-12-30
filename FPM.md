@@ -47,6 +47,12 @@ arc a --fpm=/opt/freearc/fpm/fpm-manifest.so:stem=1 backup.arc ./data
 arc l --fpm=manifest backup.arc
 arc t --fpm=manifest:fmt=csv backup.arc
 arc x --fpm=manifest backup.arc -dp./out
+
+# Discovery & quick options help (strictly scans --fpm-dir, <exe_dir>/fpm/, <exe_dir>/; never CWD)
+arc --list-fpm
+arc --fpm-dir=/opt/freearc/fpm --list-fpm
+arc --fpm-info sign
+arc --fpm-info /opt/freearc/fpm/fpm-sign.so
 ```
 
 Supported host commands:
@@ -132,8 +138,9 @@ All structures use `#pragma pack(push, FPM, 1)` and begin with `uint32_t struct_
 | `FPM_CB_SET_CAPS` | `101` | (`FPM_INIT`) Registers `FPM_CAP_*` bitmask passed in `n`. |
 | `FPM_CB_SET_ID` | `102` | (`FPM_INIT`) Registers ASCIIZ plugin ID (`ptr`). |
 | `FPM_CB_SET_VERSION` | `103` | (`FPM_INIT`) Registers ASCIIZ plugin version (`ptr`). |
-| `FPM_CB_SET_DESC` | `104` | (`FPM_INIT`) Registers ASCIIZ short description (`ptr`). |
+| `FPM_CB_SET_DESC` | `104` | (`FPM_INIT`) Registers ASCIIZ short description (`ptr`, shown by `arc --list-fpm` and `--fpm-info`). |
 | `FPM_CB_SET_SOFT_FAIL` | `105` | (`FPM_INIT`) If `n=1`, plugin errors warn without aborting the host command. |
+| `FPM_CB_SET_HELP` | `106` | (`FPM_INIT`, optional) Registers concise multi-line ASCIIZ usage & options help (`ptr`, shown by `arc --fpm-info <name>`). |
 
 ### Return Codes
 - `FPM_OK` / `FPM_ACTION_ALLOW` (`0`), `FPM_ACTION_SKIP` (`1`, pre-add skip), `FPM_ACTION_ABORT` (`2`, abort `rc != 0`), `FPM_ACTION_STOP` (`3`, clean dry-run stop `rc == 0`).
@@ -168,6 +175,7 @@ FPM_EXPORT int __cdecl FpmMain(int op, FPM_CALLBACK cb, void *inst) {
     cb(inst, FPM_CB_SET_ID, "hello", 0);
     cb(inst, FPM_CB_SET_VERSION, "1.0.0", 0);
     cb(inst, FPM_CB_SET_DESC, "Minimal FPM lifecycle counter example", 0);
+    cb(inst, FPM_CB_SET_HELP, "Usage: --fpm=hello (no options)", 0);
     cb(inst, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK);
     cb(inst, FPM_CB_SET_SOFT_FAIL, NULL, 1);
     return FPM_OK;

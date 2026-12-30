@@ -125,6 +125,10 @@ Place built plugins in `<exe_dir>/fpm/` (or `<exe_dir>/`), or pass `--fpm-dir=<d
 arc a --fpm=manifest backup.arc ./data
 arc a --fpm-dir=./fpm/build/linux --fpm=manifest:fmt=csv,out=inv.csv backup.arc ./data
 arc l --fpm=manifest backup.arc
+
+# List detected plugins & show concise options help (never searches CWD)
+arc --fpm-dir=./fpm/build/linux --list-fpm
+arc --fpm-dir=./fpm/build/linux --fpm-info sign
 ```
 
 > **Security note:** Unlike `--embed-cls`, FreeArc-c **never** auto-loads `fpm-*.so` / `fpm-*.dll` from the current working directory, and ignores `--fpm` / `--fpm-dir` entries coming from an auto-discovered `./arc.ini` (CWD). Use `[Default options]` in a trusted `arc.ini` (`-cfg`, `<exe_dir>/arc.ini`, or `/etc/arc.ini`), and disable per-command with `--no-fpm` / `--fpm-`.

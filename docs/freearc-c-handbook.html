@@ -1207,8 +1207,9 @@ arc a -bcj -delta -mlzma:32m bin.arc bin_dir/   # expands to delta+exe+lzma:32m<
         <li><strong>Linux system dirs:</strong> <code>/usr/local/lib/freearc</code>, <code>/usr/lib/freearc</code></li>
       </ol>
 
-      <div class="code-wrap"><pre><code># List every detected CLS plugin (Name, Library, ID, Version, TS, Probe, Mode, Path)
+      <div class="code-wrap"><pre><code># List every detected CLS plugin (with short Description) &amp; inspect options
 arc --list-cls
+arc --cls-info lz4
 
 # Opt-in content-based auto-routing. Probes these 18 plugins, in this order:
 # cso, minecraftw, hatanaka, pco, ecm, pcap, dds, ktx2, mesh, wwise,
@@ -1361,7 +1362,11 @@ arc x --fpm=filehash:check=checksums.sfv game.arc -dp./out
 
 # Disable trusted arc.ini defaults for a single run (or replace them)
 arc a --no-fpm backup.arc ./data
-arc a --fpm- --fpm=manifest backup.arc ./data</code></pre></div>
+arc a --fpm- --fpm=manifest backup.arc ./data
+
+# List detected FPM plugins (never searches CWD) &amp; inspect options
+arc --list-fpm
+arc --fpm-dir=./fpm/build/linux --fpm-info sign</code></pre></div>
       <ul>
         <li><strong><code>arc</code> commands:</strong> <code>a</code>, <code>m</code>, <code>M</code>, <code>u</code>, <code>f</code>, <code>d</code>, <code>j</code> (hooks run before <code>unlink()</code> on <code>m</code>/<code>M</code>, and include both new entries and verbatim blocks with per-block <code>compressor</code>).</li>
         <li><strong><code>unarc</code> commands:</strong> <code>l</code>, <code>v</code>, <code>lt</code>, <code>lb</code>, <code>t</code>, <code>x</code>, <code>e</code>, <code>p</code> (reports real extraction status: <code>extracted</code>, <code>skipped</code>, <code>overwritten</code>, <code>error</code>).</li>
