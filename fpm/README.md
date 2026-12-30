@@ -57,7 +57,7 @@ fpm/
 └── fpm-selective/       # Selective game-tree classifier & @listfile exporter (rules + heuristics)
     ├── fpm-selective.cpp
     └── README.md
-└── fpm-exif/            # Zero-dependency JPEG/PNG/TIFF EXIF & dimensions cataloger
+└── fpm-exif/            # Zero-dependency JPEG/PNG/TIFF/WebP/GIF metadata & EXIF auditor
     ├── fpm-exif.cpp
     └── README.md
 └── fpm-dicom/           # Privacy-safe DICOM Part 10 header & series cataloger
@@ -94,7 +94,7 @@ fpm/
 | [`fpm-fastq`](fpm-fastq/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Constant-memory streaming FASTQ / `.fastq.gz` (concatenated gzip / BGZF) QC stats (reads, bases, lengths, GC%, Phred `+33`/`+64`/`ambiguous`, no sequences stored, `dry_run=1`, `LIST` mode). |
 | [`fpm-geo`](fpm-geo/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency TIFF v42 / BigTIFF v43 / GeoTIFF IFD cataloger (`GeoKeys 34735/34736/34737`, `bbox` tiepoint+scale/transform, `GDAL_NODATA`, `cls-raw16` scope-aware hints, `.geocat.jsonl`, `dry_run=1`, `LIST` mode). |
 | [`fpm-selective`](fpm-selective/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Game-tree selective classifier (`rules=` + shared `common/lang_detect.h` context-guarded heuristics, multi-label scoring, `keep_lang=`, `lang=`, `minconf=`) exporting UTF-8 files-only `@listfile`s (`.selective.{required,optional,lang-*,4k,dlc,bonus,soundtrack,artbook,tools}`) and `.selective.jsonl` (`dry_run=1`, `ADD`, `LIST`). |
-| [`fpm-exif`](fpm-exif/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency JPEG/PNG/TIFF EXIF & dimensions cataloger (64-bit `fseeko` skipping ICC/XMP/IDAT & far `IFD0`, `gps=0` privacy default, no `IFD1` thumbnails, JSONL/CSV, `dry_run=1`, `LIST` `no_source`). |
+| [`fpm-exif`](fpm-exif/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency JPEG/PNG/TIFF/WebP/GIF metadata & EXIF auditor (64-bit `fseeko` skipping pixels & far `IFD0`, `gps=0` privacy default, `has_xmp`/`has_icc`/`has_comment`/`has_thumb`/`has_anim`/`metadata_bytes`, `list=`, `fail=gps\|meta`, JSONL/CSV, `dry_run=1`, `LIST` `no_source`). |
 | [`fpm-dicom`](fpm-dicom/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency privacy-safe DICOM Part 10 cataloger (Explicit/Implicit LE, Explicit BE, Deflated detection, `SQ` undef-length skipping, stops before `PixelData`, `pii=0` default, salted SHA-256 `hashuid=1`, study/series aggregation, `.dicomcat.jsonl`, `dry_run=1`, `LIST` `no_source`). |
 | [`fpm-1c`](fpm-1c/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency **1C:Enterprise** backup inventory & cold-backup checker (`1CD` `1CDBMSV8` 4K/8K–64K, `.dt` `1CIBDmpF0..3`, `.cf`/`.cfe`/`.epf`/`.erf`/`.cfu` headers, disk+entry `live=warn\|fail\|off` catching `.1CL`/`1Cv8tmp.*` even under `-x`, streaming SHA-256, `.1c.jsonl` & `@listfile`s, EN + [`RU`](fpm-1c/README.ru.md) docs). |
 | [`fpm-charset`](fpm-charset/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-ICU UTF-8 path (`raw_path_hex` JSONL-safe), Cyrillic NFC/case-collision, and legacy text encoding auditor (`CP1251`, `CP866`, `KOI8-R`, `ISO-8859-5`, `UTF-16`, `CP437` `.nfo` guard, `scan=<dir>`, `fail=off\|names\|any`, shared `common/utf8.h`, EN + [`RU`](fpm-charset/README.ru.md) docs). |

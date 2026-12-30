@@ -1,35 +1,42 @@
 /*
- * fpm-exif - FreeArc Plugin Module (FPM) for JPEG/TIFF/PNG EXIF cataloging
+ * fpm-exif - FreeArc Plugin Module (FPM) for JPEG/PNG/TIFF/WebP/GIF metadata auditing
  *
  * Zero-dependency metadata parser (no libexif, no pixel decoding):
- *   - JPEG: SOF0/SOF1/SOF2 dimensions + first APP1 "Exif\0\0" TIFF block;
- *     skips padding 0xFF, lengthless markers, ICC/XMP/APP13 via 64-bit seek;
- *     stops at SOS/EOI.
- *   - PNG: IHDR dimensions + eXIf chunk (raw TIFF block without "Exif\0\0"),
- *     skipping IDAT/unknown chunks via 64-bit seek so eXIf after IDAT is found.
+ *   - JPEG: SOF0/SOF1/SOF2 dimensions + first APP1 "Exif\0\0" TIFF block +
+ *     XMP/ICC/COM/APP metadata audit (skips APP0/APP14/RST/SOS via 64-bit seek).
+ *   - PNG: IHDR dimensions + eXIf chunk (raw TIFF block without "Exif\0\0") +
+ *     iCCP/tEXt/zTXt/iTXt(XMP)/tIME audit, skipping IDAT via 64-bit seek.
  *   - TIFF: direct II (LE) / MM (BE) classic TIFF v42 via bounded 64-bit
  *     positional seeks (handles IFD0 placed at EOF after tens of MiB of pixels).
+ *   - WebP: RIFF/WEBP VP8X/VP8/VP8L dimensions + EXIF (with optional "Exif\0\0"
+ *     prefix) + XMP / ICCP / animation flag audit via 64-bit seeks.
+ *   - GIF: GIF87a/89a dimensions + Comment Extension (0xFE) + animation loop
+ *     detection (NETSCAPE2.0/ANIMEXTS1.0) + non-loop Application Extensions.
  *
  * Privacy defaults:
  *   - gps=0 by default: emits gps_present=true when GPSInfoIFDPointer exists,
  *     without coordinates. Coordinates are decoded only with explicit gps=1.
- *   - IFD1 thumbnails, camera serial number, owner name, and MakerNote are
- *     never read or exported.
+ *   - IFD1 thumbnails are only flagged via the 4-byte next-IFD pointer
+ *     (has_thumb=true) and NEVER read or exported. Camera serial numbers, owner
+ *     names, and MakerNote are never read or exported.
+ *   - Strictly read-only: never modifies source files.
  *
  * Stages:
- *   - PRE_ADD (supports dry_run=1 clean stop before writing any archive)
+ *   - PRE_ADD (supports dry_run=1 and fail=gps|meta before writing any archive)
  *   - ADD (deduped after PRE_ADD; on m/M host emits FPM before unlink)
  *   - LIST (disk_path empty -> emits path, size, status="no_source")
  *
  * Options (via --fpm=exif:<opt1>,<opt2>... or ';' separated):
- *   gps=0|1         Include decoded GPS coordinates/altitude (default: 0)
- *   out=<path>      Explicit output path, or none/- for log-only
- *   stem=1|0        Override --checksum-stem for default sidecar name
- *   maxread=<size>  Max metadata bytes read per file (default: 256k, max 16m)
- *   fmt=jsonl|csv   Output format (default: jsonl)
- *   thumb=0         Documentary no-op (thumbnails are excluded in v1)
- *   dry_run=0|1     Stop cleanly in PRE_ADD before archiving (default: 0)
- *   soft=1|0        Warn instead of failing on corrupt images/I/O (default: 1)
+ *   gps=0|1            Include decoded GPS coordinates/altitude (default: 0)
+ *   out=<path>         Explicit output path, or none/- for log-only
+ *   list=<path>        Optional @listfile of images with removable metadata
+ *   fail=off|gps|meta  Abort PRE_ADD if GPS or any removable metadata is found
+ *   stem=1|0           Override --checksum-stem for default sidecar name
+ *   maxread=<size>     Max metadata bytes read per file (default: 256k, max 16m)
+ *   fmt=jsonl|csv      Output format (default: jsonl)
+ *   thumb=0            Documentary no-op (thumbnails are never exported)
+ *   dry_run=0|1        Stop cleanly in PRE_ADD before archiving (default: 0)
+ *   soft=1|0           Warn instead of failing on corrupt images/I/O (default: 1)
  */
 #include <ctype.h>
 #include <math.h>
@@ -64,6 +71,9 @@ static const int kMaxIfdDepth = 4;
 static const size_t kMaxAsciiLen = 128;
 static const size_t kMaxJpegApp1 = 65533;
 static const uint32_t kMaxPngExif = 1024U * 1024U;
+static const uint32_t kMaxGifBlocks = 65536U;
+
+enum FailMode { FAIL_OFF = 0, FAIL_GPS = 1, FAIL_META = 2 };
 
 /* TIFF field types */
 static const uint16_t kTypeByte = 1;
@@ -76,7 +86,7 @@ static const uint16_t kTypeSRational = 10;
 struct ExifRecord {
   std::string path;
   uint64_t size;
-  std::string fmt;    /* "jpeg", "png", "tiff", "" (no_source) */
+  std::string fmt;    /* "jpeg", "png", "tiff", "webp", "gif", "" (no_source) */
   std::string status; /* "ok", "no_exif", "no_source", "error" */
   std::string error;
 
@@ -93,6 +103,14 @@ struct ExifRecord {
   uint32_t exif_width;
   uint32_t exif_height;
 
+  bool has_exif;
+  bool has_xmp;
+  bool has_icc;
+  bool has_comment;
+  bool has_thumb;
+  bool has_anim;
+  uint64_t metadata_bytes;
+
   bool gps_present;
   bool has_gps_lat;
   double gps_lat;
@@ -105,9 +123,16 @@ struct ExifRecord {
 
   ExifRecord()
       : size(0), orientation(0), has_stream_dims(false), width(0), height(0),
-        has_exif_dims(false), exif_width(0), exif_height(0), gps_present(false),
+        has_exif_dims(false), exif_width(0), exif_height(0), has_exif(false),
+        has_xmp(false), has_icc(false), has_comment(false), has_thumb(false),
+        has_anim(false), metadata_bytes(0), gps_present(false),
         has_gps_lat(false), gps_lat(0.0), has_gps_lon(false), gps_lon(0.0),
         has_gps_alt(false), gps_alt(0.0) {}
+
+  bool has_meta() const {
+    return has_exif || has_xmp || has_icc || has_comment || has_thumb ||
+           gps_present;
+  }
 
   const std::string &best_date() const {
     if (!date_original.empty())
@@ -123,9 +148,11 @@ struct ExifState {
   bool dry_run;
   bool soft;
   bool fmt_csv;
+  FailMode fail_mode;
   int stem_override; /* -1 inherit FPM_ARC_FLAG_STEM_NAME, 0 off, 1 on */
   uint64_t max_read;
-  std::string out_path; /* empty = auto, "none"/"-" = disable file output */
+  std::string out_path;  /* empty = auto, "none"/"-" = disable file output */
+  std::string list_path; /* optional @listfile path of images with removable meta */
 
   /* Per-run state */
   std::string archive_path;
@@ -133,20 +160,30 @@ struct ExifState {
   uint64_t expected_entries;
   uint64_t seen_entries;
   bool seen_pre_add;
+  bool policy_failed;
   uint64_t total_files;
   uint64_t images_seen;
   uint64_t with_exif;
   uint64_t no_exif;
   uint64_t no_source;
   uint64_t errors;
+  uint64_t with_gps;
+  uint64_t with_xmp;
+  uint64_t with_icc;
+  uint64_t with_comment;
+  uint64_t with_thumb;
+  uint64_t with_anim;
+  uint64_t total_meta_bytes;
   std::vector<ExifRecord> records;
 
   ExifState()
       : gps(false), dry_run(false), soft(true), fmt_csv(false),
-        stem_override(-1), max_read(kDefaultMaxRead), archive_stem_flag(false),
-        expected_entries(0), seen_entries(0), seen_pre_add(false),
-        total_files(0), images_seen(0), with_exif(0), no_exif(0), no_source(0),
-        errors(0) {}
+        fail_mode(FAIL_OFF), stem_override(-1), max_read(kDefaultMaxRead),
+        archive_stem_flag(false), expected_entries(0), seen_entries(0),
+        seen_pre_add(false), policy_failed(false), total_files(0),
+        images_seen(0), with_exif(0), no_exif(0), no_source(0), errors(0),
+        with_gps(0), with_xmp(0), with_icc(0), with_comment(0), with_thumb(0),
+        with_anim(0), total_meta_bytes(0) {}
 
   void reset_run() {
     archive_path.clear();
@@ -154,12 +191,20 @@ struct ExifState {
     expected_entries = 0;
     seen_entries = 0;
     seen_pre_add = false;
+    policy_failed = false;
     total_files = 0;
     images_seen = 0;
     with_exif = 0;
     no_exif = 0;
     no_source = 0;
     errors = 0;
+    with_gps = 0;
+    with_xmp = 0;
+    with_icc = 0;
+    with_comment = 0;
+    with_thumb = 0;
+    with_anim = 0;
+    total_meta_bytes = 0;
     records.clear();
   }
 };
@@ -304,7 +349,8 @@ static bool is_image_ext(const std::string &rel_l) {
   return has_suffix(rel_l, ".jpg") || has_suffix(rel_l, ".jpeg") ||
          has_suffix(rel_l, ".jpe") || has_suffix(rel_l, ".jfif") ||
          has_suffix(rel_l, ".png") || has_suffix(rel_l, ".tif") ||
-         has_suffix(rel_l, ".tiff");
+         has_suffix(rel_l, ".tiff") || has_suffix(rel_l, ".webp") ||
+         has_suffix(rel_l, ".gif");
 }
 
 static std::string ext_fmt_hint(const std::string &rel_l) {
@@ -315,6 +361,10 @@ static std::string ext_fmt_hint(const std::string &rel_l) {
     return "png";
   if (has_suffix(rel_l, ".tif") || has_suffix(rel_l, ".tiff"))
     return "tiff";
+  if (has_suffix(rel_l, ".webp"))
+    return "webp";
+  if (has_suffix(rel_l, ".gif"))
+    return "gif";
   return "";
 }
 
@@ -716,8 +766,15 @@ static bool parse_ifd(const TiffReader &r, uint64_t ifd_off, IfdKind kind,
     }
   }
 
-  /* Follow ExifIFD and (when gps=1) GPSInfoIFD; intentionally NEVER follow IFD1. */
+  /* Follow ExifIFD and (when gps=1) GPSInfoIFD; flag IFD1 presence via the
+   * 4-byte next-IFD pointer without ever following or reading IFD1 pixels. */
   if (kind == IFD_ROOT) {
+    uint8_t next_buf[4];
+    if (r.read_at(ifd_off + 2 + entries_bytes, next_buf, 4)) {
+      uint32_t next_ifd = u32_en(next_buf, r.le);
+      if (next_ifd >= 8 && next_ifd < r.file_size)
+        rec.has_thumb = true;
+    }
     if (exif_ptr >= 8 && exif_ptr < r.file_size) {
       if (!parse_ifd(r, exif_ptr, IFD_EXIF, depth + 1, decode_gps, visited, rec,
                      gps, found_any_tag))
@@ -878,22 +935,28 @@ static bool parse_jpeg(FILE *fp, uint64_t fsz, uint64_t max_read,
       }
       if (seek64(fp, payload_off + payload_len, SEEK_SET) != 0)
         break;
-    } else if (b == 0xE1 && !got_exif_block && payload_len >= 6 &&
-               payload_len <= kMaxJpegApp1) {
-      uint8_t sig[6];
-      if (!read_budget(fp, sig, 6, used, max_read)) {
+    } else if (b == 0xE1 && payload_len >= 6) {
+      rec.metadata_bytes += (uint64_t)seg_len + 2ULL;
+      uint8_t sig[35];
+      size_t peek = (payload_len < sizeof(sig)) ? (size_t)payload_len : sizeof(sig);
+      if (!read_budget(fp, sig, peek, used, max_read)) {
         rec.status = "error";
         rec.error = "truncated JPEG APP1";
         return false;
       }
-      if (memcmp(sig, "Exif\0\0", 6) == 0 && payload_len > 6) {
+      if (!got_exif_block && payload_len <= kMaxJpegApp1 &&
+          memcmp(sig, "Exif\0\0", 6) == 0 && payload_len > 6) {
         size_t tlen = (size_t)(payload_len - 6);
         std::vector<uint8_t> tbuf(tlen);
-        if (!read_budget(fp, &tbuf[0], tlen, used, max_read)) {
+        if (peek > 6)
+          memcpy(&tbuf[0], sig + 6, peek - 6);
+        if (tlen > peek - 6 &&
+            !read_budget(fp, &tbuf[peek - 6], tlen - (peek - 6), used, max_read)) {
           rec.status = "error";
           rec.error = "truncated JPEG EXIF payload";
           return false;
         }
+        rec.has_exif = true;
         got_exif_block = true;
         TiffReader tr(&tbuf[0], tlen);
         if (!parse_tiff_stream(tr, decode_gps, rec, found_any_tag, exif_err)) {
@@ -901,19 +964,41 @@ static bool parse_jpeg(FILE *fp, uint64_t fsz, uint64_t max_read,
           rec.error = exif_err;
           return false;
         }
+      } else if ((peek >= 29 &&
+                  memcmp(sig, "http://ns.adobe.com/xap/1.0/\0", 29) == 0) ||
+                 (peek >= 35 &&
+                  memcmp(sig, "http://ns.adobe.com/xmp/extension/\0", 35) == 0)) {
+        rec.has_xmp = true;
+        if (seek64(fp, payload_off + payload_len, SEEK_SET) != 0)
+          break;
       } else {
-        /* XMP or other APP1: skip cleanly via seek without spending read budget. */
+        if (memcmp(sig, "Exif\0\0", 6) == 0)
+          rec.has_exif = true;
         if (seek64(fp, payload_off + payload_len, SEEK_SET) != 0)
           break;
       }
+    } else if (b == 0xE2) {
+      rec.metadata_bytes += (uint64_t)seg_len + 2ULL;
+      if (payload_len >= 12) {
+        uint8_t sig[12];
+        if (read_budget(fp, sig, 12, used, max_read) &&
+            memcmp(sig, "ICC_PROFILE\0", 12) == 0)
+          rec.has_icc = true;
+      }
+      if (seek64(fp, payload_off + payload_len, SEEK_SET) != 0)
+        break;
+    } else if (b == 0xFE) {
+      rec.has_comment = true;
+      rec.metadata_bytes += (uint64_t)seg_len + 2ULL;
+      if (seek64(fp, payload_off + payload_len, SEEK_SET) != 0)
+        break;
     } else {
-      /* Skip ICC/APP13/APP0/DHT/DQT/etc. via seek without loading into RAM. */
+      /* Count APP1..APP13 and APP15; leave APP0 (JFIF) and APP14 (Adobe CMYK) untouched. */
+      if ((b >= 0xE1 && b <= 0xED) || b == 0xEF)
+        rec.metadata_bytes += (uint64_t)seg_len + 2ULL;
       if (seek64(fp, payload_off + payload_len, SEEK_SET) != 0)
         break;
     }
-
-    if (got_exif_block && rec.has_stream_dims)
-      break;
   }
 
   if (!rec.has_stream_dims && rec.has_exif_dims) {
@@ -970,29 +1055,50 @@ static bool parse_png(FILE *fp, uint64_t fsz, uint64_t max_read,
         rec.height = h;
         rec.has_stream_dims = true;
       }
-    } else if (memcmp(ctype, "eXIf", 4) == 0 && !got_exif_block && clen >= 8 &&
-               clen <= kMaxPngExif) {
-      std::vector<uint8_t> tbuf(clen);
-      if (!read_budget(fp, &tbuf[0], clen, used, max_read)) {
-        rec.status = "error";
-        rec.error = "truncated PNG eXIf payload";
-        return false;
+    } else if (memcmp(ctype, "eXIf", 4) == 0) {
+      rec.has_exif = true;
+      rec.metadata_bytes += (uint64_t)clen + 12ULL;
+      if (!got_exif_block && clen >= 8 && clen <= kMaxPngExif) {
+        std::vector<uint8_t> tbuf(clen);
+        if (!read_budget(fp, &tbuf[0], clen, used, max_read)) {
+          rec.status = "error";
+          rec.error = "truncated PNG eXIf payload";
+          return false;
+        }
+        got_exif_block = true;
+        TiffReader tr(&tbuf[0], clen);
+        if (!parse_tiff_stream(tr, decode_gps, rec, found_any_tag, exif_err)) {
+          rec.status = "error";
+          rec.error = exif_err;
+          return false;
+        }
       }
-      got_exif_block = true;
-      TiffReader tr(&tbuf[0], clen);
-      if (!parse_tiff_stream(tr, decode_gps, rec, found_any_tag, exif_err)) {
-        rec.status = "error";
-        rec.error = exif_err;
-        return false;
+    } else if (memcmp(ctype, "iCCP", 4) == 0) {
+      rec.has_icc = true;
+      rec.metadata_bytes += (uint64_t)clen + 12ULL;
+    } else if (memcmp(ctype, "tEXt", 4) == 0 || memcmp(ctype, "zTXt", 4) == 0) {
+      rec.has_comment = true;
+      rec.metadata_bytes += (uint64_t)clen + 12ULL;
+    } else if (memcmp(ctype, "iTXt", 4) == 0) {
+      rec.metadata_bytes += (uint64_t)clen + 12ULL;
+      if (clen >= 18) {
+        uint8_t kw[18];
+        if (read_budget(fp, kw, 18, used, max_read) &&
+            memcmp(kw, "XML:com.adobe.xmp\0", 18) == 0)
+          rec.has_xmp = true;
+        else
+          rec.has_comment = true;
+      } else {
+        rec.has_comment = true;
       }
+    } else if (memcmp(ctype, "tIME", 4) == 0) {
+      rec.metadata_bytes += (uint64_t)clen + 12ULL;
     } else if (memcmp(ctype, "IEND", 4) == 0) {
       break;
     }
 
     /* Skip remaining chunk payload (including IDAT) + 4-byte CRC via seek. */
     if (seek64(fp, data_off + (int64_t)clen + 4, SEEK_SET) != 0)
-      break;
-    if (got_exif_block && rec.has_stream_dims)
       break;
   }
 
@@ -1020,7 +1126,282 @@ static bool parse_tiff_file(FILE *fp, uint64_t fsz, uint64_t max_read,
     rec.width = rec.exif_width;
     rec.height = rec.exif_height;
   }
+  if (found_any_tag)
+    rec.has_exif = true;
   rec.status = found_any_tag ? "ok" : "no_exif";
+  return true;
+}
+
+static bool parse_webp(FILE *fp, uint64_t fsz, uint64_t max_read,
+                       bool decode_gps, ExifRecord &rec) {
+  rec.fmt = "webp";
+  uint64_t used = 0;
+  uint8_t rh[12];
+  if (!read_budget(fp, rh, 12, used, max_read) ||
+      memcmp(rh, "RIFF", 4) != 0 || memcmp(rh + 8, "WEBP", 4) != 0) {
+    rec.status = "error";
+    rec.error = "invalid WebP RIFF header";
+    return false;
+  }
+  uint64_t riff_sz = (uint64_t)u32_en(rh + 4, true);
+  uint64_t riff_end = (riff_sz > fsz - 8ULL) ? fsz : (8ULL + riff_sz);
+  if (riff_end < 12ULL) {
+    rec.status = "error";
+    rec.error = "truncated WebP RIFF size";
+    return false;
+  }
+
+  bool got_exif_block = false;
+  bool found_any_tag = false;
+  std::string exif_err;
+
+  for (;;) {
+    int64_t cur = tell64(fp);
+    if (cur < 0 || (uint64_t)cur + 8ULL > riff_end)
+      break;
+    uint8_t ch[8];
+    if (!read_budget(fp, ch, 8, used, max_read))
+      break;
+    uint32_t clen = u32_en(ch + 4, true);
+    int64_t data_off = tell64(fp);
+    if (data_off < 0 || (uint64_t)clen > riff_end - (uint64_t)data_off) {
+      rec.status = "error";
+      rec.error = "truncated WebP chunk";
+      return false;
+    }
+    uint64_t padded = (uint64_t)clen + ((uint64_t)clen & 1ULL);
+    uint64_t next_off = (padded > riff_end - (uint64_t)data_off)
+                            ? riff_end
+                            : ((uint64_t)data_off + padded);
+
+    if (memcmp(ch, "VP8X", 4) == 0 && clen >= 10) {
+      uint8_t vx[10];
+      if (!read_budget(fp, vx, 10, used, max_read)) {
+        rec.status = "error";
+        rec.error = "truncated WebP VP8X";
+        return false;
+      }
+      if (vx[0] & 0x20)
+        rec.has_icc = true;
+      if (vx[0] & 0x08)
+        rec.has_exif = true;
+      if (vx[0] & 0x04)
+        rec.has_xmp = true;
+      if (vx[0] & 0x02)
+        rec.has_anim = true;
+      uint32_t w = 1U + ((uint32_t)vx[4] | ((uint32_t)vx[5] << 8) | ((uint32_t)vx[6] << 16));
+      uint32_t h = 1U + ((uint32_t)vx[7] | ((uint32_t)vx[8] << 8) | ((uint32_t)vx[9] << 16));
+      if (w > 0 && h > 0) {
+        rec.width = w;
+        rec.height = h;
+        rec.has_stream_dims = true;
+      }
+    } else if (memcmp(ch, "VP8 ", 4) == 0 && clen >= 10 && !rec.has_stream_dims) {
+      uint8_t b[10];
+      if (read_budget(fp, b, 10, used, max_read) &&
+          b[3] == 0x9D && b[4] == 0x01 && b[5] == 0x2A) {
+        uint32_t w = ((uint32_t)b[6] | ((uint32_t)b[7] << 8)) & 0x3FFFU;
+        uint32_t h = ((uint32_t)b[8] | ((uint32_t)b[9] << 8)) & 0x3FFFU;
+        if (w > 0 && h > 0) {
+          rec.width = w;
+          rec.height = h;
+          rec.has_stream_dims = true;
+        }
+      }
+    } else if (memcmp(ch, "VP8L", 4) == 0 && clen >= 5 && !rec.has_stream_dims) {
+      uint8_t b[5];
+      if (read_budget(fp, b, 5, used, max_read) && b[0] == 0x2F) {
+        uint32_t bits = u32_en(b + 1, true);
+        rec.width = (bits & 0x3FFFU) + 1U;
+        rec.height = ((bits >> 14) & 0x3FFFU) + 1U;
+        rec.has_stream_dims = true;
+      }
+    } else if (memcmp(ch, "EXIF", 4) == 0) {
+      rec.has_exif = true;
+      rec.metadata_bytes += 8ULL + padded;
+      if (!got_exif_block && clen >= 8 && clen <= kMaxPngExif) {
+        std::vector<uint8_t> tbuf(clen);
+        if (!read_budget(fp, &tbuf[0], clen, used, max_read)) {
+          rec.status = "error";
+          rec.error = "truncated WebP EXIF payload";
+          return false;
+        }
+        size_t off = (clen > 6 && memcmp(&tbuf[0], "Exif\0\0", 6) == 0) ? 6 : 0;
+        got_exif_block = true;
+        TiffReader tr(&tbuf[off], clen - off);
+        if (!parse_tiff_stream(tr, decode_gps, rec, found_any_tag, exif_err)) {
+          rec.status = "error";
+          rec.error = exif_err;
+          return false;
+        }
+      }
+    } else if (memcmp(ch, "XMP ", 4) == 0) {
+      rec.has_xmp = true;
+      rec.metadata_bytes += 8ULL + padded;
+    } else if (memcmp(ch, "ICCP", 4) == 0) {
+      rec.has_icc = true;
+      rec.metadata_bytes += 8ULL + padded;
+    } else if (memcmp(ch, "ANIM", 4) == 0) {
+      rec.has_anim = true;
+    }
+
+    if (seek64(fp, (int64_t)next_off, SEEK_SET) != 0)
+      break;
+  }
+
+  if (!rec.has_stream_dims && rec.has_exif_dims) {
+    rec.width = rec.exif_width;
+    rec.height = rec.exif_height;
+  }
+  rec.status = (got_exif_block && found_any_tag) ? "ok" : "no_exif";
+  return true;
+}
+
+static bool gif_skip_subblocks(FILE *fp, uint64_t fsz, uint64_t &used,
+                               uint64_t max_read, uint64_t &total_bytes) {
+  total_bytes = 0;
+  for (uint32_t i = 0; i < kMaxGifBlocks; i++) {
+    uint8_t slen = 0;
+    if (!read_budget(fp, &slen, 1, used, max_read))
+      return false;
+    total_bytes += 1ULL;
+    if (slen == 0)
+      return true;
+    int64_t cur = tell64(fp);
+    if (cur < 0 || (uint64_t)cur + slen > fsz)
+      return false;
+    total_bytes += slen;
+    if (seek64(fp, cur + (int64_t)slen, SEEK_SET) != 0)
+      return false;
+  }
+  return false;
+}
+
+static bool parse_gif(FILE *fp, uint64_t fsz, uint64_t max_read,
+                      ExifRecord &rec) {
+  rec.fmt = "gif";
+  uint64_t used = 0;
+  uint8_t gh[13];
+  if (!read_budget(fp, gh, 13, used, max_read) ||
+      (memcmp(gh, "GIF87a", 6) != 0 && memcmp(gh, "GIF89a", 6) != 0)) {
+    rec.status = "error";
+    rec.error = "invalid GIF header";
+    return false;
+  }
+  uint32_t w = u16_en(gh + 6, true);
+  uint32_t h = u16_en(gh + 8, true);
+  if (w > 0 && h > 0) {
+    rec.width = w;
+    rec.height = h;
+    rec.has_stream_dims = true;
+  }
+  if (gh[10] & 0x80) {
+    uint64_t gct = 3ULL << ((gh[10] & 7U) + 1U);
+    if (13ULL + gct > fsz || seek64(fp, (int64_t)(13ULL + gct), SEEK_SET) != 0) {
+      rec.status = "error";
+      rec.error = "truncated GIF global color table";
+      return false;
+    }
+  }
+
+  for (uint32_t blk = 0; blk < kMaxGifBlocks; blk++) {
+    uint8_t intro = 0;
+    if (used >= max_read)
+      break;
+    if (!read_budget(fp, &intro, 1, used, max_read))
+      break;
+    if (intro == 0x3B) /* Trailer */
+      break;
+    if (intro == 0x2C) { /* Image Descriptor */
+      uint8_t desc[9];
+      if (!read_budget(fp, desc, 9, used, max_read)) {
+        rec.status = "error";
+        rec.error = "truncated GIF image descriptor";
+        return false;
+      }
+      if (desc[8] & 0x80) {
+        uint64_t lct = 3ULL << ((desc[8] & 7U) + 1U);
+        int64_t cur = tell64(fp);
+        if (cur < 0 || (uint64_t)cur + lct > fsz ||
+            seek64(fp, cur + (int64_t)lct, SEEK_SET) != 0) {
+          rec.status = "error";
+          rec.error = "truncated GIF local color table";
+          return false;
+        }
+      }
+      uint8_t lzw_min = 0;
+      uint64_t sub_bytes = 0;
+      if (!read_budget(fp, &lzw_min, 1, used, max_read) ||
+          !gif_skip_subblocks(fp, fsz, used, max_read, sub_bytes)) {
+        if (used >= max_read)
+          break;
+        rec.status = "error";
+        rec.error = "truncated GIF image data";
+        return false;
+      }
+    } else if (intro == 0x21) { /* Extension */
+      uint8_t label = 0;
+      if (!read_budget(fp, &label, 1, used, max_read))
+        break;
+      if (label == 0xFE) { /* Comment Extension */
+        uint64_t sub_bytes = 0;
+        if (!gif_skip_subblocks(fp, fsz, used, max_read, sub_bytes)) {
+          if (used >= max_read)
+            break;
+          rec.status = "error";
+          rec.error = "truncated GIF comment extension";
+          return false;
+        }
+        rec.has_comment = true;
+        rec.metadata_bytes += 2ULL + sub_bytes;
+      } else if (label == 0xFF) { /* Application Extension */
+        uint8_t bsz = 0;
+        bool is_loop = false;
+        if (!read_budget(fp, &bsz, 1, used, max_read))
+          break;
+        if (bsz == 11) {
+          uint8_t appid[11];
+          if (!read_budget(fp, appid, 11, used, max_read))
+            break;
+          if (memcmp(appid, "NETSCAPE2.0", 11) == 0 ||
+              memcmp(appid, "ANIMEXTS1.0", 11) == 0) {
+            rec.has_anim = true;
+            is_loop = true;
+          }
+        } else if (bsz > 0) {
+          int64_t cur = tell64(fp);
+          if (cur < 0 || (uint64_t)cur + bsz > fsz ||
+              seek64(fp, cur + (int64_t)bsz, SEEK_SET) != 0)
+            break;
+        }
+        uint64_t sub_bytes = 0;
+        if (!gif_skip_subblocks(fp, fsz, used, max_read, sub_bytes)) {
+          if (used >= max_read)
+            break;
+          rec.status = "error";
+          rec.error = "truncated GIF application extension";
+          return false;
+        }
+        if (!is_loop)
+          rec.metadata_bytes += 3ULL + bsz + sub_bytes;
+      } else {
+        uint64_t sub_bytes = 0;
+        if (!gif_skip_subblocks(fp, fsz, used, max_read, sub_bytes)) {
+          if (used >= max_read)
+            break;
+          rec.status = "error";
+          rec.error = "truncated GIF extension";
+          return false;
+        }
+      }
+    } else {
+      rec.status = "error";
+      rec.error = "invalid GIF block introducer";
+      return false;
+    }
+  }
+
+  rec.status = "no_exif";
   return true;
 }
 
@@ -1054,7 +1435,7 @@ static bool inspect_file(const ExifState &st, const char *disk_path,
   uint64_t fsz = (fsz_s > 0) ? (uint64_t)fsz_s : 0;
   seek64(fp, 0, SEEK_SET);
 
-  uint8_t magic[8];
+  uint8_t magic[12];
   size_t mlen = fread(magic, 1, sizeof(magic), fp);
   seek64(fp, 0, SEEK_SET);
 
@@ -1064,8 +1445,12 @@ static bool inspect_file(const ExifState &st, const char *disk_path,
   bool is_tiff = (mlen >= 4 &&
                   ((magic[0] == 'I' && magic[1] == 'I' && magic[2] == 0x2A && magic[3] == 0x00) ||
                    (magic[0] == 'M' && magic[1] == 'M' && magic[2] == 0x00 && magic[3] == 0x2A)));
+  bool is_webp = (mlen >= 12 && memcmp(magic, "RIFF", 4) == 0 &&
+                  memcmp(magic + 8, "WEBP", 4) == 0);
+  bool is_gif = (mlen >= 6 && (memcmp(magic, "GIF87a", 6) == 0 ||
+                               memcmp(magic, "GIF89a", 6) == 0));
 
-  if (!is_jpeg && !is_png && !is_tiff) {
+  if (!is_jpeg && !is_png && !is_tiff && !is_webp && !is_gif) {
     fclose(fp);
     if (!is_image_ext(rel_l))
       return false;
@@ -1079,8 +1464,12 @@ static bool inspect_file(const ExifState &st, const char *disk_path,
     parse_jpeg(fp, fsz, st.max_read, st.gps, rec);
   else if (is_png)
     parse_png(fp, fsz, st.max_read, st.gps, rec);
-  else
+  else if (is_tiff)
     parse_tiff_file(fp, fsz, st.max_read, st.gps, rec);
+  else if (is_webp)
+    parse_webp(fp, fsz, st.max_read, st.gps, rec);
+  else
+    parse_gif(fp, fsz, st.max_read, rec);
 
   fclose(fp);
   return true;
@@ -1169,6 +1558,20 @@ static bool parse_params(const char *params, ExifState &st, std::string &err) {
       }
     } else if (k == "out") {
       st.out_path = v;
+    } else if (k == "list") {
+      st.list_path = v;
+    } else if (k == "fail") {
+      std::string fl = lower_ascii(v.c_str());
+      if (fl == "off" || fl == "0" || fl == "none")
+        st.fail_mode = FAIL_OFF;
+      else if (fl == "gps")
+        st.fail_mode = FAIL_GPS;
+      else if (fl == "meta")
+        st.fail_mode = FAIL_META;
+      else {
+        err = "invalid fail value (expected off|gps|meta)";
+        return false;
+      }
     } else if (k == "stem") {
       if (!parse_bool(v, b)) {
         err = "invalid stem value (expected 0|1)";
@@ -1290,25 +1693,48 @@ static void append_csv_field(std::string &out, const char *s) {
 }
 
 static int emit_report(const ExifState &st, FPM_CALLBACK cb, void *inst) {
-  char sum_buf[256];
+  char sum_buf[320];
   snprintf(sum_buf, sizeof(sum_buf),
-           "exif: %llu images (exif=%llu, no_exif=%llu, no_source=%llu, errors=%llu, gps=%d)",
+           "exif: %llu images (exif=%llu, no_exif=%llu, gps=%llu, xmp=%llu, "
+           "icc=%llu, comment=%llu, thumb=%llu, anim=%llu, meta_bytes=%llu, "
+           "no_source=%llu, errors=%llu)",
            (unsigned long long)st.images_seen, (unsigned long long)st.with_exif,
-           (unsigned long long)st.no_exif, (unsigned long long)st.no_source,
-           (unsigned long long)st.errors, st.gps ? 1 : 0);
+           (unsigned long long)st.no_exif, (unsigned long long)st.with_gps,
+           (unsigned long long)st.with_xmp, (unsigned long long)st.with_icc,
+           (unsigned long long)st.with_comment, (unsigned long long)st.with_thumb,
+           (unsigned long long)st.with_anim,
+           (unsigned long long)st.total_meta_bytes,
+           (unsigned long long)st.no_source, (unsigned long long)st.errors);
   cb(inst, FPM_CB_LOG, sum_buf, FPM_LOG_INFO);
+
+  int rc = FPM_OK;
+  if (!st.list_path.empty()) {
+    std::string ldata;
+    for (size_t i = 0; i < st.records.size(); i++) {
+      if (st.records[i].has_meta()) {
+        ldata += st.records[i].path;
+        ldata.push_back('\n');
+      }
+    }
+    if (!write_all_atomic(st.list_path, ldata)) {
+      std::string err = "cannot write exif listfile: " + st.list_path;
+      cb(inst, FPM_CB_LOG, (void *)err.c_str(), st.soft ? FPM_LOG_WARN : FPM_LOG_ERROR);
+      rc = st.soft ? FPM_ERROR_SOFT : FPM_ERROR_IO;
+    }
+  }
 
   std::string dst = resolve_out_path(st);
   if (dst.empty())
-    return FPM_OK;
+    return rc;
 
   std::string data;
-  data.reserve(st.records.size() * 160 + 256);
+  data.reserve(st.records.size() * 192 + 320);
 
   if (st.fmt_csv) {
     data += "path,size,fmt,status,date,make,model,orientation,width,height,gps_present";
     if (st.gps)
       data += ",gps_lat,gps_lon,gps_alt,gps_date,gps_time";
+    data += ",has_xmp,has_icc,has_comment,has_thumb,has_anim,metadata_bytes";
     data.push_back('\n');
     for (size_t i = 0; i < st.records.size(); i++) {
       const ExifRecord &r = st.records[i];
@@ -1363,6 +1789,14 @@ static int emit_report(const ExifState &st, FPM_CALLBACK cb, void *inst) {
         data.push_back(',');
         append_csv_field(data, r.gps_time.c_str());
       }
+      snprintf(nb, sizeof(nb), ",%s,%s,%s,%s,%s,%llu",
+               r.has_xmp ? "true" : "false",
+               r.has_icc ? "true" : "false",
+               r.has_comment ? "true" : "false",
+               r.has_thumb ? "true" : "false",
+               r.has_anim ? "true" : "false",
+               (unsigned long long)r.metadata_bytes);
+      data += nb;
       data.push_back('\n');
     }
   } else {
@@ -1419,6 +1853,21 @@ static int emit_report(const ExifState &st, FPM_CALLBACK cb, void *inst) {
       }
       if (r.status != "no_source") {
         data += r.gps_present ? ",\"gps_present\":true" : ",\"gps_present\":false";
+        if (r.has_xmp)
+          data += ",\"has_xmp\":true";
+        if (r.has_icc)
+          data += ",\"has_icc\":true";
+        if (r.has_comment)
+          data += ",\"has_comment\":true";
+        if (r.has_thumb)
+          data += ",\"has_thumb\":true";
+        if (r.has_anim)
+          data += ",\"has_anim\":true";
+        if (r.metadata_bytes > 0) {
+          snprintf(nb, sizeof(nb), ",\"metadata_bytes\":%llu",
+                   (unsigned long long)r.metadata_bytes);
+          data += nb;
+        }
         if (st.gps && r.gps_present) {
           if (r.has_gps_lat) {
             snprintf(nb, sizeof(nb), ",\"gps_lat\":%.6f", r.gps_lat);
@@ -1448,15 +1897,21 @@ static int emit_report(const ExifState &st, FPM_CALLBACK cb, void *inst) {
       }
       data += "}\n";
     }
-    char sb[256];
+    char sb[384];
     snprintf(sb, sizeof(sb),
              "{\"record\":\"summary\",\"files\":%llu,\"images\":%llu,"
              "\"with_exif\":%llu,\"no_exif\":%llu,\"no_source\":%llu,"
-             "\"errors\":%llu,\"gps_enabled\":%s}\n",
+             "\"errors\":%llu,\"with_gps\":%llu,\"with_xmp\":%llu,"
+             "\"with_icc\":%llu,\"with_comment\":%llu,\"with_thumb\":%llu,"
+             "\"with_anim\":%llu,\"metadata_bytes\":%llu,\"gps_enabled\":%s}\n",
              (unsigned long long)st.total_files,
              (unsigned long long)st.images_seen,
              (unsigned long long)st.with_exif, (unsigned long long)st.no_exif,
              (unsigned long long)st.no_source, (unsigned long long)st.errors,
+             (unsigned long long)st.with_gps, (unsigned long long)st.with_xmp,
+             (unsigned long long)st.with_icc, (unsigned long long)st.with_comment,
+             (unsigned long long)st.with_thumb, (unsigned long long)st.with_anim,
+             (unsigned long long)st.total_meta_bytes,
              st.gps ? "true" : "false");
     data += sb;
   }
@@ -1466,7 +1921,7 @@ static int emit_report(const ExifState &st, FPM_CALLBACK cb, void *inst) {
     cb(inst, FPM_CB_LOG, (void *)err.c_str(), st.soft ? FPM_LOG_WARN : FPM_LOG_ERROR);
     return st.soft ? FPM_ERROR_SOFT : FPM_ERROR_IO;
   }
-  return FPM_OK;
+  return rc;
 }
 
 } /* namespace */
@@ -1481,9 +1936,9 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     ExifState &st = states()[instance];
     st = ExifState();
     callback(instance, FPM_CB_SET_ID, (void *)"exif", 0);
-    callback(instance, FPM_CB_SET_VERSION, (void *)"1.0.0", 0);
+    callback(instance, FPM_CB_SET_VERSION, (void *)"1.1.0", 0);
     callback(instance, FPM_CB_SET_DESC,
-             (void *)"Zero-dependency JPEG/PNG/TIFF EXIF & dimensions cataloger",
+             (void *)"Zero-dependency JPEG/PNG/TIFF/WebP/GIF metadata & EXIF auditor",
              0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
     char params[1024];
@@ -1558,6 +2013,22 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
             st.no_exif++;
           else
             st.errors++;
+          if (rec.gps_present)
+            st.with_gps++;
+          if (rec.has_xmp)
+            st.with_xmp++;
+          if (rec.has_icc)
+            st.with_icc++;
+          if (rec.has_comment)
+            st.with_comment++;
+          if (rec.has_thumb)
+            st.with_thumb++;
+          if (rec.has_anim)
+            st.with_anim++;
+          st.total_meta_bytes += rec.metadata_bytes;
+          if ((st.fail_mode == FAIL_GPS && rec.gps_present) ||
+              (st.fail_mode == FAIL_META && rec.has_meta()))
+            st.policy_failed = true;
           if (rec.status == "error") {
             std::string w = rel_c;
             w += ": ";
@@ -1569,6 +2040,14 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       }
     }
 
+    if (e->stage == FPM_STAGE_PRE_ADD && st.policy_failed &&
+        (st.expected_entries == 0 || st.seen_entries >= st.expected_entries)) {
+      std::string msg = std::string("exif privacy policy failed (fail=") +
+                        (st.fail_mode == FAIL_GPS ? "gps" : "meta") +
+                        "); aborting before archive write";
+      callback(instance, FPM_CB_LOG, (void *)msg.c_str(), FPM_LOG_ERROR);
+      return FPM_ACTION_ABORT;
+    }
     if (e->stage == FPM_STAGE_PRE_ADD && st.dry_run &&
         st.expected_entries > 0 && st.seen_entries >= st.expected_entries) {
       return FPM_ACTION_STOP;
