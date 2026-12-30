@@ -14,7 +14,7 @@ fpm/
 ├── fpm-exports.map      # Linker version script exporting only FpmMain
 ├── Makefile             # Build targets for bundled FPM plugins (Linux & Win64)
 ├── README.md            # This overview
-└── common/              # Shared header-only helpers (b3.h, sha256.h, md5.h, crc32.h, gzip_stream.h, lang_detect.h, utf8.h)
+└── common/              # Shared header-only helpers (b3.h, cls_detect.h, crc32.h, gzip_stream.h, lang_detect.h, md5.h, sha256.h, utf8.h)
 └── fpm-manifest/        # Pilot plugin: JSONL / CSV archive manifest sidecar
     ├── fpm-manifest.cpp
     └── README.md
@@ -83,10 +83,10 @@ fpm/
 | [`fpm-manifest`](fpm-manifest/) | `FPM_CAP_HOOK` | Writes a JSONL or CSV sidecar inventory (`archive`, `entry`, `summary`, including per-block `compressor`) during `arc` (`a`/`m`/`M`/`u`/`f`/`d`/`j`) and `unarc` (`l`/`v`/`lt`/`lb`/`t`/`x`/`e`/`p`). |
 | [`fpm-xattr`](fpm-xattr/) | `FPM_CAP_HOOK` | Saves and restores POSIX extended attributes (`llistxattr`/`lgetxattr`/`lsetxattr`, safe `user.*` default) or Win32 portable file attributes via a JSONL sidecar (`<archive>.xattr` / `<stem>.xattr`), respecting `-n` / skipped entries. |
 | [`fpm-notify`](fpm-notify/) | `FPM_CAP_HOOK` | Completion/error alerts (`on=always\|ok\|error`) via `cmd=` (`FPM_*` env vars), JSON webhook (`curl`), POSIX `libnotify.so.4` (fallback `notify-send`), or `syslog`. Guaranteed on `rc != 0`; returns `FPM_ERROR_SOFT` by default. |
-| [`fpm-hash`](fpm-hash/) | `FPM_CAP_HOOK`, `FPM_CAP_ARC_TAP` | In-flight streaming BLAKE3 (`.b3`) and/or XXH3-128 (`.xxh128`) sidecars via `FPM_ARC_BYTES` (zero second disk read, multi-volume aware). |
+| [`fpm-hash`](fpm-hash/) | `FPM_CAP_HOOK`, `FPM_CAP_ARC_TAP` | In-flight streaming BLAKE3 (`.b3`), SHA-256 (`.sha256`), MD5 (`.md5`), SFV/CRC-32 (`.sfv`), XXH3-64 (`.xxh3`), and/or XXH3-128 (`.xxh128`) volume sidecars via `FPM_ARC_BYTES` (single pass, zero second disk read, multi-volume aware, `repack`/`all`, `eol=`, `mode=`). |
 | [`fpm-pathcheck`](fpm-pathcheck/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Detects invalid UTF-8, Windows reserved/forbidden names, trailing dots/spaces, case collisions, long paths, and escaping symlinks (`warn`/`skip`/`abort` before writing on `arc`, audit on `unarc`). |
 | [`fpm-probe`](fpm-probe/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Fast sampled pre-flight analyzer (Shannon entropy, categories, duplicates, installed-CLS scanner via `common/cls_detect.h` aligned with all 57 CLS plugins, `--auto-cls` vs explicit `-m` recommendations, `cls_dir=`, `dry_run=1` clean stop). |
-| [`fpm-filehash`](fpm-filehash/) | `FPM_CAP_HOOK` | Per-file BLAKE3 (`.files.b3`) and/or SHA-256 (`.files.sha256`) checksum lists in `b3sum`/`sha256sum` format, with post-extract verification respecting `-n`. |
+| [`fpm-filehash`](fpm-filehash/) | `FPM_CAP_HOOK` | Per-file BLAKE3 (`.files.b3`), SHA-256 (`.files.sha256`), MD5 (`.files.md5`), SFV/CRC-32 (`.files.sfv`), XXH3-64 (`.files.xxh3`), and/or XXH3-128 (`.files.xxh128`) checksum lists compatible with `b3sum`/`sha256sum`/`md5sum`/`xxhsum`/RSFV/QuickSFV/RapidCRC/NewCrc, with post-extract verification (`check=<path>`, `-n` aware). |
 | [`fpm-repack`](fpm-repack/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | *(WIP)* Game-directory inventory (21 families incl. `dispack`, `wwise`/`.wem`/`FSB5`, `flac`, `balrogg`/`mp12`, `zipnn`, `mesh`, `pja`/`ppa`/`paia`/`raw16`, `cso`/`ecm`, `pco`/`minecraftw`/`pcap`/`hatanaka`), installed-CLS scanner (`common/cls_detect.h`, `cls_dir=`), bounded nested-container inspector (ZIP CD/bit-3, UE `.pak`, `.Z`), redist/PE `VERSIONINFO` audit, and `arc.groups` export (`dry_run=1`, `LIST`). |
 | [`fpm-rinex`](fpm-rinex/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | GNSS RINEX v2/v3/v4 & CRINEX v1.0/v3.0 metadata parser (`MARKER NAME`, `INTERVAL`, first/last obs, obs types) with opt-in `body=1` epoch completeness, gaps, and event flags (`dry_run=1`, JSONL/CSV). |
 | [`fpm-metrics`](fpm-metrics/) | `FPM_CAP_HOOK` | Exports command-level metrics on `FPM_ARCHIVE_END` (including errors) in JSON, JSONL append history, or Prometheus textfile `.prom` format with atomic writes and `soft=1` default. |
