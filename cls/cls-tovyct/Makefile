@@ -34,22 +34,28 @@ UPSTREAM_PAS := $(wildcard $(SRC)/*.pas) $(wildcard $(SRC)/*.inc) \
 FPC          ?= /usr/bin/fpc
 PPCX64       ?= /usr/bin/ppcx64
 PPCROSSA64   ?= $(HOME)/.local/fpc/bin/ppcrossa64
+PPCROSSRV64  ?= $(HOME)/.local/fpc-3.3.1/lib/fpc/3.3.1/ppcrossrv64
 GCC          ?= gcc
 GXX          ?= g++
 WIN_GCC      ?= x86_64-w64-mingw32-gcc
 WIN_GXX      ?= x86_64-w64-mingw32-g++
 ARM_GCC      ?= aarch64-linux-gnu-gcc
 ARM_GXX      ?= aarch64-linux-gnu-g++
+RISCV64_GCC  ?= riscv64-linux-gnu-gcc
+RISCV64_GXX  ?= riscv64-linux-gnu-g++
 STRIP        ?= strip
 WIN_STRIP    ?= x86_64-w64-mingw32-strip
 ARM_STRIP    ?= aarch64-linux-gnu-strip
+RISCV64_STRIP ?= riscv64-linux-gnu-strip
 AR           ?= ar
 WIN_AR       ?= x86_64-w64-mingw32-ar
 ARM_AR       ?= aarch64-linux-gnu-ar
+RISCV64_AR   ?= riscv64-linux-gnu-ar
 
 LINUX_RTL    ?= /usr/lib/x86_64-linux-gnu/fpc/3.2.2/units/x86_64-linux/rtl
 WIN64_RTL    ?= $(HOME)/.local/fpc/units/x86_64-win64/rtl
 ARM64_RTL    ?= $(HOME)/.local/fpc/units/aarch64-linux/rtl
+RISCV64_RTL  ?= $(HOME)/.local/fpc-3.3.1/lib/fpc/3.3.1/units/riscv64-linux/rtl
 FPC_SRC      ?= /usr/share/fpcsrc/3.2.2
 
 # Portable C/C++ flags: no -march=native, no host tuning, so the streams are
@@ -62,6 +68,8 @@ CFLAGS_WIN      := $(CFLAGS_COMMON) -DTVCT_PORTABLE
 CXXFLAGS_WIN    := $(CXXFLAGS_COMMON) -DTVCT_PORTABLE
 CFLAGS_ARM      := $(CFLAGS_COMMON) -fPIC -DTVCT_PORTABLE
 CXXFLAGS_ARM    := $(CXXFLAGS_COMMON) -fPIC -DTVCT_PORTABLE
+CFLAGS_RISCV64  := $(CFLAGS_ARM) -ftls-model=global-dynamic
+CXXFLAGS_RISCV64 := $(CXXFLAGS_ARM) -ftls-model=global-dynamic
 
 COMMON_FPC_FLAGS := -O3 -CX -XX -n -Mobjfpc -dTVCT_LIBSAIS \
   -Fu$(DELIV_DIR) -Fi$(DELIV_DIR) -Fu$(CLS_DIR) -Fi$(CLS_DIR) \
@@ -70,14 +78,17 @@ COMMON_FPC_FLAGS := -O3 -CX -XX -n -Mobjfpc -dTVCT_LIBSAIS \
 LINUX_OBJ  := $(BUILD)/linux
 WIN64_OBJ  := $(BUILD)/win64
 ARM64_OBJ  := $(BUILD)/linux-arm64
+RISCV64_OBJ := $(BUILD)/linux-riscv64
 LINUX_UNIT := $(LINUX_OBJ)/units
 WIN64_UNIT := $(WIN64_OBJ)/units
 ARM64_UNIT := $(ARM64_OBJ)/units
+RISCV64_UNIT := $(RISCV64_OBJ)/units
 ARM64_EXTRA := $(ARM64_OBJ)/rtl-extra
 
 LINUX_BIN  := $(abspath $(DELIV_DIR)/../build/linux/cls-tovyct.so)
 WIN64_BIN  := $(abspath $(DELIV_DIR)/../build/win64/cls-tovyct.dll)
 ARM64_BIN  := $(abspath $(DELIV_DIR)/../build/linux-arm64/cls-tovyct.so)
+RISCV64_BIN := $(abspath $(DELIV_DIR)/../build/linux-riscv64/cls-tovyct.so)
 
 WINLIB_DIRS := $(wildcard /usr/x86_64-w64-mingw32/lib) $(wildcard /usr/lib/gcc/x86_64-w64-mingw32/*)
 WIN_FL      := $(foreach d,$(WINLIB_DIRS),-Fl$(d))
@@ -87,7 +98,7 @@ BSC_HDR  := $(wildcard $(BSC)/coder/*.h) $(wildcard $(BSC)/coder/qlfc/*.h) \
             $(wildcard $(BSC)/coder/common/*.h) $(wildcard $(BSC)/platform/*.h) \
             $(wildcard $(BSC)/adler32/*.h) $(BSC)/libbsc.h
 
-.PHONY: all linux win64 arm64 verify clean
+.PHONY: all linux win64 arm64 riscv64 verify clean
 
 all: linux win64 arm64
 
@@ -96,6 +107,8 @@ linux: $(LINUX_BIN)
 win64: $(WIN64_BIN)
 
 arm64: $(ARM64_BIN)
+
+riscv64: $(RISCV64_BIN)
 
 # ===========================================================================
 # Upstream C kernels, libsais and libbsc objects + static archives.
@@ -171,11 +184,12 @@ $(WIN64_OBJ)/bsc_qlfc_avx.o: $(BSC)/coder/qlfc/qlfc.cpp $(BSC_HDR)
 $(eval $(call TARGET_RULES,$(LINUX_OBJ),$(GCC),$(GXX),$(CFLAGS_LINUX),$(CXXFLAGS_LINUX),$(AR),$(LINUX_OBJ)/bsc_qlfc_avx.o,-DTVCT_QLFC_AVX))
 $(eval $(call TARGET_RULES,$(WIN64_OBJ),$(WIN_GCC),$(WIN_GXX),$(CFLAGS_WIN),$(CXXFLAGS_WIN),$(WIN_AR),$(WIN64_OBJ)/bsc_qlfc_avx.o,-DTVCT_QLFC_AVX))
 $(eval $(call TARGET_RULES,$(ARM64_OBJ),$(ARM_GCC),$(ARM_GXX),$(CFLAGS_ARM),$(CXXFLAGS_ARM),$(ARM_AR),,))
+$(eval $(call TARGET_RULES,$(RISCV64_OBJ),$(RISCV64_GCC),$(RISCV64_GXX),$(CFLAGS_RISCV64),$(CXXFLAGS_RISCV64),$(RISCV64_AR),,))
 
 # Upstream tvct.bsc.pas emits {$LINKLIB stdc++}; the C++ subset needs no
 # libstdc++ at all (only malloc/memcpy), so an empty archive satisfies the
 # linker without adding a NEEDED entry.
-$(LINUX_OBJ)/libstdc++.a $(ARM64_OBJ)/libstdc++.a:
+$(LINUX_OBJ)/libstdc++.a $(ARM64_OBJ)/libstdc++.a $(RISCV64_OBJ)/libstdc++.a:
 	@mkdir -p $(dir $@)
 	rm -f $@
 	$(AR) rcs $@
@@ -250,6 +264,21 @@ $(ARM64_BIN): $(ARM64_OBJ)/libtvctkern.a $(ARM64_OBJ)/libbsc.a \
 	  -FU$(ARM64_UNIT) -Fo$(ARM64_OBJ) -Fl$(ARM64_OBJ) \
 	  -k-z -knoexecstack -k-z -krelro -k-z -know -o$@ $(DELIV_DIR)/cls_tovyct.lpr
 	$(ARM_STRIP) --strip-unneeded $@
+
+# ===========================================================================
+# Linux RISC-V 64 plugin
+# ===========================================================================
+$(RISCV64_BIN): $(RISCV64_OBJ)/libtvctkern.a $(RISCV64_OBJ)/libbsc.a \
+                $(RISCV64_OBJ)/libsais.a $(RISCV64_OBJ)/libstdc++.a \
+                $(UPSTREAM_PAS)
+	@mkdir -p $(dir $@) $(RISCV64_UNIT)
+	$(PPCROSSRV64) -Tlinux -Priscv64 -XPriscv64-linux-gnu- \
+	  $(COMMON_FPC_FLAGS) -Cg -Fu$(RISCV64_RTL) \
+	  -XR/usr/riscv64-linux-gnu \
+	  -FU$(RISCV64_UNIT) -Fo$(RISCV64_OBJ) -Fl$(RISCV64_OBJ) \
+	  -Fl$(dir $(shell $(RISCV64_GCC) -print-libgcc-file-name)) \
+	  -k-z -knoexecstack -k-z -krelro -k-z -know -k-u -k__clzdi2 -k-lgcc -o$@ $(DELIV_DIR)/cls_tovyct.lpr
+	$(RISCV64_STRIP) --strip-unneeded $@
 
 clean:
 	rm -rf $(BUILD)

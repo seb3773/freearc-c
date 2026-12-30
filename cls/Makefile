@@ -2191,6 +2191,33 @@ pja: pja-linux
 	@if [ -x "$(HOME)/.local/fpc/bin/ppcrossa64" ] && [ -d "$(HOME)/.local/fpc/units/aarch64-linux/rtl" ]; then $(MAKE) pja-arm64; else echo "Note: FPC ARM64 cross-compiler/RTL not found; skipping ARM64 cls-pja"; fi
 
 # Grouped optional targets (add future Rust / Free Pascal plugins to RUST_CLS_PLUGINS / PASCAL_CLS_PLUGINS)
+precomp2-riscv64:
+	$(MAKE) -C cls-precomp2 riscv64
+
+pco-riscv64:
+	$(MAKE) -C cls-pco riscv64
+
+orz-riscv64:
+	$(MAKE) -C cls-orz riscv64
+
+paia-riscv64:
+	$(MAKE) -C cls-paia riscv64
+
+ppa-riscv64:
+	$(MAKE) -C cls-ppa riscv64
+
+tovyct-riscv64:
+	$(MAKE) -C cls-tovyct riscv64
+
+pja-riscv64:
+	$(MAKE) -C cls-pja riscv64
+
+rust-riscv64:
+	@for p in $(RUST_CLS_PLUGINS); do $(MAKE) $$p-riscv64 || exit 1; done
+
+pascal-riscv64:
+	@for p in $(PASCAL_CLS_PLUGINS); do $(MAKE) $$p-riscv64 || exit 1; done
+
 rust-linux:
 	@for p in $(RUST_CLS_PLUGINS); do $(MAKE) $$p-linux || exit 1; done
 

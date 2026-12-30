@@ -6,6 +6,7 @@ export CARGO_TARGET_DIR
 OUT_LIN ?= ../build/linux/cls-pco.so
 OUT_WIN ?= ../build/win64/cls-pco.dll
 OUT_ARM ?= ../build/linux-arm64/cls-pco.so
+OUT_RISCV64 ?= ../build/linux-riscv64/cls-pco.so
 
 WIN_LINKER ?= x86_64-w64-mingw32-gcc
 WIN_CC ?= x86_64-w64-mingw32-gcc
@@ -13,8 +14,11 @@ WIN_AR ?= x86_64-w64-mingw32-ar
 ARM_LINKER ?= aarch64-linux-gnu-gcc
 ARM_CC ?= aarch64-linux-gnu-gcc
 ARM_AR ?= aarch64-linux-gnu-ar
+RISCV64_LINKER ?= riscv64-linux-gnu-gcc
+RISCV64_CC ?= riscv64-linux-gnu-gcc
+RISCV64_AR ?= riscv64-linux-gnu-ar
 
-.PHONY: all linux win64 arm64 test clean
+.PHONY: all linux win64 arm64 riscv64 test clean
 
 all: linux win64 arm64
 
@@ -38,6 +42,14 @@ arm64:
 	AR_aarch64_unknown_linux_gnu=$(ARM_AR) \
 	$(CARGO) build --release --locked --target aarch64-unknown-linux-gnu
 	cp "$(CARGO_TARGET_DIR)/aarch64-unknown-linux-gnu/release/libcls_pco.so" "$(OUT_ARM)"
+
+riscv64:
+	@mkdir -p "$(dir $(OUT_RISCV64))"
+	CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_GNU_LINKER=$(RISCV64_LINKER) \
+	CC_riscv64gc_unknown_linux_gnu=$(RISCV64_CC) \
+	AR_riscv64gc_unknown_linux_gnu=$(RISCV64_AR) \
+	$(CARGO) build --release --locked --target riscv64gc-unknown-linux-gnu
+	cp "$(CARGO_TARGET_DIR)/riscv64gc-unknown-linux-gnu/release/libcls_pco.so" "$(OUT_RISCV64)"
 
 test:
 	$(CARGO) test --locked

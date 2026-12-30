@@ -223,7 +223,9 @@ begin
       had := old.MemSize(p); want := size;
 {$endif}
     end else begin
+      {$if FPC_FULLVERSION < 30300}
       if SysTryResizeMem(p, size) then Exit(p);
+      {$endif}
       had := SysMemSize(p);
       want := size;
       if (had < MAX_FIXED) and (want < 2 * had + BLOCK) then want := 2 * had + BLOCK;

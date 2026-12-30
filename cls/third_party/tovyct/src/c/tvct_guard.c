@@ -85,7 +85,14 @@ typedef struct
 } GuardTls;
 
 static __thread GuardTls tls;
+#if defined(__riscv)
+static pthread_key_t g_altstack_key;
+static pthread_once_t g_altstack_once = PTHREAD_ONCE_INIT;
+static void altstack_free(void *p) { free(p); }
+static void altstack_init_key(void) { (void)pthread_key_create(&g_altstack_key, altstack_free); }
+#else
 static __thread char altstack_mem[ALTSTACK_BYTES] __attribute__((aligned(16)));
+#endif
 static __thread int altstack_set = 0;
 
 static size_t page_size(void)
@@ -196,8 +203,26 @@ static void ensure_altstack(void)
 {
     stack_t ss;
     if (altstack_set) return;
+#if defined(__riscv)
+    void *mem;
+    pthread_once(&g_altstack_once, altstack_init_key);
+    mem = pthread_getspecific(g_altstack_key);
+    if (!mem)
+    {
+        mem = malloc(ALTSTACK_BYTES);
+        if (!mem) return;
+        if (pthread_setspecific(g_altstack_key, mem) != 0)
+        {
+            free(mem);
+            return;
+        }
+    }
+    ss.ss_sp = mem;
+    ss.ss_size = ALTSTACK_BYTES;
+#else
     ss.ss_sp = altstack_mem;
     ss.ss_size = sizeof altstack_mem;
+#endif
     ss.ss_flags = 0;
     if (sigaltstack(&ss, NULL) == 0) altstack_set = 1;
 }
