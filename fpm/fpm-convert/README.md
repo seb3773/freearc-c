@@ -17,9 +17,10 @@ arc a --fpm=convert --fpm=ignore --fpm=sign out.arc bundle.zip -m5
 
 ## Backends
 
-Zero hard library dependencies:
-1. **`libarchive`** (default first choice in `auto`): loaded dynamically at runtime (`dlopen` `libarchive.so.13` / `libarchive.so` on Linux; `LoadLibraryW` `libarchive.dll` / `archive.dll` on Windows). Entries are written directly by the plugin (never `archive_write_disk_new`) so security guards run before bytes hit disk.
-2. **`7z`** CLI fallback (no shell — `fork`/`execvp` or `CreateProcessW`): covers encrypted `.7z`/`.rar5` and exotic formats.
+Zero external library dependencies (no `libarchive.so` / `libarchive.dll` required on the host):
+1. **Statically linked `libarchive 3.8.12`** (minimal read-only, default first choice in `auto`): built via `fpm/Makefile.convert` using vendored `xz 5.8.5` (`liblzma` decoder-only) and reusing `cls/third_party/{zlib,bzip2,zstd,lz4}`. Covers `.zip`, `.7z`, `.tar.*` (`gz`/`bz2`/`xz`/`zst`/`lz4`/`Z`), `.rar`/`.rar5` (unencrypted), `.iso`, `.cab`, `.cpio`, `.ar`/`.deb`, `.lha`. Entries are written directly by the plugin (never `archive_write_disk_new`) so security guards run before bytes hit disk.
+   - Stripped binary sizes: Linux x64 **`544.8 KB`** (`libc.so.6`, `libstdc++.so.6`), Win64 **`1 208.5 KB`** (`KERNEL32.dll`, `msvcrt.dll`), Linux RISC-V 64 **`421.7 KB`**.
+2. **`7z`** CLI fallback (no shell — `fork`/`execvp` or `CreateProcessW`): covers encrypted `.7z`/`.rar5` (since crypto libs like `nettle`/`OpenSSL`/`CNG` are intentionally omitted) and exotic formats.
 3. **`unar`** CLI fallback (no shell): additional fallback when `libarchive` and `7z` are unavailable or fail.
 
 ## Security Guards
