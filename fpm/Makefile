@@ -24,11 +24,11 @@ ZLIB_OBJS := $(patsubst %.c,$(OUT_DIR)/zlib/%.o,$(ZLIB_SRCS))
 ZLIB_WIN64_OBJS := $(patsubst %.c,$(WIN64_OUT_DIR)/zlib/%.o,$(ZLIB_SRCS))
 ZLIB_RISCV64_OBJS := $(patsubst %.c,$(RISCV64_OUT_DIR)/zlib/%.o,$(ZLIB_SRCS))
 
-FPM_PLUGINS := manifest xattr notify hash pathcheck probe filehash repack rinex metrics fits fastq geo selective exif dicom 1c charset hdf5 sign
+FPM_PLUGINS := manifest xattr notify hash pathcheck probe filehash repack rinex metrics fits fastq geo selective exif dicom 1c charset hdf5 sign ignore
 
 .PHONY: all win64 riscv64 clean $(FPM_PLUGINS)
 
-all: manifest xattr notify hash pathcheck probe filehash repack rinex metrics fits fastq geo selective exif dicom 1c charset hdf5 sign
+all: manifest xattr notify hash pathcheck probe filehash repack rinex metrics fits fastq geo selective exif dicom 1c charset hdf5 sign ignore
 
 manifest: $(OUT_DIR)/fpm-manifest.so
 
@@ -70,7 +70,9 @@ hdf5: $(OUT_DIR)/fpm-hdf5.so
 
 sign: $(OUT_DIR)/fpm-sign.so
 
-win64: $(WIN64_OUT_DIR)/fpm-manifest.dll $(WIN64_OUT_DIR)/fpm-xattr.dll $(WIN64_OUT_DIR)/fpm-notify.dll $(WIN64_OUT_DIR)/fpm-hash.dll $(WIN64_OUT_DIR)/fpm-pathcheck.dll $(WIN64_OUT_DIR)/fpm-probe.dll $(WIN64_OUT_DIR)/fpm-filehash.dll $(WIN64_OUT_DIR)/fpm-repack.dll $(WIN64_OUT_DIR)/fpm-rinex.dll $(WIN64_OUT_DIR)/fpm-metrics.dll $(WIN64_OUT_DIR)/fpm-fits.dll $(WIN64_OUT_DIR)/fpm-fastq.dll $(WIN64_OUT_DIR)/fpm-geo.dll $(WIN64_OUT_DIR)/fpm-selective.dll $(WIN64_OUT_DIR)/fpm-exif.dll $(WIN64_OUT_DIR)/fpm-dicom.dll $(WIN64_OUT_DIR)/fpm-1c.dll $(WIN64_OUT_DIR)/fpm-charset.dll $(WIN64_OUT_DIR)/fpm-hdf5.dll $(WIN64_OUT_DIR)/fpm-sign.dll
+ignore: $(OUT_DIR)/fpm-ignore.so
+
+win64: $(WIN64_OUT_DIR)/fpm-manifest.dll $(WIN64_OUT_DIR)/fpm-xattr.dll $(WIN64_OUT_DIR)/fpm-notify.dll $(WIN64_OUT_DIR)/fpm-hash.dll $(WIN64_OUT_DIR)/fpm-pathcheck.dll $(WIN64_OUT_DIR)/fpm-probe.dll $(WIN64_OUT_DIR)/fpm-filehash.dll $(WIN64_OUT_DIR)/fpm-repack.dll $(WIN64_OUT_DIR)/fpm-rinex.dll $(WIN64_OUT_DIR)/fpm-metrics.dll $(WIN64_OUT_DIR)/fpm-fits.dll $(WIN64_OUT_DIR)/fpm-fastq.dll $(WIN64_OUT_DIR)/fpm-geo.dll $(WIN64_OUT_DIR)/fpm-selective.dll $(WIN64_OUT_DIR)/fpm-exif.dll $(WIN64_OUT_DIR)/fpm-dicom.dll $(WIN64_OUT_DIR)/fpm-1c.dll $(WIN64_OUT_DIR)/fpm-charset.dll $(WIN64_OUT_DIR)/fpm-hdf5.dll $(WIN64_OUT_DIR)/fpm-sign.dll $(WIN64_OUT_DIR)/fpm-ignore.dll
 
 $(OUT_DIR):
 	mkdir -p $(OUT_DIR)
@@ -150,6 +152,9 @@ $(OUT_DIR)/fpm-hdf5.so: fpm-hdf5/fpm-hdf5.cpp fpm.h fpm-exports.map | $(OUT_DIR)
 $(OUT_DIR)/fpm-sign.so: fpm-sign/fpm-sign.cpp common/sha512.h common/blake2b.h common/ed25519.h fpm.h fpm-exports.map | $(OUT_DIR)
 	$(CXX) $(CXXFLAGS) -I. $< $(LDFLAGS_SO) -o $@
 
+$(OUT_DIR)/fpm-ignore.so: fpm-ignore/fpm-ignore.cpp fpm.h fpm-exports.map | $(OUT_DIR)
+	$(CXX) $(CXXFLAGS) -I. $< $(LDFLAGS_SO) -o $@
+
 $(WIN64_OUT_DIR)/fpm-manifest.dll: fpm-manifest/fpm-manifest.cpp fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
@@ -208,6 +213,9 @@ $(WIN64_OUT_DIR)/fpm-hdf5.dll: fpm-hdf5/fpm-hdf5.cpp fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
 $(WIN64_OUT_DIR)/fpm-sign.dll: fpm-sign/fpm-sign.cpp common/sha512.h common/blake2b.h common/ed25519.h fpm.h | $(WIN64_OUT_DIR)
+	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
+
+$(WIN64_OUT_DIR)/fpm-ignore.dll: fpm-ignore/fpm-ignore.cpp fpm.h | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -I. $< $(WIN64_LDFLAGS_DLL) -o $@
 
 clean:

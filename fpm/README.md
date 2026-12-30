@@ -77,6 +77,9 @@ fpm/
 └── fpm-sign/            # Zero-dependency Minisign-compatible Ed25519 signing & pre-extraction verification
     ├── fpm-sign.cpp
     └── README.md
+└── fpm-ignore/          # Zero-dependency .arcignore / .gitignore & size-based PRE_ADD filter
+    ├── fpm-ignore.cpp
+    └── README.md
 ```
 
 ## Bundled Plugins
@@ -88,7 +91,7 @@ fpm/
 | [`fpm-notify`](fpm-notify/) | `FPM_CAP_HOOK` | Completion/error alerts (`on=always\|ok\|error`) via `cmd=` (`FPM_*` env vars), JSON webhook (`curl`), POSIX `libnotify.so.4` (fallback `notify-send`), or `syslog`. Guaranteed on `rc != 0`; returns `FPM_ERROR_SOFT` by default. |
 | [`fpm-hash`](fpm-hash/) | `FPM_CAP_HOOK`, `FPM_CAP_ARC_TAP` | In-flight streaming BLAKE3 (`.b3`), SHA-256 (`.sha256`), MD5 (`.md5`), SFV/CRC-32 (`.sfv`), XXH3-64 (`.xxh3`), and/or XXH3-128 (`.xxh128`) volume sidecars via `FPM_ARC_BYTES` (single pass, zero second disk read, multi-volume aware, `repack`/`all`, `eol=`, `mode=`). |
 | [`fpm-pathcheck`](fpm-pathcheck/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Detects invalid UTF-8, Windows reserved/forbidden names, trailing dots/spaces, case collisions, long paths, and escaping symlinks (`warn`/`skip`/`abort` before writing on `arc`, audit on `unarc`). |
-| [`fpm-probe`](fpm-probe/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Fast sampled pre-flight analyzer (Shannon entropy, categories, duplicates, installed-CLS scanner via `common/cls_detect.h` aligned with all 57 CLS plugins, `--auto-cls` vs explicit `-m` recommendations, `cls_dir=`, `dry_run=1` clean stop). |
+| [`fpm-probe`](fpm-probe/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Fast sampled pre-flight analyzer (Shannon entropy, categories, sampled `XXH3-64` or opt-in `exact=1` full **BLAKE3** duplicates + `dup_out=`, installed-CLS scanner via `common/cls_detect.h` aligned with all 57 CLS plugins, `--auto-cls` vs explicit `-m` recommendations, `cls_dir=`, `dry_run=1` clean stop). |
 | [`fpm-filehash`](fpm-filehash/) | `FPM_CAP_HOOK` | Per-file BLAKE3 (`.files.b3`), SHA-256 (`.files.sha256`), MD5 (`.files.md5`), SFV/CRC-32 (`.files.sfv`), XXH3-64 (`.files.xxh3`), and/or XXH3-128 (`.files.xxh128`) checksum lists compatible with `b3sum`/`sha256sum`/`md5sum`/`xxhsum`/RSFV/QuickSFV/RapidCRC/NewCrc, with post-extract verification (`check=<path>`, `-n` aware). |
 | [`fpm-repack`](fpm-repack/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | *(WIP)* Game-directory inventory (21 families incl. `dispack`, `wwise`/`.wem`/`FSB5`, `flac`, `balrogg`/`mp12`, `zipnn`, `mesh`, `pja`/`ppa`/`paia`/`raw16`, `cso`/`ecm`, `pco`/`minecraftw`/`pcap`/`hatanaka`), installed-CLS scanner (`common/cls_detect.h`, `cls_dir=`), bounded nested-container inspector (ZIP CD/bit-3, UE `.pak`, `.Z`), redist/PE `VERSIONINFO` audit, and `arc.groups` export (`dry_run=1`, `LIST`). |
 | [`fpm-rinex`](fpm-rinex/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | GNSS RINEX v2/v3/v4 & CRINEX v1.0/v3.0 metadata parser (`MARKER NAME`, `INTERVAL`, first/last obs, obs types) with opt-in `body=1` epoch completeness, gaps, and event flags (`dry_run=1`, JSONL/CSV). |
@@ -103,6 +106,7 @@ fpm/
 | [`fpm-charset`](fpm-charset/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-ICU UTF-8 path (`raw_path_hex` JSONL-safe), Cyrillic NFC/case-collision, and legacy text encoding auditor (`CP1251`, `CP866`, `KOI8-R`, `ISO-8859-5`, `UTF-16`, `CP437` `.nfo` guard, `scan=<dir>`, `fail=off\|names\|any`, shared `common/utf8.h`, EN + [`RU`](fpm-charset/README.ru.md) docs). |
 | [`fpm-hdf5`](fpm-hdf5/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency **HDF5 / NetCDF-4 / MATLAB v7.3 / NetCDF Classic** (`CDF-1/2/5`) metadata cataloger (superblock v0–v3 + userblock, `OHDR` v1/v2 + `OCHK` + shared msgs, `TREE`/`SNOD`/`HEAP` + dense `FRHP`/`FHDB`/`FHIB` + `BTHD`/`BTIN`/`BTLF`, layouts v1–v4, filters v1/v2, `GCOL` `vlen` attrs, `.h5cat.jsonl`, `dry_run=1`, `LIST` `no_source`). |
 | [`fpm-sign`](fpm-sign/) | `FPM_CAP_HOOK`, `FPM_CAP_ARC_TAP`, `FPM_CAP_PRE_ADD` *(keygen dry-run)* | Zero-dependency **Minisign-compatible Ed25519** archive signing & pre-extraction verification (`.minisig` prehashed `"ED"`, in-flight `FPM_ARC_BYTES` hashing, multi-volume sign & verify, fail-closed before extraction, `keygen=` `0600` POSIX, rejects scrypt `"Sc"` keys in v1). |
+| [`fpm-ignore`](fpm-ignore/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency **`.arcignore` / `.gitignore`** and size-based `PRE_ADD` file filter (negation `!`, `**`, `dir/`, anchoring `/`, `preset=dev\|cache\|all`, `max_size=`/`min_size=`/`skip_empty=`, `dry_run=1` preview, JSONL `out=`). |
 
 ## Building
 
