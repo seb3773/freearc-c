@@ -15,6 +15,7 @@ int  GetClsStreamMode(const char *method_name);
 int  GetClsPluginPath(const char *method_name, char *buf, int cap);
 int  ProbeClsPlugin(const char *method_name, const void *buf, int len);
 int  ListClsPlugins(void);
+int  ShowClsPluginInfo(const char *method_name);
 
 #ifdef __cplusplus
 }

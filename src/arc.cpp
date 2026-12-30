@@ -260,6 +260,9 @@ static const char *g_usage =
     "  --copy-cls, --auto-cls-copy  copy used CLS plugins beside the output "
     "archive (skipped with --embed-cls)\n"
     "  --list-cls                 list all detected CLS plugins and exit\n"
+    "  --cls-info <name>          show metadata & options help for a CLS plugin\n"
+    "  --list-fpm                 list detected FPM plugins (never CWD) and exit\n"
+    "  --fpm-info <name|path>     show metadata & options help for an FPM plugin\n"
     "  --fpm=<name|path>[:opts]   load an FPM extension plugin (repeatable)\n"
     "  --fpm-dir=<dir>            explicit search directory for FPM plugins\n"
     "  --no-fpm, --fpm-           disable FPM plugins configured in arc.ini\n"
@@ -11837,10 +11840,42 @@ int main(int argc, char **argv) {
     g_ini.register_external_compressors();
   }
 
-  for (int i = 1; i < argc; i++) {
-    if (strequ(argv[i], "--"))
-      break;
-    if (strcasecmp(argv[i], "--list-cls") == 0) {
+  {
+    const char *cls_info_name = NULL;
+    const char *fpm_info_name = NULL;
+    bool do_list_cls = false;
+    bool do_list_fpm = false;
+    for (int i = 1; i < argc; i++) {
+      if (strequ(argv[i], "--"))
+        break;
+      const char *a = argv[i];
+      if (strncmp(a, "--fpm-dir=", 10) == 0) {
+        fpm_host_set_dir(a + 10);
+      } else if (strequ(a, "--fpm-dir") && i + 1 < argc) {
+        fpm_host_set_dir(argv[++i]);
+      } else if (strcasecmp(a, "--list-cls") == 0) {
+        do_list_cls = true;
+      } else if (strcasecmp(a, "--list-fpm") == 0) {
+        do_list_fpm = true;
+      } else if (strncasecmp(a, "--cls-info=", 11) == 0) {
+        cls_info_name = a + 11;
+      } else if (strcasecmp(a, "--cls-info") == 0) {
+        if (i + 1 >= argc) {
+          err_msg("ERROR: --cls-info requires a plugin name\n");
+          return FREEARC_EXIT_ERROR;
+        }
+        cls_info_name = argv[++i];
+      } else if (strncasecmp(a, "--fpm-info=", 11) == 0) {
+        fpm_info_name = a + 11;
+      } else if (strcasecmp(a, "--fpm-info") == 0) {
+        if (i + 1 >= argc) {
+          err_msg("ERROR: --fpm-info requires a plugin name or path\n");
+          return FREEARC_EXIT_ERROR;
+        }
+        fpm_info_name = argv[++i];
+      }
+    }
+    if (do_list_cls || cls_info_name) {
       std::string ini_dir;
       if (!ini_path.empty()) {
         size_t sl = ini_path.find_last_of("/\\");
@@ -11849,8 +11884,21 @@ int main(int argc, char **argv) {
       }
       SetClsSearchDirs(ini_dir.empty() ? NULL : ini_dir.c_str(), NULL);
       RefreshClsCompressors();
-      ListClsPlugins();
+      if (do_list_cls) {
+        ListClsPlugins();
+        return 0;
+      }
+      return ShowClsPluginInfo(cls_info_name) == 0 ? 0 : FREEARC_EXIT_ERROR;
+    }
+    if (do_list_fpm) {
+      fpm_host_set_exe_path(argv[0]);
+      fpm_host_list_plugins();
       return 0;
+    }
+    if (fpm_info_name) {
+      fpm_host_set_exe_path(argv[0]);
+      return fpm_host_show_plugin_info(fpm_info_name) == 0 ? 0
+                                                            : FREEARC_EXIT_ERROR;
     }
   }
 

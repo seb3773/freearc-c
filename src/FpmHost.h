@@ -26,6 +26,10 @@ void fpm_host_set_stem_naming(int stem);
 /* Returns monotonic wall clock in milliseconds. */
 uint64_t fpm_host_now_ms(void);
 
+/* Discovery & help (strictly scans --fpm-dir, <exe_dir>/fpm, <exe_dir>; never CWD). */
+int  fpm_host_list_plugins(void);
+int  fpm_host_show_plugin_info(const char *name_or_path);
+
 /* Load requested plugins lazily (no-op if none specified).
  * Returns 0 on success, negative on hard failure. */
 int  fpm_host_load_all(void);
@@ -63,6 +67,8 @@ void fpm_host_notify_error_exit(int cmd, const char *archive_path,
 #define fpm_host_set_quiet(q)      ((void)0)
 #define fpm_host_set_stem_naming(s) ((void)0)
 #define fpm_host_now_ms()          (0ULL)
+#define fpm_host_list_plugins()    (0)
+#define fpm_host_show_plugin_info(n) (-1)
 #define fpm_host_load_all()        (0)
 #define fpm_host_unload_all()      ((void)0)
 #define fpm_host_archive_begin(i)  (0)

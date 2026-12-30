@@ -68,7 +68,8 @@ enum FpmCallbackOp {
   FPM_CB_SET_ID           = 102, /* ptr = ASCIIZ plugin ID (e.g. "manifest") */
   FPM_CB_SET_VERSION      = 103, /* ptr = ASCIIZ version string */
   FPM_CB_SET_DESC         = 104, /* ptr = ASCIIZ short description */
-  FPM_CB_SET_SOFT_FAIL    = 105  /* n = 1 if plugin failures are warnings only */
+  FPM_CB_SET_SOFT_FAIL    = 105, /* n = 1 if plugin failures are warnings only */
+  FPM_CB_SET_HELP         = 106  /* Optional: ptr = concise multi-line ASCIIZ usage/options help */
 };
 
 /* --- Return codes --- */

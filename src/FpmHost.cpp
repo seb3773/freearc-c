@@ -13,6 +13,7 @@
 #endif
 #include <windows.h>
 #else
+#include <dirent.h>
 #include <dlfcn.h>
 #include <limits.h>
 #include <time.h>
@@ -30,6 +31,7 @@ struct FpmLoadedPlugin {
   std::string id;
   std::string version;
   std::string desc;
+  std::string help;
   std::string archive_path;
   int64_t caps;
   int soft_fail;
@@ -283,6 +285,10 @@ static int __cdecl fpm_host_callback(void *instance, int op, void *ptr,
 
   case FPM_CB_SET_DESC:
     p->desc = ptr ? (const char *)ptr : "";
+    return FPM_OK;
+
+  case FPM_CB_SET_HELP:
+    p->help = ptr ? (const char *)ptr : "";
     return FPM_OK;
 
   case FPM_CB_SET_SOFT_FAIL:
@@ -618,6 +624,221 @@ void fpm_host_notify_error_exit(int cmd, const char *archive_path,
   sum.first_volume_path = sum.archive_path;
   (void)fpm_host_archive_end(&sum);
   fpm_host_unload_all();
+}
+
+static std::string format_fpm_caps(int64_t caps) {
+  std::string out;
+  if (caps & FPM_CAP_HOOK)
+    out += (out.empty() ? "" : ",") + std::string("HOOK");
+  if (caps & FPM_CAP_VERIFY)
+    out += (out.empty() ? "" : ",") + std::string("VERIFY");
+  if (caps & FPM_CAP_CONTAINER)
+    out += (out.empty() ? "" : ",") + std::string("CONTAINER");
+  if (caps & FPM_CAP_STORAGE)
+    out += (out.empty() ? "" : ",") + std::string("STORAGE");
+  if (caps & FPM_CAP_KEY)
+    out += (out.empty() ? "" : ",") + std::string("KEY");
+  if (caps & FPM_CAP_ARC_TAP)
+    out += (out.empty() ? "" : ",") + std::string("ARC_TAP");
+  if (caps & FPM_CAP_PRE_ADD)
+    out += (out.empty() ? "" : ",") + std::string("PRE_ADD");
+  return out.empty() ? std::string("-") : out;
+}
+
+static void probe_fpm_file_meta(const std::string &full_path,
+                                const std::string &fallback_name,
+                                FpmLoadedPlugin &meta, bool &init_ok) {
+  init_ok = false;
+  meta = FpmLoadedPlugin();
+  meta.spec_name = fallback_name;
+#ifdef FREEARC_WIN
+  int wn = MultiByteToWideChar(CP_UTF8, 0, full_path.c_str(), -1, NULL, 0);
+  if (wn <= 0)
+    return;
+  std::wstring wpath((size_t)wn, L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, full_path.c_str(), -1, &wpath[0], wn);
+  HMODULE mod = LoadLibraryW(wpath.c_str());
+  if (!mod)
+    return;
+  FPM_MAIN *fn = (FPM_MAIN *)(void *)GetProcAddress(mod, "FpmMain");
+  if (!fn) {
+    FreeLibrary(mod);
+    return;
+  }
+#else
+  void *mod = dlopen(full_path.c_str(), RTLD_NOW | RTLD_LOCAL);
+  if (!mod)
+    return;
+  FPM_MAIN *fn = (FPM_MAIN *)dlsym(mod, "FpmMain");
+  if (!fn) {
+    dlclose(mod);
+    return;
+  }
+#endif
+  meta.main_fn = fn;
+  meta.handle = mod;
+  int saved_quiet = g_fpm_quiet;
+  g_fpm_quiet = 1;
+  int rc = fn(FPM_INIT, fpm_host_callback, &meta);
+  g_fpm_quiet = saved_quiet;
+  init_ok = (rc == FPM_OK || rc == FPM_ERROR_NOT_IMPLEMENTED);
+  if (init_ok)
+    (void)fn(FPM_DONE, fpm_host_callback, &meta);
+#ifdef FREEARC_WIN
+  FreeLibrary(mod);
+#else
+  dlclose(mod);
+#endif
+  meta.handle = NULL;
+  meta.main_fn = NULL;
+}
+
+static void collect_fpm_files_in_dir(const std::string &dir,
+                                     std::vector<std::string> &seen_names,
+                                     std::vector<std::pair<std::string, std::string> > &out) {
+  if (dir.empty())
+    return;
+#ifdef FREEARC_WIN
+  const char *ext = ".dll";
+  std::string pat = join_path(dir, "fpm-*.dll");
+  int wn = MultiByteToWideChar(CP_UTF8, 0, pat.c_str(), -1, NULL, 0);
+  if (wn <= 0)
+    return;
+  std::wstring wpat((size_t)wn, L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, pat.c_str(), -1, &wpat[0], wn);
+  WIN32_FIND_DATAW fd;
+  HANDLE h = FindFirstFileW(wpat.c_str(), &fd);
+  if (h == INVALID_HANDLE_VALUE)
+    return;
+  do {
+    if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+      continue;
+    int fn_n = WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, NULL, 0, NULL, NULL);
+    if (fn_n <= 1)
+      continue;
+    std::string fname((size_t)fn_n - 1, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, &fname[0], fn_n, NULL, NULL);
+#else
+  const char *ext = ".so";
+  DIR *dp = opendir(dir.c_str());
+  if (!dp)
+    return;
+  struct dirent *de;
+  while ((de = readdir(dp)) != NULL) {
+    std::string fname(de->d_name);
+#endif
+    std::string low = fname;
+    for (size_t i = 0; i < low.size(); i++)
+      low[i] = (char)tolower((unsigned char)low[i]);
+    size_t ext_len = strlen(ext);
+    if (low.size() > 4 + ext_len && low.compare(0, 4, "fpm-") == 0 &&
+        low.compare(low.size() - ext_len, ext_len, ext) == 0) {
+      std::string short_name = low.substr(4, low.size() - 4 - ext_len);
+      bool dup = false;
+      for (size_t j = 0; j < seen_names.size(); j++) {
+        if (seen_names[j] == short_name) {
+          dup = true;
+          break;
+        }
+      }
+      if (!dup) {
+        std::string full = join_path(dir, fname);
+        if (file_exists_utf8(full)) {
+          seen_names.push_back(short_name);
+          out.push_back(std::make_pair(short_name, full));
+        }
+      }
+    }
+#ifdef FREEARC_WIN
+  } while (FindNextFileW(h, &fd));
+  FindClose(h);
+#else
+  }
+  closedir(dp);
+#endif
+}
+
+int fpm_host_list_plugins(void) {
+  resolve_exe_dir_default();
+  std::vector<std::string> seen;
+  std::vector<std::pair<std::string, std::string> > files;
+  /* Never scan CWD for executable plugins. */
+  if (!g_fpm_explicit_dir.empty())
+    collect_fpm_files_in_dir(g_fpm_explicit_dir, seen, files);
+  if (!g_fpm_exe_dir.empty()) {
+    collect_fpm_files_in_dir(join_path(g_fpm_exe_dir, "fpm"), seen, files);
+    collect_fpm_files_in_dir(g_fpm_exe_dir, seen, files);
+  }
+  for (size_t i = 0; i < files.size(); i++) {
+    for (size_t j = i + 1; j < files.size(); j++) {
+      if (files[j].first < files[i].first)
+        std::swap(files[i], files[j]);
+    }
+  }
+  if (files.empty()) {
+    puts("No FPM plugins detected (use --fpm-dir=<dir> or place in <exe_dir>/fpm/).");
+    return 0;
+  }
+  printf("%-14s %-9s %-22s %s\n", "Name", "Version", "Caps", "Description");
+  puts("---------------------------------------------------------------------"
+       "-----------------------------------------------");
+  for (size_t i = 0; i < files.size(); i++) {
+    FpmLoadedPlugin meta;
+    bool init_ok = false;
+    probe_fpm_file_meta(files[i].second, files[i].first, meta, init_ok);
+    std::string ver = meta.version.empty() ? "-" : meta.version;
+    std::string caps = format_fpm_caps(meta.caps);
+    std::string desc = meta.desc.empty()
+                           ? (init_ok ? "-" : "(init requires options)")
+                           : meta.desc;
+    printf("%-14s %-9s %-22s %s\n", files[i].first.c_str(), ver.c_str(),
+           caps.c_str(), desc.c_str());
+  }
+  printf("\n%zu FPM plugin(s) detected. Use 'arc --fpm-info <name>' for options.\n",
+         files.size());
+  fflush(stdout);
+  return (int)files.size();
+}
+
+int fpm_host_show_plugin_info(const char *name_or_path) {
+  if (!name_or_path || !*name_or_path) {
+    fprintf(stderr, "ERROR: --fpm-info requires a plugin name or path\n");
+    return -1;
+  }
+  std::string full_path = resolve_plugin_path(name_or_path);
+  if (full_path.empty()) {
+    fprintf(stderr,
+            "ERROR: FPM plugin '%s' not found (searched %s%s/fpm, exe dir; CWD is never searched)\n",
+            name_or_path,
+            g_fpm_explicit_dir.empty() ? "" : (g_fpm_explicit_dir + ", ").c_str(),
+            g_fpm_exe_dir.empty() ? "<exe>" : g_fpm_exe_dir.c_str());
+    return -1;
+  }
+  FpmLoadedPlugin meta;
+  bool init_ok = false;
+  probe_fpm_file_meta(full_path, name_or_path, meta, init_ok);
+  if (meta.id.empty() && !init_ok) {
+    fprintf(stderr, "ERROR: failed to inspect FPM plugin '%s'\n",
+            full_path.c_str());
+    return -1;
+  }
+  std::string id = meta.id.empty() ? "-" : meta.id;
+  std::string ver = meta.version.empty() ? "-" : meta.version;
+  std::string caps = format_fpm_caps(meta.caps);
+  std::string desc = meta.desc.empty() ? "-" : meta.desc;
+  printf("FPM Plugin : %s\n", id.c_str());
+  printf("Version    : %s\n", ver.c_str());
+  printf("Caps       : %s\n", caps.c_str());
+  printf("Path       : %s\n", full_path.c_str());
+  printf("Description: %s\n", desc.c_str());
+  printf("\nUsage / Options:\n");
+  if (!meta.help.empty()) {
+    puts(meta.help.c_str());
+  } else {
+    puts("  (not provided by this plugin)");
+  }
+  fflush(stdout);
+  return 0;
 }
 
 } /* extern "C" */

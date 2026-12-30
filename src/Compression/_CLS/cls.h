@@ -63,6 +63,8 @@ const int CLS_ID                            = 101;     // Codec ID as unique ASC
 const int CLS_VERSION                       = 102;     // Codec version as ASCIIZ string (for example, "1.2.3")
 const int CLS_THREAD_SAFE                   = 103;     // Is the DLL thread-safe, i.e. allows to run multiple copies of ClsMain() simultaneously?
 const int CLS_STREAM_MODE                   = 104;     // Optional (v0.11): bitmask of CLS_MODE_* flags passed in n (ptr == NULL)
+const int CLS_DESC                          = 105;     // Optional (v0.11): short one-line ASCIIZ description shown by --list-cls / --cls-info (n = 0)
+const int CLS_HELP                          = 106;     // Optional (v0.11): concise multi-line ASCIIZ usage & options help shown by --cls-info (n = 0)
 
 // CLS_STREAM_MODE bitmask flags (all optional hints for host/router; 0 = unspecified)
 const int CLS_MODE_STREAMING                = 1 << 0;  // Processes input incrementally without buffering the whole file

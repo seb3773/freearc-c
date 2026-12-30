@@ -57,6 +57,8 @@ struct ClsPluginInfo {
   char name[128];
   char id[256];
   char version[64];
+  std::string desc;
+  std::string help;
   bool thread_safe;
   int stream_mode;
   CLS_MAIN *main_fn;
@@ -324,6 +326,20 @@ static int __cdecl cls_init_cb(void *instance, int op, void *ptr, int n) {
     if (n >= 0 && ptr == NULL)
       info->stream_mode = n;
     return CLS_OK;
+  case CLS_DESC: {
+    char tmp[256];
+    copy_bounded_str(tmp, sizeof(tmp), (const char *)ptr,
+                     n > 0 ? (size_t)n : sizeof(tmp) - 1);
+    info->desc = tmp;
+    return CLS_OK;
+  }
+  case CLS_HELP: {
+    char tmp[4096];
+    copy_bounded_str(tmp, sizeof(tmp), (const char *)ptr,
+                     n > 0 ? (size_t)n : sizeof(tmp) - 1);
+    info->help = tmp;
+    return CLS_OK;
+  }
   case CLS_MALLOC: {
     if (!ptr || n < 0)
       return CLS_ERROR_GENERAL;
@@ -1089,7 +1105,7 @@ static std::string format_cls_stream_mode(int mode) {
 
 extern "C" int ListClsPlugins(void) {
   struct Entry {
-    std::string name, lib, id, version, mode_str, path;
+    std::string name, lib, id, version, mode_str, desc, path;
     bool ts;
   };
   std::vector<Entry> entries;
@@ -1106,6 +1122,7 @@ extern "C" int ListClsPlugins(void) {
       e.version = p->version[0] ? p->version : "-";
       e.ts = p->thread_safe;
       e.mode_str = format_cls_stream_mode(p->stream_mode);
+      e.desc = p->desc.empty() ? "-" : p->desc;
       e.path = p->path;
       size_t sl = p->path.find_last_of("/\\");
       e.lib = (sl == std::string::npos) ? p->path : p->path.substr(sl + 1);
@@ -1122,22 +1139,79 @@ extern "C" int ListClsPlugins(void) {
     puts("No CLS plugins detected.");
     return 0;
   }
-  printf("%-14s %-20s %-18s %-10s %-3s %-5s %-24s %s\n", "Name", "Library",
-         "ID", "Version", "TS", "Probe", "Mode", "Path");
+  printf("%-14s %-18s %-18s %-9s %-3s %-5s %-22s %-42s %s\n", "Name", "Library",
+         "ID", "Version", "TS", "Probe", "Mode", "Description", "Path");
   puts("---------------------------------------------------------------------"
-       "-----------------------------------------------");
+       "---------------------------------------------------------------------"
+       "--------------------");
   unsigned char dummy[16] = {0};
   for (size_t i = 0; i < entries.size(); i++) {
     int pr = ProbeClsPlugin(entries[i].name.c_str(), dummy, (int)sizeof(dummy));
-    printf("%-14s %-20s %-18s %-10s %-3d %-5s %-24s %s\n",
+    printf("%-14s %-18s %-18s %-9s %-3d %-5s %-22s %-42s %s\n",
            entries[i].name.c_str(), entries[i].lib.c_str(),
            entries[i].id.c_str(), entries[i].version.c_str(),
            entries[i].ts ? 1 : 0, (pr >= 0) ? "yes" : "no",
-           entries[i].mode_str.c_str(), entries[i].path.c_str());
+           entries[i].mode_str.c_str(), entries[i].desc.c_str(),
+           entries[i].path.c_str());
   }
-  printf("\n%zu CLS plugin(s) detected.\n", entries.size());
+  printf("\n%zu CLS plugin(s) detected. Use 'arc --cls-info <name>' for "
+         "options.\n",
+         entries.size());
   fflush(stdout);
   return (int)entries.size();
+}
+
+extern "C" int ShowClsPluginInfo(const char *method_name) {
+  if (!method_name || !*method_name) {
+    fprintf(stderr, "ERROR: --cls-info requires a plugin name\n");
+    return -1;
+  }
+  std::string key(method_name);
+  ascii_tolower(key);
+  if (key.compare(0, 4, "cls-") == 0)
+    key.erase(0, 4);
+  if (key.size() > 3 && key.compare(key.size() - 3, 3, ".so") == 0)
+    key.resize(key.size() - 3);
+  else if (key.size() > 4 && key.compare(key.size() - 4, 4, ".dll") == 0)
+    key.resize(key.size() - 4);
+
+  ClsPluginInfo *plug = acquire_plugin_by_name(key.c_str());
+  if (!plug) {
+    fprintf(stderr, "ERROR: CLS plugin '%s' not found.\n", method_name);
+    return -1;
+  }
+  std::string name = plug->name;
+  std::string id = plug->id[0] ? plug->id : "-";
+  std::string ver = plug->version[0] ? plug->version : "-";
+  std::string mode_str = format_cls_stream_mode(plug->stream_mode);
+  std::string desc = plug->desc.empty() ? "-" : plug->desc;
+  std::string help = plug->help;
+  std::string path = plug->path;
+  bool ts = plug->thread_safe;
+  size_t sl = path.find_last_of("/\\");
+  std::string lib = (sl == std::string::npos) ? path : path.substr(sl + 1);
+  release_plugin_ref(plug, true);
+
+  unsigned char dummy[16] = {0};
+  int pr = ProbeClsPlugin(name.c_str(), dummy, (int)sizeof(dummy));
+
+  printf("CLS Plugin : %s\n", name.c_str());
+  printf("Library    : %s\n", lib.c_str());
+  printf("ID         : %s\n", id.c_str());
+  printf("Version    : %s\n", ver.c_str());
+  printf("Thread-safe: %s\n", ts ? "yes" : "no");
+  printf("Probe      : %s\n", (pr >= 0) ? "yes" : "no");
+  printf("Stream mode: %s\n", mode_str.c_str());
+  printf("Path       : %s\n", path.c_str());
+  printf("Description: %s\n", desc.c_str());
+  printf("\nUsage / Options:\n");
+  if (!help.empty()) {
+    puts(help.c_str());
+  } else {
+    puts("  (not provided by this plugin)");
+  }
+  fflush(stdout);
+  return 0;
 }
 
 extern "C" int ProbeClsPlugin(const char *method_name, const void *buf,
