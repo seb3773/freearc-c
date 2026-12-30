@@ -1,0 +1,512 @@
+# Linux RISC-V 64 CLS C/C++ build rules (50 plugins -> build/linux-riscv64/)
+# Uses clean scalar fallbacks where x86/ARM SIMD or .S kernels exist:
+#   - cls-lzma2   : portable C decoder (no .S)
+#   - cls-webp    : WEBP_CORE_SRCS only (no NEON/SSE/AVX)
+#   - cls-wavpack : portable C (no .S)
+#   - cls-base64  : scalar codec (no NEON/SSE/AVX)
+#   - cls-balrogg / cls-wwise : scalar crc.c (no crcarm.o / -march=armv8-a+crc)
+#   - cls-reflate / cls-xtool : generic libdeflate/gdeflate (no arm/cpu_features.c)
+#   - cls-zxc     : default scalar variant (no NEON/AVX)
+#   - cls-misa77  : target_portable.cpp only (no NEON/.S)
+
+CC_RISCV64       ?= riscv64-linux-gnu-gcc
+CXX_RISCV64      ?= riscv64-linux-gnu-g++
+RISCV64_CFLAGS    = -O3 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -s -Wl,-z,relro,-z,now
+RISCV64_CXXFLAGS  = -O3 -std=c++11 -fno-rtti -fPIC -fvisibility=hidden -fvisibility-inlines-hidden -Wall -Wextra -Wno-unused-parameter -s -Wl,-z,relro,-z,now
+NANOZIP_RV64_LIBCXX = -static-libstdc++ -static-libgcc
+
+BALROGG_RV64_BASE   = $(patsubst third_party/balrogg/src/%.c,build/linux-riscv64/obj_balrogg/%.o,$(BALROGG_LIB_SRCS))
+
+BALROGG_WWISE_RV64_BASE = $(patsubst third_party/balrogg/src/%.c,build/linux-riscv64/obj_balrogg/%.o,$(BALROGG_WWISE_SRCS))
+
+BALROGG_RV64_OBJS = build/linux-riscv64/obj_balrogg/blr_inproc.o $(BALROGG_RV64_BASE) 
+
+BALROGG_WWISE_RV64_OBJS = build/linux-riscv64/obj_balrogg/blr_inproc_wwise.o $(BALROGG_WWISE_RV64_BASE) 
+
+BASE64_RV64_OBJS = $(patsubst third_party/base64/lib/%.c,build/linux-riscv64/obj_base64/%.o,$(BASE64_COMMON_SRCS))
+
+BROTLI_RV64_OBJS = $(patsubst third_party/brotli/c/%.c,build/linux-riscv64/obj_brotli/%.o,$(BROTLI_LIB_SRCS))
+
+BRUNSLI_RV64_OBJS = $(patsubst third_party/precomp/contrib/brunsli/c/%.cc,build/linux-riscv64/obj_brunsli/%.o,$(BRUNSLI_CXX_SRCS))
+
+BSC_RV64_OBJS    = $(patsubst third_party/libbsc/%.c,build/linux-riscv64/obj_bsc/%.o,$(BSC_C_SRCS)) \
+                    $(patsubst third_party/libbsc/%.cpp,build/linux-riscv64/obj_bsc/%.o,$(BSC_CXX_SRCS))
+
+CLSZLIB_RV64_OBJS = $(patsubst third_party/zlib/%.c,build/linux-riscv64/obj_zlib/%.o,$(XTOOL_ZLIB_SRCS))
+
+CSO_PF_RV64_OBJS  = $(patsubst third_party/xtool/preflate/%.cpp,build/linux-riscv64/obj_xtool/preflate/%.o,$(XTOOL_PF_SRCS))
+
+FL2_RV64_OBJS    = $(patsubst third_party/fast-lzma2/%.c,build/linux-riscv64/obj_lzma2/%.o,$(FL2_C_SRCS)) 
+
+KANZI_RV64_OBJS  = $(patsubst third_party/kanzi/src/%.cpp,build/linux-riscv64/obj_kanzi/%.o,$(KANZI_LIB_SRCS))
+
+KTX2_RV64_OBJS = build/linux-riscv64/obj_xtool/zstd/zstd.o \
+                $(patsubst third_party/zlib/%.c,build/linux-riscv64/obj_ktx2/zlib/%.o,$(KTX2_ZLIB_SRCS)) \
+                $(patsubst cls-ktx2/miniz/%.c,build/linux-riscv64/obj_ktx2/miniz/%.o,$(KTX2_MINIZ_SRCS))
+
+LDEF_RV64_OBJS  = $(patsubst third_party/libdeflate/lib/%.c,build/linux-riscv64/obj_reflate/ldef/%.o,$(LDEF_COMMON_SRCS) )
+
+LIZARD_RV64_OBJS = $(patsubst third_party/lizard/lib/%.c,build/linux-riscv64/obj_lizard/%.o,$(LIZARD_LIB_SRCS))
+
+LZHAM_RV64_OBJS = $(patsubst third_party/lzham/%.cpp,build/linux-riscv64/obj_lzham/%.o,$(LZHAM_POSIX_SRCS))
+
+LZO_RV64_OBJS = $(patsubst third_party/lzo/src/%.c,build/linux-riscv64/obj_lzo/%.o,$(LZO_SRCS))
+
+MESH_RV64_FASTENC = build/linux-riscv64/obj_mesh/lzma_fastenc.o
+
+MESH_RV64_OBJS = $(patsubst cls-mesh/%.cpp,build/linux-riscv64/obj_mesh/%.o,$(MESH_SRCS))
+
+NANOZIP_RV64_OBJS = $(patsubst third_party/nanozip/src/%.cpp,build/linux-riscv64/obj_nanozip/%.o,$(NANOZIP_SRCS))
+
+PRECOMP_RV64_OBJS  = build/linux-riscv64/obj_precomp/mem_file.o \
+                    $(patsubst third_party/precomp/%.c,build/linux-riscv64/obj_precomp/%.o,$(PRECOMP_C_SRCS)) \
+                    $(patsubst third_party/precomp/%.cpp,build/linux-riscv64/obj_precomp/%.o,$(filter %.cpp,$(PRECOMP_CXX_SRCS))) \
+                    $(patsubst third_party/precomp/%.cc,build/linux-riscv64/obj_precomp/%.o,$(filter %.cc,$(PRECOMP_CXX_SRCS)))
+
+UHARC_RV64_OBJS  = $(patsubst third_party/uharc/%.c,build/linux-riscv64/obj_uharc/%.o,$(UHARC_LIB_SRCS))
+
+UNPACKMP2_RV64_OBJS = $(patsubst third_party/unpackmp2/%.c,build/linux-riscv64/obj_unpackmp2/%.o,$(UNPACKMP2_SRCS))
+
+WAVPACK_RV64_OBJS = $(patsubst third_party/wavpack/src/%.c,build/linux-riscv64/obj_wavpack/%.o,$(WAVPACK_C_SRCS))
+
+WEBP_RV64_OBJS   = $(patsubst third_party/libwebp/%.c,build/linux-riscv64/obj_webp/%.o,$(WEBP_CORE_SRCS) )
+
+WWISE_COLD_RV64_OBJS = $(patsubst %,build/linux-riscv64/obj_wwise/%.o,$(WWISE_COLD_NAMES))
+
+XTOOL_RV64_OBJS  = $(patsubst cls-xtool/%.cpp,build/linux-riscv64/obj_xtool/src/%.o,$(XTOOL_SRCS)) \
+                    $(patsubst third_party/zlib/%.c,build/linux-riscv64/obj_xtool/zlib/%.o,$(XTOOL_ZLIB_SRCS)) \
+                    $(patsubst third_party/lz4/%.c,build/linux-riscv64/obj_xtool/lz4/%.o,$(XTOOL_LZ4_SRCS)) \
+                    $(patsubst third_party/zstd/%.c,build/linux-riscv64/obj_xtool/zstd/%.o,$(XTOOL_ZSTD_SRCS)) \
+                    $(patsubst third_party/xtool/lzo/src/%.c,build/linux-riscv64/obj_xtool/lzo/%.o,$(XTOOL_LZO_SRCS)) \
+                    $(patsubst third_party/xtool/gdeflate/lib/%.c,build/linux-riscv64/obj_xtool/gdeflate/%.o,$(XTOOL_GE_C_SRCS) ) \
+                    $(patsubst third_party/xtool/preflate/%.cpp,build/linux-riscv64/obj_xtool/preflate/%.o,$(XTOOL_PF_SRCS))
+
+ZLIB_RV64_OBJS = $(patsubst third_party/zlib/%.c,build/linux-riscv64/obj_reflate/zlib/%.o,$(ZLIB_SRCS))
+
+.PHONY: riscv64
+riscv64: build/linux-riscv64/cls-lz4.so build/linux-riscv64/cls-zstd.so build/linux-riscv64/cls-zpaq.so build/linux-riscv64/cls-brotli.so build/linux-riscv64/cls-bzip3.so build/linux-riscv64/cls-lizard.so build/linux-riscv64/cls-lzav.so build/linux-riscv64/cls-bcm.so build/linux-riscv64/cls-bitshuffle.so build/linux-riscv64/cls-reflate.so build/linux-riscv64/cls-base64.so build/linux-riscv64/cls-wavpack.so build/linux-riscv64/cls-uharc.so build/linux-riscv64/cls-kanzi.so build/linux-riscv64/cls-nanozip.so build/linux-riscv64/cls-precomp.so build/linux-riscv64/cls-xtool.so build/linux-riscv64/xtool-dbgen build/linux-riscv64/cls-zlib.so build/linux-riscv64/cls-bsc.so build/linux-riscv64/cls-lzma2.so build/linux-riscv64/cls-webp.so build/linux-riscv64/cls-unpackmp2.so build/linux-riscv64/cls-dds.so build/linux-riscv64/cls-pcap.so build/linux-riscv64/cls-lzham.so build/linux-riscv64/cls-ecm.so build/linux-riscv64/cls-brunsli.so build/linux-riscv64/cls-balrogg.so build/linux-riscv64/cls-lzo.so build/linux-riscv64/cls-mp12.so build/linux-riscv64/cls-packpnm.so build/linux-riscv64/cls-glza.so build/linux-riscv64/cls-raw16.so build/linux-riscv64/cls-cso.so build/linux-riscv64/cls-ktx2.so build/linux-riscv64/cls-wwise.so build/linux-riscv64/cls-mesh.so build/linux-riscv64/cls-nest.so build/linux-riscv64/cls-minecraftw.so build/linux-riscv64/cls-balz.so build/linux-riscv64/cls-hatanaka.so build/linux-riscv64/cls-mcm.so build/linux-riscv64/cls-lz6.so build/linux-riscv64/cls-decalpha.so build/linux-riscv64/cls-zxc.so build/linux-riscv64/cls-flac.so build/linux-riscv64/cls-zipnn.so build/linux-riscv64/cls-dispack.so build/linux-riscv64/cls-misa77.so build/linux-riscv64/cls-wlz4.so
+
+build/linux-riscv64/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux-riscv64/obj_lz4
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4.c -o build/linux-riscv64/obj_lz4/lz4.o
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4hc.c -o build/linux-riscv64/obj_lz4/lz4hc.o
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4frame.c -o build/linux-riscv64/obj_lz4/lz4frame.o
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/xxhash.c -o build/linux-riscv64/obj_lz4/xxhash.o
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) $(CLS_INC) $(LZ4_INC) cls-lz4/cls-lz4.c \
+	  build/linux-riscv64/obj_lz4/*.o -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/cls-zstd.so: $(ZSTD_SRCS) ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux-riscv64/obj_zstd
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(ZSTD_STRIP_ELF) -DZSTD_MULTITHREAD $(ZSTD_INC) third_party/zstd/zstd.c -o build/linux-riscv64/obj_zstd/zstd.o
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) -ffunction-sections -fdata-sections -DZSTD_MULTITHREAD $(CLS_INC) $(ZSTD_INC) cls-zstd/cls-zstd.c \
+	  build/linux-riscv64/obj_zstd/zstd.o -lpthread -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/cls-zpaq.so: $(ZPAQ_SRCS) third_party/zpaq/libzpaq.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux-riscv64/obj_zpaq
+	$(CXX_RISCV64) -c $(LIB_FLAGS_O3_CPP) -fPIC -fvisibility=hidden -Dunix -DNOJIT $(ZPAQ_INC) third_party/zpaq/libzpaq.cpp -o build/linux-riscv64/obj_zpaq/libzpaq.o
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) -Dunix -DNOJIT $(CLS_INC) $(ZPAQ_INC) cls-zpaq/cls-zpaq.cpp \
+	  build/linux-riscv64/obj_zpaq/libzpaq.o -lstdc++ -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/obj_brotli/%.o: third_party/brotli/c/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(BROTLI_LZ0_DEF) $(BROTLI_INC) $< -o $@
+
+build/linux-riscv64/cls-brotli.so: cls-brotli/cls-brotli.c $(BROTLI_RV64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) $(CLS_INC) $(BROTLI_INC) cls-brotli/cls-brotli.c \
+	  $(BROTLI_RV64_OBJS) -lpthread -lm -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/cls-bzip3.so: $(BZIP3_SRCS) third_party/bzip3/include/libbz3.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux-riscv64/obj_bzip3
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DVERSION=\"1.5.5\" $(BZIP3_INC) third_party/bzip3/src/libbz3.c -o build/linux-riscv64/obj_bzip3/libbz3.o
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) $(CLS_INC) $(BZIP3_INC) cls-bzip3/cls-bzip3.c \
+	  build/linux-riscv64/obj_bzip3/libbz3.o -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/obj_lizard/%.o: third_party/lizard/lib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LIZARD_INC) $< -o $@
+
+build/linux-riscv64/cls-lizard.so: cls-lizard/cls-lizard.c $(LIZARD_RV64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) $(CLS_INC) $(LIZARD_INC) cls-lizard/cls-lizard.c \
+	  $(LIZARD_RV64_OBJS) -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/cls-lzav.so: cls-lzav/cls-lzav.c third_party/lzav/lzav.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux-riscv64
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) $(CLS_INC) $(LZAV_INC) cls-lzav/cls-lzav.c \
+	  -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/cls-bcm.so: cls-bcm/cls-bcm.cpp third_party/bcm/libsais.c third_party/bcm/libsais.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux-riscv64/obj_bcm
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(BCM_INC) third_party/bcm/libsais.c -o build/linux-riscv64/obj_bcm/libsais.o
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) $(CLS_INC) $(BCM_INC) cls-bcm/cls-bcm.cpp \
+	  build/linux-riscv64/obj_bcm/libsais.o -lstdc++ -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/cls-bitshuffle.so: $(BSHUF_SRCS) third_party/bitshuffle/bitshuffle_core.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux-riscv64/obj_bshuf
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(BSHUF_INC) third_party/bitshuffle/bitshuffle_core.c -o build/linux-riscv64/obj_bshuf/bitshuffle_core.o
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(BSHUF_INC) third_party/bitshuffle/iochain.c -o build/linux-riscv64/obj_bshuf/iochain.o
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) $(CLS_INC) $(BSHUF_INC) cls-bitshuffle/cls-bitshuffle.c \
+	  build/linux-riscv64/obj_bshuf/*.o -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/obj_reflate/zlib/%.o: third_party/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DZ_SOLO $(ZLIB_SOLO_FLAGS) $(ZLIB_INC) $< -o $@
+
+build/linux-riscv64/obj_reflate/ldef/%.o: third_party/libdeflate/lib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden '-DLIBDEFLATE_EXPORT_SYM=' '-DLIBDEFLATEAPI=' $(LDEF_INC) $< -o $@
+
+build/linux-riscv64/cls-reflate.so: cls-reflate/cls-reflate.cpp $(ZLIB_RV64_OBJS) $(LDEF_RV64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) -DZ_SOLO $(CLS_INC) $(ZLIB_INC) $(LDEF_INC) cls-reflate/cls-reflate.cpp \
+	  $(ZLIB_RV64_OBJS) $(LDEF_RV64_OBJS) -lstdc++ -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/obj_uharc/%.o: third_party/uharc/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c -std=c99 $(LIB_FLAGS_O3_C) -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(UHARC_INC) $< -o $@
+
+build/linux-riscv64/cls-uharc.so: cls-uharc/cls-uharc.c $(UHARC_RV64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CC_RISCV64) -shared -std=c99 $(RISCV64_CFLAGS) $(CLS_INC) $(UHARC_INC) cls-uharc/cls-uharc.c \
+	  $(UHARC_RV64_OBJS) -lm -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/obj_base64/%.o: third_party/base64/lib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DBASE64_STATIC_DEFINE $(BASE64_INC) $< -o $@
+
+build/linux-riscv64/cls-base64.so: cls-base64/cls-base64.cpp $(BASE64_RV64_OBJS) third_party/base64/include/libbase64.h ../src/Compression/_CLS/cls.h
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) -DBASE64_STATIC_DEFINE $(CLS_INC) $(BASE64_INC) cls-base64/cls-base64.cpp \
+	  $(BASE64_RV64_OBJS) -lstdc++ -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/obj_wavpack/%.o: third_party/wavpack/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(WAVPACK_COMMON_DEF) $(WAVPACK_INC) $< -o $@
+
+build/linux-riscv64/cls-wavpack.so: cls-wavpack/cls-wavpack.cpp $(WAVPACK_RV64_OBJS) third_party/wavpack/include/wavpack.h ../src/Compression/_CLS/cls.h
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) $(CLS_INC) $(WAVPACK_INC) cls-wavpack/cls-wavpack.cpp \
+	  $(WAVPACK_RV64_OBJS) -lm -lstdc++ -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/obj_kanzi/%.o: third_party/kanzi/src/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_RISCV64) -c $(LIB_FLAGS_O3_CPP) $(KANZI_CXXFLAGS) -ffunction-sections -fdata-sections -fPIC -fvisibility=hidden $(KANZI_INC) $< -o $@
+
+build/linux-riscv64/cls-kanzi.so: cls-kanzi/cls-kanzi.cpp $(KANZI_RV64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) $(KANZI_CXXFLAGS) -ffunction-sections -fdata-sections $(CLS_INC) $(KANZI_INC) cls-kanzi/cls-kanzi.cpp \
+	  $(KANZI_RV64_OBJS) -lstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,--version-script=cls-exports.map -o $@
+
+build/linux-riscv64/obj_nanozip/%.o: third_party/nanozip/src/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_RISCV64) -c $(NANOZIP_OBJ_CXXFLAGS) -fPIC -fvisibility=hidden $(NANOZIP_INC) $< -o $@
+
+build/linux-riscv64/cls-nanozip.so: cls-nanozip/cls-nanozip.cpp $(NANOZIP_RV64_OBJS) third_party/nanozip/include/nz_cls_codec.h ../src/Compression/_CLS/cls.h
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) -std=c++17 -ffunction-sections -fdata-sections -DNDEBUG $(CLS_INC) $(NANOZIP_INC) cls-nanozip/cls-nanozip.cpp \
+	  $(NANOZIP_RV64_OBJS) -pthread $(NANOZIP_RV64_LIBCXX) -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/obj_precomp/mem_file.o: third_party/precomp/mem_file.cpp third_party/precomp/mem_file.h
+	@mkdir -p $(dir $@)
+	$(CXX_RISCV64) -c $(PRECOMP_OURS_CXX) -fPIC -fvisibility=hidden $(PRECOMP_INC) $< -o $@
+
+build/linux-riscv64/obj_precomp/%.o: third_party/precomp/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c $(PRECOMP_LIB_C) -fPIC -fvisibility=hidden $(PRECOMP_INC) $< -o $@
+
+build/linux-riscv64/obj_precomp/%.o: third_party/precomp/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_RISCV64) -c $(PRECOMP_LIB_CXX) -fPIC -fvisibility=hidden $(PRECOMP_INC) $< -o $@
+
+build/linux-riscv64/obj_precomp/%.o: third_party/precomp/%.cc
+	@mkdir -p $(dir $@)
+	$(CXX_RISCV64) -c $(PRECOMP_LIB_CXX) -fPIC -fvisibility=hidden $(PRECOMP_INC) $< -o $@
+
+build/linux-riscv64/cls-precomp.so: cls-precomp/cls-precomp.cpp $(PRECOMP_RV64_OBJS) $(BROTLI_RV64_OBJS) third_party/precomp/precomp_api.h ../src/Compression/_CLS/cls.h
+	$(CXX_RISCV64) -shared $(PRECOMP_OURS_CXX) -fPIC -fvisibility=hidden -fvisibility-inlines-hidden -s $(CLS_INC) $(PRECOMP_INC) cls-precomp/cls-precomp.cpp \
+	  $(PRECOMP_RV64_OBJS) $(BROTLI_RV64_OBJS) -pthread -lm $(NANOZIP_RV64_LIBCXX) -Wl,--gc-sections -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/obj_xtool/src/xtool_ini.o build/linux-riscv64/obj_xtool/src/xtool_db.o build/linux-riscv64/obj_xtool/src/xtool_parsers.o build/linux-riscv64/obj_xtool/src/xtool_plugins.o: build/linux-riscv64/obj_xtool/src/%.o: cls-xtool/%.cpp $(XTOOL_HEADERS) ../src/Compression/_CLS/cls.h
+	@mkdir -p $(dir $@)
+	$(CXX_RISCV64) -c $(XTOOL_COLD_CXX) -fPIC -fvisibility=hidden $(CLS_INC) $(XTOOL_INC) $< -o $@
+
+build/linux-riscv64/obj_xtool/src/%.o: cls-xtool/%.cpp $(XTOOL_HEADERS) ../src/Compression/_CLS/cls.h
+	@mkdir -p $(dir $@)
+	$(CXX_RISCV64) -c $(XTOOL_OURS_CXX) -fPIC -fvisibility=hidden $(CLS_INC) $(XTOOL_INC) $< -o $@
+
+build/linux-riscv64/obj_xtool/zlib/%.o: third_party/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden -DZ_SOLO $(ZLIB_SOLO_FLAGS) $(ZLIB_INC) $< -o $@
+
+build/linux-riscv64/obj_xtool/lz4/%.o: third_party/lz4/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden $(LZ4_STRIP_ELF) $(LZ4_INC) $< -o $@
+
+build/linux-riscv64/obj_xtool/zstd/%.o: third_party/zstd/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden $(ZSTD_STRIP_ELF) $(ZSTD_INC) $< -o $@
+
+build/linux-riscv64/obj_xtool/lzo/%.o: third_party/xtool/lzo/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden -Ithird_party/xtool/lzo/include -Ithird_party/xtool/lzo/src $< -o $@
+
+build/linux-riscv64/obj_xtool/gdeflate/%.o: third_party/xtool/gdeflate/lib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c $(XTOOL_LIB_C) -fPIC -fvisibility=hidden -Ithird_party/xtool/gdeflate -Ithird_party/xtool/gdeflate/lib $< -o $@
+
+build/linux-riscv64/obj_xtool/preflate/%.o: third_party/xtool/preflate/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_RISCV64) -c $(XTOOL_LIB_CXX) -fPIC -fvisibility=hidden -Ithird_party/xtool/preflate $< -o $@
+
+build/linux-riscv64/cls-xtool.so: $(XTOOL_RV64_OBJS)
+	@mkdir -p $(dir $@)
+	$(CXX_RISCV64) -shared -s -fPIC -fvisibility=hidden $(XTOOL_RV64_OBJS) -ldl -lm -lpthread -latomic $(NANOZIP_RV64_LIBCXX) -Wl,--gc-sections -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/xtool-dbgen: cls-xtool/xtool_dbgen.cpp build/linux-riscv64/obj_xtool/zlib/crc32.o
+	@mkdir -p $(dir $@)
+	$(CXX_RISCV64) -O3 -std=c++17 -Wall -Wextra -Wno-unused-parameter -DNDEBUG -s -ffunction-sections -fdata-sections $(ZLIB_INC) cls-xtool/xtool_dbgen.cpp build/linux-riscv64/obj_xtool/zlib/crc32.o -lpthread $(NANOZIP_RV64_LIBCXX) -Wl,--gc-sections -o $@
+
+build/linux-riscv64/obj_zlib/%.o: third_party/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DZ_SOLO $(ZLIB_SOLO_FLAGS) $(ZLIB_INC) $< -o $@
+
+build/linux-riscv64/cls-zlib.so: cls-zlib/cls-zlib.c $(CLSZLIB_RV64_OBJS) third_party/zlib/zlib.h ../src/Compression/_CLS/cls.h
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) -ffunction-sections -fdata-sections -DZ_SOLO $(CLS_INC) $(ZLIB_INC) cls-zlib/cls-zlib.c \
+	  $(CLSZLIB_RV64_OBJS) -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/obj_bsc/%.o: third_party/libbsc/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c -std=c99 $(LIB_FLAGS_O3_C) -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(BSC_INC) $< -o $@
+
+build/linux-riscv64/obj_bsc/%.o: third_party/libbsc/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_RISCV64) -c -O3 -std=c++17 -w -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(BSC_INC) $< -o $@
+
+build/linux-riscv64/cls-bsc.so: cls-bsc/cls-bsc.cpp $(BSC_RV64_OBJS) third_party/libbsc/libbsc.h third_party/libbsc/filters.h ../src/Compression/_CLS/cls.h
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) -std=c++17 -ffunction-sections -fdata-sections -DNDEBUG $(CLS_INC) $(BSC_INC) cls-bsc/cls-bsc.cpp \
+	  $(BSC_RV64_OBJS) -pthread $(NANOZIP_RV64_LIBCXX) -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/obj_lzma2/%.o: third_party/fast-lzma2/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(FL2_INC) $< -o $@
+
+
+build/linux-riscv64/cls-lzma2.so: cls-lzma2/cls-lzma2.c $(FL2_RV64_OBJS) third_party/fast-lzma2/fast-lzma2.h ../src/Compression/_CLS/cls.h
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(FL2_INC) cls-lzma2/cls-lzma2.c \
+	  $(FL2_RV64_OBJS) -pthread -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/obj_webp/%.o: third_party/libwebp/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) $(WEBP_DEF) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(WEBP_INC) $< -o $@
+
+build/linux-riscv64/cls-webp.so: cls-webp/cls-webp.c $(WEBP_RV64_OBJS) third_party/libwebp/src/webp/encode.h third_party/libwebp/src/webp/decode.h ../src/Compression/_CLS/cls.h
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) $(WEBP_DEF) -ffunction-sections -fdata-sections $(CLS_INC) $(WEBP_INC) cls-webp/cls-webp.c \
+	  $(WEBP_RV64_OBJS) -pthread -lm -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/obj_unpackmp2/%.o: third_party/unpackmp2/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c -std=c99 $(LIB_FLAGS_O3_C) -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(UNPACKMP2_INC) $< -o $@
+
+build/linux-riscv64/cls-unpackmp2.so: cls-unpackmp2/cls-unpackmp2.c $(UNPACKMP2_RV64_OBJS) third_party/unpackmp2/um2_internal.h ../src/Compression/_CLS/cls.h
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(UNPACKMP2_INC) cls-unpackmp2/cls-unpackmp2.c \
+	  $(UNPACKMP2_RV64_OBJS) -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/cls-dds.so: cls-dds/cls-dds.c ../src/Compression/_CLS/cls.h
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) -std=c99 -fno-strict-aliasing -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-dds/cls-dds.c \
+	  -Wl,--gc-sections -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/cls-pcap.so: cls-pcap/cls-pcap.c ../src/Compression/_CLS/cls.h
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) -std=c99 -fno-strict-aliasing -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-pcap/cls-pcap.c \
+	  -Wl,--gc-sections -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/obj_lzham/%.o: third_party/lzham/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_RISCV64) -c $(LIB_FLAGS_O3_CPP) -fno-strict-aliasing -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(LZHAM_INC) $< -o $@
+
+build/linux-riscv64/cls-lzham.so: cls-lzham/cls-lzham.cpp $(LZHAM_RV64_OBJS) third_party/lzham/include/lzham.h ../src/Compression/_CLS/cls.h
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) -fno-strict-aliasing -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(LZHAM_INC) cls-lzham/cls-lzham.cpp \
+	  $(LZHAM_RV64_OBJS) -pthread $(NANOZIP_RV64_LIBCXX) -Wl,--gc-sections -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/cls-ecm.so: cls-ecm/cls-ecm.c ../src/Compression/_CLS/cls.h
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) -std=c99 -fno-strict-aliasing -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-ecm/cls-ecm.c \
+	  -Wl,--gc-sections -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
+
+build/linux-riscv64/obj_brunsli/%.o: third_party/precomp/contrib/brunsli/c/%.cc
+	@mkdir -p $(dir $@)
+	$(CXX_RISCV64) -c $(BRUNSLI_LIB_FLAGS) -fPIC -fvisibility=hidden $(BRUNSLI_INC) $< -o $@
+
+build/linux-riscv64/cls-brunsli.so: cls-brunsli/cls-brunsli.cpp $(BRUNSLI_RV64_OBJS) $(BROTLI_RV64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) -std=c++17 -Wno-sign-compare -fsigned-char -DBRUNSLI_DISABLE_LOG -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(BRUNSLI_INC) cls-brunsli/cls-brunsli.cpp \
+	  $(BRUNSLI_RV64_OBJS) $(BROTLI_RV64_OBJS) $(NANOZIP_RV64_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -o $@
+
+build/linux-riscv64/obj_balrogg/blr_inproc.o: cls-balrogg/blr_inproc.c cls-balrogg/blr_inproc.h
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c -std=c99 -O3 -Wall -Wextra -Wno-unused-parameter -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(BALROGG_INC) $< -o $@
+
+build/linux-riscv64/obj_balrogg/blr_inproc_vorbis.o: cls-balrogg/blr_inproc.c cls-balrogg/blr_inproc.h
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c -std=c99 -O3 -Wall -Wextra -Wno-unused-parameter -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DBLR_VORBIS_ONLY $(BALROGG_INC) $< -o $@
+
+build/linux-riscv64/obj_balrogg/blr_inproc_wwise.o: cls-balrogg/blr_inproc.c cls-balrogg/blr_inproc.h
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c -std=c99 -O3 -Wall -Wextra -Wno-unused-parameter -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DBLR_VORBIS_ONLY -DBLR_WITH_OPUS $(BALROGG_INC) $< -o $@
+
+
+build/linux-riscv64/obj_balrogg/%.o: third_party/balrogg/src/%.c cls-balrogg/blr_inproc_shims.h
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c $(BALROGG_SHIM) -fdata-sections -fPIC -fvisibility=hidden $(BALROGG_INC) $< -o $@
+
+build/linux-riscv64/cls-balrogg.so: cls-balrogg/cls-balrogg.cpp $(BALROGG_RV64_OBJS) cls-balrogg/blr_inproc.h ../src/Compression/_CLS/cls.h
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) -std=c++17 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(BALROGG_INC) cls-balrogg/cls-balrogg.cpp \
+	  $(BALROGG_RV64_OBJS) -pthread -lm $(NANOZIP_RV64_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -o $@
+
+build/linux-riscv64/obj_wwise/%.o: cls-wwise/ww2ogg/%.cpp $(wildcard cls-wwise/ww2ogg/*.h)
+	@mkdir -p $(dir $@)
+	$(CXX_RISCV64) -c $(filter-out -s -Wl%,$(patsubst -O3,-Os,$(RISCV64_CXXFLAGS))) -std=c++17 -frtti -fexceptions -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $< -o $@
+
+build/linux-riscv64/cls-wwise.so: $(WWISE_SRC) cls-wwise/wwise.map $(WWISE_COLD_RV64_OBJS) $(WAVPACK_RV64_OBJS) $(BALROGG_WWISE_RV64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) -std=c++17 -frtti -fexceptions -pthread -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $(WWISE_HOT_SRC) \
+	  $(WWISE_COLD_RV64_OBJS) $(WAVPACK_RV64_OBJS) $(BALROGG_WWISE_RV64_OBJS) -lm $(NANOZIP_RV64_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-wwise/wwise.map -o $@
+
+
+build/linux-riscv64/obj_lzo/%.o: third_party/lzo/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -fno-strict-aliasing -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(LZO_INC) $< -o $@
+
+build/linux-riscv64/cls-lzo.so: cls-lzo/cls-lzo.c $(LZO_RV64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) -std=c99 -fno-strict-aliasing -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(LZO_INC) cls-lzo/cls-lzo.c \
+	  $(LZO_RV64_OBJS) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -o $@
+
+build/linux-riscv64/cls-mp12.so: $(MP12_DEPS)
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) -std=c99 -fwrapv -fno-strict-aliasing -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-mp12/cls-mp12.c \
+	  -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -o $@
+
+build/linux-riscv64/cls-packpnm.so: $(PACKPNM_DEPS)
+	@mkdir -p build/linux-riscv64/obj_packpnm
+	$(CXX_RISCV64) -c $(LIB_FLAGS_O3_CPP) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DBUILD_LIB -DUNIX -DNDEBUG $(PACKPNM_INC) third_party/packpnm/packpnm.cpp -o build/linux-riscv64/obj_packpnm/packpnm.o
+	$(CXX_RISCV64) -c $(LIB_FLAGS_O3_CPP) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DBUILD_LIB -DUNIX -DNDEBUG $(PACKPNM_INC) third_party/packpnm/aricoder.cpp -o build/linux-riscv64/obj_packpnm/aricoder.o
+	$(CXX_RISCV64) -c $(LIB_FLAGS_O3_CPP) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DBUILD_LIB -DUNIX -DNDEBUG $(PACKPNM_INC) third_party/packpnm/bitops.cpp -o build/linux-riscv64/obj_packpnm/bitops.o
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(PACKPNM_INC) cls-packpnm/cls-packpnm.cpp \
+	  build/linux-riscv64/obj_packpnm/*.o $(NANOZIP_RV64_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -o $@
+
+build/linux-riscv64/cls-glza.so: $(GLZA_DEPS)
+	@mkdir -p build/linux-riscv64/obj_glza
+	@for f in GLZAcomp GLZAformat GLZAcompress GLZAencode GLZAdecode GLZAmodel; do \
+	  $(CC_RISCV64) -c -O3 -std=c11 -w -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DNDEBUG $(GLZA_INC) third_party/glza/$$f.c -o build/linux-riscv64/obj_glza/$$f.o || exit 1; \
+	done
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) -std=c11 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(GLZA_INC) cls-glza/cls-glza.c \
+	  build/linux-riscv64/obj_glza/*.o -lpthread -lm -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -o $@
+
+build/linux-riscv64/cls-raw16.so: $(CHARLS_DEPS)
+	@mkdir -p build/linux-riscv64/obj_raw16
+	@for f in $(CHARLS_NAMES); do \
+	  $(CXX_RISCV64) -c -O3 -std=c++17 -fno-rtti -DCHARLS_STATIC -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -w $(CHARLS_INC) third_party/charls/src/$$f.cpp -o build/linux-riscv64/obj_raw16/$$f.o || exit 1; \
+	done
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) -std=c++17 -fno-rtti -DCHARLS_STATIC -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) $(CHARLS_INC) cls-raw16/cls-raw16.cpp \
+	  build/linux-riscv64/obj_raw16/*.o $(NANOZIP_RV64_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -o $@
+
+build/linux-riscv64/cls-cso.so: cls-cso/cls-cso.cpp $(CSO_PF_RV64_OBJS) build/linux-riscv64/cls-lz4.so ../src/Compression/_CLS/cls.h
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(XTOOL_PCH) $(CLS_INC) $(CSO_INC) cls-cso/cls-cso.cpp \
+	  $(CSO_PF_RV64_OBJS) build/linux-riscv64/obj_lz4/lz4.o build/linux-riscv64/obj_lz4/lz4hc.o $(NANOZIP_RV64_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -o $@
+
+build/linux-riscv64/obj_ktx2/zlib/%.o: third_party/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -DNDEBUG -fPIC -fvisibility=hidden $(ZLIB_TURBO_OPT_OFF) -Icls-ktx2 $(ZLIB_INC) $< -o $@
+
+build/linux-riscv64/obj_ktx2/miniz/%.o: cls-ktx2/miniz/%.c
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -DNDEBUG -fPIC -fvisibility=hidden $(KTX2_MINIZ_FLAGS) -Icls-ktx2/miniz $< -o $@
+
+build/linux-riscv64/cls-ktx2.so: cls-ktx2/cls-ktx2.cpp cls-ktx2/ktx2.map $(KTX2_RV64_OBJS) ../src/Compression/_CLS/cls.h
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(KTX2_INC) cls-ktx2/cls-ktx2.cpp \
+	  $(KTX2_RV64_OBJS) $(NANOZIP_RV64_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-ktx2/ktx2.map -o $@
+
+build/linux-riscv64/obj_mesh/%.o: cls-mesh/%.cpp $(MESH_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX_RISCV64) -c -O3 -std=c++17 -fno-rtti -DNDEBUG -fPIC -fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections $(MESH_INC) $< -o $@
+
+build/linux-riscv64/obj_mesh/lzma_fastenc.o: $(MESH_FASTENC_SRC) $(MESH_FASTENC_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c -O3 -std=gnu11 -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -I../src/Compression/LZMA2/sdk25 $< -o $@
+
+build/linux-riscv64/cls-mesh.so: cls-mesh/mesh.map $(MESH_RV64_OBJS) $(MESH_RV64_FASTENC) ../src/Compression/_CLS/cls.h
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections \
+	  $(MESH_RV64_OBJS) $(MESH_RV64_FASTENC) $(NANOZIP_RV64_LIBCXX) -pthread -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-mesh/mesh.map -o $@
+
+build/linux-riscv64/cls-minecraftw.so: cls-minecraftw/cls-minecraftw.cpp cls-minecraftw/minecraftw.map $(CSO_PF_RV64_OBJS) build/linux-riscv64/cls-lz4.so ../src/Compression/_CLS/cls.h
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(XTOOL_PCH) $(CLS_INC) $(CSO_INC) cls-minecraftw/cls-minecraftw.cpp \
+	  $(CSO_PF_RV64_OBJS) build/linux-riscv64/obj_lz4/lz4.o $(NANOZIP_RV64_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-minecraftw/minecraftw.map -o $@
+
+build/linux-riscv64/cls-balz.so: cls-balz/cls-balz.cpp cls-balz/balz.map ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux-riscv64
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-balz/cls-balz.cpp \
+	  $(NANOZIP_RV64_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-balz/balz.map -o $@
+
+build/linux-riscv64/cls-hatanaka.so: $(HATANAKA_SRCS) cls-hatanaka/rnx_ctx.h cls-hatanaka/hatanaka.map ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux-riscv64
+	$(CC_RISCV64) -shared -fPIC $(HATANAKA_FLAGS) -fno-stack-protector $(CLS_INC) -Icls-hatanaka $(HATANAKA_SRCS) \
+	  -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--build-id=none -Wl,--version-script=cls-hatanaka/hatanaka.map -s -o $@
+
+build/linux-riscv64/cls-mcm.so: $(MCM_SRCS) $(MCM_HDRS) cls-mcm/mcm.map ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux-riscv64
+	$(CXX_RISCV64) -shared -fPIC $(MCM_FLAGS) $(CLS_INC) -Icls-mcm $(MCM_SRCS) \
+	  -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,--version-script=cls-mcm/mcm.map -Wl,-z,noexecstack -Wl,-z,relro,-z,now $(NANOZIP_RV64_LIBCXX) -Wl,--as-needed -Wl,-soname,cls-mcm.so -s -o $@
+
+build/linux-riscv64/cls-lz6.so: $(LZ6_DEPS) cls-lz6/lz6.map
+	@mkdir -p build/linux-riscv64 build/linux-riscv64/obj_lz6
+	@for f in $(LZ6_CORE_SRC) $(LZ6_HC2_SRC); do \
+	  $(CC_RISCV64) -std=c99 -fPIC -fvisibility=hidden $(LZ6_DEFS) $(LZ6_VFLAGS) -O3 -c $$f -o build/linux-riscv64/obj_lz6/`basename $$f .c`.o || exit 1; \
+	done
+	@for f in $(LZ6_SEQ_SRC); do \
+	  $(CC_RISCV64) -std=c99 -fPIC -fvisibility=hidden $(LZ6_DEFS) $(LZ6_VFLAGS) -O2 -c $$f -o build/linux-riscv64/obj_lz6/`basename $$f .c`.o || exit 1; \
+	done
+	$(CC_RISCV64) -std=c99 -fPIC -fvisibility=hidden $(LZ6_DEFS) $(LZ6_PFLAGS) -c cls-lz6/cls_lz6.c -o build/linux-riscv64/obj_lz6/cls_lz6.o
+	$(CC_RISCV64) -shared build/linux-riscv64/obj_lz6/*.o -Wl,--version-script=cls-lz6/lz6.map -Wl,-z,noexecstack -Wl,-z,relro,-z,now -s -lm -o $@
+
+build/linux-riscv64/cls-zxc.so: $(ZXC_DEPS)
+	@mkdir -p build/linux-riscv64 build/linux-riscv64/obj_zxc
+	@rm -f build/linux-riscv64/obj_zxc/*.o
+	@for f in $(ZXC_CORE_SRCS); do \
+	  $(CC_RISCV64) $(ZXC_COMMON) $(ZXC_LIN_DEFS) -fPIC -c $(ZXC_DIR)/src/lib/$$f.c -o build/linux-riscv64/obj_zxc/core_$$f.o || exit 1; \
+	done
+	@for f in $(ZXC_VAR_SRCS); do \
+	  $(CC_RISCV64) $(ZXC_COMMON) $(ZXC_LIN_DEFS) -fPIC -DZXC_FUNCTION_SUFFIX=_default -c $(ZXC_DIR)/src/lib/zxc_$$f.c -o build/linux-riscv64/obj_zxc/def_$$f.o || exit 1; \
+	done
+	$(CC_RISCV64) $(ZXC_COMMON) $(ZXC_LIN_DEFS) -fPIC -c cls-zxc/cls_zxc.c -o build/linux-riscv64/obj_zxc/cls_zxc.o
+	$(CC_RISCV64) -shared build/linux-riscv64/obj_zxc/*.o -Wl,--gc-sections -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-zxc/zxc.map -s -o $@
+
+build/linux-riscv64/cls-nest.so: $(NEST_DEPS) $(CSO_PF_RV64_OBJS) $(BRUNSLI_RV64_OBJS) $(BROTLI_RV64_OBJS) build/linux-riscv64/obj_xtool/zstd/zstd.o
+	$(CXX_RISCV64) -shared $(RISCV64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -fsigned-char -DBRUNSLI_DISABLE_LOG -ffunction-sections -fdata-sections $(XTOOL_PCH) $(CLS_INC) $(NEST_INC) cls-nest/cls-nest.cpp \
+	  $(CSO_PF_RV64_OBJS) $(BRUNSLI_RV64_OBJS) $(BROTLI_RV64_OBJS) build/linux-riscv64/obj_xtool/zstd/zstd.o $(NANOZIP_RV64_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-nest/nest.map -o $@
+
+build/linux-riscv64/cls-decalpha.so: cls-decalpha/cls-decalpha.c cls-decalpha/decalpha.map ../src/Compression/_CLS/cls.h
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-decalpha/cls-decalpha.c \
+	  -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-decalpha/decalpha.map -o $@
+
+build/linux-riscv64/cls-dispack.so: cls-dispack/cls-dispack.c cls_crc32.h cls-exports.map ../src/Compression/_CLS/cls.h
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-dispack/cls-dispack.c \
+	  -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -o $@
+
+build/linux-riscv64/cls-wlz4.so: $(WLZ4_DEPS)
+	@mkdir -p build/linux-riscv64 build/linux-riscv64/obj_wlz4
+	$(CC_RISCV64) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DNDEBUG -I$(WLZ4_DIR) $(WLZ4_DIR)/WLZ4.c -o build/linux-riscv64/obj_wlz4/WLZ4.o
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) -I$(WLZ4_DIR) cls-wlz4/cls-wlz4.c build/linux-riscv64/obj_wlz4/WLZ4.o \
+	  -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -o $@
+
+build/linux-riscv64/cls-misa77.so: $(MISA77_DEPS)
+	@mkdir -p build/linux-riscv64 build/linux-riscv64/obj_misa77
+	@rm -f build/linux-riscv64/obj_misa77/*.o
+	$(CXX_RISCV64) $(MISA77_CXXFLAGS) -fPIC $(MISA77_INC) -c $(MISA77_DIR)/src/isa/target_portable.cpp -o build/linux-riscv64/obj_misa77/target_portable.o
+	$(CXX_RISCV64) $(MISA77_CXXFLAGS) -fPIC $(MISA77_INC) -c $(MISA77_DIR)/src/compress.cpp -o build/linux-riscv64/obj_misa77/compress.o
+	$(CXX_RISCV64) $(MISA77_CXXFLAGS) -fPIC $(MISA77_INC) -c $(MISA77_DIR)/src/decompress.cpp -o build/linux-riscv64/obj_misa77/decompress.o
+	$(CXX_RISCV64) $(MISA77_CXXFLAGS) -fPIC $(MISA77_INC) -c $(MISA77_DIR)/src/misa77_c.cpp -o build/linux-riscv64/obj_misa77/misa77_c.o
+	$(CC_RISCV64) $(RISCV64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) -I$(MISA77_DIR)/include -c cls-misa77/cls-misa77.c -o build/linux-riscv64/obj_misa77/cls_misa77.o
+	$(CXX_RISCV64) -shared build/linux-riscv64/obj_misa77/target_portable.o \
+	  build/linux-riscv64/obj_misa77/compress.o build/linux-riscv64/obj_misa77/decompress.o build/linux-riscv64/obj_misa77/misa77_c.o \
+	  build/linux-riscv64/obj_misa77/cls_misa77.o \
+	  $(NANOZIP_RV64_LIBCXX) -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -s -o $@
+
+build/linux-riscv64/cls-flac.so: cls-flac/cls-flac.c cls-flac/flac.map cls_crc32.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux-riscv64
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) -I. cls-flac/cls-flac.c \
+	  -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-flac/flac.map -o $@
+
+build/linux-riscv64/cls-zipnn.so: cls-zipnn/cls-zipnn.c cls-zipnn/zipnn.map cls_crc32.h ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux-riscv64
+	$(CC_RISCV64) -shared $(RISCV64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) -I. cls-zipnn/cls-zipnn.c \
+	  -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-zipnn/zipnn.map -o $@
+

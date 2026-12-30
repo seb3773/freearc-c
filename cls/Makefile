@@ -2247,3 +2247,5 @@ optional: rust pascal
 clean:
 	rm -rf build
 
+-include Makefile.riscv64
+
