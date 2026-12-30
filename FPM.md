@@ -19,7 +19,7 @@ This guide explains **FPM (FreeArc Plugin Modules)** — FreeArc-c's lightweight
 `FPM_API_VERSION 1` defines capability bits via `FPM_CAP_*`:
 - **`FPM_CAP_HOOK`** *(active in v1)* — Lifecycle/metadata hooks (`FPM_ARCHIVE_BEGIN`, `FPM_ENTRY`, `FPM_ARCHIVE_END`). Exercised by [`fpm-manifest`](fpm/fpm-manifest/).
 - **`FPM_CAP_VERIFY`** *(reserved)* — Reserved bit for dedicated verify-only host op (current archive signing/verification is implemented by [`fpm-sign`](fpm/fpm-sign/) via `FPM_CAP_HOOK` + `FPM_CAP_ARC_TAP`).
-- **`FPM_CAP_CONTAINER`** *(reserved)* — External container read/list/extract/convert (`.7z`, `.zip`, `.tar.*`, `.rar`, `.iso`).
+- **`FPM_CAP_CONTAINER`** *(active in v1)* — External container read/convert (`FPM_CONTAINER_EXTRACT`, two-phase `FPM_CONTAINER_FLAG_PROBE` + extract into host-managed temp dir before `PRE_ADD` / `write_archive`). Exercised by [`fpm-convert`](fpm/fpm-convert/).
 - **`FPM_CAP_STORAGE`** *(reserved)* — Virtual/remote archive I/O backends (SFTP, S3, WebDAV).
 - **`FPM_CAP_KEY`** *(reserved)* — External key/secret providers (OS keyring, SSH agent, vault).
 - **`FPM_CAP_ARC_TAP`** *(active in v1)* — Streaming write-tap (`FPM_ARC_BYTES`) receiving archive bytes in-flight as volumes are written. Exercised by [`fpm-hash`](fpm/fpm-hash/).
@@ -124,6 +124,7 @@ All structures use `#pragma pack(push, FPM, 1)` and begin with `uint32_t struct_
 | `FPM_ENTRY` | `11` | `const FpmEntryInfo *` |
 | `FPM_ARCHIVE_END` | `12` | `const FpmArchiveSummary *` |
 | `FPM_ARC_BYTES` | `13` | `const FpmArcBytes *` (streaming write-tap during archive write, requires `FPM_CAP_ARC_TAP`) |
+| `FPM_CONTAINER_EXTRACT` | `14` | `FpmContainerRequest *` (probe or extract external container into host temp dir, requires `FPM_CAP_CONTAINER`) |
 
 ### Host Callbacks (`op`)
 | Callback | Value | Semantics |
@@ -152,6 +153,7 @@ All structures use `#pragma pack(push, FPM, 1)` and begin with `uint32_t struct_
 - **`FpmEntryInfo`**: `struct_size`, `flags` (`IS_DIR`, `IS_SYMLINK`, `HAS_CRC`, `HAS_MODE`, `HAS_COMPSIZE`, `HAS_UID_GID`, `HAS_VOL_INDEX`), `stage` (`ADD`, `LIST`, `TEST`, `EXTRACT`, `PRE_ADD`), `status` (`OK`/`EXTRACTED`, `SKIPPED`, `ERROR`, `OVERWRITTEN`), `block_index`, `crc32`, `mode`, `reserved`, `mtime`, `size`, `compsize` *(solid-block packed size)*, `rel_path`, `disk_path`, `symlink_target`, `compressor`, `uid`, `gid`, `first_volume_index` *(1-based starting volume)*.
 - **`FpmArchiveSummary`**: `struct_size`, `cmd`, `exit_code`, `elapsed_ms`, `entry_count`, `file_count`, `dir_count`, `skipped_count`, `error_count`, `total_orig_bytes`, `total_packed_bytes`, `volume_count`, `archive_path`, `first_volume_path`.
 - **`FpmArcBytes`**: `struct_size`, `volume_index` (1-based), `offset` (in volume), `len`, `data` (read-only chunk).
+- **`FpmContainerRequest`**: `struct_size`, `flags` (`FPM_CONTAINER_FLAG_PROBE=1`, `FPM_CONTAINER_FLAG_KEEP_ROOT=2`), `out_flags`, `reserved`, `src_path`, `dest_dir` (`NULL` during probe), `max_files`, `max_bytes`, `out_file_count`, `out_total_bytes`.
 
 ---
 
@@ -265,4 +267,5 @@ arc a --fpm-dir=fpm/build/linux --fpm=hello test.arc ./some_dir
 | `fpm-hdf5` | [`fpm/fpm-hdf5/README.md`](fpm/fpm-hdf5/README.md) | Zero-dependency HDF5 / NetCDF-4 / MATLAB v7.3 / NetCDF Classic (`CDF-1/2/5`) metadata cataloger (v0–v3 superblocks, `OHDR` v1/v2, `TREE`/`SNOD`/`HEAP` + dense `FRHP`/`FHDB`/`FHIB` + `BTHD`/`BTIN`/`BTLF`, layouts v1–v4, filters v1/v2, `GCOL` `vlen` attrs, `.h5cat.jsonl`, `dry_run=1`, `LIST` `no_source`) |
 | `fpm-sign` | [`fpm/fpm-sign/README.md`](fpm/fpm-sign/README.md) | Zero-dependency Minisign-compatible Ed25519 archive signing & fail-closed pre-extraction verification (`.minisig` `"ED"`, in-flight `FPM_ARC_BYTES`, multi-volume sign & verify, `keygen=` `0600` POSIX, `optional=0\|1`, `--checksum-stem`, rejects scrypt `"Sc"` keys in v1) |
 | `fpm-ignore` | [`fpm/fpm-ignore/README.md`](fpm/fpm-ignore/README.md) | Zero-dependency `.arcignore` / `.gitignore` and size-based `PRE_ADD` filter (negation `!`, `**`, `dir/`, `preset=dev\|cache\|all`, `max_size=`/`min_size=`/`skip_empty=`, `dry_run=1`, JSONL `out=`) |
+| `fpm-convert` | [`fpm/fpm-convert/README.md`](fpm/fpm-convert/README.md) | One-step external archive converter (`.zip`/`.7z`/`.tar.*`/`.rar`/...) via `dlopen` `libarchive` + optional `7z`/`unar` fallback (no shell), security guards, `keep_root=0\|1`, `password=` (`arc a --fpm=convert out.arc input.7z -m5`) |
 

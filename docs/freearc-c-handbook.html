@@ -765,7 +765,7 @@
 
       <span class="toc-group">Extensions &amp; Packaging</span>
       <a href="#cls">7. The 57-Plugin CLS Ecosystem</a>
-      <a href="#fpm">7b. FPM Extension Plugins (21 Plugins)</a>
+      <a href="#fpm">7b. FPM Extension Plugins (22 Plugins)</a>
       <a href="#config">8. arc.ini, Groups &amp; External Tools</a>
       <a href="#security">9. Encryption, Recovery &amp; Volumes</a>
       <a href="#sfx">10. Self-Extracting Packages (SFX)</a>
@@ -1380,12 +1380,12 @@ arc --fpm-dir=./fpm/build/linux --fpm-info sign</code></pre></div>
 
       <h3>ABI v1 Capabilities &amp; Host Footprint</h3>
       <ul>
-        <li><strong>Active in v1:</strong> <code>FPM_CAP_HOOK</code> (<code>FPM_ARCHIVE_BEGIN</code>, <code>FPM_ENTRY</code>, <code>FPM_ARCHIVE_END</code> — guaranteed even on <code>rc != 0</code>), <code>FPM_CAP_ARC_TAP</code> (streaming in-flight <code>FPM_ARC_BYTES</code> write-tap during volume writes), and <code>FPM_CAP_PRE_ADD</code> (opt-in pre-write hook returning <code>ALLOW</code> / <code>SKIP</code> / <code>ABORT</code> / <code>STOP</code> before creating the archive).</li>
-        <li><strong>Reserved in <code>fpm/fpm.h</code>:</strong> <code>FPM_CAP_VERIFY</code> (signatures), <code>FPM_CAP_CONTAINER</code> (external formats), <code>FPM_CAP_STORAGE</code> (remote backends), and <code>FPM_CAP_KEY</code> (external key providers).</li>
+        <li><strong>Active in v1:</strong> <code>FPM_CAP_HOOK</code> (<code>FPM_ARCHIVE_BEGIN</code>, <code>FPM_ENTRY</code>, <code>FPM_ARCHIVE_END</code> — guaranteed even on <code>rc != 0</code>), <code>FPM_CAP_ARC_TAP</code> (streaming in-flight <code>FPM_ARC_BYTES</code> write-tap during volume writes), <code>FPM_CAP_PRE_ADD</code> (opt-in pre-write hook returning <code>ALLOW</code> / <code>SKIP</code> / <code>ABORT</code> / <code>STOP</code> before creating the archive), and <code>FPM_CAP_CONTAINER</code> (two-phase <code>FPM_CONTAINER_EXTRACT</code> probe/extract into host-managed temp dirs before <code>PRE_ADD</code> / <code>write_archive</code>).</li>
+        <li><strong>Reserved in <code>fpm/fpm.h</code>:</strong> <code>FPM_CAP_VERIFY</code> (signatures), <code>FPM_CAP_STORAGE</code> (remote backends), and <code>FPM_CAP_KEY</code> (external key providers).</li>
         <li><strong>Footprint &amp; zero idle cost:</strong> Compile-time toggle <code>make ENABLE_FPM=0</code> removes all FPM host code. With <code>ENABLE_FPM=1</code>, the initial host delta (ABI v1) is <code>+12 288 B</code> Linux <code>arc</code> / <code>+4 096 B</code> <code>unarc</code>, and <code>+12 800 B</code> Win64 <code>arc.exe</code> / <code>+8 192 B</code> <code>unarc.exe</code> (<code>+0 B</code> in all SFX binaries and <code>libunarc</code>). When no <code>--fpm=</code> flag is passed: zero <code>dlopen</code>, zero directory scans, zero hot-loop overhead.</li>
       </ul>
 
-      <h3>Bundled FPM Plugins (21 Plugins)</h3>
+      <h3>Bundled FPM Plugins (22 Plugins)</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Plugin</th><th>Capabilities</th><th>Purpose</th><th>Size (Linux / Win64)</th></tr></thead>
@@ -1411,6 +1411,7 @@ arc --fpm-dir=./fpm/build/linux --fpm-info sign</code></pre></div>
             <tr><td><code>fpm-fits</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Zero-CFITSIO FITS / <code>.fits.gz</code> header &amp; HDU cataloger (80-char cards, 2880-byte blocks, zero pixel loading, <code>raw16</code> / <code>bitshuffle</code> hints, <code>.fitscat.jsonl</code>, <code>dry_run=1</code>, <code>LIST</code>)</td><td>71.5 KB / 229.9 KB</td></tr>
             <tr><td><code>fpm-sign</code></td><td><code>HOOK</code>, <code>ARC_TAP</code>, <code>PRE_ADD</code>*</td><td>Zero-dependency Minisign-compatible Ed25519 archive signing &amp; fail-closed pre-extraction verification (<code>.minisig</code> <code>ED</code>, in-flight <code>FPM_ARC_BYTES</code>, multi-volume sign &amp; verify, <code>keygen=</code> <code>0600</code> POSIX, <code>optional=0|1</code>, <code>--checksum-stem</code>; rejects scrypt <code>Sc</code> keys in v1; *<code>PRE_ADD</code> only in <code>keygen</code> dry-run)</td><td>83.7 KB / 228.4 KB</td></tr>
             <tr><td><code>fpm-ignore</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Zero-dependency <code>.arcignore</code> / <code>.gitignore</code> &amp; size-based <code>PRE_ADD</code> file filter (negation <code>!</code>, <code>**</code>, <code>dir/</code>, <code>preset=dev|cache|all</code>, <code>max_size=</code>/<code>min_size=</code>/<code>skip_empty=</code>, <code>dry_run=1</code> preview, JSONL <code>out=</code>)</td><td>51.0 KB / 194.0 KB</td></tr>
+            <tr><td><code>fpm-convert</code></td><td><code>HOOK</code>, <code>CONTAINER</code></td><td>Converts external archive containers (<code>.zip</code>, <code>.7z</code>, <code>.tar.*</code>, <code>.rar</code>, <code>.iso</code>, <code>.cab</code>, ...) into standalone <code>.arc</code> in one step (<code>arc a --fpm=convert out.arc input.7z -m5</code>); <code>dlopen</code> <code>libarchive</code> + optional <code>7z</code>/<code>unar</code> fallback (no shell), anti-zip-slip &amp; zip-bomb guards, <code>keep_root=0|1</code>, <code>password=</code></td><td>65.8 KB / 237.0 KB</td></tr>
           </tbody>
         </table>
       </div>

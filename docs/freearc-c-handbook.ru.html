@@ -766,7 +766,7 @@
 
       <span class="toc-group">Расширения и упаковка</span>
       <a href="#cls">7. Экосистема из 57 CLS-плагинов</a>
-      <a href="#fpm">7b. Плагины расширений FPM (21)</a>
+      <a href="#fpm">7b. Плагины расширений FPM (22)</a>
       <a href="#config">8. arc.ini, группы и внешние утилиты</a>
       <a href="#security">9. Шифрование, восстановление и тома</a>
       <a href="#sfx">10. Самораспаковывающиеся архивы (SFX)</a>
@@ -1381,12 +1381,12 @@ arc --fpm-dir=./fpm/build/linux --fpm-info sign</code></pre></div>
 
       <h3>Возможности ABI v1 и накладные расходы</h3>
       <ul>
-        <li><strong>Активно в v1:</strong> <code>FPM_CAP_HOOK</code> (<code>FPM_ARCHIVE_BEGIN</code>, <code>FPM_ENTRY</code>, <code>FPM_ARCHIVE_END</code> — вызывается даже при <code>rc != 0</code>), <code>FPM_CAP_ARC_TAP</code> (потоковый перехват <code>FPM_ARC_BYTES</code> при записи томов) и <code>FPM_CAP_PRE_ADD</code> (проверка до создания архива с кодами <code>ALLOW</code> / <code>SKIP</code> / <code>ABORT</code> / <code>STOP</code>).</li>
-        <li><strong>Зарезервировано в <code>fpm/fpm.h</code>:</strong> <code>FPM_CAP_VERIFY</code> (подписи), <code>FPM_CAP_CONTAINER</code> (внешние форматы), <code>FPM_CAP_STORAGE</code> (удалённые хранилища) и <code>FPM_CAP_KEY</code> (провайдеры ключей).</li>
+        <li><strong>Активно в v1:</strong> <code>FPM_CAP_HOOK</code> (<code>FPM_ARCHIVE_BEGIN</code>, <code>FPM_ENTRY</code>, <code>FPM_ARCHIVE_END</code> — вызывается даже при <code>rc != 0</code>), <code>FPM_CAP_ARC_TAP</code> (потоковый перехват <code>FPM_ARC_BYTES</code> при записи томов), <code>FPM_CAP_PRE_ADD</code> (проверка до создания архива с кодами <code>ALLOW</code> / <code>SKIP</code> / <code>ABORT</code> / <code>STOP</code>) и <code>FPM_CAP_CONTAINER</code> (двухфазный <code>FPM_CONTAINER_EXTRACT</code>: проверка и распаковка во временную папку хоста до <code>PRE_ADD</code> / <code>write_archive</code>).</li>
+        <li><strong>Зарезервировано в <code>fpm/fpm.h</code>:</strong> <code>FPM_CAP_VERIFY</code> (подписи), <code>FPM_CAP_STORAGE</code> (удалённые хранилища) и <code>FPM_CAP_KEY</code> (провайдеры ключей).</li>
         <li><strong>Накладные расходы:</strong> <code>make ENABLE_FPM=0</code> полностью исключает код хоста FPM. С <code>ENABLE_FPM=1</code> прирост хоста минимален (<code>+12 КБ</code> <code>arc</code> / <code>+4 КБ</code> <code>unarc</code> Linux, <code>+0 Б</code> во всех SFX и <code>libunarc</code>). Без флага <code>--fpm=</code> нет ни одного <code>dlopen</code>, ни сканирования папок, ни замедления горячего цикла.</li>
       </ul>
 
-      <h3>Встроенные FPM-плагины (21 плагин)</h3>
+      <h3>Встроенные FPM-плагины (22 плагина)</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Плагин</th><th>Возможности</th><th>Назначение</th><th>Размер (Linux / Win64)</th></tr></thead>
@@ -1412,6 +1412,7 @@ arc --fpm-dir=./fpm/build/linux --fpm-info sign</code></pre></div>
             <tr><td><code>fpm-fits</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Каталогизатор заголовков и HDU FITS / <code>.fits.gz</code> без CFITSIO (карты по 80 симв., блоки 2880 Б, без чтения пикселей, подсказки <code>raw16</code> / <code>bitshuffle</code>, <code>.fitscat.jsonl</code>)</td><td>71.5 KB / 229.9 KB</td></tr>
             <tr><td><code>fpm-sign</code></td><td><code>HOOK</code>, <code>ARC_TAP</code>, <code>PRE_ADD</code>*</td><td>Подпись архивов Ed25519 (совместимо с Minisign <code>.minisig</code> <code>ED</code>) и проверка до распаковки без зависимостей (потоковый <code>FPM_ARC_BYTES</code>, многотомная подпись и проверка, <code>keygen=</code> <code>0600</code> POSIX, <code>optional=0|1</code>, <code>--checksum-stem</code>; ключи scrypt <code>Sc</code> отклоняются в v1; *<code>PRE_ADD</code> только для <code>keygen</code> dry-run)</td><td>83.7 KB / 228.4 KB</td></tr>
             <tr><td><code>fpm-ignore</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Фильтр файлов <code>PRE_ADD</code> по правилам <code>.arcignore</code> / <code>.gitignore</code> и размеру без зависимостей (отрицание <code>!</code>, <code>**</code>, <code>dir/</code>, <code>preset=dev|cache|all</code>, <code>max_size=</code>/<code>min_size=</code>/<code>skip_empty=</code>, <code>dry_run=1</code>, JSONL <code>out=</code>)</td><td>51.0 KB / 194.0 KB</td></tr>
+            <tr><td><code>fpm-convert</code></td><td><code>HOOK</code>, <code>CONTAINER</code></td><td>Конвертер внешних архивов (<code>.zip</code>, <code>.7z</code>, <code>.tar.*</code>, <code>.rar</code>, <code>.iso</code>, <code>.cab</code>, ...) в автономный <code>.arc</code> за один шаг (<code>arc a --fpm=convert out.arc input.7z -m5</code>); <code>dlopen</code> <code>libarchive</code> + опц. <code>7z</code>/<code>unar</code> (без shell), защита от zip-slip и zip-bomb, <code>keep_root=0|1</code>, <code>password=</code></td><td>65.8 KB / 237.0 KB</td></tr>
           </tbody>
         </table>
       </div>

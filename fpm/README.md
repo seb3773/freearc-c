@@ -80,6 +80,9 @@ fpm/
 └── fpm-ignore/          # Zero-dependency .arcignore / .gitignore & size-based PRE_ADD filter
     ├── fpm-ignore.cpp
     └── README.md
+└── fpm-convert/         # External archive container converter (libarchive dlopen + 7z/unar fallback)
+    ├── fpm-convert.cpp
+    └── README.md
 ```
 
 ## Bundled Plugins
@@ -107,6 +110,7 @@ fpm/
 | [`fpm-hdf5`](fpm-hdf5/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency **HDF5 / NetCDF-4 / MATLAB v7.3 / NetCDF Classic** (`CDF-1/2/5`) metadata cataloger (superblock v0–v3 + userblock, `OHDR` v1/v2 + `OCHK` + shared msgs, `TREE`/`SNOD`/`HEAP` + dense `FRHP`/`FHDB`/`FHIB` + `BTHD`/`BTIN`/`BTLF`, layouts v1–v4, filters v1/v2, `GCOL` `vlen` attrs, `.h5cat.jsonl`, `dry_run=1`, `LIST` `no_source`). |
 | [`fpm-sign`](fpm-sign/) | `FPM_CAP_HOOK`, `FPM_CAP_ARC_TAP`, `FPM_CAP_PRE_ADD` *(keygen dry-run)* | Zero-dependency **Minisign-compatible Ed25519** archive signing & pre-extraction verification (`.minisig` prehashed `"ED"`, in-flight `FPM_ARC_BYTES` hashing, multi-volume sign & verify, fail-closed before extraction, `keygen=` `0600` POSIX, rejects scrypt `"Sc"` keys in v1). |
 | [`fpm-ignore`](fpm-ignore/) | `FPM_CAP_HOOK`, `FPM_CAP_PRE_ADD` | Zero-dependency **`.arcignore` / `.gitignore`** and size-based `PRE_ADD` file filter (negation `!`, `**`, `dir/`, anchoring `/`, `preset=dev\|cache\|all`, `max_size=`/`min_size=`/`skip_empty=`, `dry_run=1` preview, JSONL `out=`). |
+| [`fpm-convert`](fpm-convert/) | `FPM_CAP_HOOK`, `FPM_CAP_CONTAINER` | Converts external archives (`.zip`, `.7z`, `.tar.*`, `.rar`, `.iso`, `.cab`, ...) into standalone `.arc` archives in one step (`arc a --fpm=convert out.arc input.7z -m5`); dynamically loads `libarchive` (`dlopen`/`LoadLibrary`) with optional `7z`/`unar` CLI fallback (no shell) and anti-zip-slip / zip-bomb guards. |
 
 ## Building
 
