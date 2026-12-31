@@ -73,6 +73,11 @@ void SetEncryptionRuntimeDecompLimit (uint64 limit)
     g_enc_decomp_mem_limit = limit;
 }
 
+uint64 GetEncryptionRuntimeDecompLimit (void)
+{
+    return g_enc_decomp_mem_limit;
+}
+
 /*-------------------------------------------------*/
 /* LibTomCrypt registration                        */
 /*-------------------------------------------------*/
@@ -196,6 +201,8 @@ int find_mode (char *name)
 struct KdfCacheEntry {
     int      valid;
     int      from_encrypt;
+    int      kdf;
+    int      numIterations;
     int      m_kib;
     int      t_cost;
     int      lanes;
@@ -264,7 +271,8 @@ static int kdf_hash_password_locked(const BYTE *pwd, int pwdSize, uint8_t out_di
     return 1;
 }
 
-static int kdf_cache_lookup(const BYTE *pwd, int pwdSize, int m_kib, int t_cost, int lanes,
+static int kdf_cache_lookup(const BYTE *pwd, int pwdSize, int kdf, int numIterations,
+                            int m_kib, int t_cost, int lanes,
                             int keySize, const BYTE *salt, int saltSize,
                             BYTE *out_salt, int *out_saltSize, BYTE *out_material)
 {
@@ -276,7 +284,8 @@ static int kdf_cache_lookup(const BYTE *pwd, int pwdSize, int m_kib, int t_cost,
     for (int i = 0; i < KDF_CACHE_SLOTS; i++) {
         const KdfCacheEntry *e = &g_kdf_cache[i];
         if (!e->valid) continue;
-        if (e->m_kib != m_kib || e->t_cost != t_cost || e->lanes != lanes || e->keySize != keySize)
+        if (e->kdf != kdf || e->numIterations != numIterations ||
+            e->m_kib != m_kib || e->t_cost != t_cost || e->lanes != lanes || e->keySize != keySize)
             continue;
         if (mc_ct_memcmp(e->pwd_digest, digest, 32) != 0)
             continue;
@@ -298,7 +307,8 @@ static int kdf_cache_lookup(const BYTE *pwd, int pwdSize, int m_kib, int t_cost,
     return found;
 }
 
-static void kdf_cache_store(const BYTE *pwd, int pwdSize, int m_kib, int t_cost, int lanes,
+static void kdf_cache_store(const BYTE *pwd, int pwdSize, int kdf, int numIterations,
+                            int m_kib, int t_cost, int lanes,
                             int keySize, const BYTE *salt, int saltSize, const BYTE *material,
                             int from_encrypt)
 {
@@ -306,7 +316,9 @@ static void kdf_cache_store(const BYTE *pwd, int pwdSize, int m_kib, int t_cost,
     KdfCacheEntry *slot = &g_kdf_cache[g_kdf_cache_next];
     g_kdf_cache_next = (g_kdf_cache_next + 1) % KDF_CACHE_SLOTS;
     mc_secure_zero(slot, sizeof(*slot));
-    slot->m_kib    = m_kib;
+    slot->kdf           = kdf;
+    slot->numIterations = numIterations;
+    slot->m_kib         = m_kib;
     slot->t_cost   = t_cost;
     slot->lanes    = lanes;
     slot->keySize  = keySize;
@@ -791,6 +803,7 @@ extern "C" int GenerateEncryptionMethodEx (char *algorithm, const char *password
     {
         int cached_saltSize = 0;
         if (kdf_cache_lookup ((const BYTE*)(password ? password : ""), pwdSize,
+                              ENC_KDF_ARGON2ID, 0,
                               e->argon2_mem_kib, e->argon2_time, e->argon2_lanes, keySize,
                               NULL, 0, salt, &cached_saltSize, material) &&
             cached_saltSize == saltSize)
@@ -818,27 +831,44 @@ extern "C" int GenerateEncryptionMethodEx (char *algorithm, const char *password
                 return krc == -2 ? FREEARC_ERRCODE_NOT_ENOUGH_MEMORY : FREEARC_ERRCODE_INVALID_COMPRESSOR;
             }
             kdf_cache_store ((const BYTE*)(password ? password : ""), pwdSize,
+                             ENC_KDF_ARGON2ID, 0,
                              e->argon2_mem_kib, e->argon2_time, e->argon2_lanes, keySize,
                              salt, saltSize, material, 1);
         }
     }
     else
     {
-        if (systemRandomData ((char*)salt, saltSize) != saltSize)
+        int cached_saltSize = 0;
+        if (kdf_cache_lookup ((const BYTE*)(password ? password : ""), pwdSize,
+                              ENC_KDF_PBKDF2, e->numIterations,
+                              0, 0, 0, keySize,
+                              NULL, 0, salt, &cached_saltSize, material) &&
+            cached_saltSize == saltSize)
         {
-            mc_secure_zero (iv, sizeof(iv));
-            delete cm;
-            return FREEARC_ERRCODE_READ;
+            /* Reuse session salt & derived key; fresh random IV is generated per block. */
         }
-        int krc = Pbkdf2HmacChecked ((const BYTE*)(password ? password : ""), pwdSize,
-                                     salt, saltSize, e->numIterations, material, keySize + 2);
-        if (krc != FREEARC_OK)
+        else
         {
-            mc_secure_zero (iv, sizeof(iv));
-            mc_secure_zero (salt, sizeof(salt));
-            mc_secure_zero (material, sizeof(material));
-            delete cm;
-            return krc;
+            if (systemRandomData ((char*)salt, saltSize) != saltSize)
+            {
+                mc_secure_zero (iv, sizeof(iv));
+                delete cm;
+                return FREEARC_ERRCODE_READ;
+            }
+            int krc = Pbkdf2HmacChecked ((const BYTE*)(password ? password : ""), pwdSize,
+                                         salt, saltSize, e->numIterations, material, keySize + 2);
+            if (krc != FREEARC_OK)
+            {
+                mc_secure_zero (iv, sizeof(iv));
+                mc_secure_zero (salt, sizeof(salt));
+                mc_secure_zero (material, sizeof(material));
+                delete cm;
+                return krc;
+            }
+            kdf_cache_store ((const BYTE*)(password ? password : ""), pwdSize,
+                             ENC_KDF_PBKDF2, e->numIterations,
+                             0, 0, 0, keySize,
+                             salt, saltSize, material, 1);
         }
     }
 
@@ -1114,6 +1144,7 @@ extern "C" int InjectDecryptionKeyEx (char *method, const char *password, size_t
             return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
         }
         if (!kdf_cache_lookup ((const BYTE*)password, pwdSize,
+                               ENC_KDF_ARGON2ID, 0,
                                e->argon2_mem_kib, e->argon2_time, e->argon2_lanes, keySize,
                                salt, saltSize, NULL, NULL, material))
         {
@@ -1128,6 +1159,7 @@ extern "C" int InjectDecryptionKeyEx (char *method, const char *password, size_t
                 return krc == -2 ? FREEARC_ERRCODE_NOT_ENOUGH_MEMORY : FREEARC_ERRCODE_INVALID_COMPRESSOR;
             }
             kdf_cache_store ((const BYTE*)password, pwdSize,
+                             ENC_KDF_ARGON2ID, 0,
                              e->argon2_mem_kib, e->argon2_time, e->argon2_lanes, keySize,
                              salt, saltSize, material, 0);
         }
@@ -1139,13 +1171,23 @@ extern "C" int InjectDecryptionKeyEx (char *method, const char *password, size_t
             delete cm;
             return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
         }
-        int krc = Pbkdf2HmacChecked ((const BYTE*) password, pwdSize,
-                                     salt, saltSize, e->numIterations, material, keySize + 2);
-        if (krc != FREEARC_OK)
+        if (!kdf_cache_lookup ((const BYTE*)password, pwdSize,
+                               ENC_KDF_PBKDF2, e->numIterations,
+                               0, 0, 0, keySize,
+                               salt, saltSize, NULL, NULL, material))
         {
-            mc_secure_zero (material, sizeof(material));
-            delete cm;
-            return krc;
+            int krc = Pbkdf2HmacChecked ((const BYTE*) password, pwdSize,
+                                         salt, saltSize, e->numIterations, material, keySize + 2);
+            if (krc != FREEARC_OK)
+            {
+                mc_secure_zero (material, sizeof(material));
+                delete cm;
+                return krc;
+            }
+            kdf_cache_store ((const BYTE*)password, pwdSize,
+                             ENC_KDF_PBKDF2, e->numIterations,
+                             0, 0, 0, keySize,
+                             salt, saltSize, material, 0);
         }
     }
 

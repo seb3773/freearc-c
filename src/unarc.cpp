@@ -16,6 +16,7 @@ void UnarcQuit();
 #ifdef FREEARC_SFX_MINI
 void ppmd_release_thread_arenas(void) {}
 void SetEncryptionRuntimeDecompLimit(uint64) {}
+uint64 GetEncryptionRuntimeDecompLimit(void) { return 0; }
 extern "C" void ClearEncryptionKdfCache(void) {}
 extern "C" void FreeExternalCompressorBatches(void) {}
 

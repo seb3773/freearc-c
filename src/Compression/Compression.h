@@ -277,6 +277,7 @@ int    GetSrepExternalMode        (void);
 void   SetSrepRuntimeDecompLimit  (uint64 limit);
 uint64 GetSrepRuntimeDecompLimit  (void);
 void   SetEncryptionRuntimeDecompLimit (uint64 limit);
+uint64 GetEncryptionRuntimeDecompLimit (void);
 #ifndef FREEARC_DECOMPRESS_ONLY
 void   SetSrepRuntimeCompLimit    (uint64 limit);
 uint64 GetSrepRuntimeCompLimit    (void);

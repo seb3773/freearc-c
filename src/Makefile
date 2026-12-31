@@ -150,12 +150,12 @@ WIN64_DEFINES    = -DFREEARC_WIN -DFREEARC_INTEL_BYTE_ORDER -DFREEARC_64BIT -D_F
 # zero-initialized .bss arrays into .data$<sym>, inflating binaries by >1 MiB.
 WIN64_OPT_FLAGS  = -O3 -fstrict-aliasing -ffunction-sections \
                    -fomit-frame-pointer -fno-math-errno -fmerge-all-constants \
-                   -DNDEBUG -fno-threadsafe-statics
+                   -fstack-protector-strong -DNDEBUG -fno-threadsafe-statics
 WIN64_CFLAGS           = $(CODE_FLAGS) $(WIN64_OPT_FLAGS) $(WIN64_DEFINES) $(Extractor_DEFINES) -I. -ICompression
 WIN64_CFLAGS_NO_SA     = $(WIN64_CFLAGS) -fno-strict-aliasing
 WIN64_ENC_CFLAGS       = $(CODE_FLAGS) $(WIN64_OPT_FLAGS) $(WIN64_DEFINES) -I. -ICompression
 WIN64_ENC_CFLAGS_NO_SA = $(WIN64_ENC_CFLAGS) -fno-strict-aliasing
-WIN64_LINK_FLAGS       = -static -static-libgcc -static-libstdc++ -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -lkernel32 -luser32 -lshell32 -ladvapi32 -lole32 -s
+WIN64_LINK_FLAGS       = -static -static-libgcc -static-libstdc++ -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -lssp -lkernel32 -luser32 -lshell32 -ladvapi32 -lole32 -s
 WIN64_GUI_LINK_FLAGS   = $(WIN64_LINK_FLAGS) -mwindows -lcomctl32 -lgdi32
 
 # --- ARM64 configuration ---
@@ -1029,7 +1029,7 @@ LIB_RISCV64_CFLAGS_NO_SA = $(LIB_RISCV64_CFLAGS) -fno-strict-aliasing
 RISCV64_LINK_FLAGS   = -lstdc++ -lrt -lpthread -ldl -lm -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -Wl,-z,relro,-z,now -s
 
 LIB_UNIX_SO_FLAGS    = -shared -lstdc++ -lrt -lpthread -ldl -lm -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -Wl,-soname,libunarc.so -Wl,--exclude-libs,ALL -Wl,--version-script=libunarc.map $(LIB_MODE_SO_FLAGS)
-LIB_WIN64_DLL_FLAGS  = -shared -static -static-libgcc -static-libstdc++ -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--out-implib,libunarc.dll.a -Wl,--exclude-libs,ALL -lkernel32 -luser32 -lshell32 -ladvapi32 -lole32 -s
+LIB_WIN64_DLL_FLAGS  = -shared -static -static-libgcc -static-libstdc++ -Wl,-O1 -Wl,--gc-sections -Wl,--as-needed -Wl,--out-implib,libunarc.dll.a -Wl,--exclude-libs,ALL -lssp -lkernel32 -luser32 -lshell32 -ladvapi32 -lole32 -s
 
 define FREEARC_CODEC_RULES
 $(1):

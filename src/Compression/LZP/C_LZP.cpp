@@ -470,6 +470,7 @@ int lzp_decompress (MemSize BlockSize, int MinCompression, int MinMatchLen, int 
         if (InSize<0) {
             if (InSize == INT_MIN) { errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished; }
             InSize = -InSize;
+            if ((uint32)InSize > 1024u*mb || (BlockSize > 0 && (uint32)InSize > BlockSize)) { errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished; }
             In = lzp_tls.in.acquire((size_t)InSize);
             if (InSize && !In) { errcode = FREEARC_ERRCODE_NOT_ENOUGH_MEMORY; goto finished; }
             READ  (In, InSize);

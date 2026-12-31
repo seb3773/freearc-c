@@ -486,6 +486,7 @@ static DWORD WINAPI multi_decompress_thread (void *paramPtr)
   int ret;
   if (!jmpready && setjmp(jumper) != 0) {
     jmpready = FALSE;
+    UnwindClsThreadState();
     ret = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
   } else {
     jmpready = TRUE;
@@ -844,6 +845,45 @@ int ApplyPasswordBytesToCompressor (char *compressor, const char *password, size
   };
   CMETHOD arr[MAX_METHODS_IN_COMPRESSOR];
   int N = split (copy, COMPRESSION_METHODS_DELIMITER, arr, MAX_METHODS_IN_COMPRESSOR);
+  // Pre-validate encryption stage count & cumulative Argon2id memory BEFORE running any KDF (CRY-02).
+  {
+    int enc_stages = 0;
+    uint64 total_kdf_bytes = 0;
+    uint64 mem_limit = GetEncryptionRuntimeDecompLimit();
+    for (int i = 0; i < N; i++) {
+      if (start_with(arr[i], "aes-") || start_with(arr[i], "blowfish-") ||
+          start_with(arr[i], "twofish-") || start_with(arr[i], "serpent-")) {
+        enc_stages++;
+        if (enc_stages > 4) {
+          wipe_buf (copy, copy_len);
+          free (copy);
+          return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
+        }
+        if (strstr(arr[i], "/gcm")) {
+          // Conservative pre-check: sum declared :m<size> or 64 MiB default.
+          uint64 stage_kib = 65536ULL;
+          const char *mp = strstr(arr[i], ":m");
+          if (mp && isdigit((unsigned char)mp[2])) {
+            char *ep = NULL;
+            unsigned long long mv = strtoull(mp + 2, &ep, 10);
+            if (mv > 0 && ep) {
+              char u = (char)tolower((unsigned char)*ep);
+              if (u == 'g') stage_kib = mv * 1024ULL * 1024ULL;
+              else if (u == 'm') stage_kib = mv * 1024ULL;
+              else stage_kib = mv;
+            }
+          }
+          total_kdf_bytes += stage_kib * 1024ULL;
+          uint64 cap = (mem_limit > 0) ? mem_limit : (256ULL * 1024ULL * 1024ULL);
+          if (total_kdf_bytes > cap) {
+            wipe_buf (copy, copy_len);
+            free (copy);
+            return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
+          }
+        }
+      }
+    }
+  }
   out_compressor[0] = 0;
   int remaining = MAX_METHOD_STRLEN;
   for (int i = 0; i < N; i++)

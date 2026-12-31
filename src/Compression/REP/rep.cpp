@@ -852,8 +852,9 @@ int rep_decompress (unsigned BlockSize, int MinCompression, int ChunkSize, int M
     byte     *endp[MAX_BLOCKS];                      // ������ ������ �������
 
     // ����������� ������ ������� �������� �� ������� ������
+    unsigned MethodBlockSize = BlockSize;
     READ4(BlockSize);
-    if (BlockSize == 0)  ReturnErrorCode (FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
+    if (BlockSize == 0 || (MethodBlockSize > 0 && BlockSize > MethodBlockSize))  ReturnErrorCode (FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
 
     // ����, ���������� ������ ��� ������� ���������� ������� ��� ����� �������� �������
     {

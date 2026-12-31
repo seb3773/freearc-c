@@ -1141,7 +1141,8 @@ int delta_decompress (MemSize BlockSize, int ExtendedTables, CALLBACK_FUNC *call
         // ��������� ���� ���� ������ � �������� ����������� � ��� ������
         int DataSize;              READ4_OR_EOF(DataSize);       // Size of data block
         int TableSize;             READ4(TableSize);             // Size of each table describing data tables
-        if (DataSize < 0 || TableSize < 0 || (TableSize % (int)sizeof(int32)) != 0) {
+        if (DataSize < 0 || TableSize < 0 || (TableSize % (int)sizeof(int32)) != 0 ||
+            (BlockSize > 0 && ((MemSize)DataSize > BlockSize || (MemSize)TableSize > BlockSize))) {
             errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
             goto finished;
         }

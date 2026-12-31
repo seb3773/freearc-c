@@ -1448,20 +1448,29 @@ struct TempFilesLock {
 };
 #endif
 
-static std::vector<MYFILE*> *g_temporary_files = NULL;
+struct TempFileEntry {
+  void       *token;   // Opaque identity key only — NEVER dereferenced (safe across longjmp)
+  std::string path;
+};
+
+static std::vector<TempFileEntry> *g_temporary_files = NULL;
 
 void registerTemporaryFile (MYFILE &file)
 {
+  std::string p = file.filename ? std::string(file.filename) : std::string();
   TempFilesLock lock;
   if (!g_temporary_files)
-    g_temporary_files = new std::vector<MYFILE*>();
+    g_temporary_files = new std::vector<TempFileEntry>();
   for (size_t i = 0; i < g_temporary_files->size(); i++) {
-    if ((*g_temporary_files)[i] == &file) {
+    if ((*g_temporary_files)[i].token == (void*)&file) {
       g_temporary_files->erase(g_temporary_files->begin() + i);
       break;
     }
   }
-  g_temporary_files->push_back(&file);
+  TempFileEntry e;
+  e.token = (void*)&file;
+  e.path  = p;
+  g_temporary_files->push_back(e);
 }
 
 void unregisterTemporaryFile (MYFILE &file)
@@ -1469,7 +1478,7 @@ void unregisterTemporaryFile (MYFILE &file)
   TempFilesLock lock;
   if (!g_temporary_files) return;
   for (size_t i = 0; i < g_temporary_files->size(); i++) {
-    if ((*g_temporary_files)[i] == &file) {
+    if ((*g_temporary_files)[i].token == (void*)&file) {
       g_temporary_files->erase(g_temporary_files->begin() + i);
       return;
     }
@@ -1478,20 +1487,28 @@ void unregisterTemporaryFile (MYFILE &file)
 
 void removeTemporaryFiles (void)
 {
-  std::vector<MYFILE*> snapshot;
+  std::vector<TempFileEntry> snapshot;
   {
     TempFilesLock lock;
     if (!g_temporary_files || g_temporary_files->empty())
       return;
     snapshot = *g_temporary_files;
-#ifdef FREEARC_DLL
     g_temporary_files->clear();
-#endif
   }
   // Enum files in reverse order in order to delete dirs after files they contain
   for (int i = (int)snapshot.size() - 1; i >= 0; i--) {
-    snapshot[(size_t)i]->tryClose();
-    snapshot[(size_t)i]->remove();
+    const std::string &p = snapshot[(size_t)i].path;
+    if (p.empty()) continue;
+#ifdef FREEARC_WIN
+    wchar_t wpath[MY_FILENAME_MAX * 2];
+    if (MultiByteToWideChar(CP_UTF8, 0, p.c_str(), -1, wpath, MY_FILENAME_MAX * 2) > 0) {
+      if (!DeleteFileW(wpath))
+        RemoveDirectoryW(wpath);
+    }
+#else
+    if (unlink(p.c_str()) != 0)
+      rmdir(p.c_str());
+#endif
   }
 }
 

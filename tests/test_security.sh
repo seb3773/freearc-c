@@ -865,6 +865,89 @@ run_case "SEC-02: -ld16m rejects wrapped lzma:d4294901760b" \
 run_case "MEM-01: -ld16m rejects 4x4:lzma:d2147483648b" \
   bash -c "test $mem01_rc -ne 0 && printf '%s' \"\$1\" | grep -q 'exceeding -ld limit'" _ "$mem01_out"
 
+# CRY-02 + PPMD-01: multi-stage Argon2 chain rejected BEFORE KDF; huge ppmd mem rejected
+cp "$T/sec02_base.arc" "$T/cry02_21.arc"
+cp "$T/sec02_base.arc" "$T/ppmd01.arc"
+python3 - "$T/cry02_21.arc" "$T/ppmd01.arc" <<'PY'
+import sys, struct, zlib
+def rdvar(b,p):
+    b0=b[p]
+    if b0&1==0: return b0>>1,p+1
+    if b0&3==1: return struct.unpack_from('<H',b,p)[0]>>2,p+2
+    if b0&7==3: return int.from_bytes(b[p:p+3],'little')>>3,p+3
+    if b0&15==7: return struct.unpack_from('<I',b,p)[0]>>4,p+4
+    if b0&31==15: return int.from_bytes(b[p:p+5],'little')>>5,p+5
+    if b0&63==31: return int.from_bytes(b[p:p+6],'little')>>6,p+6
+    if b0&127==63: return int.from_bytes(b[p:p+7],'little')>>7,p+7
+    if b0&255==127: return struct.unpack_from('<Q',b,p)[0]>>8,p+8
+    return struct.unpack_from('<Q',b,p+1)[0],p+9
+def wrvar(x):
+    if x<128: return bytes([x*2])
+    if x<128*128: return struct.pack('<H',x*4+1)
+    if x<128**3: return (x*8+3).to_bytes(3,'little')
+    if x<128**4: return struct.pack('<I',x*16+7)
+    if x<1<<35: return ((x<<5)+15).to_bytes(5,'little')
+    if x<1<<42: return ((x<<6)+31).to_bytes(6,'little')
+    if x<1<<49: return ((x<<7)+63).to_bytes(7,'little')
+    if x<1<<56: return ((x<<8)+127).to_bytes(8,'little')
+    return bytes([255])+struct.pack('<Q',x)
+def rdstr(b,p):
+    e=b.index(0,p); return b[p:e].decode('latin1'),e+1
+def parse_desc(b,p):
+    if b[p:p+4]!=b'ArC\x01': return None
+    q=p+4; typ,q=rdvar(b,q); comp,q=rdstr(b,q); orig,q=rdvar(b,q); csz,q=rdvar(b,q)
+    if q+8>len(b): return None
+    crc,dcrc=struct.unpack_from('<II',b,q); q+=8
+    if zlib.crc32(b[p:q-4])&0xffffffff!=dcrc: return None
+    return dict(pos=p,type=typ,comp=comp,orig=orig,csz=csz,crc=crc)
+def make_desc(typ,comp,orig,csz,crc):
+    d=b'ArC\x01'+wrvar(typ)+comp.encode()+b'\0'+wrvar(orig)+wrvar(csz)+struct.pack('<I',crc)
+    return d+struct.pack('<I',zlib.crc32(d)&0xffffffff)
+def patch(path, meth):
+    b=open(path,'rb').read()
+    foot=None
+    for p in range(len(b)-4,-1,-1):
+        if b[p:p+4]==b'ArC\x01':
+            d=parse_desc(b,p)
+            if d and d['type']==4: foot=d; break
+    assert foot; fpos=foot['pos']-foot['csz']; fc=b[fpos:foot['pos']]
+    q=0; ncb,q=rdvar(fc,q); entries=[]
+    for _ in range(ncb):
+        t,q=rdvar(fc,q); comp,q=rdstr(fc,q); rel,q=rdvar(fc,q)
+        orig,q=rdvar(fc,q); csz,q=rdvar(fc,q); crc=struct.unpack_from('<I',fc,q)[0]; q+=4
+        entries.append(dict(type=t,comp=comp,orig=orig,csz=csz,crc=crc,abs=fpos-rel))
+    rest=fc[q:]; de=[e for e in entries if e['type']==3][0]
+    ds=de['abs']; dl=de['orig']; dc=b[ds:ds+dl]
+    r=0; nb,r=rdvar(dc,r)
+    for _ in range(nb): _,r=rdvar(dc,r)
+    _,r2=rdstr(dc,r); ndc=dc[:r]+meth.encode()+b'\0'+dc[r2:]
+    ncrc=zlib.crc32(ndc)&0xffffffff; ndd=make_desc(3,'storing',len(ndc),len(ndc),ncrc)
+    nfp=ds+len(ndc)+len(ndd); ofc=bytearray(wrvar(ncb))
+    for e in entries:
+        o,c,crc=e['orig'],e['csz'],e['crc']
+        if e['type']==3: o=c=len(ndc); crc=ncrc
+        ofc+=wrvar(e['type'])+e['comp'].encode()+b'\0'+wrvar(nfp-e['abs'])+wrvar(o)+wrvar(c)+struct.pack('<I',crc)
+    ofc+=rest
+    fnd=make_desc(4,'storing',len(ofc),len(ofc),zlib.crc32(ofc)&0xffffffff)
+    open(path,'wb').write(b[:ds]+ndc+ndd+bytes(ofc)+fnd)
+chain = "storing+" + "+".join(f"aes-256/gcm:s{i:016x}" for i in range(21))
+patch(sys.argv[1], chain)
+patch(sys.argv[2], "ppmd:10:4294967295b")
+PY
+set +e
+t0=$(python3 -c 'import time; print(int(time.time()*1000))')
+"$UNARC" t -cfg- -p pw -ld1g "$T/cry02_21.arc" >/dev/null 2>&1
+cry02_rc=$?
+t1=$(python3 -c 'import time; print(int(time.time()*1000))')
+cry02_ms=$((t1 - t0))
+"$UNARC" t -cfg- "$T/ppmd01.arc" >/dev/null 2>&1
+ppmd01_rc=$?
+set -e
+run_case "CRY-02: 21-stage Argon2 chain rejected before derivation (${cry02_ms}ms)" \
+  test "$cry02_rc" -ne 0 -a "$cry02_ms" -lt 1000
+run_case "PPMD-01: forged ppmd:10:4294967295b rejected cleanly" \
+  test "$ppmd01_rc" -ne 0 -a "$ppmd01_rc" -lt 128
+
 # P1-11: symlink planted at .tmp_sfx / .tmp_rr must not be followed
 printf 'DO_NOT_OVERWRITE' > "$T/victim.txt"
 printf 'sfx_src' > "$T/s_in.txt"

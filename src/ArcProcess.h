@@ -762,7 +762,9 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
   }
 
   if (included && cmd->cmd != 't') {
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
     bool fpm_existed = false;
+#endif
     if (cmd->to_stdout) {
       if (dir->isdir[curfile] || dir->issymlink[curfile]) {
         included = FALSE;
@@ -819,7 +821,9 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
               }
             }
             if (included) {
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
               fpm_existed = sym_exists;
+#endif
               dir_cache->invalidate(fullpath);
               if (unlink(fullpath) != 0 && errno != ENOENT) {
                 return fail_open(FREEARC_ERRCODE_WRITE, std::string("ERROR: cannot replace path for symlink ") + fullpath + ": " + strerror(errno));
@@ -854,7 +858,9 @@ bool BLOCK_EXTRACTOR::outfile_open (PASS pass, bool in_callback)
           }
         }
         if (included) {
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
           fpm_existed = target_exists;
+#endif
           if (use_async_writer && writer_pool && writer_pool->is_started() && bytes_to_write <= AsyncWriterPool::MAX_ASYNC_FILE_SIZE) {
             if (bytes_to_write == 0) {
               staging_async = true;
@@ -1386,10 +1392,13 @@ static bool open_worker_infile_guarded (MYFILE *f, FILENAME name)
   return true;
 }
 
+extern "C" void UnwindClsThreadState(void);
+
 static void extract_block_guarded (BLOCK_EXTRACTOR *ex, DIRECTORY_BLOCK *dirblock, int block_num, const char *resolved, int picked_w)
 {
   if (setjmp(jumper) != 0) {
     jmpready = FALSE;
+    UnwindClsThreadState();
     decompress_block_threads = 0;
     if (ex->outfile_p->isopen()) { ex->outfile_p->close(); ex->outfile_p->remove(); }
     if (!ex->has_error) {
