@@ -375,13 +375,13 @@ cp "$T/repack_crc_bad.arc" "$T/repack_crc_bad.orig.arc"
 if "$ARC" d "$T/repack_crc_bad.arc" drop.txt >/dev/null 2>&1; then false; fi
 run_case "Reject repack on preserved file CRC mismatch (archive untouched)" cmp -s "$T/repack_crc_bad.arc" "$T/repack_crc_bad.orig.arc"
 
-# 10. Trailing dot/space traversal variants ('.. ', '...') rejected
+# 10. All-dot/trailing-space segments: valid non-escaping names on POSIX (CORE-P2-07), rejected on Win64
 python3 "$T/craft_arc.py" dotdot_space "$T/dotdot_space.arc"
 python3 "$T/craft_arc.py" dotdotdot "$T/dotdotdot.arc"
 mkdir -p "$T/case_dots/in"
-if "$UNARC" x -o+ -dp"$T/case_dots/in" "$T/dotdot_space.arc" >/dev/null 2>&1; then false; fi
-if "$UNARC" x -o+ -dp"$T/case_dots/in" "$T/dotdotdot.arc" >/dev/null 2>&1; then false; fi
-run_case "Reject '.. ' and '...' path segments" test ! -e "$T/case_dots/outside_space.txt" -a ! -e "$T/case_dots/outside_dots.txt"
+"$UNARC" x -o+ -dp"$T/case_dots/in" "$T/dotdot_space.arc" >/dev/null 2>&1 || true
+"$UNARC" x -o+ -dp"$T/case_dots/in" "$T/dotdotdot.arc" >/dev/null 2>&1 || true
+run_case "POSIX confines '.. ' and '...' path segments inside target dir" test ! -e "$T/case_dots/outside_space.txt" -a ! -e "$T/case_dots/outside_dots.txt"
 
 if [ -x "$ROOT_DIR/build/win64/unarc.exe" ] && command -v wine >/dev/null 2>&1; then
   python3 "$T/craft_arc.py" win_con "$T/win_con.arc"
@@ -1053,6 +1053,84 @@ FEOF
   run_case "P2-03: FPM ARC_TAP abort fails archive write cleanly (rc=$tap_rc)" \
     test "$tap_rc" -ne 0
 fi
+
+# CORE-P1-03: bare cipher names without '/gcm' still caught by encryption pre-check
+cp "$T/sec02_base.arc" "$T/core_p103.arc"
+python3 - "$T/core_p103.arc" <<'PY'
+import sys, struct, zlib
+def rdvar(b,p):
+    b0=b[p]
+    if b0&1==0: return b0>>1,p+1
+    if b0&3==1: return struct.unpack_from('<H',b,p)[0]>>2,p+2
+    if b0&7==3: return int.from_bytes(b[p:p+3],'little')>>3,p+3
+    if b0&15==7: return struct.unpack_from('<I',b,p)[0]>>4,p+4
+    if b0&31==15: return int.from_bytes(b[p:p+5],'little')>>5,p+5
+    if b0&63==31: return int.from_bytes(b[p:p+6],'little')>>6,p+6
+    if b0&127==63: return int.from_bytes(b[p:p+7],'little')>>7,p+7
+    if b0&255==127: return struct.unpack_from('<Q',b,p)[0]>>8,p+8
+    return struct.unpack_from('<Q',b,p+1)[0],p+9
+def wrvar(x):
+    if x<128: return bytes([x*2])
+    if x<128*128: return struct.pack('<H',x*4+1)
+    if x<128**3: return ((x<<3)|3).to_bytes(3,'little')
+    if x<128**4: return struct.pack('<I',(x<<4)|7)
+    return b'\xff'+struct.pack('<Q',x)
+def rdstr(b,p):
+    e=b.index(0,p); return b[p:e].decode(),e+1
+def make_desc(t,c,o,cs,crc):
+    d=b'ArC\x01'+wrvar(t)+c.encode()+b'\0'+wrvar(o)+wrvar(cs)+struct.pack('<I',crc)
+    return d+struct.pack('<I',zlib.crc32(d)&0xffffffff)
+path=sys.argv[1]; b=open(path,'rb').read()
+fp=b.rfind(b'ArC\x01'); p=fp+4
+_,p=rdvar(b,p); _,p=rdstr(b,p); fo,p=rdvar(b,p); fc,p=rdvar(b,p); p+=8
+assert p==len(b) and fo==fc
+fstart=fp-fc; fcontent=b[fstart:fp]
+r=0; ncb,r=rdvar(fcontent,r); entries=[]
+for _ in range(ncb):
+    t,r=rdvar(fcontent,r); c,r=rdstr(fcontent,r); rel,r=rdvar(fcontent,r)
+    o,r=rdvar(fcontent,r); cs,r=rdvar(fcontent,r); crc=struct.unpack_from('<I',fcontent,r)[0]; r+=4
+    entries.append({'type':t,'comp':c,'abs':fstart-rel,'orig':o,'csz':cs,'crc':crc})
+rest=fcontent[r:]
+de=[e for e in entries if e['type']==3][-1]
+ds=de['abs']; dl=de['orig']; dc=b[ds:ds+dl]
+r=0; nb,r=rdvar(dc,r)
+for _ in range(nb): _,r=rdvar(dc,r)
+_,r2=rdstr(dc,r)
+meth = "storing+" + "+".join(f"aes-256:s{i:016x}" for i in range(6))
+ndc=dc[:r]+meth.encode()+b'\0'+dc[r2:]
+ncrc=zlib.crc32(ndc)&0xffffffff; ndd=make_desc(3,'storing',len(ndc),len(ndc),ncrc)
+nfp=ds+len(ndc)+len(ndd); ofc=bytearray(wrvar(ncb))
+for e in entries:
+    o,c,crc=e['orig'],e['csz'],e['crc']
+    if e['type']==3: o=c=len(ndc); crc=ncrc
+    ofc+=wrvar(e['type'])+e['comp'].encode()+b'\0'+wrvar(nfp-e['abs'])+wrvar(o)+wrvar(c)+struct.pack('<I',crc)
+ofc+=rest
+fnd=make_desc(4,'storing',len(ofc),len(ofc),zlib.crc32(ofc)&0xffffffff)
+open(path,'wb').write(b[:ds]+ndc+ndd+bytes(ofc)+fnd)
+PY
+set +e
+t0=$(python3 -c 'import time; print(int(time.time()*1000))')
+"$UNARC" t -cfg- -p pw -ld1g "$T/core_p103.arc" >/dev/null 2>&1
+p103_rc=$?
+t1=$(python3 -c 'import time; print(int(time.time()*1000))')
+p103_ms=$((t1 - t0))
+set -e
+run_case "CORE-P1-03: 6-stage bare aes-256 chain rejected before KDF (${p103_ms}ms)" \
+  test "$p103_rc" -ne 0 -a "$p103_ms" -lt 1000
+
+# CORE-P2-03: arc r must refuse repairing onto a hardlink of the source archive
+mkdir -p "$T/hl_src"
+printf 'recovery hardlink test payload\n' > "$T/hl_src/f.txt"
+"$ARC" a -cfg- -y -ep -rr10% "$T/hl_orig.arc" "$T/hl_src/f.txt" >/dev/null 2>&1
+python3 -c 'p="'"$T"'/hl_orig.arc"; b=bytearray(open(p,"rb").read()); b[16]^=0xFF; open(p,"wb").write(b)'
+ln -f "$T/hl_orig.arc" "$T/hl_link.arc"
+cp "$T/hl_orig.arc" "$T/hl_ref.arc"
+set +e
+"$ARC" r -cfg- -y "$T/hl_orig.arc" "$T/hl_link.arc" >/dev/null 2>&1
+hl_rc=$?
+set -e
+run_case "CORE-P2-03: arc r refuses hardlink overwrite and preserves source" \
+  sh -c '[ "$1" -ne 0 ] && cmp -s "$2" "$3"' _ "$hl_rc" "$T/hl_orig.arc" "$T/hl_ref.arc"
 
 echo "=================================================================="
 echo " Security Tests Summary: $PASS passed, $FAIL failed"

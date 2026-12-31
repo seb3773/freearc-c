@@ -1627,13 +1627,27 @@ bool recovery_repair_archive(const std::string &arcname,
 #endif
     return p;
   };
+  auto same_file_identity = [](const std::string &a, const std::string &b) -> bool {
+#ifdef FREEARC_WIN
+    (void)a; (void)b;
+    return false;
+#else
+    struct stat sa, sb;
+    if (stat(a.c_str(), &sa) != 0 || stat(b.c_str(), &sb) != 0)
+      return false;
+    return sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+#endif
+  };
   auto check_not_source = [&](const std::string &cand) -> bool {
     std::string cc = canonical_path(cand);
     for (size_t vi = 0; vi < f.vols.size(); vi++) {
-      if (cc == canonical_path(f.vols[vi].path))
+      if (cc == canonical_path(f.vols[vi].path) ||
+          same_file_identity(cand, f.vols[vi].path))
         return false;
     }
-    return cc != canonical_path(f.base_name);
+    if (cc == canonical_path(f.base_name) || same_file_identity(cand, f.base_name))
+      return false;
+    return true;
   };
   MultiVolOut outp;
   auto ensure_out = [&]() -> bool {

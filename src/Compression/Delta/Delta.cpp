@@ -1165,7 +1165,7 @@ int delta_decompress (MemSize BlockSize, int ExtendedTables, CALLBACK_FUNC *call
             int type = TType.get32();
             int rows = TRows.get32();
 
-            if ((uint32)type == 0 || (uint32)type >= (1u << MAX_ELEMENT_SIZE)) {
+            if ((uint32)type <= 1u || (uint32)type >= (1u << (MAX_ELEMENT_SIZE + 1))) {
                 errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
                 goto finished;
             }

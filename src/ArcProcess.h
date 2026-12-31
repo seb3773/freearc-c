@@ -1724,11 +1724,10 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI, uint64 &total_files, uint64 &origs
   arcinfo.read_structure();
 #ifdef FREEARC_SFX
   if (!cmd->list_cmd()) {
-    CHECK(arcinfo.control_blocks_descriptors.size > 0 &&
-              arcinfo.control_blocks_descriptors[0].type == HEADER_BLOCK,
-          (s, "ERROR: archive structure corrupted (first control block is not HEADER_BLOCK)"));
+    bool first_is_hdr = (arcinfo.control_blocks_descriptors.size > 0 &&
+                         arcinfo.control_blocks_descriptors[0].type == HEADER_BLOCK);
     std::string embed_err;
-    CHECK(sfx_embed_cls_prepare(arcinfo.arcfile, arcinfo.SFXSize, embed_err),
+    CHECK(sfx_embed_cls_prepare(arcinfo.arcfile, arcinfo.SFXSize, embed_err, first_is_hdr),
           (s, "%s", embed_err.c_str()));
   }
 #endif
@@ -1822,11 +1821,10 @@ void PROCESS::run ()
   arcinfo.read_structure();
 #ifdef FREEARC_SFX
   if (!cmd->list_cmd()) {
-    CHECK(arcinfo.control_blocks_descriptors.size > 0 &&
-              arcinfo.control_blocks_descriptors[0].type == HEADER_BLOCK,
-          (s, "ERROR: archive structure corrupted (first control block is not HEADER_BLOCK)"));
+    bool first_is_hdr = (arcinfo.control_blocks_descriptors.size > 0 &&
+                         arcinfo.control_blocks_descriptors[0].type == HEADER_BLOCK);
     std::string embed_err;
-    CHECK(sfx_embed_cls_prepare(arcinfo.arcfile, arcinfo.SFXSize, embed_err),
+    CHECK(sfx_embed_cls_prepare(arcinfo.arcfile, arcinfo.SFXSize, embed_err, first_is_hdr),
           (s, "%s", embed_err.c_str()));
   }
 #endif

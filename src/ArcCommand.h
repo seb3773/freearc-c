@@ -615,7 +615,9 @@ COMMAND::COMMAND(int argc, char *argv[]) {
     for (size_t di = 0; di < def_opts.size(); di++) {
       char *s = strdup(def_opts[di].c_str());
 #ifdef FREEARC_LIBRARY
-      dll_alloc_argv.push_back(s);
+      dll_alloc_argv.push_back(std::make_pair(s, strlen(s) + 1));
+#else
+      cli_alloc_argv.push_back(s);
 #endif
       expanded_argv.push_back(s);
     }
@@ -1017,9 +1019,15 @@ COMMAND::COMMAND(int argc, char *argv[]) {
           password = argv[0] + 18;
         else if (strcasecmp(argv[0], "--headerspassword") == 0 && argv[1])
           password = *++argv;
-        else if ((strcasecmp(argv[0], "-kf") == 0 ||
-                  strcasecmp(argv[0], "--keyfile") == 0) &&
-                 argv[1]) {
+        else if (strcasecmp(argv[0], "-kf") == 0 ||
+                 strcasecmp(argv[0], "--keyfile") == 0) {
+          if (!argv[1]) {
+#ifndef FREEARC_LIBRARY
+            fprintf(stderr, "ERROR: missing keyfile path after '%s'\n", argv[0]);
+#endif
+            ok = FALSE;
+            return;
+          }
           keyfile_path = clean_option_path(*++argv);
           has_keyfile = true;
         } else if (strncasecmp(argv[0], "--keyfile=", 10) == 0) {

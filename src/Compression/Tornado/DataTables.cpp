@@ -11,7 +11,8 @@
 #define MAX_TABLE_ROW_AT_DECOMPRESSION 256
 
 // Pad required before and after decompression output buffer to support undiffing
-#define PAD_FOR_TABLES (MAX_TABLE_ROW_AT_DECOMPRESSION*2)
+// Worst case in DataTables::shift(): 3*N - 1 = 767 bytes for N=256 (CORE-P0-03).
+#define PAD_FOR_TABLES (MAX_TABLE_ROW_AT_DECOMPRESSION*3)
 
 
 // Utility part ******************************************************************************
@@ -279,8 +280,14 @@ void DataTables::shift (BYTE *old_pos, BYTE *new_pos)
         // Copy a few first bytes of table that belongs to previous write chunk into place
         // *before* buffer beginning (and therefore before new write chunk) -
         // these bytes required for correct undiffing
-        if (new_pos > p->table_start)
-            memcpy (p->table_start, old, new_pos - p->table_start);
+        if (new_pos > p->table_start) {
+            size_t n = (size_t)(new_pos - p->table_start);
+            if (n > (size_t)PAD_FOR_TABLES) {
+                p->table_start = new_pos - PAD_FOR_TABLES;
+                n = (size_t)PAD_FOR_TABLES;
+            }
+            memcpy (p->table_start, old, n);
+        }
     }
 }
 

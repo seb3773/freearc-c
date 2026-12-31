@@ -542,15 +542,12 @@ public:
     const char *s = tok.c_str();
     if (strcasecmp(s, "--") == 0)
       return false;
-    if (strcasecmp(s, "--method") == 0 || strcasecmp(s, "--dictionary") == 0 ||
-        strcasecmp(s, "--limit-decomp") == 0 || strcasecmp(s, "--limit-comp") == 0) {
+    if (strcasecmp(s, "--dictionary") == 0) {
       takes_value = true;
       return true;
     }
     if (strncasecmp(s, "--method=", 9) == 0 ||
         strncasecmp(s, "--dictionary=", 13) == 0 ||
-        strncasecmp(s, "--limit-decomp=", 15) == 0 ||
-        strncasecmp(s, "--limit-comp=", 13) == 0 ||
         strcasecmp(s, "--storecompressed") == 0 ||
         strcasecmp(s, "--storecompressed-") == 0 ||
         strcasecmp(s, "--max-ratio") == 0 ||
@@ -663,9 +660,11 @@ public:
         }
         filtered.push_back(tok);
         if (takes_value) {
-          if (i + 1 < opts.size()) {
+          if (i + 1 < opts.size() && !opts[i + 1].empty() && opts[i + 1][0] != '-') {
             filtered.push_back(opts[++i]);
           } else {
+            fprintf(stderr, "WARNING: ignoring '%s' missing safe value from untrusted CWD arc.ini (use -cfg ./arc.ini to trust)\n",
+                    tok.c_str());
             filtered.pop_back();
           }
         }

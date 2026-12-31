@@ -60,11 +60,11 @@ static inline bool is_safe_archive_relpath(const char *p)
     while (*cur && !is_path_sep_char(*cur)) cur++;
     size_t slen = (size_t)(cur - seg);
     if (slen == 1 && seg[0] == '.') continue;
+    if (slen == 2 && seg[0] == '.' && seg[1] == '.') return false;
+#ifdef FREEARC_WIN
     size_t tlen = slen;
     while (tlen > 0 && (seg[tlen - 1] == '.' || seg[tlen - 1] == ' ')) tlen--;
-    if (tlen == 0) return false;
-#ifdef FREEARC_WIN
-    if (tlen != slen) return false;
+    if (tlen == 0 || tlen != slen) return false;
     if (is_win_dos_device_name(seg, slen)) return false;
 #endif
   }

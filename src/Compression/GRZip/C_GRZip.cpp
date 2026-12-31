@@ -941,7 +941,7 @@ COMPRESSION_METHOD* parse_GRZIP (char** parameters)
       if (!error) p->MinMatchLen = n;
       else        error=0, p->BlockSize = parseMem (param, &error);
     }
-    if (error || p->BlockSize == 0 || p->Method < 1 || p->Method > 2 ||
+    if (error || p->BlockSize == 0 || p->Method < 1 || p->Method > 4 ||
         p->MinMatchLen < 4 || p->MinMatchLen >= LZP_MaxMatchLen ||
         p->HashSizeLog < 1 || p->HashSizeLog > 24)
       {delete p; return NULL;}  // Ошибка при парсинге параметров метода

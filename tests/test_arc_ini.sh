@@ -638,8 +638,14 @@ test_sec03_cwd_sfx_blocked() {
     printf '[Default options]\n* = -srep\n' > "$d/arc.ini"
     (cd "$d" && "$ARC" a out2.arc f.txt >"$d/out2.txt" 2>"$d/err2.txt") || return 1
     grep -q "ignoring '-srep'" "$d/err2.txt" || return 1
+    # CORE-P1-01: two-token allowlist bypass (--limit-decomp / --method / --dictionary)
+    printf '[Default options]\n* = --limit-decomp -lo%s/inj.log --method -q\n' "$d" > "$d/arc.ini"
+    (cd "$d" && "$ARC" a out3.arc f.txt >"$d/out3.txt" 2>"$d/err3.txt") || return 1
+    [ ! -e "$d/inj.log" ] || return 1
+    grep -q "ignoring '--limit-decomp'" "$d/err3.txt" || return 1
+    grep -q "ignoring '--method'" "$d/err3.txt" || return 1
 }
-check "SEC-03: untrusted CWD arc.ini blocks -sfx=<path> and -srep" test_sec03_cwd_sfx_blocked
+check "SEC-03: untrusted CWD arc.ini blocks -sfx=<path>, -srep, and two-token bypasses" test_sec03_cwd_sfx_blocked
 
 # ------------------------------------------------------------------
 # Summary

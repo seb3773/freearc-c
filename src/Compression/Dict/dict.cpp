@@ -1446,12 +1446,13 @@ int DictDecode (byte *buf, unsigned bufsize, byte *outbuf, unsigned *outsize, un
     if (ptr >= end) { retcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto done; }
     byte word_sep = get_byte();
     byte *prevptr = NULL;
+    unsigned prev_len = 0;
     for( int i=0; i<=UCHAR_MAX; i++ ) {
         if( dict[i].len==USE_DICT2 ) {
             for( int j=0; j<=UCHAR_MAX; j++ ) {
                 dict2(i,j).ptr = wordptr;
                 unsigned plen = dict2(i,j).len;
-                if (plen > (unsigned)(words_end - wordptr))
+                if (plen > (unsigned)(words_end - wordptr) || plen > prev_len)
                     { retcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto done; }
                 for( unsigned k=0; k<plen; k++ ) {
                     if (prevptr==NULL)  {retcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto done;}
@@ -1467,6 +1468,7 @@ int DictDecode (byte *buf, unsigned bufsize, byte *outbuf, unsigned *outsize, un
                 dict2(i,j).len = (unsigned)(wordptr - dict2(i,j).ptr);
                 if (dict2(i,j).len > max_word_len) max_word_len = dict2(i,j).len;
                 prevptr = dict2(i,j).ptr;
+                prev_len = dict2(i,j).len;
             }
         }
     }

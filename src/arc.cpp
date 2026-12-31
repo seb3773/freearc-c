@@ -1368,34 +1368,53 @@ static inline bool is_multithread_opt(const char *a, std::string &out_val,
   return false;
 }
 
-static uint64 parse_mem_limit(const char *s) {
+static uint64 parse_mem_limit(const char *s, bool *out_ok = NULL) {
+  if (out_ok)
+    *out_ok = false;
   if (!s || !*s)
     return 0;
   if (*s == '=')
     s++;
   while (*s == ' ' || *s == '\t')
     s++;
-  char *endp = NULL;
-  unsigned long long val = strtoull(s, &endp, 10);
-  if (!endp || endp == s)
+  if (!isdigit((unsigned char)*s))
     return 0;
-  while (*endp == ' ')
+  char *endp = NULL;
+  errno = 0;
+  unsigned long long val = strtoull(s, &endp, 10);
+  if (errno != 0 || !endp || endp == s)
+    return 0;
+  while (*endp == ' ' || *endp == '\t')
     endp++;
   unsigned long long mult = 1ULL;
   if (*endp == 'k' || *endp == 'K') {
     mult = 1024ULL;
+    endp++;
   } else if (*endp == 'm' || *endp == 'M') {
     mult = 1024ULL * 1024ULL;
+    endp++;
   } else if (*endp == 'g' || *endp == 'G') {
     mult = 1024ULL * 1024ULL * 1024ULL;
+    endp++;
   } else if (*endp == 'b' || *endp == 'B') {
     mult = 1ULL;
+    endp++;
   } else if (*endp == '\0') {
     if (val <= 65536ULL)
       mult = 1024ULL * 1024ULL;
+  } else {
+    return 0;
   }
+  if (*endp == 'b' || *endp == 'B')
+    endp++;
+  while (*endp == ' ' || *endp == '\t')
+    endp++;
+  if (*endp != '\0')
+    return 0;
   if (mult > 1ULL && val > UINT64_MAX / mult)
     return 0;
+  if (out_ok)
+    *out_ok = true;
   return (uint64)(val * mult);
 }
 
@@ -12559,15 +12578,21 @@ int main(int argc, char **argv) {
         else
           custom_threads = parse_threads_val(opt_val.c_str());
       } else if (is_limit_decomp_opt(a, opt_val, opt_next)) {
-        if (opt_next && argi + 1 < argc && argv[argi + 1][0] != '-')
-          limit_decomp_mem = parse_mem_limit(argv[++argi]);
-        else
-          limit_decomp_mem = parse_mem_limit(opt_val.c_str());
+        const char *mval =
+            (opt_next && argi + 1 < argc && argv[argi + 1][0] != '-')
+                ? argv[++argi]
+                : opt_val.c_str();
+        bool m_ok = false;
+        limit_decomp_mem = parse_mem_limit(mval, &m_ok);
+        CHECK(m_ok, (s, "ERROR: invalid memory limit '%s' for '%s'", mval, a));
       } else if (is_limit_comp_opt(a, opt_val, opt_next)) {
-        if (opt_next && argi + 1 < argc && argv[argi + 1][0] != '-')
-          limit_comp_mem = parse_mem_limit(argv[++argi]);
-        else
-          limit_comp_mem = parse_mem_limit(opt_val.c_str());
+        const char *mval =
+            (opt_next && argi + 1 < argc && argv[argi + 1][0] != '-')
+                ? argv[++argi]
+                : opt_val.c_str();
+        bool m_ok = false;
+        limit_comp_mem = parse_mem_limit(mval, &m_ok);
+        CHECK(m_ok, (s, "ERROR: invalid memory limit '%s' for '%s'", mval, a));
       } else if (is_logfile_opt(a, opt_val, opt_next)) {
         if (opt_next && argi + 1 < argc && argv[argi + 1][0] != '-')
           logfile_path = clean_option_path(argv[++argi]);
@@ -12712,21 +12737,25 @@ int main(int argc, char **argv) {
         fpm_host_clear();
       } else if (strncasecmp(a, "--fpm=", 6) == 0) {
         fpm_host_add_spec(a + 6);
-      } else if (strcasecmp(a, "--fpm") == 0 && argi + 1 < argc) {
+      } else if (strcasecmp(a, "--fpm") == 0) {
+        CHECK(argi + 1 < argc, (s, "ERROR: missing argument after '--fpm'"));
         fpm_host_add_spec(argv[++argi]);
       } else if (strncasecmp(a, "--fpm-dir=", 10) == 0) {
         fpm_host_set_dir(a + 10);
-      } else if (strcasecmp(a, "--fpm-dir") == 0 && argi + 1 < argc) {
+      } else if (strcasecmp(a, "--fpm-dir") == 0) {
+        CHECK(argi + 1 < argc, (s, "ERROR: missing argument after '--fpm-dir'"));
         fpm_host_set_dir(argv[++argi]);
       } else if (strncasecmp(a, "--cls-dir=", 10) == 0) {
         SetClsExplicitDir(a + 10);
-      } else if (strcasecmp(a, "--cls-dir") == 0 && argi + 1 < argc) {
+      } else if (strcasecmp(a, "--cls-dir") == 0) {
+        CHECK(argi + 1 < argc, (s, "ERROR: missing argument after '--cls-dir'"));
         SetClsExplicitDir(argv[++argi]);
       } else if (strequ(a, "--groups-")) {
         g_opt_groups_file = "";
       } else if (strncasecmp(a, "--groups=", 9) == 0) {
         g_opt_groups_file = a + 9;
-      } else if (strequ(a, "--groups") && argi + 1 < argc) {
+      } else if (strequ(a, "--groups")) {
+        CHECK(argi + 1 < argc, (s, "ERROR: missing argument after '--groups'"));
         g_opt_groups_file = argv[++argi];
       } else if (strcasecmp(a, "-ms") == 0 || strcasecmp(a, "-ms+") == 0 ||
                  strcasecmp(a, "--storecompressed") == 0) {
@@ -12736,8 +12765,8 @@ int main(int argc, char **argv) {
                  strcasecmp(a, "--storecompressed-") == 0) {
         g_opt_store_compressed = false;
         g_opt_store_compressed_disable = true;
-      } else if ((strcasecmp(a, "-md") == 0 || strcasecmp(a, "--dictionary") == 0) &&
-                 argi + 1 < argc) {
+      } else if (strcasecmp(a, "-md") == 0 || strcasecmp(a, "--dictionary") == 0) {
+        CHECK(argi + 1 < argc, (s, "ERROR: missing dictionary size after '%s'", a));
         if (!parse_legacy_dict_spec(argv[++argi], g_opt_dict_size)) {
           err_msg("ERROR: invalid -md dictionary size '%s'\n", argv[argi]);
           return FREEARC_EXIT_ERROR;
@@ -12901,8 +12930,7 @@ int main(int argc, char **argv) {
               (s, "ERROR: missing password after '-hp' (use -hp<password> or -kf <file>)"));
         hp_password = argv[++argi];
         if (hp_password[0] == '-')
-          err_msg("WARNING: password after '-hp' starts with '-' ('%s'); if this is an option, place the password immediately after '-hp'\n",
-                  hp_password);
+          err_msg("WARNING: password after '-hp' starts with '-'; if this is an option, place the password immediately after '-hp'\n");
         enc_specified = true;
       } else if (start_with(a, "-hp")) {
         hp_password = a + 3;
@@ -12912,14 +12940,14 @@ int main(int argc, char **argv) {
               (s, "ERROR: missing password after '-p' (use -p<password> or -kf <file>)"));
         password = argv[++argi];
         if (password[0] == '-')
-          err_msg("WARNING: password after '-p' starts with '-' ('%s'); if this is an option, place the password immediately after '-p'\n",
-                  password);
+          err_msg("WARNING: password after '-p' starts with '-'; if this is an option, place the password immediately after '-p'\n");
         enc_specified = true;
       } else if (start_with(a, "-p")) {
         password = a + 2;
         enc_specified = true;
-      } else if ((strcasecmp(a, "-kf") == 0 || strcasecmp(a, "--keyfile") == 0) &&
-                 argi + 1 < argc) {
+      } else if (strcasecmp(a, "-kf") == 0 || strcasecmp(a, "--keyfile") == 0) {
+        CHECK(argi + 1 < argc,
+              (s, "ERROR: missing keyfile path after '%s'", a));
         keyfile_path = clean_option_path(argv[++argi]);
         has_keyfile = true;
         enc_specified = true;
@@ -12935,9 +12963,10 @@ int main(int argc, char **argv) {
         keyfile_path = clean_option_path(a + 3);
         has_keyfile = true;
         enc_specified = true;
-      } else if ((strcasecmp(a, "-okf") == 0 ||
-                  strcasecmp(a, "--oldkeyfile") == 0) &&
-                 argi + 1 < argc) {
+      } else if (strcasecmp(a, "-okf") == 0 ||
+                 strcasecmp(a, "--oldkeyfile") == 0) {
+        CHECK(argi + 1 < argc,
+              (s, "ERROR: missing keyfile path after '%s'", a));
         old_keyfile_path = clean_option_path(argv[++argi]);
         has_old_keyfile = true;
       } else if (strncasecmp(a, "--oldkeyfile=", 13) == 0) {
@@ -13597,6 +13626,8 @@ int main(int argc, char **argv) {
       vol_rest_size = existing_info.rest_vol_size;
     }
     std::string tmp_arc = arcname + ".tmp_update";
+    g_cleanup_new_arc = tmp_arc;
+    g_cleanup_new_arc_mv = (vol_size > 0);
     std::vector<std::string> out_vols;
     uint64 total_w = 0;
     write_archive(tmp_arc, vol_size, combined_files, solid, method, password,
@@ -13606,6 +13637,7 @@ int main(int argc, char **argv) {
                   extra_filters, sort_files, limit_decomp_mem, limit_comp_mem,
                   vol_rest_size, rr_spec);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
+    g_cleanup_new_arc.clear();
     if (g_opt_keeptime)
       preserve_archive_mtime(arcname, existing_info.orig_mtime,
                              existing_info.orig_atime, vol_size > 0);
@@ -13783,10 +13815,8 @@ int main(int argc, char **argv) {
       }
     }
     std::string out_path = archive_exists ? (arcname + ".tmp_join") : arcname;
-    if (archive_exists) {
-      g_cleanup_new_arc = out_path;
-      g_cleanup_new_arc_mv = (vol_size > 0);
-    }
+    g_cleanup_new_arc = out_path;
+    g_cleanup_new_arc_mv = (vol_size > 0);
     std::vector<std::string> out_vols;
     uint64 total_w = 0;
     write_archive(out_path, vol_size, combined_files, solid, method, password,
@@ -13799,11 +13829,11 @@ int main(int argc, char **argv) {
     if (archive_exists) {
       replace_archive_files(arcname, out_path, vol_size,
                             !active_sfx_stub.empty());
-      g_cleanup_new_arc.clear();
       if (g_opt_keeptime)
         preserve_archive_mtime(arcname, existing_info.orig_mtime,
                                existing_info.orig_atime, vol_size > 0);
     }
+    g_cleanup_new_arc.clear();
     emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
                            checksum_stem);
     emit_fpm_after_write(cmd, arcname, combined_files, out_vols, total_w, solid,

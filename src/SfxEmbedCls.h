@@ -465,7 +465,8 @@ static inline bool sfx_ec_detect_stub_end(MYFILE &arcfile, FILESIZE sfx_size,
 }
 
 static inline bool sfx_embed_cls_prepare(MYFILE &arcfile, FILESIZE sfx_size,
-                                         std::string &err_msg) {
+                                         std::string &err_msg,
+                                         bool first_cb_is_header = true) {
   sfx_embed_cls_cleanup();
 
   if (sfx_size < (FILESIZE)SFX_EMBED_CLS_TRAILER_SIZE)
@@ -488,6 +489,11 @@ static inline bool sfx_embed_cls_prepare(MYFILE &arcfile, FILESIZE sfx_size,
 
   if (memcmp(tr, SFX_EMBED_CLS_MAGIC, 4) != 0)
     return true;
+
+  if (!first_cb_is_header) {
+    err_msg = "ERROR: archive structure corrupted (first control block is not HEADER_BLOCK)";
+    return false;
+  }
 
   uint16_t version    = sfx_ec_get16(tr + 4);
   uint16_t codec_id   = sfx_ec_get16(tr + 6);

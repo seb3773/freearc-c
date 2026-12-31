@@ -845,43 +845,33 @@ int ApplyPasswordBytesToCompressor (char *compressor, const char *password, size
   };
   CMETHOD arr[MAX_METHODS_IN_COMPRESSOR];
   int N = split (copy, COMPRESSION_METHODS_DELIMITER, arr, MAX_METHODS_IN_COMPRESSOR);
-  // Pre-validate encryption stage count & cumulative Argon2id memory BEFORE running any KDF (CRY-02).
+  // Pre-validate encryption stage count & cumulative Argon2id memory BEFORE running any KDF (CRY-02, CORE-P1-03).
   {
     int enc_stages = 0;
     uint64 total_kdf_bytes = 0;
     uint64 mem_limit = GetEncryptionRuntimeDecompLimit();
     for (int i = 0; i < N; i++) {
-      if (start_with(arr[i], "aes-") || start_with(arr[i], "blowfish-") ||
-          start_with(arr[i], "twofish-") || start_with(arr[i], "serpent-")) {
+      COMPRESSION_METHOD *cm_chk = ParseCompressionMethod (arr[i]);
+      bool is_enc = cm_chk && (cm_chk->doit ((char*)"encryption?", 0, NULL, NULL) == 1);
+      if (is_enc) {
         enc_stages++;
         if (enc_stages > 4) {
+          delete cm_chk;
           wipe_buf (copy, copy_len);
           free (copy);
           return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
         }
-        if (strstr(arr[i], "/gcm")) {
-          // Conservative pre-check: sum declared :m<size> or 64 MiB default.
-          uint64 stage_kib = 65536ULL;
-          const char *mp = strstr(arr[i], ":m");
-          if (mp && isdigit((unsigned char)mp[2])) {
-            char *ep = NULL;
-            unsigned long long mv = strtoull(mp + 2, &ep, 10);
-            if (mv > 0 && ep) {
-              char u = (char)tolower((unsigned char)*ep);
-              if (u == 'g') stage_kib = mv * 1024ULL * 1024ULL;
-              else if (u == 'm') stage_kib = mv * 1024ULL;
-              else stage_kib = mv;
-            }
-          }
-          total_kdf_bytes += stage_kib * 1024ULL;
-          uint64 cap = (mem_limit > 0) ? mem_limit : (256ULL * 1024ULL * 1024ULL);
-          if (total_kdf_bytes > cap) {
-            wipe_buf (copy, copy_len);
-            free (copy);
-            return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
-          }
+        uint64 stage_bytes = cm_chk->GetDecompressionMem64();
+        total_kdf_bytes += stage_bytes;
+        uint64 cap = (mem_limit > 0) ? mem_limit : (256ULL * 1024ULL * 1024ULL);
+        if (stage_bytes > 0 && total_kdf_bytes > cap) {
+          delete cm_chk;
+          wipe_buf (copy, copy_len);
+          free (copy);
+          return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
         }
       }
+      delete cm_chk;
     }
   }
   out_compressor[0] = 0;

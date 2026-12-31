@@ -473,7 +473,7 @@ $(DEC_OBJDIR)/C_Encryption.o: $(ENC_CRYPTO_DEPS) $(HEADERS) | $(DEC_OBJDIR)
 $(ENC_OBJDIR):
 	mkdir -p $(ENC_OBJDIR)
 
-$(ENC_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h SfxEmbedCls.h FpmHost.h ../fpm/fpm.h $(HEADERS) | $(ENC_OBJDIR)
+$(ENC_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h ArcStructure.h Recovery.h WinCompat.h nbx_feat.h Checksum.h SfxEmbedCls.h FpmHost.h ../fpm/fpm.h Compression/MM/mmdet.h $(HEADERS) | $(ENC_OBJDIR)
 	$(CXX) -c $(call AS_OWNED,$(ENC_CFLAGS)) $(ENC_ARC_FLAGS) $(FPM_DEFS) -o $@ $<
 
 $(ENC_OBJDIR)/nbx_feat.o: nbx_feat.cpp nbx_feat.h | $(ENC_OBJDIR)
@@ -666,7 +666,7 @@ $(DEC_WIN64_OBJDIR)/C_Encryption.o: $(ENC_CRYPTO_DEPS) $(HEADERS) | $(DEC_WIN64_
 $(ENC_WIN64_OBJDIR):
 	mkdir -p $(ENC_WIN64_OBJDIR)
 
-$(ENC_WIN64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h SfxEmbedCls.h FpmHost.h ../fpm/fpm.h $(HEADERS) | $(ENC_WIN64_OBJDIR)
+$(ENC_WIN64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h ArcStructure.h Recovery.h WinCompat.h nbx_feat.h Checksum.h SfxEmbedCls.h FpmHost.h ../fpm/fpm.h Compression/MM/mmdet.h $(HEADERS) | $(ENC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_ENC_CFLAGS)) $(FPM_DEFS) -o $@ $<
 
 $(ENC_WIN64_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(ENC_WIN64_OBJDIR)
@@ -898,7 +898,7 @@ $(DEC_ARM64_OBJDIR)/C_Encryption.o: $(ENC_CRYPTO_DEPS) $(HEADERS) | $(DEC_ARM64_
 $(ENC_ARM64_OBJDIR):
 	mkdir -p $(ENC_ARM64_OBJDIR)
 
-$(ENC_ARM64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h SfxEmbedCls.h FpmHost.h ../fpm/fpm.h $(HEADERS) | $(ENC_ARM64_OBJDIR)
+$(ENC_ARM64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h ArcStructure.h Recovery.h WinCompat.h nbx_feat.h Checksum.h SfxEmbedCls.h FpmHost.h ../fpm/fpm.h Compression/MM/mmdet.h $(HEADERS) | $(ENC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_ENC_CFLAGS)) $(FPM_DEFS) -o $@ $<
 
 $(ENC_ARM64_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(ENC_ARM64_OBJDIR)
@@ -1191,7 +1191,7 @@ $(DEC_RISCV64_OBJDIR)/unarc_sfx_inst.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_RISCV
 	$(CXX_RISCV64) -c $(call AS_OWNED,$(call AS_COLD,$(RISCV64_CFLAGS))) -DFREEARC_SFX -DFREEARC_INSTALLER -o $@ $<
 
 $(eval $(call FREEARC_CODEC_RULES,$(ENC_RISCV64_OBJDIR),$(CXX_RISCV64),$(CC_RISCV64),$(RISCV64_ENC_CFLAGS),$(RISCV64_ENC_CFLAGS_NO_SA),-O3))
-$(ENC_RISCV64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h nbx_feat.h Checksum.h SfxEmbedCls.h FpmHost.h ../fpm/fpm.h $(HEADERS) | $(ENC_RISCV64_OBJDIR)
+$(ENC_RISCV64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h ArcStructure.h Recovery.h WinCompat.h nbx_feat.h Checksum.h SfxEmbedCls.h FpmHost.h ../fpm/fpm.h Compression/MM/mmdet.h $(HEADERS) | $(ENC_RISCV64_OBJDIR)
 	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_ENC_CFLAGS)) $(FPM_DEFS) -o $@ $<
 $(ENC_RISCV64_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(ENC_RISCV64_OBJDIR)
 	$(CXX_RISCV64) -c $(call AS_OWNED,$(call AS_COLD,$(RISCV64_ENC_CFLAGS))) $(FPM_DEFS) -o $@ $<

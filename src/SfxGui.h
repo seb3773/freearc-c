@@ -658,6 +658,8 @@ public:
     }
     g_sfx_gui.unlock();
     if (can_jmp) {
+      if (CurrentProcess)
+        CurrentProcess->quit(errcode);
       longjmp(g_sfx_gui.worker_jmp, 1);
     }
     CUI::Abort(cmd, errcode);

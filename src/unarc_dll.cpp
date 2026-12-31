@@ -25,7 +25,9 @@
 #  endif
 #  include <windows.h>
 #else
+#  include <dlfcn.h>
 #  include <errno.h>
+#  include <limits.h>
 #  include <pthread.h>
 #  include <time.h>
 #endif
@@ -235,6 +237,14 @@ static std::string resolve_module_progname(void) {
         }
       }
     }
+  }
+#else
+  Dl_info dli;
+  if (dladdr((void *)&resolve_module_progname, &dli) && dli.dli_fname && dli.dli_fname[0]) {
+    char rp[PATH_MAX];
+    if (realpath(dli.dli_fname, rp))
+      return std::string(rp);
+    return std::string(dli.dli_fname);
   }
 #endif
   return "unarc";

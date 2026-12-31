@@ -329,6 +329,55 @@ pc_out=$(cd "$T/cwdini" && "$ARC" --print-config)
 echo "$pc_out" | grep -q 'ignored (untrusted CWD arc.ini' || { echo "    --print-config misleading CWD count: $pc_out"; p_ok=0; }
 [ "$p_ok" -eq 1 ] && ok "Lot PARITY-CLI (fail-closed long opts, -mm4, -hp warn, unarc -x/auto-ext/-ap, nbx -md/-mc, help, print-config)" || fail "Lot PARITY-CLI"
 
+# ------------------------------------------------------------------
+# Test 20: Lot CORE3 regressions
+# ------------------------------------------------------------------
+c3_ok=1
+# 20a. CORE-P0-02: GRZip m3/m4 & default -m2/-m3 text round-trip (>=100 KB)
+python3 -c '
+s = ("The quick brown fox jumps over the lazy dog. FreeArc GRZip test line 0123456789.\n" * 2000)
+open("'"$T"'/gzbig.txt", "w").write(s)
+'
+for spec in "-m2" "-m3" "-mgrzip:m3:8m" "-mgrzip:m4:8m:32:h15"; do
+  rm -f "$T/gz_t.arc" "$T/gz_out"/*
+  mkdir -p "$T/gz_out"
+  "$ARC" a $spec -mt1 -y "$T/gz_t.arc" "$T/gzbig.txt" >/dev/null 2>&1 || { echo "    CORE-P0-02 pack failed: $spec"; c3_ok=0; continue; }
+  "$UNARC" e -y -dp"$T/gz_out" "$T/gz_t.arc" >/dev/null 2>&1 || { echo "    CORE-P0-02 unpack failed: $spec"; c3_ok=0; continue; }
+  diff -q "$T/gzbig.txt" "$T/gz_out/gzbig.txt" >/dev/null 2>&1 || { echo "    CORE-P0-02 mismatch: $spec"; c3_ok=0; }
+done
+# 20b. CORE-P1-02: bare two-token options fail closed
+for flag in -kf --keyfile -okf --oldkeyfile --fpm --fpm-dir --cls-dir --groups -md --dictionary; do
+  if "$ARC" a -m0 "$T/bare.arc" "$T/src/tiny.bin" "$flag" >/dev/null 2>&1; then
+    echo "    CORE-P1-02 bare $flag unexpectedly succeeded"; c3_ok=0
+  fi
+done
+# 20c. CORE-P2-04: -p / -hp leading-dash warning does NOT echo the password
+pw_warn=$("$ARC" a -m0 -p -Secret123 "$T/pw_warn.arc" "$T/src/tiny.bin" 2>&1 || true)
+echo "$pw_warn" | grep -q "WARNING: password after '-p' starts with '-'" || { echo "    CORE-P2-04 missing -p warning"; c3_ok=0; }
+echo "$pw_warn" | grep -q "Secret123" && { echo "    CORE-P2-04 leaked password in warning!"; c3_ok=0; }
+hp_warn2=$("$ARC" a -m0 -hp -Secret456 "$T/hp_warn2.arc" "$T/src/tiny.bin" 2>&1 || true)
+echo "$hp_warn2" | grep -q "Secret456" && { echo "    CORE-P2-04 leaked -hp password in warning!"; c3_ok=0; }
+# 20d. CORE-P2-11: tta:r2 rejected
+if "$ARC" a -mtta:r2 "$T/tta_bad.arc" "$T/src/tiny.bin" >/dev/null 2>&1; then
+  echo "    CORE-P2-11 tta:r2 unexpectedly succeeded"; c3_ok=0
+fi
+# 20e. CORE-P2-07: POSIX all-dot segment ('...') archived and extracted
+mkdir -p "$T/dotsrc/..."
+printf 'dotfile\n' > "$T/dotsrc/.../inside.txt"
+rm -f "$T/dotsrc.arc" && mkdir -p "$T/dotout"
+"$ARC" a -m0 -dp"$T/dotsrc" "$T/dotsrc.arc" ... >/dev/null 2>&1 || { echo "    CORE-P2-07 pack '...' failed"; c3_ok=0; }
+"$UNARC" x -y -dp"$T/dotout" "$T/dotsrc.arc" >/dev/null 2>&1 || { echo "    CORE-P2-07 unpack '...' failed"; c3_ok=0; }
+diff -q "$T/dotsrc/.../inside.txt" "$T/dotout/.../inside.txt" >/dev/null 2>&1 || { echo "    CORE-P2-07 mismatch '...'"; c3_ok=0; }
+# 20f. CORE-P2-08: arc j creating a new archive preserves it after exit
+rm -f "$T/joined_new.arc"
+"$ARC" j -m0 "$T/joined_new.arc" "$T/dotsrc.arc" >/dev/null 2>&1 || { echo "    CORE-P2-08 arc j failed"; c3_ok=0; }
+[ -s "$T/joined_new.arc" ] || { echo "    CORE-P2-08 arc j deleted newly created archive!"; c3_ok=0; }
+# 20g. CORE-P2-17: invalid -ld value rejected
+if "$ARC" a -m0 -ld16mx "$T/badld.arc" "$T/src/tiny.bin" >/dev/null 2>&1; then
+  echo "    CORE-P2-17 invalid -ld16mx unexpectedly succeeded"; c3_ok=0
+fi
+[ "$c3_ok" -eq 1 ] && ok "Lot CORE3 (GRZip m3/m4, bare flags, pw warn redact, tta:r2, POSIX '...', j cleanup, strict -ld)" || fail "Lot CORE3"
+
 echo "=== Summary: $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ]
 
