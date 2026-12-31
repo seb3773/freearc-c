@@ -712,12 +712,78 @@ def main():
         f"{len(forged_cases)} anti-OOM; outer-CRC-guarded flip-silent={len(flip_silent)})"
     )
 
-    # 6. Lot B glza:x 1 MiB parallel-subst OOB/SIGSEGV regression + optional Valgrind
+    # 6. Lot B glza:x 1 MiB + Lot CLS-1/2 regression gates + optional Valgrind
     run_glza_ext_regression(cls_lin)
+
+    # P1-10: NULL callback in CLS_INIT must return < 0 (no SIGSEGV) in subprocess
+    null_cb_code = (
+        "import ctypes, sys\n"
+        "lib = ctypes.CDLL(sys.argv[1])\n"
+        "CB = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_int)\n"
+        "lib.ClsMain.argtypes = [ctypes.c_int, CB, ctypes.c_void_p]\n"
+        "lib.ClsMain.restype = ctypes.c_int\n"
+        "sys.exit(0 if lib.ClsMain(1, CB(0), None) < 0 else 2)\n"
+    )
+    for name in names:
+        r_nc = subprocess.run([sys.executable, "-c", null_cb_code, os.path.join(cls_lin, f"cls-{name}.so")])
+        assert r_nc.returncode == 0, f"{name}: CLS_INIT(NULL, NULL) crashed or returned >= 0 (rc={r_nc.returncode})"
+
+    # P1-03/P1-04: PARTIAL_READ=-2 fallback round-trip
+    pr_sample = b"The quick brown fox jumps over the lazy dog. " * 200
+    for name in ("decalpha", "tovyct", "wlz4", "misa77", "dispack", "zxc"):
+        if name not in handles:
+            continue
+        h = handles[name]
+        rc_c, comp, _, _, _, _, _ = h.call(CLS_COMPRESS, pr_sample, unsupported_ops={CLS_PARTIAL_READ})
+        assert rc_c == CLS_OK, f"{name}: compress with PARTIAL_READ=-2 failed ({rc_c})"
+        rc_d, dec, _, _, _, _, _ = h.call(CLS_DECOMPRESS, comp, unsupported_ops={CLS_PARTIAL_READ})
+        assert rc_d == CLS_OK and dec == pr_sample, f"{name}: decompress with PARTIAL_READ=-2 failed ({rc_d})"
+
+    # P1-05: Rust orz/pco truncated input must return -8 (BadCompressedData), not -4
+    for name in ("orz", "pco"):
+        if name not in handles:
+            continue
+        h = handles[name]
+        rc_c, comp, _, _, _, _, _ = h.call(CLS_COMPRESS, pr_sample)
+        assert rc_c == CLS_OK and len(comp) > 10
+        for cut in (3, len(comp) // 2, len(comp) - 1):
+            rc_d, _, _, _, _, _, _ = h.call(CLS_DECOMPRESS, comp[:cut])
+            assert rc_d == -8, f"{name}: trunc({cut}) returned {rc_d}, expected -8"
+
+    # P1-09: verify=0 must still reject tampered RAW payload with -8
+    raw_incomp = os.urandom(4096)
+    for name in ("balz", "minecraftw", "mcm", "lz6", "hatanaka", "tovyct", "orz", "pco"):
+        if name not in handles:
+            continue
+        h = handles[name]
+        rc_c, comp, _, _, _, _, _ = h.call(CLS_COMPRESS, raw_incomp, params="verify=0")
+        assert rc_c == CLS_OK and len(comp) > 4096, f"{name}: verify=0 raw compress rc={rc_c}"
+        mut = bytearray(comp)
+        mut[len(mut) // 2] ^= 0xFF
+        rc_d, _, _, _, _, _, _ = h.call(CLS_DECOMPRESS, bytes(mut), params="verify=0")
+        assert rc_d == -8, f"{name}: verify=0 tampered raw returned {rc_d}, expected -8"
+
+    # P1-06: cls-pcap literal coalescing (< 0.1% expansion on random & newline text)
+    if "pcap" in handles:
+        hp = handles["pcap"]
+        for label, sample in (("rand256k", os.urandom(256 * 1024)), ("nl64k", b"hello\n" * 11000)):
+            rc_c, comp, _, _, _, _, _ = hp.call(CLS_COMPRESS, sample)
+            assert rc_c == CLS_OK
+            assert len(comp) <= len(sample) + len(sample) // 1000 + 64, (
+                f"pcap: {label} expanded too much ({len(sample)} -> {len(comp)})"
+            )
+            rc_d, dec, _, _, _, _, _ = hp.call(CLS_DECOMPRESS, comp)
+            assert rc_d == CLS_OK and dec == sample
+
+    # P2-04: cls-lz6 rejects b>maxout at PREPARE
+    if "lz6" in handles:
+        rc_lz6, _, _, _, _, _, _ = handles["lz6"].call(CLS_PREPARE_METHOD, params="b=64m:maxout=1m")
+        assert rc_lz6 == CLS_ERROR_INVALID_COMPRESSOR, f"lz6: b>maxout returned {rc_lz6}, expected -7"
+
     if os.environ.get("RUN_VALGRIND") == "1":
         run_valgrind_optional(cls_lin)
     elapsed = time.monotonic() - t0
-    print(f"  [6/6] glza:x 1 MiB / x:r=16 regression OK (total {elapsed:.2f}s)")
+    print(f"  [6/6] glza:x 1 MiB + CLS-1/2 regression gates OK (total {elapsed:.2f}s)")
     print(f"[test_cls_abi] ALL PASS ({len(names)} plugins)")
 
 
