@@ -40,7 +40,7 @@ CLS_EXPORT int __cdecl ClsMain(int operation, CLS_CALLBACK callback, void *insta
             return r;
         r = callback(instance, CLS_VERSION, (void *)ZXC_CLS_VERSION, 0);
         (void)callback(instance, CLS_DESC, (void *)"ZXC fast asymmetric lossless compressor", 0);
-        (void)callback(instance, CLS_HELP, (void *)"Usage: -mzxc[:l=1..5][:b=size]", 0);
+        (void)callback(instance, CLS_HELP, (void *)"Usage: -mzxc[:l=1..7][:b=64k..64m][:chk=0|1]  (default l=3, b=4m, chk=0)", 0);
         if (r < 0 && r != CLS_ERROR_NOT_IMPLEMENTED)
             return r;
         r = callback(instance, CLS_THREAD_SAFE, NULL, 1);

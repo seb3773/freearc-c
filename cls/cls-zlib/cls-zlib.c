@@ -312,8 +312,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   case CLS_INIT:
     callback(instance, CLS_ID, (void *)"zlib.zlib.net", 0);
     callback(instance, CLS_VERSION, (void *)ZLIB_VERSION, 0);
-    (void)callback(instance, CLS_DESC, (void *)"zlib-turbo deflate/zlib/gzip stream compressor", 0);
-    (void)callback(instance, CLS_HELP, (void *)"Usage: -mzlib[:l=0..9][:w=9..15][:strategy=0..4][:b=size]", 0);
+    (void)callback(instance, CLS_DESC, (void *)"zlib-turbo (RFC 1950 zlib) stream compressor", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mzlib[:l=0..9][:w=8..15][:strategy=default|filtered|huffman|rle|fixed][:m=1..9]", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     return CLS_OK;
   case CLS_DONE:

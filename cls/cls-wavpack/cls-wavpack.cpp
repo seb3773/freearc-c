@@ -1391,7 +1391,7 @@ extern "C" CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback,
     callback(instance, CLS_ID, (void *)"cls.wavpack.10", 0);
     callback(instance, CLS_VERSION, (void *)"1.0.0", 0);
     (void)callback(instance, CLS_DESC, (void *)"Lossless WAV/AIFF/PCM audio compressor (WavPack)", 0);
-    (void)callback(instance, CLS_HELP, (void *)"Usage: -mwavpack[:l=0..3][:fmt=0..3][:b=size]", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mwavpack[:fast|default|high|veryhigh][:wav|nowav][:aiff|noaiff][:b=size][:min=size][:x=N]", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     int sm_rc = callback(instance, CLS_STREAM_MODE, NULL,
                          CLS_MODE_STREAMING | CLS_MODE_DETERMINISTIC);

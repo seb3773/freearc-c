@@ -96,7 +96,7 @@ extern "C" CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* i
       callback(instance, CLS_ID, (void*)"cls.xtool.10", 0);
       callback(instance, CLS_VERSION, (void*)"1.0.0", 0);
       (void)callback(instance, CLS_DESC, (void *)"XTool-style stream precompressor (zlib/lz4/zstd)", 0);
-      (void)callback(instance, CLS_HELP, (void *)"Usage: -mxtool[:d=N][:b=SZ][:c=SZ][:s=SZ][:dd=0|1][:kind=N][:t=N]", 0);
+      (void)callback(instance, CLS_HELP, (void *)"Usage: -mxtool[:m=codecs][:d=N][:b=SZ][:c=SZ][:s=SZ][:t=N][:dd=0|1][:oodle=path]", 0);
       callback(instance, CLS_THREAD_SAFE, nullptr, 1);
       return CLS_OK;
     case CLS_DONE:

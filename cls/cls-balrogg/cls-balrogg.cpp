@@ -786,7 +786,7 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
       callback(instance, CLS_ID, (void*)"cls.balrogg.10", 0);
       callback(instance, CLS_VERSION, (void*)"1.0.0", 0);
       (void)callback(instance, CLS_DESC, (void *)"Lossless Ogg/Opus/MP3/MOD/IT audio transcoder", 0);
-      (void)callback(instance, CLS_HELP, (void *)"Usage: -mbalrogg[:l=1..20][:b=size][:vorbis=0|1][:opus=0|1][:mp3=0|1][:verify=0|1]", 0);
+      (void)callback(instance, CLS_HELP, (void *)"Usage: -mbalrogg[:l=1..20][:b=64k..64m][:vorbis=0|1][:opus=0|1][:mp3=0|1]  (default b=32m)", 0);
       callback(instance, CLS_THREAD_SAFE, nullptr, 0);
       return CLS_OK;
     case CLS_DONE:
@@ -807,7 +807,7 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
       if (dmem > (uint64_t)INT_MAX) dmem = (uint64_t)INT_MAX;
       callback(instance, CLS_MEMORY, nullptr, (int)cmem);
       callback(instance, CLS_DECOMPRESSION_MEMORY, nullptr, (int)dmem);
-      callback(instance, CLS_EXPAND_DATA, nullptr, 0);
+      callback(instance, CLS_EXPAND_DATA, nullptr, 1);
       return CLS_OK;
     }
     case CLS_COMPRESS:

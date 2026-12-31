@@ -573,7 +573,7 @@ extern "C" CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback,
     callback(instance, CLS_ID, (void *)"bsc.libbsc.com", 0);
     callback(instance, CLS_VERSION, (void *)LIBBSC_VERSION_STRING, 0);
     (void)callback(instance, CLS_DESC, (void *)"libbsc BWT + QLFC block-sorting compressor", 0);
-    (void)callback(instance, CLS_HELP, (void *)"Usage: -mbsc[:b=size][:m=0|3..8][:e=1|2][:lzp=0|1]  (default m=6, e=2)", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mbsc[:b=64k..64m][:m=0|3..8][:e=1|2][:lzp=0|1]  (default m=0, e=1)", 0);
     callback(instance, CLS_THREAD_SAFE, nullptr, 1);
     return CLS_OK;
   case CLS_DONE:
@@ -592,8 +592,12 @@ extern "C" CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback,
     int mem = (int)(mem_u64 > (uint64_t)std::numeric_limits<int>::max()
                         ? std::numeric_limits<int>::max()
                         : mem_u64);
+    uint64_t dmem_u64 = (uint64_t)opts.block_bytes * 3ULL + (6ULL * 1024ULL * 1024ULL);
+    int dmem = (int)(dmem_u64 > (uint64_t)std::numeric_limits<int>::max()
+                         ? std::numeric_limits<int>::max()
+                         : dmem_u64);
     callback(instance, CLS_MEMORY, nullptr, mem);
-    callback(instance, CLS_DECOMPRESSION_MEMORY, nullptr, mem);
+    callback(instance, CLS_DECOMPRESSION_MEMORY, nullptr, dmem);
     callback(instance, CLS_BLOCK, nullptr, (int)opts.block_bytes);
     return CLS_OK;
   }

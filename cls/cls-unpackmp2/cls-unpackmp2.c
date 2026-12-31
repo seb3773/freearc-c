@@ -518,7 +518,7 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     callback(instance, CLS_ID, (void *)"unpackmp2", 0);
     callback(instance, CLS_VERSION, (void *)UM2_VERSION_STRING, 0);
     (void)callback(instance, CLS_DESC, (void *)"Lossless MP2 frame unpacker/repacker", 0);
-    (void)callback(instance, CLS_HELP, (void *)"Usage: -munpackmp2[:rc=0|1]  (no required options; bit-exact)", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -munpackmp2[:fpb=1..65535]  (default fpb=4096; legacy .um2)", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     return CLS_OK;
   case CLS_DONE:

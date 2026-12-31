@@ -1048,7 +1048,7 @@ CLS_EXPORT int __cdecl ClsMain(int operation, CLS_CALLBACK callback, void *insta
         callback(instance, CLS_ID, (void *)LZ6_CLS_ID, 0);
         callback(instance, CLS_VERSION, (void *)LZ6_CLS_VERSION, 0);
         (void)callback(instance, CLS_DESC, (void *)"LZ6 streaming lossless compressor", 0);
-        (void)callback(instance, CLS_HELP, (void *)"Usage: -mlz6[:l=-2..13][:mode=fast|hc|hc2][:b=size]", 0);
+        (void)callback(instance, CLS_HELP, (void *)"Usage: -mlz6[:l=-2..15][:mode=seq|hc2|lz][:b=size][:maxout=size][:cksum=0|1][:verify=0|1]", 0);
         callback(instance, CLS_THREAD_SAFE, NULL, 1);
         rc = callback(instance, CLS_STREAM_MODE, NULL,
                       CLS_MODE_STREAMING | CLS_MODE_BLOCK_SAFE | CLS_MODE_DETERMINISTIC);

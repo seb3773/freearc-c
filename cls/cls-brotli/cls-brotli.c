@@ -298,7 +298,7 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     callback(instance, CLS_ID, (void *)"cls.brotli.121", 0);
     callback(instance, CLS_VERSION, (void *)"1.2.1", 0);
     (void)callback(instance, CLS_DESC, (void *)"Google Brotli lossless stream compressor", 0);
-    (void)callback(instance, CLS_HELP, (void *)"Usage: -mbrotli[:q=0..11][:w=10..24][:b=size]  (default q=11)", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mbrotli[:q=0..11][:w=10..30][:mode=generic|text|font]  (default q=6, w=22)", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     return CLS_OK;
 

@@ -713,7 +713,7 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     callback(instance, CLS_ID, (void *)"freearc.uharc", 0);
     callback(instance, CLS_VERSION, (void *)"0.6b", 0);
     (void)callback(instance, CLS_DESC, (void *)"UHARC ALZ lossless compressor", 0);
-    (void)callback(instance, CLS_HELP, (void *)"Usage: -muharc[:l=1..4][:exe=0|1][:mm=0|1]", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -muharc[:m=1|2|3|fast|normal|best|alz|ppm|max|lzp|rle|lz78][:b=size][:md=size]", 0);
     /* Core codecs retain static config/scratch state; let C_CLS serialize calls */
     callback(instance, CLS_THREAD_SAFE, NULL, 0);
     return CLS_OK;

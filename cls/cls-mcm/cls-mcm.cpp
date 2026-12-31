@@ -161,7 +161,7 @@ static int do_init(CLS_CALLBACK cb, void* inst) {
   if (r < 0) return r;
   r = cb(inst, CLS_VERSION, const_cast<char*>("0.84-cls1"), 9);
   (void)cb(inst, CLS_DESC, const_cast<char *>("MCM context-mixing compressor"), 0);
-  (void)cb(inst, CLS_HELP, const_cast<char *>("Usage: -mmcm[:l=0..11][:filt=auto|0][:b=size][:maxout=size][:verify=0|1]"), 0);
+  (void)cb(inst, CLS_HELP, const_cast<char *>("Usage: -mmcm[:l=0..10][:filt=auto|0|1][:b=size][:maxout=size][:verify=0|1]"), 0);
   if (r < 0) return r;
   r = cb(inst, CLS_THREAD_SAFE, nullptr, 1);
   if (r < 0 && r != CLS_ERROR_NOT_IMPLEMENTED) return r;

@@ -295,6 +295,12 @@ FL2_ARM64_OBJS    = $(patsubst third_party/fast-lzma2/%.c,build/linux-arm64/obj_
 
 WEBP_INC          = -Ithird_party/libwebp
 WEBP_DEF          = -DNDEBUG -DWEBP_USE_THREAD -DWEBP_REDUCE_SIZE -DWEBP_DISABLE_STATS
+ifeq ($(filter x86_64% i%86%,$(LIN_ARCH)),)
+WEBP_LIN_SIMD_DEF = -DWEBP_HAVE_NEON
+else
+WEBP_LIN_SIMD_DEF = -DWEBP_HAVE_SSE2 -DWEBP_HAVE_SSE41 -DWEBP_HAVE_AVX2
+endif
+WEBP_X86_SIMD_DEF = -DWEBP_HAVE_SSE2 -DWEBP_HAVE_SSE41 -DWEBP_HAVE_AVX2
 WEBP_CORE_SRCS    = third_party/libwebp/src/enc/backward_references_cost_enc.c \
                     third_party/libwebp/src/enc/backward_references_enc.c \
                     third_party/libwebp/src/enc/config_enc.c \
@@ -744,7 +750,7 @@ build/linux/obj_webp/src/dsp/%_avx2.o: third_party/libwebp/src/dsp/%_avx2.c
 
 build/linux/obj_webp/%.o: third_party/libwebp/%.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) $(WEBP_DEF) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(WEBP_INC) $< -o $@
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) $(WEBP_DEF) $(WEBP_LIN_SIMD_DEF) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(WEBP_INC) $< -o $@
 
 build/linux/cls-webp.so: cls-webp/cls-webp.c $(WEBP_LIN_OBJS) third_party/libwebp/src/webp/encode.h third_party/libwebp/src/webp/decode.h ../src/Compression/_CLS/cls.h
 	$(CC_LIN) -shared $(LIN_CFLAGS) $(WEBP_DEF) -ffunction-sections -fdata-sections $(CLS_INC) $(WEBP_INC) cls-webp/cls-webp.c \
@@ -1404,7 +1410,7 @@ build/win64/obj_webp/src/dsp/%_avx2.o: third_party/libwebp/src/dsp/%_avx2.c
 
 build/win64/obj_webp/%.o: third_party/libwebp/%.c
 	@mkdir -p $(dir $@)
-	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) -D_WIN32_WINNT=0x0601 $(WEBP_DEF) -ffunction-sections $(WEBP_INC) $< -o $@
+	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) -D_WIN32_WINNT=0x0601 $(WEBP_DEF) $(WEBP_X86_SIMD_DEF) -ffunction-sections $(WEBP_INC) $< -o $@
 
 build/win64/cls-webp.dll: cls-webp/cls-webp.c $(WEBP_WIN64_OBJS) third_party/libwebp/src/webp/encode.h third_party/libwebp/src/webp/decode.h ../src/Compression/_CLS/cls.h
 	$(CC_WIN64) -shared $(WIN64_CFLAGS) -D_WIN32_WINNT=0x0601 $(WEBP_DEF) -ffunction-sections $(CLS_INC) $(WEBP_INC) cls-webp/cls-webp.c \
@@ -1867,7 +1873,7 @@ build/linux-arm64/cls-lzma2.so: cls-lzma2/cls-lzma2.c $(FL2_ARM64_OBJS) third_pa
 
 build/linux-arm64/obj_webp/%.o: third_party/libwebp/%.c
 	@mkdir -p $(dir $@)
-	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) $(WEBP_DEF) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(WEBP_INC) $< -o $@
+	$(CC_ARM64) -c $(LIB_FLAGS_O3_C) $(WEBP_DEF) -DWEBP_HAVE_NEON -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(WEBP_INC) $< -o $@
 
 build/linux-arm64/cls-webp.so: cls-webp/cls-webp.c $(WEBP_ARM64_OBJS) third_party/libwebp/src/webp/encode.h third_party/libwebp/src/webp/decode.h ../src/Compression/_CLS/cls.h
 	$(CC_ARM64) -shared $(ARM64_CFLAGS) $(WEBP_DEF) -ffunction-sections -fdata-sections $(CLS_INC) $(WEBP_INC) cls-webp/cls-webp.c \

@@ -103,7 +103,7 @@ begin
         end;
         { Optional CLS v0.11 metadata hints; old hosts answer -2. }
         callback(instance, CLS_DESC, PChar('Lossless BWT/QLFC stream compressor (FPC)'), 0);
-        callback(instance, CLS_HELP, PChar('Usage: -mtovyct[:b=size][:maxout=size][:blog=16..27][:c=1..3][:text=0|1]'), 0);
+        callback(instance, CLS_HELP, PChar('Usage: -mtovyct[:b=size][:maxout=size][:blog=16..27][:c=1..3][:text=0|1|2][:verify=0|1]'), 0);
         Result := CLS_OK;
       end;
 

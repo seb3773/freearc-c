@@ -1892,7 +1892,7 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     callback(instance, CLS_ID, (void *)"dds.bc1-bc7", 0);
     callback(instance, CLS_VERSION, (void *)"1.3.0", 0);
     (void)callback(instance, CLS_DESC, (void *)"Lossless DDS BC1-BC7 texture preprocessor", 0);
-    (void)callback(instance, CLS_HELP, (void *)"Usage: -mdds[:b=size][:raw=bc1|bc3|...][:verify=0|1]", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mdds[:b=size][:min=size][:auto|delta|nodelta|bytesplit][:bc1..bc7|nobc1..nobc7]", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     rc = callback(instance, CLS_STREAM_MODE, NULL,
                   CLS_MODE_STREAMING | CLS_MODE_BLOCK_SAFE | CLS_MODE_DETERMINISTIC);

@@ -1200,7 +1200,7 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
       callback(instance, CLS_ID, (void*)"raw16.freearc-c", 0);
       callback(instance, CLS_VERSION, (void*)"1.6.0", 0);
       (void)callback(instance, CLS_DESC, (void *)"Lossless 8/16-bit TIFF/FITS/PNM/RAW image codec", 0);
-      (void)callback(instance, CLS_HELP, (void *)"Usage: -mraw16[:tiff=0|1][:fits=0|1][:pnm=0|1][:raw=WxH][:BITPIX=8|16][:NEAR=0][:verify=0|1]", 0);
+      (void)callback(instance, CLS_HELP, (void *)"Usage: -mraw16[:b=size][:w=W][:h=H][:bpp=8|16][:ch=1|3][:be=0|1][:signed=0|1][:tiff|fits|pnm|raw|verify]", 0);
       callback(instance, CLS_THREAD_SAFE, NULL, 1);
       callback(instance, CLS_STREAM_MODE, NULL,
                CLS_MODE_STREAMING | CLS_MODE_WHOLE_FILE | CLS_MODE_DETERMINISTIC);

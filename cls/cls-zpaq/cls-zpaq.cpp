@@ -475,7 +475,7 @@ extern "C" CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback,
     callback(instance, CLS_ID, (void *)"cls.zpaq.libzpaq712", 0);
     callback(instance, CLS_VERSION, (void *)"7.12.0", 0);
     (void)callback(instance, CLS_DESC, (void *)"ZPAQ journaling/context-mixing compressor", 0);
-    (void)callback(instance, CLS_HELP, (void *)"Usage: -mzpaq[:l=1..5][:b=size][:x=method]  (default l=4, b=64m)", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mzpaq[:l=0..5][:b=size][:x=method][:sha1|nosha1]  (default l=3, b=16m)", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     return CLS_OK;
 

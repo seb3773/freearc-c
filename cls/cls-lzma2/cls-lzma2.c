@@ -360,7 +360,7 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     callback(instance, CLS_ID, (void *)"lzma2.fast-lzma2", 0);
     callback(instance, CLS_VERSION, (void *)FL2_versionString(), 0);
     (void)callback(instance, CLS_DESC, (void *)"Fast-LZMA2 lossless stream compressor", 0);
-    (void)callback(instance, CLS_HELP, (void *)"Usage: -mlzma2[:l=1..10][:h=0|1][:b=size][:t=N]  (alias: high)", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mlzma2[:l=1..10][:h=0|1][:d=size][:ov=N][:strategy=fast|opt|ultra][:t=N]", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     return CLS_OK;
   case CLS_DONE:
