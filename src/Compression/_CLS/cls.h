@@ -146,7 +146,7 @@ class ClsCompressor
 {
 protected:
     // Saved parameters passed to ClsMain
-    int operation; CLS_CALLBACK callback; void* instance;
+    int operation; CLS_CALLBACK *callback; void* instance;
 
     // Descendant-overridden functions
     virtual void load()       {throw ClsException(CLS_ERROR_NOT_IMPLEMENTED);}  // Called just once on DLL load
@@ -200,9 +200,15 @@ protected:
     }
 
 public:
+    ClsCompressor(int op = 0, CLS_CALLBACK *cb = NULL, void *inst = NULL)
+        : operation(op), callback(cb), instance(inst) {}
+    virtual ~ClsCompressor() {}
+
     // Main function that executes host's request
     virtual int run()
     {
+        if (operation != CLS_DONE && !callback)
+            return CLS_ERROR_GENERAL;
         try
         {
             switch(operation)
@@ -228,6 +234,7 @@ public:
                         optional_callback(CLS_SET_PARAMSTR, params, CLS_MAX_PARAMSTR_SIZE);
                         break;
                     }
+                    break;
                 }
 
             default:
@@ -246,6 +253,7 @@ public:
 
 class MyCompressor : public ClsCompressor
 {
+    using ClsCompressor::ClsCompressor;
     virtual void compress()   {...}    // read() -> process -> write() -> ...
     virtual void decompress() {...}
 optionally:

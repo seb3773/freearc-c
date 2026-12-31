@@ -984,8 +984,10 @@ int CLS_METHOD::decompress(CALLBACK_FUNC *cb, void *data) {
     return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
   int rc = invoke_plugin(plugin, CLS_DECOMPRESS, ctx);
   int abort_err = __atomic_load_n(&ctx->host_abort_err, __ATOMIC_ACQUIRE);
+  if (abort_err != 0)
+    return abort_err;
   if (rc < 0)
-    return abort_err != 0 ? abort_err : cls_to_freearc_err(rc);
+    return cls_to_freearc_err(rc);
   return rc;
 }
 
@@ -1000,8 +1002,10 @@ int CLS_METHOD::compress(CALLBACK_FUNC *cb, void *data) {
     return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
   int rc = invoke_plugin(plugin, CLS_COMPRESS, ctx);
   int abort_err = __atomic_load_n(&ctx->host_abort_err, __ATOMIC_ACQUIRE);
+  if (abort_err != 0)
+    return abort_err;
   if (rc < 0)
-    return abort_err != 0 ? abort_err : cls_to_freearc_err(rc);
+    return cls_to_freearc_err(rc);
   return rc;
 }
 

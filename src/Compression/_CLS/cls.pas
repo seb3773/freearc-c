@@ -1,4 +1,4 @@
-{ Canonical 64-bit FreeArc-c CLS (Compression Library Standard) v0.10 binding.
+{ Canonical 64-bit FreeArc-c CLS (Compression Library Standard) v0.11 binding.
   Matches src/Compression/_CLS/cls.h exactly across Linux (.so) and Win64 (.dll). }
 unit cls;
 
@@ -52,6 +52,8 @@ const
   CLS_VERSION     = 102;
   CLS_THREAD_SAFE = 103;
   CLS_STREAM_MODE = 104; { Optional (v0.11): bitmask of CLS_MODE_* flags in n }
+  CLS_DESC        = 105; { Optional (v0.11): short ASCIIZ description }
+  CLS_HELP        = 106; { Optional (v0.11): concise ASCIIZ usage/options help }
 
   { CLS_STREAM_MODE bitmask flags (0 = unspecified) }
   CLS_MODE_STREAMING     = 1 shl 0;
