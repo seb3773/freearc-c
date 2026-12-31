@@ -392,6 +392,24 @@ static inline void sign_detached(uint8_t sig[64], const uint8_t *msg,
   fpm_sha512::secure_zero(x, sizeof(x));
 }
 
+/* Reject small-order Ed25519 points by checking 8*Q != identity (0, 1). */
+static inline bool is_small_order_pt(gf q[4]) {
+  gf p[4], t[4];
+  uint8_t packed[32];
+  static const uint8_t id[32] = {1};
+  for (int i = 0; i < 4; i++)
+    set25519(p[i], q[i]);
+  /* Unpacked q has Y negated vs standard affine? Note add_pt/pack_pt checks
+   * directly on 8*P: since -(8*Q) = 0 iff 8*Q = 0, sign doesn't affect 0. */
+  for (int r = 0; r < 3; r++) {
+    for (int i = 0; i < 4; i++)
+      set25519(t[i], p[i]);
+    add_pt(p, t);
+  }
+  pack_pt(packed, p);
+  return vn(packed, id, 32) == 0;
+}
+
 /* Detached Ed25519 verification: returns true iff signature is valid. */
 static inline bool verify_detached(const uint8_t sig[64], const uint8_t *msg,
                                    size_t msg_len, const uint8_t pk[32]) {
@@ -400,6 +418,8 @@ static inline bool verify_detached(const uint8_t sig[64], const uint8_t *msg,
   if (!is_canonical_scalar(sig + 32))
     return false;
   if (unpackneg(q, pk) != 0)
+    return false;
+  if (is_small_order_pt(q))
     return false;
 
   fpm_sha512::Sha512 sh;

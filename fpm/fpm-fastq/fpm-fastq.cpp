@@ -35,6 +35,7 @@
 #include <windows.h>
 #endif
 
+#include "../common/fpm_util.h"
 #include "../common/gzip_stream.h"
 #include "../fpm.h"
 
@@ -324,59 +325,6 @@ static bool inspect_fastq(const char *disk_path, const char *rel_path,
   return true;
 }
 
-static FILE *open_utf8(const char *path, const char *mode) {
-  if (!path || !*path)
-    return NULL;
-#ifdef _WIN32
-  int wn = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
-  int mn = MultiByteToWideChar(CP_UTF8, 0, mode, -1, NULL, 0);
-  if (wn <= 1 || mn <= 1)
-    return NULL;
-  std::vector<wchar_t> wp((size_t)wn), wm((size_t)mn);
-  MultiByteToWideChar(CP_UTF8, 0, path, -1, &wp[0], wn);
-  MultiByteToWideChar(CP_UTF8, 0, mode, -1, &wm[0], mn);
-  return _wfopen(&wp[0], &wm[0]);
-#else
-  return fopen(path, mode);
-#endif
-}
-
-static void write_json_str(FILE *fp, const char *s) {
-  fputc('"', fp);
-  for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
-    switch (*p) {
-    case '"':
-      fputs("\\\"", fp);
-      break;
-    case '\\':
-      fputs("\\\\", fp);
-      break;
-    case '\b':
-      fputs("\\b", fp);
-      break;
-    case '\f':
-      fputs("\\f", fp);
-      break;
-    case '\n':
-      fputs("\\n", fp);
-      break;
-    case '\r':
-      fputs("\\r", fp);
-      break;
-    case '\t':
-      fputs("\\t", fp);
-      break;
-    default:
-      if (*p < 0x20)
-        fprintf(fp, "\\u%04x", (unsigned)*p);
-      else
-        fputc(*p, fp);
-      break;
-    }
-  }
-  fputc('"', fp);
-}
-
 static std::string resolve_out_path(const FastqState &st, FPM_CALLBACK cb,
                                     void *inst) {
   if (st.out_disabled)
@@ -392,7 +340,7 @@ static std::string resolve_out_path(const FastqState &st, FPM_CALLBACK cb,
   return "";
 }
 
-static void emit_report(const FastqState &st, FPM_CALLBACK cb, void *inst) {
+static bool emit_report(const FastqState &st, FPM_CALLBACK cb, void *inst) {
   char msg[256];
   snprintf(msg, sizeof(msg),
            "fastq: %llu FASTQ file(s), %llu reads, %llu bases, %llu non-FASTQ skipped",
@@ -404,20 +352,21 @@ static void emit_report(const FastqState &st, FPM_CALLBACK cb, void *inst) {
 
   std::string out = resolve_out_path(st, cb, inst);
   if (out.empty())
-    return;
-  FILE *fp = open_utf8(out.c_str(), "wb");
-  if (!fp) {
+    return true;
+  fpm_util::AtomicFile af;
+  if (!af.open_temp(out, false)) {
     char err[512];
     snprintf(err, sizeof(err), "fastq: cannot write sidecar '%s'", out.c_str());
     cb(inst, FPM_CB_LOG, err, FPM_LOG_ERROR);
-    return;
+    return false;
   }
+  FILE *fp = af.fp();
 
   for (size_t i = 0; i < st.records.size(); i++) {
     const FastqRec &r = st.records[i];
     if (r.is_list_entry) {
       fputs("{\"record\":\"fastq\",\"path\":", fp);
-      write_json_str(fp, r.path.c_str());
+      fpm_util::write_json_str(fp, r.path.c_str());
       fprintf(fp, ",\"size\":%llu}\n", (unsigned long long)r.size);
       continue;
     }
@@ -428,7 +377,7 @@ static void emit_report(const FastqState &st, FPM_CALLBACK cb, void *inst) {
         (r.bases > 0) ? (100.0 * (double)r.n_bases / (double)r.bases) : 0.0;
 
     fputs("{\"record\":\"fastq\",\"path\":", fp);
-    write_json_str(fp, r.path.c_str());
+    fpm_util::write_json_str(fp, r.path.c_str());
     fprintf(fp,
             ",\"size\":%llu,\"gzip\":%s,\"gzip_members\":%llu,"
             "\"reads\":%llu,\"bases\":%llu,\"len_min\":%llu,\"len_max\":%llu,"
@@ -437,9 +386,9 @@ static void emit_report(const FastqState &st, FPM_CALLBACK cb, void *inst) {
             (unsigned long long)r.gzip_members, (unsigned long long)r.reads,
             (unsigned long long)r.bases, (unsigned long long)r.len_min,
             (unsigned long long)r.len_max, len_avg, gc_pct, n_pct);
-    write_json_str(fp, r.alphabet.c_str());
+    fpm_util::write_json_str(fp, r.alphabet.c_str());
     fputs(",\"phred\":", fp);
-    write_json_str(fp, r.phred.c_str());
+    fpm_util::write_json_str(fp, r.phred.c_str());
     if (r.reads > 0 && r.qual_min <= r.qual_max)
       fprintf(fp, ",\"qual_min_ascii\":%d,\"qual_max_ascii\":%d", r.qual_min,
               r.qual_max);
@@ -451,7 +400,7 @@ static void emit_report(const FastqState &st, FPM_CALLBACK cb, void *inst) {
             (unsigned long long)r.malformed_records,
             r.truncated ? "true" : "false", r.sampled ? "true" : "false",
             r.parse_ok ? "true" : "false");
-    write_json_str(fp, r.hint.c_str());
+    fpm_util::write_json_str(fp, r.hint.c_str());
     fputs("}\n", fp);
   }
   fprintf(fp,
@@ -462,7 +411,13 @@ static void emit_report(const FastqState &st, FPM_CALLBACK cb, void *inst) {
           (unsigned long long)st.total_bases,
           (unsigned long long)st.non_fastq_skipped,
           st.is_list_mode ? "true" : "false");
-  fclose(fp);
+  if (!af.commit()) {
+    char err[512];
+    snprintf(err, sizeof(err), "fastq: cannot commit sidecar '%s'", out.c_str());
+    cb(inst, FPM_CB_LOG, err, FPM_LOG_ERROR);
+    return false;
+  }
+  return true;
 }
 
 } /* namespace */
@@ -483,13 +438,13 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
              0);
     callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=fastq[:opt1,opt2,...]\n  out=<path>          JSONL QC report path\n  max_reads=<n>       Stop scanning after N reads per file (0=all)\n  dry_run=0|1         Stop cleanly before writing archive (alias: dry)", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
-    char params[1024];
-    params[0] = '\0';
-    int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
-                     (int64_t)sizeof(params));
-    if (n > 0 && !parse_params(params, st)) {
+    std::string param_str, perr;
+    if (!fpm_util::get_param_str(callback, instance, 4096, param_str, perr) ||
+        (!param_str.empty() && !parse_params(param_str.c_str(), st))) {
       callback(instance, FPM_CB_LOG,
-               (void *)"invalid option (expected out=<path|none>, max_reads=N, dry_run=0|1)",
+               (void *)(!perr.empty()
+                            ? perr.c_str()
+                            : "invalid option (expected out=<path|none>, max_reads=N, dry_run=0|1)"),
                FPM_LOG_ERROR);
       erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
@@ -509,6 +464,8 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &info, 0);
       if (sz >= (int)sizeof(FpmArchiveInfo) && info)
         st.expected_entries = info->entry_count;
+      if (st.dry_run && info && info->entry_count == 0)
+        return FPM_ACTION_STOP;
     }
     return FPM_OK;
   }
@@ -570,10 +527,15 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
 
   case FPM_ARCHIVE_END: {
     FastqState &st = states()[instance];
-    if (st.seen_entries > 0)
-      emit_report(st, callback, instance);
+    const FpmArchiveSummary *sum = NULL;
+    int ssz = callback(instance, FPM_CB_GET_EVENT_DATA, &sum, 0);
+    int exit_code =
+        (ssz >= (int)sizeof(FpmArchiveSummary) && sum) ? sum->exit_code : 0;
+    bool ok = true;
+    if (st.seen_entries > 0 && (exit_code == 0 || st.pre_add_seen))
+      ok = emit_report(st, callback, instance);
     st.reset_run();
-    return FPM_OK;
+    return ok ? FPM_OK : FPM_ERROR_IO;
   }
 
   default:

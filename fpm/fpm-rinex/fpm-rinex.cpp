@@ -43,6 +43,7 @@
 #include <windows.h>
 #endif
 
+#include "../common/fpm_util.h"
 #include "../fpm.h"
 
 namespace {
@@ -270,35 +271,21 @@ static bool parse_params(const char *params, RinexState &st) {
 static FILE *open_utf8(const char *path, const char *mode) {
   if (!path || !*path)
     return NULL;
-#ifdef _WIN32
-  int wlen = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
-  int mlen = MultiByteToWideChar(CP_UTF8, 0, mode, -1, NULL, 0);
-  if (wlen > 0 && mlen > 0) {
-    std::vector<wchar_t> wp(wlen), wm(mlen);
-    MultiByteToWideChar(CP_UTF8, 0, path, -1, &wp[0], wlen);
-    MultiByteToWideChar(CP_UTF8, 0, mode, -1, &wm[0], mlen);
-    return _wfopen(&wp[0], &wm[0]);
-  }
-#endif
-  return fopen(path, mode);
+  return fpm_util::open_utf8(path, mode);
 }
 
 static bool read_line_trimmed_eol(FILE *fp, std::string &out) {
   out.clear();
-  char buf[512];
   bool got_any = false;
-  while (fgets(buf, (int)sizeof(buf), fp) != NULL) {
+  int ch = 0;
+  while ((ch = fgetc(fp)) != EOF) {
     got_any = true;
-    size_t len = strlen(buf);
-    bool eol = (len > 0 && buf[len - 1] == '\n');
-    if (out.size() < (size_t)kMaxLineLen) {
-      size_t take = len;
-      if (out.size() + take > (size_t)kMaxLineLen)
-        take = (size_t)kMaxLineLen - out.size();
-      out.append(buf, take);
-    }
-    if (eol)
+    if (ch == '\n')
       break;
+    if (ch == '\0')
+      continue;
+    if (out.size() < (size_t)kMaxLineLen)
+      out.push_back((char)ch);
   }
   if (!got_any)
     return false;
@@ -1100,13 +1087,14 @@ static void emit_report(const RinexState &st, FPM_CALLBACK cb, void *inst) {
   std::string out = resolve_out_path(st, cb, inst);
   if (out.empty())
     return;
-  FILE *fp = open_utf8(out.c_str(), "wb");
-  if (!fp) {
+  fpm_util::AtomicFile af;
+  if (!af.open_temp(out, false)) {
     char err[512];
     snprintf(err, sizeof(err), "rinex: cannot write sidecar '%s'", out.c_str());
     cb(inst, FPM_CB_LOG, err, FPM_LOG_ERROR);
     return;
   }
+  FILE *fp = af.fp();
 
   if (st.fmt == "csv") {
     fputs("rel_path,format,crinex,crinex_version,rinex_version,file_type,"
@@ -1125,7 +1113,17 @@ static void emit_report(const RinexState &st, FPM_CALLBACK cb, void *inst) {
       write_csv_cell(fp, r.crinex_version);
       fputc(',', fp);
       write_csv_cell(fp, r.rinex_version);
-      fprintf(fp, ",%c,%c,", r.file_type, r.sat_sys == ' ' ? '\0' : r.sat_sys);
+      fputc(',', fp);
+      {
+        char ft_s[2] = {r.file_type, '\0'};
+        write_csv_cell(fp, ft_s);
+      }
+      fputc(',', fp);
+      if (r.sat_sys != ' ' && r.sat_sys != '\0') {
+        char ss_s[2] = {r.sat_sys, '\0'};
+        write_csv_cell(fp, ss_s);
+      }
+      fputc(',', fp);
       write_csv_cell(fp, r.marker);
       fputc(',', fp);
       if (r.has_interval)
@@ -1265,7 +1263,11 @@ static void emit_report(const RinexState &st, FPM_CALLBACK cb, void *inst) {
             st.scan_body ? "true" : "false",
             (unsigned long long)st.total_epochs);
   }
-  fclose(fp);
+  if (!af.commit()) {
+    char err[512];
+    snprintf(err, sizeof(err), "rinex: cannot commit sidecar '%s'", out.c_str());
+    cb(inst, FPM_CB_LOG, err, FPM_LOG_ERROR);
+  }
 }
 
 } /* namespace */
@@ -1286,14 +1288,14 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
              0);
     callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=rinex[:opt1,opt2,...]\n  fmt=jsonl|csv       Output format (alias: format)\n  out=<path>          Report path\n  body=0|1            Scan epochs for completeness, gaps & flags\n  dry_run=0|1         Stop cleanly before writing archive (alias: dry)", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
-    char params[1024];
-    params[0] = '\0';
-    int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
-                     (int64_t)sizeof(params));
-    if (n > 0 && !parse_params(params, g_st)) {
+    std::string param_str, perr;
+    if (!fpm_util::get_param_str(callback, instance, 4096, param_str, perr) ||
+        (!param_str.empty() && !parse_params(param_str.c_str(), g_st))) {
       callback(instance, FPM_CB_LOG,
-               (void *)"invalid option (expected fmt=jsonl|csv, out=<path|none>, "
-                       "body=0|1, dry_run=0|1)",
+               (void *)(!perr.empty()
+                            ? perr.c_str()
+                            : "invalid option (expected fmt=jsonl|csv, out=<path|none>, "
+                              "body=0|1, dry_run=0|1)"),
                FPM_LOG_ERROR);
       erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
@@ -1313,8 +1315,11 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       g_st.reset_run();
       const FpmArchiveInfo *info = NULL;
       int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &info, 0);
-      if (sz >= (int)sizeof(FpmArchiveInfo) && info)
+      if (sz >= (int)sizeof(FpmArchiveInfo) && info) {
         g_st.expected_entries = info->entry_count;
+        if (g_st.dry_run && info->entry_count == 0)
+          return FPM_ACTION_STOP;
+      }
     }
     return FPM_OK;
   }

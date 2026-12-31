@@ -40,6 +40,7 @@
 #include <unistd.h>
 #endif
 
+#include "../common/fpm_util.h"
 #include "../fpm.h"
 
 namespace {
@@ -177,98 +178,12 @@ static bool parse_params(const char *params, MetricsState &st) {
   return true;
 }
 
-static FILE *open_utf8(const char *path, const char *mode) {
-  if (!path || !*path)
-    return NULL;
-#ifdef _WIN32
-  int wlen = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
-  int mlen = MultiByteToWideChar(CP_UTF8, 0, mode, -1, NULL, 0);
-  if (wlen > 0 && mlen > 0) {
-    std::vector<wchar_t> wp(wlen), wm(mlen);
-    MultiByteToWideChar(CP_UTF8, 0, path, -1, &wp[0], wlen);
-    MultiByteToWideChar(CP_UTF8, 0, mode, -1, &wm[0], mlen);
-    return _wfopen(&wp[0], &wm[0]);
-  }
-#endif
-  return fopen(path, mode);
-}
-
-static void remove_utf8(const char *path) {
-  if (!path || !*path)
-    return;
-#ifdef _WIN32
-  int wlen = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
-  if (wlen > 0) {
-    std::vector<wchar_t> wp(wlen);
-    MultiByteToWideChar(CP_UTF8, 0, path, -1, &wp[0], wlen);
-    DeleteFileW(&wp[0]);
-    return;
-  }
-  DeleteFileA(path);
-#else
-  unlink(path);
-#endif
-}
-
-static bool atomic_replace_utf8(const char *tmp_path, const char *dst_path) {
-#ifdef _WIN32
-  int wt = MultiByteToWideChar(CP_UTF8, 0, tmp_path, -1, NULL, 0);
-  int wd = MultiByteToWideChar(CP_UTF8, 0, dst_path, -1, NULL, 0);
-  if (wt > 0 && wd > 0) {
-    std::vector<wchar_t> wtmp(wt), wdst(wd);
-    MultiByteToWideChar(CP_UTF8, 0, tmp_path, -1, &wtmp[0], wt);
-    MultiByteToWideChar(CP_UTF8, 0, dst_path, -1, &wdst[0], wd);
-    return MoveFileExW(&wtmp[0], &wdst[0],
-                       MOVEFILE_REPLACE_EXISTING |
-                           MOVEFILE_WRITE_THROUGH) != 0;
-  }
-  return MoveFileExA(tmp_path, dst_path,
-                     MOVEFILE_REPLACE_EXISTING |
-                         MOVEFILE_WRITE_THROUGH) != 0;
-#else
-  return rename(tmp_path, dst_path) == 0;
-#endif
-}
-
 static bool write_all_atomic(const std::string &dst, const std::string &data) {
-  char pid_buf[32];
-#ifdef _WIN32
-  snprintf(pid_buf, sizeof(pid_buf), ".tmp.%lu",
-           (unsigned long)GetCurrentProcessId());
-#else
-  snprintf(pid_buf, sizeof(pid_buf), ".tmp.%lu", (unsigned long)getpid());
-#endif
-  /* Temp file stays in the destination directory to avoid EXDEV on rename(). */
-  std::string tmp = dst + pid_buf;
-  FILE *fp = open_utf8(tmp.c_str(), "wb");
-  if (!fp)
-    return false;
-
-  bool ok = (data.empty() ||
-             fwrite(data.data(), 1, data.size(), fp) == data.size());
-  if (ok && fflush(fp) != 0)
-    ok = false;
-  if (ok) {
-#ifdef _WIN32
-    if (_commit(_fileno(fp)) != 0)
-      ok = false;
-#else
-    if (fsync(fileno(fp)) != 0)
-      ok = false;
-#endif
-  }
-  if (fclose(fp) != 0)
-    ok = false;
-
-  if (!ok || !atomic_replace_utf8(tmp.c_str(), dst.c_str())) {
-    remove_utf8(tmp.c_str());
-    return false;
-  }
-  return true;
+  return fpm_util::write_all_atomic(dst, data, false);
 }
 
 static bool append_all(const std::string &dst, const std::string &data) {
-  FILE *fp = open_utf8(dst.c_str(), "ab");
+  FILE *fp = fpm_util::open_utf8(dst, "ab");
   if (!fp)
     return false;
   bool ok = (data.empty() ||
@@ -281,42 +196,7 @@ static bool append_all(const std::string &dst, const std::string &data) {
 }
 
 static void append_json_str(std::string &out, const char *s) {
-  out.push_back('"');
-  for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
-    switch (*p) {
-    case '"':
-      out += "\\\"";
-      break;
-    case '\\':
-      out += "\\\\";
-      break;
-    case '\b':
-      out += "\\b";
-      break;
-    case '\f':
-      out += "\\f";
-      break;
-    case '\n':
-      out += "\\n";
-      break;
-    case '\r':
-      out += "\\r";
-      break;
-    case '\t':
-      out += "\\t";
-      break;
-    default:
-      if (*p < 0x20) {
-        char ub[8];
-        snprintf(ub, sizeof(ub), "\\u%04x", (unsigned)*p);
-        out += ub;
-      } else {
-        out.push_back((char)*p);
-      }
-      break;
-    }
-  }
-  out.push_back('"');
+  fpm_util::append_json_str(out, s);
 }
 
 static void append_prom_label_val(std::string &out, const char *s) {
@@ -597,14 +477,14 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
              0);
     callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=metrics[:opt1,opt2,...]\n  fmt=json|jsonl|prom Output format (alias: format)\n  out=<path>          Metrics file path\n  job=<name>          Prometheus job label\n  label_archive=0|1   Include archive label\n  soft=0|1            Treat write errors as warnings (default: 1)", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK);
-    char params[1024];
-    params[0] = '\0';
-    int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
-                     (int64_t)sizeof(params));
-    if (n > 0 && !parse_params(params, st)) {
+    std::string param_str, perr;
+    if (!fpm_util::get_param_str(callback, instance, 4096, param_str, perr) ||
+        (!param_str.empty() && !parse_params(param_str.c_str(), st))) {
       callback(instance, FPM_CB_LOG,
-               (void *)"invalid option (expected fmt=json|prom|jsonl, "
-                       "out=<path>, job=<name>, label_archive=0|1, soft=0|1)",
+               (void *)(!perr.empty()
+                            ? perr.c_str()
+                            : "invalid option (expected fmt=json|prom|jsonl, "
+                              "out=<path>, job=<name>, label_archive=0|1, soft=0|1)"),
                FPM_LOG_ERROR);
       erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;

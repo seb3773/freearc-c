@@ -30,17 +30,20 @@
 #include <windows.h>
 #else
 #include <dlfcn.h>
+#include <errno.h>
+#include <signal.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <syslog.h>
 #include <unistd.h>
 #endif
 
+#include "../common/fpm_util.h"
 #include "../fpm.h"
 
 namespace {
 
-enum NotifyWhen { WHEN_ALWAYS = 0, WHEN_OK = 1, WHEN_ERROR = 2 };
+enum NotifyWhen { WHEN_ALWAYS = 0, WHEN_OK = 1, WHEN_ERROR = 2, WHEN_NEVER = 3 };
 
 struct NotifyState {
   NotifyWhen when;
@@ -83,14 +86,6 @@ static void trim_inplace(std::string &s) {
     s.erase(s.size() - 1, 1);
 }
 
-static bool parse_bool(const std::string &v, bool fallback) {
-  if (v == "1" || v == "true" || v == "yes" || v == "on")
-    return true;
-  if (v == "0" || v == "false" || v == "no" || v == "off")
-    return false;
-  return fallback;
-}
-
 static bool parse_params(const char *params, NotifyState &st) {
   if (!params || !*params)
     return true;
@@ -110,6 +105,8 @@ static bool parse_params(const char *params, NotifyState &st) {
         st.use_desktop = true;
       else if (tok == "syslog")
         st.use_syslog = true;
+      else
+        return false;
       continue;
     }
     std::string k = tok.substr(0, eq);
@@ -123,6 +120,10 @@ static bool parse_params(const char *params, NotifyState &st) {
         st.when = WHEN_ERROR;
       else if (v == "always" || v == "all")
         st.when = WHEN_ALWAYS;
+      else if (v == "never" || v == "none" || v == "off")
+        st.when = WHEN_NEVER;
+      else
+        return false;
     } else if (k == "cmd") {
       st.cmd = v;
     } else if (k == "url" || k == "webhook") {
@@ -133,46 +134,27 @@ static bool parse_params(const char *params, NotifyState &st) {
     } else if (k == "tag") {
       st.tag = v;
     } else if (k == "desktop") {
-      st.use_desktop = parse_bool(v, st.use_desktop);
+      if (!fpm_util::parse_strict_bool(v, st.use_desktop))
+        return false;
     } else if (k == "syslog") {
-      st.use_syslog = parse_bool(v, st.use_syslog);
+      if (!fpm_util::parse_strict_bool(v, st.use_syslog))
+        return false;
     } else if (k == "soft") {
-      st.soft = parse_bool(v, st.soft);
+      if (!fpm_util::parse_strict_bool(v, st.soft))
+        return false;
+    } else {
+      return false;
     }
   }
   return true;
 }
 
-static std::string json_escape(const char *s) {
-  std::string out;
-  if (!s)
-    return out;
-  for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-    unsigned char c = *p;
-    if (c == '"')
-      out += "\\\"";
-    else if (c == '\\')
-      out += "\\\\";
-    else if (c == '\n')
-      out += "\\n";
-    else if (c == '\r')
-      out += "\\r";
-    else if (c == '\t')
-      out += "\\t";
-    else if (c < 0x20) {
-      char buf[8];
-      snprintf(buf, sizeof(buf), "\\u%04x", c);
-      out += buf;
-    } else {
-      out.push_back((char)c);
-    }
-  }
-  return out;
-}
-
 static void set_env_kv(const char *k, const char *v) {
 #ifdef _WIN32
-  SetEnvironmentVariableA(k, v ? v : "");
+  std::wstring wk = fpm_util::utf8_to_wide(k ? k : "");
+  std::wstring wv = fpm_util::utf8_to_wide(v ? v : "");
+  if (!wk.empty())
+    SetEnvironmentVariableW(wk.c_str(), v ? wv.c_str() : L"");
 #else
   setenv(k, v ? v : "", 1);
 #endif
@@ -240,20 +222,32 @@ static bool run_exec_argv(char *const argv[], const std::string *stdin_data) {
   }
   if (stdin_data) {
     close(pipefd[0]);
+    sigset_t blockset, oldset;
+    sigemptyset(&blockset);
+    sigaddset(&blockset, SIGPIPE);
+    bool masked = (sigprocmask(SIG_BLOCK, &blockset, &oldset) == 0);
     const char *p = stdin_data->data();
     size_t rem = stdin_data->size();
     while (rem > 0) {
       ssize_t w = write(pipefd[1], p, rem);
-      if (w <= 0)
+      if (w < 0) {
+        if (errno == EINTR)
+          continue;
+        break;
+      }
+      if (w == 0)
         break;
       p += w;
       rem -= (size_t)w;
     }
     close(pipefd[1]);
+    if (masked)
+      (void)sigprocmask(SIG_SETMASK, &oldset, NULL);
   }
   int status = 0;
   while (waitpid(pid, &status, 0) < 0) {
-    /* retry on EINTR */
+    if (errno != EINTR)
+      return false;
   }
   return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
@@ -261,7 +255,7 @@ static bool run_exec_argv(char *const argv[], const std::string *stdin_data) {
 
 static bool send_webhook(const std::string &url, const std::string &payload) {
 #ifdef _WIN32
-  /* Minimal Win64 fallback via curl.exe if present; URL already restricted to http(s):// */
+  /* Webhooks are POSIX-only via curl; README documents Windows skip (soft error). */
   (void)payload;
   (void)url;
   return false;
@@ -352,13 +346,13 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
              0);
     callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=notify[:opt1,opt2,...]\n  on=always|ok|error  Trigger condition (alias: when)\n  cmd=<command>       Run shell command with FPM_* env vars\n  url=<url>           POST JSON webhook via curl (alias: webhook)\n  desktop=0|1         libnotify.so.4 / notify-send notification\n  syslog=0|1          Log summary to syslog; tag=<name>; soft=0|1", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK);
-    char params[2048];
-    params[0] = '\0';
-    int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
-                     (int64_t)sizeof(params));
-    if (n > 0 && !parse_params(params, g_st)) {
+    std::string param_str, perr;
+    if (!fpm_util::get_param_str(callback, instance, 4096, param_str, perr) ||
+        (!param_str.empty() && !parse_params(param_str.c_str(), g_st))) {
       callback(instance, FPM_CB_LOG,
-               (void *)"invalid option (webhook URL must start with http:// or https://)",
+               (void *)(!perr.empty()
+                            ? perr.c_str()
+                            : "invalid option (expected on=always|ok|error, cmd=..., url=http(s)://..., desktop=0|1, syslog=0|1, soft=0|1)"),
                FPM_LOG_ERROR);
       erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
@@ -383,6 +377,8 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       return FPM_ERROR_INVALID_PARAM;
 
     bool is_err = (s->exit_code != 0);
+    if (g_st.when == WHEN_NEVER)
+      return FPM_OK;
     if (g_st.when == WHEN_OK && is_err)
       return FPM_OK;
     if (g_st.when == WHEN_ERROR && !is_err)
@@ -436,19 +432,22 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       }
     }
     if (!g_st.url.empty()) {
-      char json[2048];
-      std::string jtag = json_escape(g_st.tag.c_str());
-      std::string jarc = json_escape(arc);
-      std::string jmsg = json_escape(msg);
-      snprintf(json, sizeof(json),
-               "{\"tag\":\"%s\",\"cmd\":\"%c\",\"status\":\"%s\",\"exit_code\":%d,"
-               "\"elapsed_ms\":%llu,\"archive\":\"%s\",\"entries\":%llu,"
-               "\"files\":%llu,\"dirs\":%llu,\"skipped\":%llu,\"errors\":%llu,"
-               "\"orig_bytes\":%llu,\"packed_bytes\":%llu,\"ratio\":%.2f,"
-               "\"volumes\":%u,\"text\":\"%s\"}",
-               jtag.c_str(), (char)(s->cmd ? s->cmd : '?'),
-               is_err ? "error" : "ok", (int)s->exit_code,
-               (unsigned long long)s->elapsed_ms, jarc.c_str(),
+      std::string json;
+      json.reserve(512);
+      char tail[512];
+      json += "{\"tag\":";
+      fpm_util::append_json_str(json, g_st.tag.c_str());
+      snprintf(tail, sizeof(tail),
+               ",\"cmd\":\"%c\",\"status\":\"%s\",\"exit_code\":%d,"
+               "\"elapsed_ms\":%llu,\"archive\":",
+               (char)(s->cmd ? s->cmd : '?'), is_err ? "error" : "ok",
+               (int)s->exit_code, (unsigned long long)s->elapsed_ms);
+      json += tail;
+      fpm_util::append_json_str(json, arc);
+      snprintf(tail, sizeof(tail),
+               ",\"entries\":%llu,\"files\":%llu,\"dirs\":%llu,"
+               "\"skipped\":%llu,\"errors\":%llu,\"orig_bytes\":%llu,"
+               "\"packed_bytes\":%llu,\"ratio\":%.2f,\"volumes\":%u,\"text\":",
                (unsigned long long)s->entry_count,
                (unsigned long long)s->file_count,
                (unsigned long long)s->dir_count,
@@ -456,8 +455,11 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
                (unsigned long long)s->error_count,
                (unsigned long long)s->total_orig_bytes,
                (unsigned long long)s->total_packed_bytes, ratio,
-               (unsigned)s->volume_count, jmsg.c_str());
-      if (!send_webhook(g_st.url, std::string(json))) {
+               (unsigned)s->volume_count);
+      json += tail;
+      fpm_util::append_json_str(json, msg);
+      json += "}";
+      if (!send_webhook(g_st.url, json)) {
         callback(instance, FPM_CB_LOG,
                  (void *)"webhook delivery failed", FPM_LOG_WARN);
         any_failed = true;

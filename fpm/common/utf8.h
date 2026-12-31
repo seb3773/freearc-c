@@ -183,6 +183,26 @@ static inline uint32_t compose_cyrillic_pair(uint32_t base, uint32_t comb) {
 static inline uint32_t fold_case_cp(uint32_t cp) {
   if (cp >= 'A' && cp <= 'Z')
     return cp + 32;
+  if ((cp >= 0x00C0 && cp <= 0x00D6) || (cp >= 0x00D8 && cp <= 0x00DE))
+    return cp + 0x20; /* Latin-1 Supplement uppercase */
+  if (cp >= 0x0100 && cp <= 0x017E && cp != 0x0130 && cp != 0x0131 &&
+      cp != 0x0178) {
+    if (cp < 0x0138) {
+      if ((cp & 1u) == 0)
+        return cp + 1;
+    } else if (cp >= 0x0139 && cp <= 0x0148) {
+      if ((cp & 1u) == 1)
+        return cp + 1;
+    } else if (cp >= 0x014A && cp <= 0x0177) {
+      if ((cp & 1u) == 0)
+        return cp + 1;
+    } else if (cp >= 0x0179 && cp <= 0x017E) {
+      if ((cp & 1u) == 1)
+        return cp + 1;
+    }
+  }
+  if (cp == 0x0178)
+    return 0x00FF; /* Ÿ -> ÿ */
   if (cp >= 0x0410 && cp <= 0x042F)
     return cp + 0x20;
   if (cp == 0x0401) return 0x0451; /* Ё -> ё */

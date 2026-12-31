@@ -41,6 +41,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../common/fpm_util.h"
 #include <algorithm>
 #include <map>
 #include <set>
@@ -175,73 +176,8 @@ static FILE *open_utf8(const char *path, const char *mode) {
   return fopen(path, mode);
 }
 
-static void remove_utf8(const char *path) {
-#ifdef _WIN32
-  int wlen = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
-  if (wlen > 0) {
-    std::vector<wchar_t> wp(wlen);
-    MultiByteToWideChar(CP_UTF8, 0, path, -1, &wp[0], wlen);
-    DeleteFileW(&wp[0]);
-    return;
-  }
-  DeleteFileA(path);
-#else
-  unlink(path);
-#endif
-}
-
-static bool atomic_replace_utf8(const char *tmp_path, const char *dst_path) {
-#ifdef _WIN32
-  int wt = MultiByteToWideChar(CP_UTF8, 0, tmp_path, -1, NULL, 0);
-  int wd = MultiByteToWideChar(CP_UTF8, 0, dst_path, -1, NULL, 0);
-  if (wt > 0 && wd > 0) {
-    std::vector<wchar_t> wtmp(wt), wdst(wd);
-    MultiByteToWideChar(CP_UTF8, 0, tmp_path, -1, &wtmp[0], wt);
-    MultiByteToWideChar(CP_UTF8, 0, dst_path, -1, &wdst[0], wd);
-    return MoveFileExW(&wtmp[0], &wdst[0],
-                       MOVEFILE_REPLACE_EXISTING |
-                           MOVEFILE_WRITE_THROUGH) != 0;
-  }
-  return MoveFileExA(tmp_path, dst_path,
-                     MOVEFILE_REPLACE_EXISTING |
-                         MOVEFILE_WRITE_THROUGH) != 0;
-#else
-  return rename(tmp_path, dst_path) == 0;
-#endif
-}
-
 static bool write_all_atomic(const std::string &dst, const std::string &data) {
-  char pid_buf[32];
-#ifdef _WIN32
-  snprintf(pid_buf, sizeof(pid_buf), ".tmp.%lu",
-           (unsigned long)GetCurrentProcessId());
-#else
-  snprintf(pid_buf, sizeof(pid_buf), ".tmp.%lu", (unsigned long)getpid());
-#endif
-  std::string tmp = dst + pid_buf;
-  FILE *fp = open_utf8(tmp.c_str(), "wb");
-  if (!fp)
-    return false;
-  bool ok = (data.empty() ||
-             fwrite(data.data(), 1, data.size(), fp) == data.size());
-  if (ok && fflush(fp) != 0)
-    ok = false;
-  if (ok) {
-#ifdef _WIN32
-    if (_commit(_fileno(fp)) != 0)
-      ok = false;
-#else
-    if (fsync(fileno(fp)) != 0)
-      ok = false;
-#endif
-  }
-  if (fclose(fp) != 0)
-    ok = false;
-  if (!ok || !atomic_replace_utf8(tmp.c_str(), dst.c_str())) {
-    remove_utf8(tmp.c_str());
-    return false;
-  }
-  return true;
+  return fpm_util::write_all_atomic(dst, data, false);
 }
 
 static void trim_inplace(std::string &s) {
@@ -1022,22 +958,14 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
              0);
     callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=selective[:opt1,opt2,...]\n  rules=<path>        Custom classification rules file\n  keep_lang=<list>    Languages kept in required set (alias: keep_langs)\n  lang=<list>         Target language list (alias: langs)\n  minconf=<n>         Minimum heuristic confidence threshold\n  out=<path>, prefix=<str>, lists=0|1, jsonl=0|1\n  dry_run=0|1, stem=0|1, soft=0|1", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
-    char params[2048];
-    params[0] = '\0';
-    int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
-                     (int64_t)sizeof(params));
-    std::string err;
-    if (n >= (int)sizeof(params)) {
-      err = "option string exceeds 2047 bytes";
+    std::string param_str, err;
+    if (!fpm_util::get_param_str(callback, instance, 4096, param_str, err) ||
+        (!param_str.empty() && !parse_params(param_str.c_str(), st, err))) {
       callback(instance, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_ERROR);
       erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
     }
-    if (n > 0 && !parse_params(params, st, err)) {
-      callback(instance, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_ERROR);
-      erase_state(instance);
-      return FPM_ERROR_INVALID_PARAM;
-    }
+    callback(instance, FPM_CB_SET_SOFT_FAIL, NULL, st.soft ? 1 : 0);
     return FPM_OK;
   }
 
@@ -1047,14 +975,18 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
 
   case FPM_ARCHIVE_BEGIN: {
     SelectiveState &st = states()[instance];
-    st.reset_run();
-    const FpmArchiveInfo *info = NULL;
-    int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &info, 0);
-    if (sz >= (int)sizeof(FpmArchiveInfo) && info) {
-      st.expected_entries = info->entry_count;
-      if (info->archive_path)
-        st.archive_path = info->archive_path;
-      st.archive_stem_flag = (info->flags & FPM_ARC_FLAG_STEM_NAME) != 0;
+    if (!st.seen_pre_add) {
+      st.reset_run();
+      const FpmArchiveInfo *info = NULL;
+      int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &info, 0);
+      if (sz >= (int)sizeof(FpmArchiveInfo) && info) {
+        st.expected_entries = info->entry_count;
+        if (info->archive_path)
+          st.archive_path = info->archive_path;
+        st.archive_stem_flag = (info->flags & FPM_ARC_FLAG_STEM_NAME) != 0;
+        if (st.dry_run && info->entry_count == 0)
+          return FPM_ACTION_STOP;
+      }
     }
     return FPM_OK;
   }

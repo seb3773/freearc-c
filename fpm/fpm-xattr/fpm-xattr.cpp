@@ -37,6 +37,7 @@
 #include <sys/xattr.h>
 #endif
 
+#include "../common/fpm_util.h"
 #include "../fpm.h"
 
 namespace {
@@ -74,7 +75,7 @@ struct XattrState {
   bool sidecar_loaded;
   bool header_written;
   bool failed;
-  FILE *fp;
+  fpm_util::AtomicFile *af;
   uint64_t saved_entries;
   uint64_t restored_entries;
   uint64_t skipped_entries;
@@ -84,13 +85,19 @@ struct XattrState {
   XattrState()
       : stem_override(-1), ns_all(false), optional_sidecar(false), cmd(0),
         write_mode(false), restore_mode(false), sidecar_loaded(false),
-        header_written(false), failed(false), fp(NULL), saved_entries(0),
+        header_written(false), failed(false), af(NULL), saved_entries(0),
         restored_entries(0), skipped_entries(0) {}
 
-  void close() {
-    if (fp) {
-      fclose(fp);
-      fp = NULL;
+  void close(bool commit_ok = false) {
+    if (af) {
+      if (commit_ok) {
+        if (!af->commit())
+          failed = true;
+      } else {
+        af->abort();
+      }
+      delete af;
+      af = NULL;
     }
   }
 };
@@ -127,17 +134,9 @@ static void trim_inplace(std::string &s) {
     s.erase(s.size() - 1, 1);
 }
 
-static bool parse_bool(const std::string &v, bool fallback) {
-  if (v == "1" || v == "true" || v == "yes" || v == "on")
-    return true;
-  if (v == "0" || v == "false" || v == "no" || v == "off")
-    return false;
-  return fallback;
-}
-
-static void parse_params(const char *params, XattrState &st) {
+static bool parse_params(const char *params, XattrState &st) {
   if (!params || !*params)
-    return;
+    return true;
   std::string s(params);
   size_t pos = 0;
   while (pos < s.size()) {
@@ -154,6 +153,8 @@ static void parse_params(const char *params, XattrState &st) {
         st.stem_override = 1;
       else if (tok == "optional")
         st.optional_sidecar = true;
+      else
+        return false;
       continue;
     }
     std::string k = tok.substr(0, eq);
@@ -162,15 +163,29 @@ static void parse_params(const char *params, XattrState &st) {
     trim_inplace(v);
     if (k == "out" || k == "file")
       st.out_path = v;
-    else if (k == "stem")
-      st.stem_override = parse_bool(v, false) ? 1 : 0;
-    else if (k == "ns")
-      st.ns_all = (v == "all" || v == "*");
-    else if (k == "security")
-      st.ns_all = parse_bool(v, st.ns_all);
-    else if (k == "optional")
-      st.optional_sidecar = parse_bool(v, st.optional_sidecar);
+    else if (k == "stem") {
+      bool b = false;
+      if (!fpm_util::parse_strict_bool(v, b))
+        return false;
+      st.stem_override = b ? 1 : 0;
+    } else if (k == "ns") {
+      if (v == "all" || v == "*")
+        st.ns_all = true;
+      else if (v == "user")
+        st.ns_all = false;
+      else
+        return false;
+    } else if (k == "security") {
+      if (!fpm_util::parse_strict_bool(v, st.ns_all))
+        return false;
+    } else if (k == "optional") {
+      if (!fpm_util::parse_strict_bool(v, st.optional_sidecar))
+        return false;
+    } else {
+      return false;
+    }
   }
+  return true;
 }
 
 static bool is_safe_relpath(const char *p) {
@@ -297,34 +312,6 @@ static bool b64_decode(const std::string &in,
   return true;
 }
 
-static void write_json_str(FILE *fp, const char *s) {
-  fputc('"', fp);
-  if (s) {
-    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-      unsigned char c = *p;
-      if (c == '"')
-        fputs("\\\"", fp);
-      else if (c == '\\')
-        fputs("\\\\", fp);
-      else if (c == '\b')
-        fputs("\\b", fp);
-      else if (c == '\f')
-        fputs("\\f", fp);
-      else if (c == '\n')
-        fputs("\\n", fp);
-      else if (c == '\r')
-        fputs("\\r", fp);
-      else if (c == '\t')
-        fputs("\\t", fp);
-      else if (c < 0x20)
-        fprintf(fp, "\\u%04x", c);
-      else
-        fputc((int)c, fp);
-    }
-  }
-  fputc('"', fp);
-}
-
 static bool parse_json_str(const char *&p, std::string &out) {
   out.clear();
   while (*p && isspace((unsigned char)*p))
@@ -366,7 +353,36 @@ static bool parse_json_str(const char *&p, std::string &out) {
           else
             return false;
         }
-        if (cp < 0x80)
+        if (cp >= 0xD800 && cp <= 0xDBFF) {
+          if (p[0] != '\\' || p[1] != 'u')
+            return false;
+          p += 2;
+          unsigned int lo = 0;
+          for (int i = 0; i < 4; i++) {
+            if (!*p)
+              return false;
+            char h = *p++;
+            lo <<= 4;
+            if (h >= '0' && h <= '9')
+              lo |= (unsigned)(h - '0');
+            else if (h >= 'a' && h <= 'f')
+              lo |= (unsigned)(h - 'a' + 10);
+            else if (h >= 'A' && h <= 'F')
+              lo |= (unsigned)(h - 'A' + 10);
+            else
+              return false;
+          }
+          if (lo < 0xDC00 || lo > 0xDFFF)
+            return false;
+          uint32_t u = 0x10000u + (((uint32_t)(cp - 0xD800u) << 10) |
+                                   (uint32_t)(lo - 0xDC00u));
+          out.push_back((char)(0xF0 | (u >> 18)));
+          out.push_back((char)(0x80 | ((u >> 12) & 0x3F)));
+          out.push_back((char)(0x80 | ((u >> 6) & 0x3F)));
+          out.push_back((char)(0x80 | (u & 0x3F)));
+        } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
+          return false;
+        } else if (cp < 0x80)
           out.push_back((char)cp);
         else if (cp < 0x800) {
           out.push_back((char)(0xC0 | (cp >> 6)));
@@ -390,13 +406,22 @@ static bool parse_json_str(const char *&p, std::string &out) {
 }
 
 static bool load_sidecar(const std::string &path, XattrState &st) {
-  FILE *fp = fopen(path.c_str(), "rb");
+  static const size_t kMaxLineBytes = 4u * 1024u * 1024u;
+  static const size_t kMaxTotalBytes = 64u * 1024u * 1024u;
+  FILE *fp = fpm_util::open_utf8(path, "rb");
   if (!fp)
     return false;
   std::string line;
   char buf[4096];
+  size_t total_read = 0;
   while (fgets(buf, sizeof(buf), fp)) {
-    line += buf;
+    size_t blen = strlen(buf);
+    if (blen > kMaxTotalBytes - total_read || line.size() + blen > kMaxLineBytes) {
+      fclose(fp);
+      return false;
+    }
+    total_read += blen;
+    line.append(buf, blen);
     if (!line.empty() && line[line.size() - 1] != '\n' && !feof(fp))
       continue;
     while (!line.empty() && (line[line.size() - 1] == '\n' ||
@@ -517,18 +542,24 @@ static bool capture_and_write_entry(const FpmEntryInfo *e, XattrState &st) {
   DWORD masked = attrs & kWinPortableAttrsMask;
   if (masked == 0)
     return true;
+  FILE *out_fp = st.af ? st.af->fp() : NULL;
+  if (!out_fp)
+    return false;
   if (!st.header_written) {
     fputs("{\"record\":\"xattr_header\",\"version\":1,\"platform\":\"win64\"}\n",
-          st.fp);
+          out_fp);
     st.header_written = true;
   }
-  fputs("{\"record\":\"winattr\",\"path\":", st.fp);
-  write_json_str(st.fp, e->rel_path);
-  fprintf(st.fp, ",\"type\":\"%s\",\"win_attrs\":%lu}\n", etype,
+  fputs("{\"record\":\"winattr\",\"path\":", out_fp);
+  fpm_util::write_json_str(out_fp, e->rel_path);
+  fprintf(out_fp, ",\"type\":\"%s\",\"win_attrs\":%lu}\n", etype,
           (unsigned long)masked);
   st.saved_entries++;
   return true;
 #else
+  FILE *out_fp = st.af ? st.af->fp() : NULL;
+  if (!out_fp)
+    return false;
   ssize_t list_sz = llistxattr(e->disk_path, NULL, 0);
   if (list_sz <= 0)
     return true;
@@ -560,23 +591,23 @@ static bool capture_and_write_entry(const FpmEntryInfo *e, XattrState &st) {
     return true;
   if (!st.header_written) {
     fputs("{\"record\":\"xattr_header\",\"version\":1,\"platform\":\"posix\"}\n",
-          st.fp);
+          out_fp);
     st.header_written = true;
   }
-  fputs("{\"record\":\"xattr\",\"path\":", st.fp);
-  write_json_str(st.fp, e->rel_path);
-  fprintf(st.fp, ",\"type\":\"%s\",\"attrs\":{", etype);
+  fputs("{\"record\":\"xattr\",\"path\":", out_fp);
+  fpm_util::write_json_str(out_fp, e->rel_path);
+  fprintf(out_fp, ",\"type\":\"%s\",\"attrs\":{", etype);
   bool first = true;
   for (std::map<std::string, std::string>::const_iterator it = encoded.begin();
        it != encoded.end(); ++it) {
     if (!first)
-      fputc(',', st.fp);
+      fputc(',', out_fp);
     first = false;
-    write_json_str(st.fp, it->first.c_str());
-    fputc(':', st.fp);
-    write_json_str(st.fp, it->second.c_str());
+    fpm_util::write_json_str(out_fp, it->first.c_str());
+    fputc(':', out_fp);
+    fpm_util::write_json_str(out_fp, it->second.c_str());
   }
-  fputs("}}\n", st.fp);
+  fputs("}}\n", out_fp);
   st.saved_entries++;
   return true;
 #endif
@@ -658,14 +689,19 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"Save and restore POSIX xattrs / Win32 attributes sidecar",
              0);
-    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=xattr[:opt1,opt2,...]\n  out=<path>          Sidecar path (default: <archive>.xattr; alias: file)\n  ns=<prefix>         POSIX xattr namespace filter (default: user.)\n  security=0|1        Allow security.* namespace restore\n  optional=0|1        Warn instead of failing if sidecar missing\n  stem=0|1            Override --checksum-stem", 0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=xattr[:opt1,opt2,...]\n  out=<path>          Sidecar path (default: <archive>.xattr; alias: file)\n  ns=user|all         POSIX xattr namespace filter (default: user)\n  security=0|1        Allow all namespaces (alias: ns=all)\n  optional=0|1        Warn instead of failing if sidecar missing\n  stem=0|1            Override --checksum-stem", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK);
-    char params[1024];
-    params[0] = '\0';
-    int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
-                     (int64_t)sizeof(params));
-    if (n > 0)
-      parse_params(params, g_st);
+    std::string param_str, perr;
+    if (!fpm_util::get_param_str(callback, instance, 4096, param_str, perr) ||
+        (!param_str.empty() && !parse_params(param_str.c_str(), g_st))) {
+      callback(instance, FPM_CB_LOG,
+               (void *)(!perr.empty()
+                            ? perr.c_str()
+                            : "invalid option (expected out=<path>, ns=user|all, security=0|1, optional=0|1, stem=0|1)"),
+               FPM_LOG_ERROR);
+      erase_state(instance);
+      return FPM_ERROR_INVALID_PARAM;
+    }
     return FPM_OK;
   }
 
@@ -697,8 +733,10 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     g_st.restore_mode = (info->cmd == 'x' || info->cmd == 'e');
 
     if (g_st.write_mode) {
-      g_st.fp = fopen(sidecar.c_str(), "wb");
-      if (!g_st.fp) {
+      g_st.af = new fpm_util::AtomicFile();
+      if (!g_st.af->open_temp(sidecar, false)) {
+        delete g_st.af;
+        g_st.af = NULL;
         g_st.failed = true;
         std::string msg = "cannot open xattr sidecar for write: " + sidecar;
         callback(instance, FPM_CB_LOG, (void *)msg.c_str(), FPM_LOG_ERROR);
@@ -722,7 +760,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     if (sz < (int)sizeof(FpmEntryInfo) || !e)
       return FPM_ERROR_INVALID_PARAM;
 
-    if (g_st.write_mode && g_st.fp && !g_st.failed) {
+    if (g_st.write_mode && g_st.af && g_st.af->fp() && !g_st.failed) {
       capture_and_write_entry(e, g_st);
     } else if (g_st.restore_mode && g_st.sidecar_loaded) {
       /* Never overwrite metadata on files skipped (e.g. -n) or failed. */
@@ -750,6 +788,10 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
 
   case FPM_ARCHIVE_END: {
     XattrState &g_st = states()[instance];
+    const FpmArchiveSummary *sum = NULL;
+    int ssz = callback(instance, FPM_CB_GET_EVENT_DATA, &sum, 0);
+    int exit_code =
+        (ssz >= (int)sizeof(FpmArchiveSummary) && sum) ? sum->exit_code : 0;
     if (g_st.restore_mode && !g_st.pending_dirs.empty()) {
       std::sort(g_st.pending_dirs.begin(), g_st.pending_dirs.end(), depth_desc);
       for (size_t i = 0; i < g_st.pending_dirs.size(); i++) {
@@ -760,9 +802,11 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       }
       g_st.pending_dirs.clear();
     }
-    int io_err = g_st.fp ? ferror(g_st.fp) : 0;
-    g_st.close();
-    if (g_st.write_mode) {
+    int io_err = (g_st.af && g_st.af->fp()) ? ferror(g_st.af->fp()) : 0;
+    bool commit_ok =
+        (g_st.write_mode && exit_code == 0 && io_err == 0 && !g_st.failed);
+    g_st.close(commit_ok);
+    if (g_st.write_mode && commit_ok && !g_st.failed) {
       char msg[128];
       snprintf(msg, sizeof(msg), "saved metadata for %llu entries",
                (unsigned long long)g_st.saved_entries);

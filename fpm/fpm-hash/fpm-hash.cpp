@@ -40,6 +40,7 @@
 #include "../../cls/third_party/xtool/xxhash/xxhash.h"
 #include "../common/b3.h"
 #include "../common/crc32.h"
+#include "../common/fpm_util.h"
 #include "../common/md5.h"
 #include "../common/sha256.h"
 #include "../fpm.h"
@@ -95,7 +96,10 @@ struct HashState {
   int stem_override; /* -1 = follow host --checksum-stem, 0 = off, 1 = on */
   bool active_vol;
   uint32_t cur_vol_index;
+  uint64_t cur_vol_offset;
   uint64_t total_bytes;
+  bool is_sfx;
+  bool tap_gap_warned;
   B3Hasher b3;
   fpm_sha256::Sha256Hasher sha;
   fpm_md5::Md5Hasher md5;
@@ -106,7 +110,8 @@ struct HashState {
 
   HashState()
       : alg_mask(MASK_B3), use_crlf(false), bsd_mode(false), stem_override(-1),
-        active_vol(false), cur_vol_index(0), total_bytes(0) {
+        active_vol(false), cur_vol_index(0), cur_vol_offset(0),
+        total_bytes(0), is_sfx(false), tap_gap_warned(false) {
     reset_hashers();
   }
 
@@ -122,7 +127,10 @@ struct HashState {
   void reset_run() {
     active_vol = false;
     cur_vol_index = 0;
+    cur_vol_offset = 0;
     total_bytes = 0;
+    is_sfx = false;
+    tap_gap_warned = false;
     digests.clear();
     reset_hashers();
   }
@@ -208,15 +216,6 @@ static std::string to_lower_copy(const std::string &s) {
   for (size_t i = 0; i < out.size(); i++)
     out[i] = (char)tolower((unsigned char)out[i]);
   return out;
-}
-
-static bool parse_bool(const std::string &v, bool fallback) {
-  std::string lv = to_lower_copy(v);
-  if (lv == "1" || lv == "true" || lv == "yes" || lv == "on")
-    return true;
-  if (lv == "0" || lv == "false" || lv == "no" || lv == "off")
-    return false;
-  return fallback;
 }
 
 static unsigned alg_token_to_mask(const std::string &raw) {
@@ -333,28 +332,15 @@ static bool parse_params(const char *params, HashState &st) {
       else
         return false;
     } else if (k == "stem") {
-      st.stem_override = parse_bool(v, false) ? 1 : 0;
+      bool b = false;
+      if (!fpm_util::parse_strict_bool(v, b))
+        return false;
+      st.stem_override = b ? 1 : 0;
     } else {
       return false;
     }
   }
   return true;
-}
-
-static FILE *open_utf8(const std::string &path, const char *mode) {
-#ifdef _WIN32
-  int wn = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, NULL, 0);
-  if (wn <= 1)
-    return NULL;
-  std::wstring wp((size_t)wn - 1, L'\0');
-  MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, &wp[0], wn);
-  std::wstring wm;
-  for (const char *p = mode; *p; p++)
-    wm.push_back((wchar_t)*p);
-  return _wfopen(wp.c_str(), wm.c_str());
-#else
-  return fopen(path.c_str(), mode);
-#endif
 }
 
 static std::string base_name_of(const char *path) {
@@ -397,9 +383,10 @@ static std::string sidecar_path_for(FPM_CALLBACK cb, void *inst,
 
 static bool write_sidecar(const std::string &path, const char *arc_path,
                           bool multivol, int alg, const HashState &st) {
-  FILE *fp = open_utf8(path, "wb");
-  if (!fp)
+  fpm_util::AtomicFile af;
+  if (!af.open_temp(path, false))
     return false;
+  FILE *fp = af.fp();
   const char *eol = st.use_crlf ? "\r\n" : "\n";
   const char mark = st.bsd_mode ? '*' : ' ';
   if (kAlgMeta[alg].is_sfv)
@@ -407,20 +394,18 @@ static bool write_sidecar(const std::string &path, const char *arc_path,
   std::string bn = base_name_of(arc_path);
   for (size_t i = 0; i < st.digests.size(); i++) {
     const std::string &hex = st.digests[i].hex[alg];
-    char name_buf[1024];
-    if (multivol)
-      snprintf(name_buf, sizeof(name_buf), "%s.%03u", bn.c_str(),
-               (unsigned)st.digests[i].volume_index);
-    else
-      snprintf(name_buf, sizeof(name_buf), "%s", bn.c_str());
+    std::string vname = bn;
+    if (multivol) {
+      char suf[24];
+      snprintf(suf, sizeof(suf), ".%03u", (unsigned)st.digests[i].volume_index);
+      vname += suf;
+    }
     if (kAlgMeta[alg].is_sfv)
-      fprintf(fp, "%s %s%s", name_buf, hex.c_str(), eol);
+      fprintf(fp, "%s %s%s", vname.c_str(), hex.c_str(), eol);
     else
-      fprintf(fp, "%s %c%s%s", hex.c_str(), mark, name_buf, eol);
+      fprintf(fp, "%s %c%s%s", hex.c_str(), mark, vname.c_str(), eol);
   }
-  int err = ferror(fp);
-  fclose(fp);
-  return err == 0;
+  return af.commit();
 }
 
 } /* namespace */
@@ -441,13 +426,13 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
              0);
     callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=hash[:opt1,opt2,...]\n  alg=<list>          blake3|sha256|md5|sfv|xxh64|xxh128|both|repack|all\n  out=<path>          Explicit sidecar path (single alg / single volume)\n  eol=lf|crlf         Line endings (aliases: lf, crlf)\n  mode=gnu|bsd        Digest format marker (aliases: gnu, bsd)\n  stem=0|1            Override --checksum-stem", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_ARC_TAP);
-    char params[1024];
-    params[0] = '\0';
-    int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
-                     (int64_t)sizeof(params));
-    if (n > 0 && !parse_params(params, g_st)) {
+    std::string param_str, perr;
+    if (!fpm_util::get_param_str(callback, instance, 4096, param_str, perr) ||
+        (!param_str.empty() && !parse_params(param_str.c_str(), g_st))) {
       callback(instance, FPM_CB_LOG,
-               (void *)"invalid option (expected alg=blake3|sha256|md5|sfv|xxh64|xxh128|both|repack|all, eol=lf|crlf, mode=gnu|bsd)",
+               (void *)(!perr.empty()
+                            ? perr.c_str()
+                            : "invalid option (expected alg=blake3|sha256|md5|sfv|xxh64|xxh128|both|repack|all, eol=lf|crlf, mode=gnu|bsd)"),
                FPM_LOG_ERROR);
       erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
@@ -465,12 +450,22 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &ab, 0);
     if (sz < (int)sizeof(FpmArcBytes) || !ab || !ab->data || ab->len == 0)
       return FPM_OK;
-    if (g_st.active_vol && ab->volume_index != g_st.cur_vol_index)
+    if (g_st.active_vol && ab->volume_index != g_st.cur_vol_index) {
       flush_current_volume(g_st);
+      g_st.cur_vol_offset = 0;
+    }
     if (!g_st.active_vol) {
       g_st.active_vol = true;
       g_st.cur_vol_index = ab->volume_index;
+      g_st.cur_vol_offset = 0;
     }
+    if (ab->offset != g_st.cur_vol_offset && !g_st.tap_gap_warned) {
+      g_st.tap_gap_warned = true;
+      callback(instance, FPM_CB_LOG,
+               (void *)"non-contiguous archive byte stream in ARC_TAP",
+               FPM_LOG_WARN);
+    }
+    g_st.cur_vol_offset = ab->offset + ab->len;
     const uint8_t *p = (const uint8_t *)ab->data;
     size_t len = (size_t)ab->len;
     if (g_st.alg_mask & MASK_B3)
@@ -489,7 +484,15 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     return FPM_OK;
   }
 
-  case FPM_ARCHIVE_BEGIN:
+  case FPM_ARCHIVE_BEGIN: {
+    HashState &g_st = states()[instance];
+    const FpmArchiveInfo *info = NULL;
+    int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &info, 0);
+    if (sz >= (int)sizeof(FpmArchiveInfo) && info)
+      g_st.is_sfx = ((info->flags & FPM_ARC_FLAG_SFX) != 0);
+    return FPM_OK;
+  }
+
   case FPM_ENTRY:
     return FPM_OK;
 
@@ -506,6 +509,15 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     flush_current_volume(g_st);
     if (g_st.digests.empty())
       return FPM_OK;
+    if (s->total_packed_bytes > 0 && g_st.total_bytes != s->total_packed_bytes &&
+        !g_st.is_sfx) {
+      char wbuf[192];
+      snprintf(wbuf, sizeof(wbuf),
+               "tap coverage mismatch (hashed %llu B vs archive %llu B)",
+               (unsigned long long)g_st.total_bytes,
+               (unsigned long long)s->total_packed_bytes);
+      callback(instance, FPM_CB_LOG, wbuf, FPM_LOG_WARN);
+    }
 
     bool multivol = (s->volume_count > 1 || g_st.digests.size() > 1);
     bool single_alg = (count_bits(g_st.alg_mask) == 1);

@@ -45,6 +45,7 @@
 #include <windows.h>
 #endif
 
+#include "../common/fpm_util.h"
 #include "../fpm.h"
 
 namespace {
@@ -1023,39 +1024,7 @@ static bool inspect_tiff(const char *disk_path, const char *rel_path,
 }
 
 static void write_json_str(FILE *fp, const char *s) {
-  fputc('"', fp);
-  for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
-    switch (*p) {
-    case '"':
-      fputs("\\\"", fp);
-      break;
-    case '\\':
-      fputs("\\\\", fp);
-      break;
-    case '\b':
-      fputs("\\b", fp);
-      break;
-    case '\f':
-      fputs("\\f", fp);
-      break;
-    case '\n':
-      fputs("\\n", fp);
-      break;
-    case '\r':
-      fputs("\\r", fp);
-      break;
-    case '\t':
-      fputs("\\t", fp);
-      break;
-    default:
-      if (*p < 0x20)
-        fprintf(fp, "\\u%04x", (unsigned)*p);
-      else
-        fputc(*p, fp);
-      break;
-    }
-  }
-  fputc('"', fp);
+  fpm_util::write_json_str(fp, s);
 }
 
 static std::string resolve_out_path(const GeoState &st, FPM_CALLBACK cb,
@@ -1088,13 +1057,14 @@ static void emit_report(const GeoState &st, FPM_CALLBACK cb, void *inst) {
   std::string out = resolve_out_path(st, cb, inst);
   if (out.empty())
     return;
-  FILE *fp = open_utf8(out.c_str(), "wb");
-  if (!fp) {
+  fpm_util::AtomicFile af;
+  if (!af.open_temp(out, false)) {
     char err[512];
     snprintf(err, sizeof(err), "geo: cannot write sidecar '%s'", out.c_str());
     cb(inst, FPM_CB_LOG, err, FPM_LOG_ERROR);
     return;
   }
+  FILE *fp = af.fp();
 
   for (size_t i = 0; i < st.records.size(); i++) {
     const GeoFileRec &r = st.records[i];
@@ -1232,7 +1202,11 @@ static void emit_report(const GeoState &st, FPM_CALLBACK cb, void *inst) {
           (unsigned long long)st.total_ifds,
           (unsigned long long)st.non_tiff_skipped,
           st.is_list_mode ? "true" : "false");
-  fclose(fp);
+  if (!af.commit()) {
+    char err[512];
+    snprintf(err, sizeof(err), "geo: cannot commit sidecar '%s'", out.c_str());
+    cb(inst, FPM_CB_LOG, err, FPM_LOG_ERROR);
+  }
 }
 
 } /* namespace */
@@ -1253,18 +1227,13 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
              0);
     callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=geo[:opt1,opt2,...]\n  out=<path>          JSONL catalog path (default: <archive>.geocat.jsonl)\n  max_ifds=<n>        Max IFDs inspected per TIFF/GeoTIFF\n  dry_run=0|1         Stop cleanly before writing archive (alias: dry)", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
-    char params[1024];
-    params[0] = '\0';
-    int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
-                     (int64_t)sizeof(params));
-    if (n < 0 || n >= (int)sizeof(params)) {
-      callback(instance, FPM_CB_LOG,
-               (void *)"geo: parameter string exceeds maximum supported length",
-               FPM_LOG_ERROR);
+    std::string param_str, perr;
+    if (!fpm_util::get_param_str(callback, instance, 4096, param_str, perr)) {
+      callback(instance, FPM_CB_LOG, (void *)perr.c_str(), FPM_LOG_ERROR);
       erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
     }
-    if (n > 0 && !parse_params(params, st)) {
+    if (!param_str.empty() && !parse_params(param_str.c_str(), st)) {
       callback(instance, FPM_CB_LOG,
                (void *)"invalid option (expected out=<path|none>, "
                        "max_ifds=N, dry_run=0|1)",
@@ -1285,8 +1254,11 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       st.reset_run();
       const FpmArchiveInfo *info = NULL;
       int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &info, 0);
-      if (sz >= (int)sizeof(FpmArchiveInfo) && info)
+      if (sz >= (int)sizeof(FpmArchiveInfo) && info) {
         st.expected_entries = info->entry_count;
+        if (st.dry_run && info->entry_count == 0)
+          return FPM_ACTION_STOP;
+      }
     }
     return FPM_OK;
   }

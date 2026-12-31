@@ -37,6 +37,7 @@
 #include <windows.h>
 #endif
 
+#include "../common/fpm_util.h"
 #include "../common/gzip_stream.h"
 #include "../fpm.h"
 
@@ -463,7 +464,7 @@ static bool inspect_fits(const char *disk_path, const char *rel_path,
     hdu.hint_cls = classify_hdu_hint(hdu);
     rec.hdus.push_back(hdu);
 
-    if (overflow) {
+    if (overflow || hdu.data_bytes > UINT64_MAX - (kBlockLen - 1)) {
       rec.truncated = true;
       break;
     }
@@ -476,7 +477,8 @@ static bool inspect_fits(const char *disk_path, const char *rel_path,
         (hdu.data_bytes == 0)
             ? 0
             : (((hdu.data_bytes + kBlockLen - 1) / kBlockLen) * kBlockLen);
-    if (gs.is_gzip() && gs.bytes_out() + padded > max_gz_bytes) {
+    if (gs.is_gzip() && (gs.bytes_out() > max_gz_bytes ||
+                         padded > max_gz_bytes - gs.bytes_out())) {
       rec.gz_header_only = true;
       break;
     }
@@ -487,59 +489,6 @@ static bool inspect_fits(const char *disk_path, const char *rel_path,
     }
   }
   return true;
-}
-
-static FILE *open_utf8(const char *path, const char *mode) {
-  if (!path || !*path)
-    return NULL;
-#ifdef _WIN32
-  int wn = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
-  int mn = MultiByteToWideChar(CP_UTF8, 0, mode, -1, NULL, 0);
-  if (wn <= 1 || mn <= 1)
-    return NULL;
-  std::vector<wchar_t> wp((size_t)wn), wm((size_t)mn);
-  MultiByteToWideChar(CP_UTF8, 0, path, -1, &wp[0], wn);
-  MultiByteToWideChar(CP_UTF8, 0, mode, -1, &wm[0], mn);
-  return _wfopen(&wp[0], &wm[0]);
-#else
-  return fopen(path, mode);
-#endif
-}
-
-static void write_json_str(FILE *fp, const char *s) {
-  fputc('"', fp);
-  for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
-    switch (*p) {
-    case '"':
-      fputs("\\\"", fp);
-      break;
-    case '\\':
-      fputs("\\\\", fp);
-      break;
-    case '\b':
-      fputs("\\b", fp);
-      break;
-    case '\f':
-      fputs("\\f", fp);
-      break;
-    case '\n':
-      fputs("\\n", fp);
-      break;
-    case '\r':
-      fputs("\\r", fp);
-      break;
-    case '\t':
-      fputs("\\t", fp);
-      break;
-    default:
-      if (*p < 0x20)
-        fprintf(fp, "\\u%04x", (unsigned)*p);
-      else
-        fputc(*p, fp);
-      break;
-    }
-  }
-  fputc('"', fp);
 }
 
 static std::string resolve_out_path(const FitsState &st, FPM_CALLBACK cb,
@@ -557,7 +506,7 @@ static std::string resolve_out_path(const FitsState &st, FPM_CALLBACK cb,
   return "";
 }
 
-static void emit_report(const FitsState &st, FPM_CALLBACK cb, void *inst) {
+static bool emit_report(const FitsState &st, FPM_CALLBACK cb, void *inst) {
   char msg[256];
   snprintf(msg, sizeof(msg),
            "fits: %llu FITS file(s) (%llu HDU(s), %llu gzipped), %llu non-FITS skipped",
@@ -568,19 +517,20 @@ static void emit_report(const FitsState &st, FPM_CALLBACK cb, void *inst) {
 
   std::string out = resolve_out_path(st, cb, inst);
   if (out.empty())
-    return;
-  FILE *fp = open_utf8(out.c_str(), "wb");
-  if (!fp) {
+    return true;
+  fpm_util::AtomicFile af;
+  if (!af.open_temp(out, false)) {
     char err[512];
     snprintf(err, sizeof(err), "fits: cannot write sidecar '%s'", out.c_str());
     cb(inst, FPM_CB_LOG, err, FPM_LOG_ERROR);
-    return;
+    return false;
   }
+  FILE *fp = af.fp();
 
   for (size_t i = 0; i < st.records.size(); i++) {
     const FitsFileRec &r = st.records[i];
     fputs("{\"record\":\"fits\",\"path\":", fp);
-    write_json_str(fp, r.path.c_str());
+    fpm_util::write_json_str(fp, r.path.c_str());
     fprintf(fp, ",\"size\":%llu,\"gzip\":", (unsigned long long)r.size);
     if (r.gzip < 0)
       fputs("null", fp);
@@ -594,7 +544,7 @@ static void emit_report(const FitsState &st, FPM_CALLBACK cb, void *inst) {
       if (j > 0)
         fputc(',', fp);
       fprintf(fp, "{\"index\":%d,\"xtension\":", h.index);
-      write_json_str(fp, h.xtension.c_str());
+      fpm_util::write_json_str(fp, h.xtension.c_str());
       if (h.has_bitpix)
         fprintf(fp, ",\"bitpix\":%d", h.bitpix);
       else
@@ -607,23 +557,23 @@ static void emit_report(const FitsState &st, FPM_CALLBACK cb, void *inst) {
       }
       fprintf(fp, "],\"data_bytes\":%llu,\"object\":",
               (unsigned long long)h.data_bytes);
-      write_json_str(fp, h.object.c_str());
+      fpm_util::write_json_str(fp, h.object.c_str());
       fputs(",\"date_obs\":", fp);
-      write_json_str(fp, h.date_obs.c_str());
+      fpm_util::write_json_str(fp, h.date_obs.c_str());
       fputs(",\"instrume\":", fp);
-      write_json_str(fp, h.instrume.c_str());
+      fpm_util::write_json_str(fp, h.instrume.c_str());
       fputs(",\"telescop\":", fp);
-      write_json_str(fp, h.telescop.c_str());
+      fpm_util::write_json_str(fp, h.telescop.c_str());
       if (h.has_exptime)
         fprintf(fp, ",\"exptime\":%.6g", h.exptime);
       else
         fputs(",\"exptime\":null", fp);
       fputs(",\"filter\":", fp);
-      write_json_str(fp, h.filter.c_str());
+      fpm_util::write_json_str(fp, h.filter.c_str());
       fputs(",\"extname\":", fp);
-      write_json_str(fp, h.extname.c_str());
+      fpm_util::write_json_str(fp, h.extname.c_str());
       fputs(",\"hint_cls\":", fp);
-      write_json_str(fp, h.hint_cls.c_str());
+      fpm_util::write_json_str(fp, h.hint_cls.c_str());
       fputc('}', fp);
     }
     fputs("]}\n", fp);
@@ -635,7 +585,13 @@ static void emit_report(const FitsState &st, FPM_CALLBACK cb, void *inst) {
           (unsigned long long)st.total_hdus, (unsigned long long)st.gz_files,
           (unsigned long long)st.non_fits_skipped,
           st.is_list_mode ? "true" : "false");
-  fclose(fp);
+  if (!af.commit()) {
+    char err[512];
+    snprintf(err, sizeof(err), "fits: cannot commit sidecar '%s'", out.c_str());
+    cb(inst, FPM_CB_LOG, err, FPM_LOG_ERROR);
+    return false;
+  }
+  return true;
 }
 
 } /* namespace */
@@ -656,14 +612,14 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
              0);
     callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=fits[:opt1,opt2,...]\n  out=<path>          JSONL catalog path (default: <archive>.fitscat.jsonl)\n  gz_all=0|1          Scan full .fits.gz streams for all HDUs\n  max_gz_mb=<n>       Decompression cap for .fits.gz\n  dry_run=0|1         Stop cleanly before writing archive (alias: dry)", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
-    char params[1024];
-    params[0] = '\0';
-    int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
-                     (int64_t)sizeof(params));
-    if (n > 0 && !parse_params(params, st)) {
+    std::string param_str, perr;
+    if (!fpm_util::get_param_str(callback, instance, 4096, param_str, perr) ||
+        (!param_str.empty() && !parse_params(param_str.c_str(), st))) {
       callback(instance, FPM_CB_LOG,
-               (void *)"invalid option (expected out=<path|none>, gz_all=0|1, "
-                       "max_gz_mb=N, dry_run=0|1)",
+               (void *)(!perr.empty()
+                            ? perr.c_str()
+                            : "invalid option (expected out=<path|none>, gz_all=0|1, "
+                              "max_gz_mb=N, dry_run=0|1)"),
                FPM_LOG_ERROR);
       erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
@@ -683,6 +639,8 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &info, 0);
       if (sz >= (int)sizeof(FpmArchiveInfo) && info)
         st.expected_entries = info->entry_count;
+      if (st.dry_run && info && info->entry_count == 0)
+        return FPM_ACTION_STOP;
     }
     return FPM_OK;
   }
@@ -720,7 +678,8 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
         } else {
           st.non_fits_skipped++;
         }
-      } else if (e->disk_path && e->disk_path[0] != '\0' && e->size >= 80) {
+      } else if (e->disk_path && e->disk_path[0] != '\0' && e->size >= 80 &&
+                 is_fits_ext(e->rel_path)) {
         FitsFileRec rec;
         if (inspect_fits(e->disk_path, e->rel_path, e->size, st.gz_all,
                          st.max_gz_bytes, rec)) {
@@ -745,10 +704,15 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
 
   case FPM_ARCHIVE_END: {
     FitsState &st = states()[instance];
-    if (st.seen_entries > 0)
-      emit_report(st, callback, instance);
+    const FpmArchiveSummary *sum = NULL;
+    int ssz = callback(instance, FPM_CB_GET_EVENT_DATA, &sum, 0);
+    int exit_code =
+        (ssz >= (int)sizeof(FpmArchiveSummary) && sum) ? sum->exit_code : 0;
+    bool ok = true;
+    if (st.seen_entries > 0 && (exit_code == 0 || st.pre_add_seen))
+      ok = emit_report(st, callback, instance);
     st.reset_run();
-    return FPM_OK;
+    return ok ? FPM_OK : FPM_ERROR_IO;
   }
 
   default:

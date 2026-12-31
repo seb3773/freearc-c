@@ -666,8 +666,10 @@ static bool generate_keypair_files(const SignState &st, std::string &err,
   memcpy(pub_raw + 10, pk, 32);
 
   const char *eol = st.use_crlf ? "\r\n" : "\n";
+  std::string sec_b64 = b64_encode(sec_raw, sizeof(sec_raw));
   std::string sec_txt = std::string("untrusted comment: minisign unencrypted secret key ") +
-                        out_id_hex + eol + b64_encode(sec_raw, sizeof(sec_raw)) + eol;
+                        out_id_hex + eol + sec_b64 + eol;
+  fpm_sha512::secure_zero(&sec_b64[0], sec_b64.size());
   std::string pub_txt = std::string("untrusted comment: minisign public key ") +
                         out_id_hex + eol + b64_encode(pub_raw, sizeof(pub_raw)) + eol;
   fpm_sha512::secure_zero(sec_raw, sizeof(sec_raw));

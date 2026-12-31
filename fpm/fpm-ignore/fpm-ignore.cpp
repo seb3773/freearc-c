@@ -35,6 +35,7 @@
 #include <windows.h>
 #endif
 
+#include "../common/fpm_util.h"
 #include "../fpm.h"
 
 namespace {
@@ -794,18 +795,13 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
                      "  verbose=0|1, stem=0|1, soft=0|1",
              0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
-    char params[2048];
-    params[0] = '\0';
-    int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
-                     (int64_t)sizeof(params));
-    std::string err;
-    if (n >= (int)sizeof(params)) {
-      err = "option string exceeds 2047 bytes";
+    std::string param_str, err;
+    if (!fpm_util::get_param_str(callback, instance, 4096, param_str, err)) {
       callback(instance, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_ERROR);
       erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
     }
-    if (n > 0 && !parse_params(params, st, err)) {
+    if (!param_str.empty() && !parse_params(param_str.c_str(), st, err)) {
       callback(instance, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_ERROR);
       erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
@@ -824,8 +820,11 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     st.reset_run();
     const FpmArchiveInfo *info = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &info, 0);
-    if (sz >= (int)sizeof(FpmArchiveInfo) && info)
+    if (sz >= (int)sizeof(FpmArchiveInfo) && info) {
       st.expected_entries = info->entry_count;
+      if (st.dry_run && info->entry_count == 0)
+        return FPM_ACTION_STOP;
+    }
 
     add_preset_rules(st.rules, st.preset);
     for (size_t i = 0; i < st.rule_files.size(); i++) {

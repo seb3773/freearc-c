@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 
+#include "../common/fpm_util.h"
 #ifdef _WIN32
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0600
@@ -205,14 +206,6 @@ static void trim_inplace(std::string &s) {
     s.erase(s.size() - 1, 1);
 }
 
-static bool parse_bool(const std::string &v, bool fallback) {
-  if (v == "1" || v == "true" || v == "yes" || v == "on")
-    return true;
-  if (v == "0" || v == "false" || v == "no" || v == "off")
-    return false;
-  return fallback;
-}
-
 static bool parse_params(const char *params, ProbeState &st) {
   if (!params || !*params)
     return true;
@@ -232,6 +225,8 @@ static bool parse_params(const char *params, ProbeState &st) {
         st.dry_run = true;
       else if (tok == "exact")
         st.exact_dups = true;
+      else
+        return false;
       continue;
     }
     std::string k = tok.substr(0, eq);
@@ -239,14 +234,16 @@ static bool parse_params(const char *params, ProbeState &st) {
     trim_inplace(k);
     trim_inplace(v);
     if (k == "dry_run" || k == "dry-run" || k == "dry") {
-      st.dry_run = parse_bool(v, st.dry_run);
+      if (!fpm_util::parse_strict_bool(v, st.dry_run))
+        return false;
     } else if (k == "exact") {
-      st.exact_dups = parse_bool(v, st.exact_dups);
+      if (!fpm_util::parse_strict_bool(v, st.exact_dups))
+        return false;
     } else if (k == "dup_out") {
       st.dup_out_path = v;
     } else if (k == "sample_kb") {
-      unsigned long kb = strtoul(v.c_str(), NULL, 10);
-      if (kb == 0)
+      uint64_t kb = 0;
+      if (!fpm_util::parse_strict_u64(v, kb) || kb == 0)
         return false;
       if (kb > 1024)
         kb = 1024;
@@ -265,6 +262,7 @@ static bool parse_params(const char *params, ProbeState &st) {
 static FILE *open_utf8(const char *path, const char *mode) {
   if (!path || !*path)
     return NULL;
+#include "../common/fpm_util.h"
 #ifdef _WIN32
   int wn = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
   int mn = MultiByteToWideChar(CP_UTF8, 0, mode, -1, NULL, 0);
@@ -537,6 +535,7 @@ static void probe_file(const FpmEntryInfo *e, ProbeState &st) {
         size_t want = win;
         if (offsets[w] + want > sz)
           want = (size_t)(sz - offsets[w]);
+#include "../common/fpm_util.h"
 #ifdef _WIN32
         if (_fseeki64(fp, (__int64)offsets[w], SEEK_SET) != 0)
           continue;
@@ -628,10 +627,12 @@ static void finalize_dups_and_emit(ProbeState &st, FPM_CALLBACK cb, void *inst) 
     return;
   st.dup_files = 0;
   st.dup_bytes = 0;
+  fpm_util::AtomicFile daf;
   FILE *dfp = NULL;
   if (!st.dup_out_path.empty()) {
-    dfp = open_utf8(st.dup_out_path.c_str(), "wb");
-    if (!dfp) {
+    if (daf.open_temp(st.dup_out_path, false)) {
+      dfp = daf.fp();
+    } else {
       std::string err = "cannot write duplicate report: " + st.dup_out_path;
       cb(inst, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_WARN);
     }
@@ -728,7 +729,10 @@ static void finalize_dups_and_emit(ProbeState &st, FPM_CALLBACK cb, void *inst) 
             (unsigned long long)st.dup_files,
             (unsigned long long)st.dup_bytes,
             (unsigned long long)st.b3_hashed_files);
-    fclose(dfp);
+    if (!daf.commit()) {
+      std::string err = "cannot commit duplicate report: " + st.dup_out_path;
+      cb(inst, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_WARN);
+    }
   }
 }
 
@@ -803,7 +807,8 @@ static void emit_report(ProbeState &st, FPM_CALLBACK cb, void *inst) {
       fpm_cls::add_unique_name(auto_cls, "nest");
     else
       pick("reflate", NULL, explicit_cls);
-  } else if (st.has_reflate) {
+  }
+  if (st.has_reflate) {
     if (st.cls_inv.has("nest"))
       fpm_cls::add_unique_name(auto_cls, "nest");
     else
@@ -935,8 +940,9 @@ static void emit_report(ProbeState &st, FPM_CALLBACK cb, void *inst) {
   }
 
   if (!st.out_path.empty()) {
-    FILE *fp = open_utf8(st.out_path.c_str(), "wb");
-    if (fp) {
+    fpm_util::AtomicFile af;
+    if (af.open_temp(st.out_path, false)) {
+      FILE *fp = af.fp();
       fprintf(fp,
               "{\n"
               "  \"files\": %llu,\n"
@@ -980,7 +986,10 @@ static void emit_report(ProbeState &st, FPM_CALLBACK cb, void *inst) {
       fputs(",\n  \"recommendation\": ", fp);
       fpm_cls::write_json_str_basic(fp, rec.c_str());
       fputs("\n}\n", fp);
-      fclose(fp);
+      if (!af.commit()) {
+        std::string err = "cannot commit probe JSON report: " + st.out_path;
+        cb(inst, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_WARN);
+      }
     } else {
       std::string err = "cannot write probe JSON report: " + st.out_path;
       cb(inst, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_WARN);
@@ -1006,13 +1015,13 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
              0);
     callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=probe[:opt1,opt2,...]\n  out=<path>          Optional JSON report path (alias: file)\n  cls_dir=<dir>       Directory scanned for installed CLS plugins\n  sample_kb=<n>       Sample size per file in KiB (default: 64)\n  exact=0|1           Confirm duplicate collisions with full BLAKE3\n  dup_out=<path>      Write JSONL duplicate groups report\n  dry_run=0|1         Stop cleanly before writing archive (alias: dry)", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
-    char params[1024];
-    params[0] = '\0';
-    int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
-                     (int64_t)sizeof(params));
-    if (n > 0 && !parse_params(params, g_st)) {
+    std::string param_str, perr;
+    if (!fpm_util::get_param_str(callback, instance, 4096, param_str, perr) ||
+        (!param_str.empty() && !parse_params(param_str.c_str(), g_st))) {
       callback(instance, FPM_CB_LOG,
-               (void *)"invalid option (expected dry_run=0|1, sample_kb=N, out=<path>, cls_dir=<dir>)",
+               (void *)(!perr.empty()
+                            ? perr.c_str()
+                            : "invalid option (expected dry_run=0|1, sample_kb=N, out=<path>, cls_dir=<dir>)"),
                FPM_LOG_ERROR);
       erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
@@ -1030,8 +1039,11 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     fpm_cls::scan(callback, instance, g_st.cls_dir, g_st.cls_inv);
     const FpmArchiveInfo *info = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &info, 0);
-    if (sz >= (int)sizeof(FpmArchiveInfo) && info)
+    if (sz >= (int)sizeof(FpmArchiveInfo) && info) {
       g_st.expected_entries = info->entry_count;
+      if (g_st.dry_run && info->entry_count == 0)
+        return FPM_ACTION_STOP;
+    }
     return FPM_OK;
   }
 

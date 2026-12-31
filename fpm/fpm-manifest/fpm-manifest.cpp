@@ -18,6 +18,7 @@
 #include <map>
 #include <string>
 
+#include "../common/fpm_util.h"
 #include "../fpm.h"
 
 namespace {
@@ -27,20 +28,26 @@ enum ManifestFmt { FMT_JSONL = 0, FMT_CSV = 1 };
 struct ManifestState {
   ManifestFmt fmt;
   std::string out_path;
-  bool stem_naming;
+  int stem_override; /* -1 = follow host --checksum-stem, 0 = off, 1 = on */
   bool emit_summary;
-  FILE *fp;
+  fpm_util::AtomicFile *af;
   bool header_written;
   bool failed;
 
   ManifestState()
-      : fmt(FMT_JSONL), stem_naming(false), emit_summary(true), fp(NULL),
+      : fmt(FMT_JSONL), stem_override(-1), emit_summary(true), af(NULL),
         header_written(false), failed(false) {}
 
-  void close() {
-    if (fp) {
-      fclose(fp);
-      fp = NULL;
+  void close(bool commit_ok = false) {
+    if (af) {
+      if (commit_ok) {
+        if (!af->commit())
+          failed = true;
+      } else {
+        af->abort();
+      }
+      delete af;
+      af = NULL;
     }
   }
 };
@@ -77,17 +84,9 @@ static void trim_inplace(std::string &s) {
     s.erase(s.size() - 1, 1);
 }
 
-static bool parse_bool(const std::string &v, bool fallback) {
-  if (v == "1" || v == "true" || v == "yes" || v == "on")
-    return true;
-  if (v == "0" || v == "false" || v == "no" || v == "off")
-    return false;
-  return fallback;
-}
-
-static void parse_params(const char *params, ManifestState &st) {
+static bool parse_params(const char *params, ManifestState &st) {
   if (!params || !*params)
-    return;
+    return true;
   std::string s(params);
   size_t pos = 0;
   while (pos < s.size()) {
@@ -105,7 +104,9 @@ static void parse_params(const char *params, ManifestState &st) {
       else if (tok == "jsonl" || tok == "json")
         st.fmt = FMT_JSONL;
       else if (tok == "stem")
-        st.stem_naming = true;
+        st.stem_override = 1;
+      else
+        return false;
       continue;
     }
     std::string k = tok.substr(0, eq);
@@ -117,14 +118,23 @@ static void parse_params(const char *params, ManifestState &st) {
         st.fmt = FMT_CSV;
       else if (v == "jsonl" || v == "json")
         st.fmt = FMT_JSONL;
+      else
+        return false;
     } else if (k == "out" || k == "file") {
       st.out_path = v;
     } else if (k == "stem") {
-      st.stem_naming = parse_bool(v, st.stem_naming);
+      bool b = false;
+      if (!fpm_util::parse_strict_bool(v, b))
+        return false;
+      st.stem_override = b ? 1 : 0;
     } else if (k == "summary") {
-      st.emit_summary = parse_bool(v, st.emit_summary);
+      if (!fpm_util::parse_strict_bool(v, st.emit_summary))
+        return false;
+    } else {
+      return false;
     }
   }
+  return true;
 }
 
 static std::string default_output_path(const char *archive_path,
@@ -148,31 +158,7 @@ static std::string default_output_path(const char *archive_path,
 }
 
 static void write_json_str(FILE *fp, const char *s) {
-  fputc('"', fp);
-  if (s) {
-    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-      unsigned char c = *p;
-      if (c == '"')
-        fputs("\\\"", fp);
-      else if (c == '\\')
-        fputs("\\\\", fp);
-      else if (c == '\b')
-        fputs("\\b", fp);
-      else if (c == '\f')
-        fputs("\\f", fp);
-      else if (c == '\n')
-        fputs("\\n", fp);
-      else if (c == '\r')
-        fputs("\\r", fp);
-      else if (c == '\t')
-        fputs("\\t", fp);
-      else if (c < 0x20)
-        fprintf(fp, "\\u%04x", c);
-      else
-        fputc((int)c, fp);
-    }
-  }
-  fputc('"', fp);
+  fpm_util::write_json_str(fp, s);
 }
 
 static void write_csv_str(FILE *fp, const char *s) {
@@ -255,12 +241,17 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
              (void *)"Write JSONL or CSV archive manifest sidecar", 0);
     callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=manifest[:opt1,opt2,...]\n  fmt=jsonl|csv       Output format (aliases: jsonl, json, csv)\n  out=<path>          Explicit sidecar path (alias: file)\n  summary=0|1         Include archive summary record\n  stem=0|1            Override --checksum-stem", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK);
-    char params[1024];
-    params[0] = '\0';
-    int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
-                     (int64_t)sizeof(params));
-    if (n > 0)
-      parse_params(params, g_state);
+    std::string param_str, perr;
+    if (!fpm_util::get_param_str(callback, instance, 4096, param_str, perr) ||
+        (!param_str.empty() && !parse_params(param_str.c_str(), g_state))) {
+      callback(instance, FPM_CB_LOG,
+               (void *)(!perr.empty()
+                            ? perr.c_str()
+                            : "invalid option (expected fmt=jsonl|csv, out=<path>, summary=0|1, stem=0|1)"),
+               FPM_LOG_ERROR);
+      erase_state(instance);
+      return FPM_ERROR_INVALID_PARAM;
+    }
     return FPM_OK;
   }
 
@@ -279,30 +270,33 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     g_state.header_written = false;
     g_state.failed = false;
 
+    bool use_stem = (g_state.stem_override == 1) ||
+                    (g_state.stem_override < 0 &&
+                     ((info->flags & FPM_ARC_FLAG_STEM_NAME) != 0));
     std::string path = g_state.out_path.empty()
-                           ? default_output_path(
-                                 info->archive_path,
-                                 g_state.stem_naming ||
-                                     ((info->flags & FPM_ARC_FLAG_STEM_NAME) != 0),
-                                 g_state.fmt)
+                           ? default_output_path(info->archive_path, use_stem,
+                                                 g_state.fmt)
                            : g_state.out_path;
-    g_state.fp = fopen(path.c_str(), "wb");
-    if (!g_state.fp) {
+    g_state.af = new fpm_util::AtomicFile();
+    if (!g_state.af->open_temp(path, false)) {
+      delete g_state.af;
+      g_state.af = NULL;
       g_state.failed = true;
       std::string msg = "cannot open output manifest: " + path;
       callback(instance, FPM_CB_LOG, (void *)msg.c_str(), FPM_LOG_ERROR);
       return FPM_ERROR_IO;
     }
+    FILE *out_fp = g_state.af->fp();
 
     if (g_state.fmt == FMT_JSONL) {
-      fputs("{\"record\":\"archive\",\"cmd\":", g_state.fp);
+      fputs("{\"record\":\"archive\",\"cmd\":", out_fp);
       char cmd_s[2] = {(char)(info->cmd ? info->cmd : '?'), '\0'};
-      write_json_str(g_state.fp, cmd_s);
-      fputs(",\"archive\":", g_state.fp);
-      write_json_str(g_state.fp, info->archive_path ? info->archive_path : "");
-      fputs(",\"method\":", g_state.fp);
-      write_json_str(g_state.fp, info->method ? info->method : "");
-      fprintf(g_state.fp,
+      write_json_str(out_fp, cmd_s);
+      fputs(",\"archive\":", out_fp);
+      write_json_str(out_fp, info->archive_path ? info->archive_path : "");
+      fputs(",\"method\":", out_fp);
+      write_json_str(out_fp, info->method ? info->method : "");
+      fprintf(out_fp,
               ",\"solid\":%s,\"multivol\":%s,\"encrypted\":%s,\"sfx\":%s"
               ",\"volumes\":%u,\"entries\":%llu,\"archive_bytes\":%llu}\n",
               (info->flags & FPM_ARC_FLAG_SOLID) ? "true" : "false",
@@ -314,7 +308,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
               (unsigned long long)info->archive_size);
     } else {
       fputs("stage,type,status,path,size,mtime,crc32,mode,block,compressor,symlink_target,block_compsize,uid,gid,first_volume\n",
-            g_state.fp);
+            out_fp);
     }
     g_state.header_written = true;
     return FPM_OK;
@@ -322,7 +316,8 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
 
   case FPM_ENTRY: {
     ManifestState &g_state = states()[instance];
-    if (!g_state.fp || g_state.failed)
+    FILE *out_fp = g_state.af ? g_state.af->fp() : NULL;
+    if (!out_fp || g_state.failed)
       return FPM_OK;
     const FpmEntryInfo *e = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &e, 0);
@@ -330,86 +325,89 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       return FPM_ERROR_INVALID_PARAM;
 
     if (g_state.fmt == FMT_JSONL) {
-      fputs("{\"record\":\"entry\",\"stage\":", g_state.fp);
-      write_json_str(g_state.fp, stage_name(e->stage));
-      fputs(",\"type\":", g_state.fp);
-      write_json_str(g_state.fp, entry_type(e->flags));
-      fputs(",\"status\":", g_state.fp);
-      write_json_str(g_state.fp, status_name(e->status));
-      fputs(",\"path\":", g_state.fp);
-      write_json_str(g_state.fp, e->rel_path ? e->rel_path : "");
-      fprintf(g_state.fp, ",\"size\":%llu,\"mtime\":%lld",
+      fputs("{\"record\":\"entry\",\"stage\":", out_fp);
+      write_json_str(out_fp, stage_name(e->stage));
+      fputs(",\"type\":", out_fp);
+      write_json_str(out_fp, entry_type(e->flags));
+      fputs(",\"status\":", out_fp);
+      write_json_str(out_fp, status_name(e->status));
+      fputs(",\"path\":", out_fp);
+      write_json_str(out_fp, e->rel_path ? e->rel_path : "");
+      fprintf(out_fp, ",\"size\":%llu,\"mtime\":%lld",
               (unsigned long long)e->size, (long long)e->mtime);
       if (e->flags & FPM_ENTRY_HAS_CRC)
-        fprintf(g_state.fp, ",\"crc32\":\"%08x\"", (unsigned)e->crc32);
+        fprintf(out_fp, ",\"crc32\":\"%08x\"", (unsigned)e->crc32);
       if (e->flags & FPM_ENTRY_HAS_MODE)
-        fprintf(g_state.fp, ",\"mode\":\"%04o\"", (unsigned)(e->mode & 07777u));
+        fprintf(out_fp, ",\"mode\":\"%04o\"", (unsigned)(e->mode & 07777u));
       if (e->flags & FPM_ENTRY_HAS_COMPSIZE)
-        fprintf(g_state.fp, ",\"block_compsize\":%llu",
+        fprintf(out_fp, ",\"block_compsize\":%llu",
                 (unsigned long long)e->compsize);
       if (e->flags & FPM_ENTRY_HAS_UID_GID)
-        fprintf(g_state.fp, ",\"uid\":%u,\"gid\":%u",
+        fprintf(out_fp, ",\"uid\":%u,\"gid\":%u",
                 (unsigned)e->uid, (unsigned)e->gid);
       if (e->flags & FPM_ENTRY_HAS_VOL_INDEX)
-        fprintf(g_state.fp, ",\"first_volume\":%u",
+        fprintf(out_fp, ",\"first_volume\":%u",
                 (unsigned)e->first_volume_index);
       if (e->block_index >= 0)
-        fprintf(g_state.fp, ",\"block\":%d", (int)e->block_index);
+        fprintf(out_fp, ",\"block\":%d", (int)e->block_index);
       if (e->compressor && e->compressor[0]) {
-        fputs(",\"compressor\":", g_state.fp);
-        write_json_str(g_state.fp, e->compressor);
+        fputs(",\"compressor\":", out_fp);
+        write_json_str(out_fp, e->compressor);
       }
       if (e->symlink_target && e->symlink_target[0]) {
-        fputs(",\"symlink_target\":", g_state.fp);
-        write_json_str(g_state.fp, e->symlink_target);
+        fputs(",\"symlink_target\":", out_fp);
+        write_json_str(out_fp, e->symlink_target);
       }
-      fputs("}\n", g_state.fp);
+      fputs("}\n", out_fp);
     } else {
-      fprintf(g_state.fp, "%s,%s,%s,", stage_name(e->stage),
+      fprintf(out_fp, "%s,%s,%s,", stage_name(e->stage),
               entry_type(e->flags), status_name(e->status));
-      write_csv_str(g_state.fp, e->rel_path ? e->rel_path : "");
-      fprintf(g_state.fp, ",%llu,%lld,", (unsigned long long)e->size,
+      write_csv_str(out_fp, e->rel_path ? e->rel_path : "");
+      fprintf(out_fp, ",%llu,%lld,", (unsigned long long)e->size,
               (long long)e->mtime);
       if (e->flags & FPM_ENTRY_HAS_CRC)
-        fprintf(g_state.fp, "%08x", (unsigned)e->crc32);
-      fputc(',', g_state.fp);
+        fprintf(out_fp, "%08x", (unsigned)e->crc32);
+      fputc(',', out_fp);
       if (e->flags & FPM_ENTRY_HAS_MODE)
-        fprintf(g_state.fp, "%04o", (unsigned)(e->mode & 07777u));
-      fputc(',', g_state.fp);
+        fprintf(out_fp, "%04o", (unsigned)(e->mode & 07777u));
+      fputc(',', out_fp);
       if (e->block_index >= 0)
-        fprintf(g_state.fp, "%d", (int)e->block_index);
-      fputc(',', g_state.fp);
-      write_csv_str(g_state.fp, e->compressor ? e->compressor : "");
-      fputc(',', g_state.fp);
-      write_csv_str(g_state.fp, e->symlink_target ? e->symlink_target : "");
-      fputc(',', g_state.fp);
+        fprintf(out_fp, "%d", (int)e->block_index);
+      fputc(',', out_fp);
+      write_csv_str(out_fp, e->compressor ? e->compressor : "");
+      fputc(',', out_fp);
+      write_csv_str(out_fp, e->symlink_target ? e->symlink_target : "");
+      fputc(',', out_fp);
       if (e->flags & FPM_ENTRY_HAS_COMPSIZE)
-        fprintf(g_state.fp, "%llu", (unsigned long long)e->compsize);
-      fputc(',', g_state.fp);
+        fprintf(out_fp, "%llu", (unsigned long long)e->compsize);
+      fputc(',', out_fp);
       if (e->flags & FPM_ENTRY_HAS_UID_GID)
-        fprintf(g_state.fp, "%u,%u", (unsigned)e->uid, (unsigned)e->gid);
+        fprintf(out_fp, "%u,%u", (unsigned)e->uid, (unsigned)e->gid);
       else
-        fputc(',', g_state.fp);
-      fputc(',', g_state.fp);
+        fputc(',', out_fp);
+      fputc(',', out_fp);
       if (e->flags & FPM_ENTRY_HAS_VOL_INDEX)
-        fprintf(g_state.fp, "%u", (unsigned)e->first_volume_index);
-      fputc('\n', g_state.fp);
+        fprintf(out_fp, "%u", (unsigned)e->first_volume_index);
+      fputc('\n', out_fp);
     }
     return FPM_OK;
   }
 
   case FPM_ARCHIVE_END: {
     ManifestState &g_state = states()[instance];
-    if (!g_state.fp)
+    if (!g_state.af)
       return FPM_OK;
+    FILE *out_fp = g_state.af->fp();
     const FpmArchiveSummary *s = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &s, 0);
-    if (sz >= (int)sizeof(FpmArchiveSummary) && s &&
+    int exit_code =
+        (sz >= (int)sizeof(FpmArchiveSummary) && s) ? s->exit_code : 0;
+    if (out_fp && sz >= (int)sizeof(FpmArchiveSummary) && s &&
         g_state.fmt == FMT_JSONL && g_state.emit_summary) {
-      fputs("{\"record\":\"summary\",\"cmd\":", g_state.fp);
+      fputs("{\"record\":\"summary\",\"cmd\":", out_fp);
       char cmd_s[2] = {(char)(s->cmd ? s->cmd : '?'), '\0'};
-      write_json_str(g_state.fp, cmd_s);
-      fprintf(g_state.fp,
+      write_json_str(out_fp, cmd_s);
+      fprintf(out_fp,
               ",\"exit_code\":%d,\"elapsed_ms\":%llu,\"entries\":%llu"
               ",\"files\":%llu,\"dirs\":%llu,\"skipped\":%llu,\"errors\":%llu"
               ",\"orig_bytes\":%llu,\"packed_bytes\":%llu,\"volumes\":%u}\n",
@@ -423,8 +421,9 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
               (unsigned long long)s->total_packed_bytes,
               (unsigned)s->volume_count);
     }
-    int io_err = ferror(g_state.fp);
-    g_state.close();
+    int io_err = out_fp ? ferror(out_fp) : 1;
+    bool commit_ok = (exit_code == 0 && io_err == 0 && !g_state.failed);
+    g_state.close(commit_ok);
     if (io_err || g_state.failed)
       return FPM_ERROR_IO;
     return FPM_OK;

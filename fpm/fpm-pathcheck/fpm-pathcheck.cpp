@@ -34,6 +34,7 @@
 #include <string>
 #include <vector>
 
+#include "../common/fpm_util.h"
 #include "../common/utf8.h"
 #include "../fpm.h"
 
@@ -95,14 +96,6 @@ static void trim_inplace(std::string &s) {
     s.erase(s.size() - 1, 1);
 }
 
-static bool parse_bool(const std::string &v, bool fallback) {
-  if (v == "1" || v == "true" || v == "yes" || v == "on")
-    return true;
-  if (v == "0" || v == "false" || v == "no" || v == "off")
-    return false;
-  return fallback;
-}
-
 static bool parse_params(const char *params, PathCheckState &st) {
   if (!params || !*params)
     return true;
@@ -128,6 +121,8 @@ static bool parse_params(const char *params, PathCheckState &st) {
         st.target = TGT_POSIX;
       else if (tok == "both")
         st.target = TGT_BOTH;
+      else
+        return false;
       continue;
     }
     std::string k = tok.substr(0, eq);
@@ -144,14 +139,14 @@ static bool parse_params(const char *params, PathCheckState &st) {
       else
         return false;
     } else if (k == "max_path") {
-      unsigned long n = strtoul(v.c_str(), NULL, 10);
-      if (n == 0)
+      uint64_t n = 0;
+      if (!fpm_util::parse_strict_u64(v, n) || n == 0 || n > 65535)
         return false;
       st.max_path = (size_t)n;
       st.max_path_explicit = true;
     } else if (k == "max_seg") {
-      unsigned long n = strtoul(v.c_str(), NULL, 10);
-      if (n == 0)
+      uint64_t n = 0;
+      if (!fpm_util::parse_strict_u64(v, n) || n == 0 || n > 65535)
         return false;
       st.max_seg = (size_t)n;
     } else if (k == "action" || k == "on_error") {
@@ -164,8 +159,12 @@ static bool parse_params(const char *params, PathCheckState &st) {
       else
         return false;
     } else if (k == "strict") {
-      if (parse_bool(v, false))
-        st.action = ACT_ABORT;
+      bool b = false;
+      if (!fpm_util::parse_strict_bool(v, b))
+        return false;
+      st.action = b ? ACT_ABORT : ACT_WARN;
+    } else {
+      return false;
     }
   }
   if (!st.max_path_explicit)
@@ -197,18 +196,6 @@ static bool is_win_reserved_name(const char *seg, size_t len) {
     return true;
   }
   return false;
-}
-
-static std::string to_lower_ascii(const std::string &s) {
-  std::string out = s;
-  for (size_t i = 0; i < out.size(); i++) {
-    unsigned char c = (unsigned char)out[i];
-    if (c >= 'A' && c <= 'Z')
-      out[i] = (char)(c + 32);
-    else if (c == '\\')
-      out[i] = '/';
-  }
-  return out;
 }
 
 static bool symlink_escapes_root(const char *rel, const char *target) {
@@ -328,7 +315,8 @@ static void check_entry(const FpmEntryInfo *e, PathCheckState &st,
   }
 
   if (check_win) {
-    std::string lower = to_lower_ascii(std::string(rel, rlen));
+    std::string lower = fpm_utf8::normalize_nfc_and_fold(
+        (const uint8_t *)rel, rlen);
     std::map<std::string, std::string>::iterator it = st.seen_lower.find(lower);
     if (it != st.seen_lower.end() && it->second != rel) {
       problems.push_back("case collision with '" + it->second + "'");
@@ -356,13 +344,13 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
              0);
     callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=pathcheck[:opt1,opt2,...]\n  action=warn|skip|abort  PRE_ADD action on violations (alias: on_error)\n  os=both|win|linux|posix Target platform rules (alias: target)\n  max_path=<n>            Max total path length\n  max_seg=<n>             Max single path component length\n  strict=0|1              Enable stricter portability checks", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
-    char params[1024];
-    params[0] = '\0';
-    int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
-                     (int64_t)sizeof(params));
-    if (n > 0 && !parse_params(params, g_st)) {
+    std::string param_str, perr;
+    if (!fpm_util::get_param_str(callback, instance, 4096, param_str, perr) ||
+        (!param_str.empty() && !parse_params(param_str.c_str(), g_st))) {
       callback(instance, FPM_CB_LOG,
-               (void *)"invalid option (expected target=win|posix|both, action=warn|skip|abort, max_path=N)",
+               (void *)(!perr.empty()
+                            ? perr.c_str()
+                            : "invalid option (expected target=win|posix|both, action=warn|skip|abort, max_path=N)"),
                FPM_LOG_ERROR);
       erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;

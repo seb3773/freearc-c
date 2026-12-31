@@ -32,8 +32,8 @@ class GzStream {
 public:
   GzStream()
       : fp_(NULL), is_gzip_(false), z_init_(false), eof_(false), err_(false),
-        gzip_members_(0), bytes_in_(0), bytes_out_(0), out_pos_(0),
-        out_len_(0) {
+        stream_ended_(false), gzip_members_(0), bytes_in_(0), bytes_out_(0),
+        out_pos_(0), out_len_(0) {
     memset(&zs_, 0, sizeof(zs_));
   }
 
@@ -61,6 +61,7 @@ public:
     if (got >= 3 && magic[0] == 0x1Fu && magic[1] == 0x8Bu &&
         magic[2] == 0x08u) {
       is_gzip_ = true;
+      stream_ended_ = false;
       memcpy(in_buf_, magic, got);
       zs_.zalloc = gz_zalloc;
       zs_.zfree = gz_zfree;
@@ -98,6 +99,7 @@ public:
     is_gzip_ = false;
     eof_ = false;
     err_ = false;
+    stream_ended_ = false;
     gzip_members_ = 0;
     bytes_in_ = 0;
     bytes_out_ = 0;
@@ -168,12 +170,28 @@ public:
       if (err_ || eof_ || !fp_)
         return false;
 #ifdef _WIN32
-      if (_fseeki64(fp_, (__int64)n, SEEK_CUR) != 0) {
+      __int64 cur = _ftelli64(fp_);
+      if (cur < 0 || _fseeki64(fp_, 0, SEEK_END) != 0) {
+        err_ = true;
+        return false;
+      }
+      __int64 end = _ftelli64(fp_);
+      if (end < cur || n > (uint64_t)(end - cur) ||
+          _fseeki64(fp_, cur + (__int64)n, SEEK_SET) != 0) {
+        (void)_fseeki64(fp_, cur, SEEK_SET);
         err_ = true;
         return false;
       }
 #else
-      if (fseeko(fp_, (off_t)n, SEEK_CUR) != 0) {
+      off_t cur = ftello(fp_);
+      if (cur < 0 || fseeko(fp_, 0, SEEK_END) != 0) {
+        err_ = true;
+        return false;
+      }
+      off_t end = ftello(fp_);
+      if (end < cur || n > (uint64_t)(end - cur) ||
+          fseeko(fp_, cur + (off_t)n, SEEK_SET) != 0) {
+        (void)fseeko(fp_, cur, SEEK_SET);
         err_ = true;
         return false;
       }
@@ -249,6 +267,7 @@ private:
   bool z_init_;
   bool eof_;
   bool err_;
+  bool stream_ended_;
   uint64_t gzip_members_;
   uint64_t bytes_in_;
   uint64_t bytes_out_;
@@ -301,8 +320,12 @@ private:
     for (;;) {
       if (zs_.avail_in == 0) {
         if (!fill_in()) {
-          if (!err_)
-            eof_ = true;
+          if (!err_) {
+            if (!stream_ended_)
+              err_ = true;
+            else
+              eof_ = true;
+          }
           return false;
         }
       }
@@ -312,18 +335,20 @@ private:
       size_t produced = kBufSize - zs_.avail_out;
 
       if (rc == Z_OK || rc == Z_BUF_ERROR) {
+        stream_ended_ = false;
         if (produced > 0) {
           out_len_ = produced;
           return true;
         }
         if (rc == Z_BUF_ERROR && zs_.avail_in == 0 && feof(fp_)) {
-          eof_ = true;
+          err_ = true;
           return false;
         }
         continue;
       }
 
       if (rc == Z_STREAM_END) {
+        stream_ended_ = true;
         if (zs_.avail_in < 2 && !feof(fp_))
           fill_in();
         if (zs_.avail_in >= 2 && zs_.next_in[0] == 0x1Fu &&
@@ -336,6 +361,7 @@ private:
             }
             return false;
           }
+          stream_ended_ = false;
           gzip_members_++;
           if (produced > 0) {
             out_len_ = produced;

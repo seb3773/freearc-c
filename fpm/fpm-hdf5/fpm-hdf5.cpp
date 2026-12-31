@@ -56,6 +56,7 @@
 #include <windows.h>
 #endif
 
+#include "../common/fpm_util.h"
 #include "../fpm.h"
 
 namespace {
@@ -213,34 +214,6 @@ static FILE *fopen_utf8(const char *path, const char *mode) {
   return _wfopen(&wp[0], &wm[0]);
 #else
   return fopen(path, mode);
-#endif
-}
-
-static bool rename_utf8(const char *src, const char *dst) {
-#ifdef _WIN32
-  int sn = MultiByteToWideChar(CP_UTF8, 0, src, -1, NULL, 0);
-  int dn = MultiByteToWideChar(CP_UTF8, 0, dst, -1, NULL, 0);
-  if (sn <= 0 || dn <= 0)
-    return false;
-  std::vector<wchar_t> ws((size_t)sn), wd((size_t)dn);
-  MultiByteToWideChar(CP_UTF8, 0, src, -1, &ws[0], sn);
-  MultiByteToWideChar(CP_UTF8, 0, dst, -1, &wd[0], dn);
-  return MoveFileExW(&ws[0], &wd[0], MOVEFILE_REPLACE_EXISTING) != 0;
-#else
-  return rename(src, dst) == 0;
-#endif
-}
-
-static void unlink_utf8(const char *path) {
-#ifdef _WIN32
-  int wn = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
-  if (wn > 0) {
-    std::vector<wchar_t> wp((size_t)wn);
-    MultiByteToWideChar(CP_UTF8, 0, path, -1, &wp[0], wn);
-    DeleteFileW(&wp[0]);
-  }
-#else
-  remove(path);
 #endif
 }
 
@@ -2804,8 +2777,13 @@ static std::map<void *, Hdf5State> &states() {
 }
 
 static void erase_state(void *inst) {
-  if (g_states)
-    g_states->erase(inst);
+  if (!g_states)
+    return;
+  g_states->erase(inst);
+  if (g_states->empty()) {
+    delete g_states;
+    g_states = NULL;
+  }
 }
 
 static bool parse_u32_range(const char *s, uint32_t lo, uint32_t hi,
@@ -2952,13 +2930,14 @@ static int emit_report(const Hdf5State &st, FPM_CALLBACK callback,
   std::string path = resolve_out_path(st, callback, instance);
   if (path.empty())
     return FPM_OK;
-  std::string tmp_path = path + ".tmp";
-  FILE *fp = fopen_utf8(tmp_path.c_str(), "wb");
-  if (!fp) {
+  fpm_util::AtomicFile af;
+  if (!af.open_temp(path, false)) {
     callback(instance, FPM_CB_LOG,
-             (void *)"failed to open .h5cat.jsonl output file", FPM_LOG_ERROR);
-    return st.soft ? FPM_OK : FPM_ERROR_IO;
+             (void *)"failed to open .h5cat.jsonl output file",
+             st.soft ? FPM_LOG_WARN : FPM_LOG_ERROR);
+    return st.soft ? FPM_ERROR_SOFT : FPM_ERROR_IO;
   }
+  FILE *fp = af.fp();
 
   for (size_t i = 0; i < st.files.size(); i++) {
     const FileRec &fr = st.files[i];
@@ -2975,6 +2954,8 @@ static int emit_report(const Hdf5State &st, FPM_CALLBACK callback,
               (unsigned long long)fr.userblock_bytes);
     if (fr.has_numrecs)
       fprintf(fp, ",\"numrecs\":%llu", (unsigned long long)fr.numrecs);
+    else if (fr.format == "netcdf-classic")
+      fputs(",\"numrecs\":null", fp);
     if (fr.offset_size > 0)
       fprintf(fp, ",\"offset_size\":%u,\"length_size\":%u",
               (unsigned)fr.offset_size, (unsigned)fr.length_size);
@@ -3116,14 +3097,12 @@ static int emit_report(const Hdf5State &st, FPM_CALLBACK callback,
   fputs("}}\n", fp);
 
   bool write_ok = (ferror(fp) == 0);
-  if (fclose(fp) != 0)
-    write_ok = false;
-  if (!write_ok || !rename_utf8(tmp_path.c_str(), path.c_str())) {
-    unlink_utf8(tmp_path.c_str());
+  if (!write_ok || !af.commit()) {
+    af.abort();
     callback(instance, FPM_CB_LOG,
              (void *)"failed to finalize .h5cat.jsonl output file",
-             FPM_LOG_ERROR);
-    return st.soft ? FPM_OK : FPM_ERROR_IO;
+             st.soft ? FPM_LOG_WARN : FPM_LOG_ERROR);
+    return st.soft ? FPM_ERROR_SOFT : FPM_ERROR_IO;
   }
   return FPM_OK;
 }
@@ -3194,7 +3173,8 @@ static bool inspect_file(Hdf5State &st, const char *disk_path,
     for (size_t k = 0; k < rec.objects[i].filters.size(); k++)
       st.filter_counts[rec.objects[i].filters[k].name]++;
   }
-  st.files.push_back(rec);
+  if (st.files.size() < 65536u)
+    st.files.push_back(rec);
   return true;
 }
 
@@ -3217,15 +3197,15 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
              0);
     callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=hdf5[:opt1,opt2,...]\n  out=<path>          JSONL catalog path (default: <archive>.h5cat.jsonl)\n  depth=<n>           Max group traversal depth (default: 8)\n  attrs=0|1           Emit short scalar/vlen attributes\n  max_objs=<n>        Max objects visited per file\n  max_attrs=<n>       Max attributes per object\n  dry_run=0|1, stem=0|1, soft=0|1", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
-    char params[1024];
-    params[0] = '\0';
-    int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
-                     (int64_t)sizeof(params));
-    if (n > 0 && !parse_params(params, st)) {
+    std::string param_str, perr;
+    if (!fpm_util::get_param_str(callback, instance, 4096, param_str, perr) ||
+        (!param_str.empty() && !parse_params(param_str.c_str(), st))) {
       callback(instance, FPM_CB_LOG,
-               (void *)"invalid option (expected out=, stem=0|1, depth=1..64, "
-                       "attrs=0|1, max_objs=1..65536, max_attrs=0..256, "
-                       "dry_run=0|1, soft=0|1)",
+               (void *)(!perr.empty()
+                            ? perr.c_str()
+                            : "invalid option (expected out=, stem=0|1, depth=1..64, "
+                              "attrs=0|1, max_objs=1..65536, max_attrs=0..256, "
+                              "dry_run=0|1, soft=0|1)"),
                FPM_LOG_ERROR);
       erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
@@ -3245,8 +3225,11 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       st.reset_run();
       const FpmArchiveInfo *info = NULL;
       int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &info, 0);
-      if (sz >= (int)sizeof(FpmArchiveInfo) && info)
+      if (sz >= (int)sizeof(FpmArchiveInfo) && info) {
         st.expected_entries = info->entry_count;
+        if (st.dry_run && info->entry_count == 0)
+          return FPM_ACTION_STOP;
+      }
     }
     return FPM_OK;
   }

@@ -63,6 +63,7 @@
 #endif
 
 #include "../common/cls_detect.h"
+#include "../common/fpm_util.h"
 #include "../common/lang_detect.h"
 #include "../fpm.h"
 
@@ -705,7 +706,8 @@ static bool parse_zip_structure(FILE *fp, uint64_t fsize, uint64_t max_cd,
           loc[3] == 0x07) {
         uint64_t z64_off = rd_le64(loc + 8);
         unsigned char z64[56];
-        if (z64_off + sizeof(z64) <= fsize && seek64(fp, z64_off) &&
+        if (z64_off <= fsize && sizeof(z64) <= fsize - z64_off &&
+            seek64(fp, z64_off) &&
             fread(z64, 1, sizeof(z64), fp) == sizeof(z64) &&
             z64[0] == 0x50 && z64[1] == 0x4B && z64[2] == 0x06 &&
             z64[3] == 0x06) {
@@ -1404,11 +1406,12 @@ static void write_json_str(FILE *fp, const char *s);
 static void emit_redist_outputs(const RepackState &st, FPM_CALLBACK cb,
                                 void *inst) {
   if (!st.redist_out_path.empty()) {
-    FILE *fp = open_utf8(st.redist_out_path.c_str(), "wb");
-    if (!fp) {
+    fpm_util::AtomicFile af;
+    if (!af.open_temp(st.redist_out_path, false)) {
       std::string err = "cannot write redist JSONL report: " + st.redist_out_path;
       cb(inst, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_WARN);
     } else {
+      FILE *fp = af.fp();
       for (size_t i = 0; i < st.redist_items.size(); i++) {
         const RedistEntry &r = st.redist_items[i];
         fputs("{\"record\":\"redist\",\"path\":", fp);
@@ -1447,39 +1450,53 @@ static void emit_redist_outputs(const RepackState &st, FPM_CALLBACK cb,
               (unsigned long long)st.redist_runtime_dlls,
               (unsigned long long)st.redist_runtime_dll_bytes,
               (unsigned long long)st.redist_dups);
-      fclose(fp);
-      std::string msg = "wrote redist JSONL report: " + st.redist_out_path;
-      cb(inst, FPM_CB_LOG, (void *)msg.c_str(), FPM_LOG_INFO);
+      if (!af.commit()) {
+        std::string err = "cannot commit redist JSONL report: " + st.redist_out_path;
+        cb(inst, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_WARN);
+      } else {
+        std::string msg = "wrote redist JSONL report: " + st.redist_out_path;
+        cb(inst, FPM_CB_LOG, (void *)msg.c_str(), FPM_LOG_INFO);
+      }
     }
   }
   if (!st.redist_lst_path.empty()) {
-    FILE *fp = open_utf8(st.redist_lst_path.c_str(), "wb");
-    if (!fp) {
+    fpm_util::AtomicFile af;
+    if (!af.open_temp(st.redist_lst_path, false)) {
       std::string err = "cannot write redist list: " + st.redist_lst_path;
       cb(inst, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_WARN);
     } else {
+      FILE *fp = af.fp();
       for (size_t i = 0; i < st.redist_lst_entries.size(); i++) {
         fputs(st.redist_lst_entries[i].c_str(), fp);
         fputc('\n', fp);
       }
-      fclose(fp);
-      std::string msg = "wrote redist installer list: " + st.redist_lst_path;
-      cb(inst, FPM_CB_LOG, (void *)msg.c_str(), FPM_LOG_INFO);
+      if (!af.commit()) {
+        std::string err = "cannot commit redist list: " + st.redist_lst_path;
+        cb(inst, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_WARN);
+      } else {
+        std::string msg = "wrote redist installer list: " + st.redist_lst_path;
+        cb(inst, FPM_CB_LOG, (void *)msg.c_str(), FPM_LOG_INFO);
+      }
     }
   }
   if (!st.noredist_lst_path.empty()) {
-    FILE *fp = open_utf8(st.noredist_lst_path.c_str(), "wb");
-    if (!fp) {
+    fpm_util::AtomicFile af;
+    if (!af.open_temp(st.noredist_lst_path, false)) {
       std::string err = "cannot write noredist list: " + st.noredist_lst_path;
       cb(inst, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_WARN);
     } else {
+      FILE *fp = af.fp();
       for (size_t i = 0; i < st.noredist_lst_entries.size(); i++) {
         fputs(st.noredist_lst_entries[i].c_str(), fp);
         fputc('\n', fp);
       }
-      fclose(fp);
-      std::string msg = "wrote noredist file list: " + st.noredist_lst_path;
-      cb(inst, FPM_CB_LOG, (void *)msg.c_str(), FPM_LOG_INFO);
+      if (!af.commit()) {
+        std::string err = "cannot commit noredist list: " + st.noredist_lst_path;
+        cb(inst, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_WARN);
+      } else {
+        std::string msg = "wrote noredist file list: " + st.noredist_lst_path;
+        cb(inst, FPM_CB_LOG, (void *)msg.c_str(), FPM_LOG_INFO);
+      }
     }
   }
 }
@@ -1655,12 +1672,13 @@ static void emit_nested_jsonl(const RepackState &st,
                               FPM_CALLBACK cb, void *inst) {
   if (st.nested_out_path.empty())
     return;
-  FILE *fp = open_utf8(st.nested_out_path.c_str(), "wb");
-  if (!fp) {
+  fpm_util::AtomicFile af;
+  if (!af.open_temp(st.nested_out_path, false)) {
     std::string err = "cannot write nested JSONL report: " + st.nested_out_path;
     cb(inst, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_WARN);
     return;
   }
+  FILE *fp = af.fp();
   for (size_t i = 0; i < st.nested_items.size(); i++) {
     write_nested_item_json(fp, st.nested_items[i], true);
     fputc('\n', fp);
@@ -1684,7 +1702,11 @@ static void emit_nested_jsonl(const RepackState &st,
   fputs("},\"suggested_chain\":", fp);
   write_json_str(fp, suggested_chain.c_str());
   fputs("}\n", fp);
-  fclose(fp);
+  if (!af.commit()) {
+    std::string err = "cannot commit nested JSONL report: " + st.nested_out_path;
+    cb(inst, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_WARN);
+    return;
+  }
   std::string msg = "wrote nested JSONL report: " + st.nested_out_path;
   cb(inst, FPM_CB_LOG, (void *)msg.c_str(), FPM_LOG_INFO);
 }
@@ -1693,12 +1715,13 @@ static void emit_groups_file(const RepackState &st, FPM_CALLBACK cb,
                              void *inst) {
   if (st.groups_path.empty())
     return;
-  FILE *fp = open_utf8(st.groups_path.c_str(), "wb");
-  if (!fp) {
+  fpm_util::AtomicFile af;
+  if (!af.open_temp(st.groups_path, false)) {
     std::string msg = "cannot write arc.groups file: " + st.groups_path;
     cb(inst, FPM_CB_LOG, (void *)msg.c_str(), FPM_LOG_WARN);
     return;
   }
+  FILE *fp = af.fp();
   fputs("; Generated by fpm-repack (one token per line; review before use)\n",
         fp);
   if (st.fam[FAM_DDS].files > 0)
@@ -1739,7 +1762,11 @@ static void emit_groups_file(const RepackState &st, FPM_CALLBACK cb,
   if (st.fam[FAM_TEXT].files > 0)
     fputs("\n$text\n*.ini\n*.cfg\n*.xml\n*.json\n*.txt\n*.lua\n*.csv\n*.locres\n",
           fp);
-  fclose(fp);
+  if (!af.commit()) {
+    std::string msg = "cannot commit arc.groups file: " + st.groups_path;
+    cb(inst, FPM_CB_LOG, (void *)msg.c_str(), FPM_LOG_WARN);
+    return;
+  }
   std::string msg = "wrote arc.groups skeleton: " + st.groups_path;
   cb(inst, FPM_CB_LOG, (void *)msg.c_str(), FPM_LOG_INFO);
 }
@@ -2059,12 +2086,13 @@ static void emit_report(const RepackState &st, FPM_CALLBACK cb, void *inst) {
   emit_redist_outputs(st, cb, inst);
 
   if (!st.out_path.empty()) {
-    FILE *fp = open_utf8(st.out_path.c_str(), "wb");
-    if (!fp) {
+    fpm_util::AtomicFile af;
+    if (!af.open_temp(st.out_path, false)) {
       std::string err = "cannot write repack JSON report: " + st.out_path;
       cb(inst, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_WARN);
       return;
     }
+    FILE *fp = af.fp();
     fprintf(fp,
             "{\n"
             "  \"files\": %llu,\n"
@@ -2169,7 +2197,10 @@ static void emit_report(const RepackState &st, FPM_CALLBACK cb, void *inst) {
             (unsigned long long)st.redist_runtime_dlls,
             (unsigned long long)st.redist_runtime_dll_bytes,
             (unsigned long long)st.redist_dups);
-    fclose(fp);
+    if (!af.commit()) {
+      std::string err = "cannot commit repack JSON report: " + st.out_path;
+      cb(inst, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_WARN);
+    }
   }
 }
 
@@ -2189,18 +2220,18 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"Game-directory repack inventory, installed-CLS matcher, nested & redist/PE inspector, arc.groups generator",
              0);
-    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=repack[:opt1,opt2,...]\n  out=<path>          JSON/JSONL inventory path (alias: file)\n  cls_dir=<dir>       Directory scanned for installed CLS plugins\n  groups=<path>       Emit arc.groups file (emit_groups=0|1)\n  nested=0|1, depth=<n>, maxcd=<n>  Inspect nested containers (nested_out=)\n  redist_out=<path>, redist_lst=<path>, noredist_lst=<path>\n  dry_run=0|1         Stop cleanly before writing archive (alias: dry)", 0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=repack[:opt1,opt2,...]\n  out=<path>          JSON/JSONL inventory path (alias: file)\n  cls_dir=<dir>       Directory scanned for installed CLS plugins\n  emit_groups=<path>  Emit arc.groups skeleton file (alias: groups)\n  nested=0|1, depth=<n>, maxcd=<n>  Inspect nested containers (nested_out=)\n  redist_out=<path>, redist_lst=<path>, noredist_lst=<path>\n  dry_run=0|1         Stop cleanly before writing archive (alias: dry)", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
-    char params[1024];
-    params[0] = '\0';
-    int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
-                     (int64_t)sizeof(params));
-    if (n > 0 && !parse_params(params, g_st)) {
+    std::string param_str, perr;
+    if (!fpm_util::get_param_str(callback, instance, 4096, param_str, perr) ||
+        (!param_str.empty() && !parse_params(param_str.c_str(), g_st))) {
       callback(instance, FPM_CB_LOG,
-               (void *)"invalid option (expected dry_run=0|1, out=<path>, "
-                       "emit_groups=<path>, nested=0|1, depth=0|1, "
-                       "maxcd=<size>, nested_out=<path>, redist_out=<path>, "
-                       "redist_lst=<path>, noredist_lst=<path>, cls_dir=<dir>)",
+               (void *)(!perr.empty()
+                            ? perr.c_str()
+                            : "invalid option (expected dry_run=0|1, out=<path>, "
+                              "emit_groups=<path>, nested=0|1, depth=0|1, "
+                              "maxcd=<size>, nested_out=<path>, redist_out=<path>, "
+                              "redist_lst=<path>, noredist_lst=<path>, cls_dir=<dir>)"),
                FPM_LOG_ERROR);
       erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
@@ -2218,8 +2249,11 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     fpm_cls::scan(callback, instance, g_st.cls_dir, g_st.cls_inv);
     const FpmArchiveInfo *info = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &info, 0);
-    if (sz >= (int)sizeof(FpmArchiveInfo) && info)
+    if (sz >= (int)sizeof(FpmArchiveInfo) && info) {
       g_st.expected_entries = info->entry_count;
+      if (g_st.dry_run && info->entry_count == 0)
+        return FPM_ACTION_STOP;
+    }
     return FPM_OK;
   }
 

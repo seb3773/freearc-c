@@ -53,6 +53,7 @@
 #include "../../cls/third_party/xtool/xxhash/xxhash.h"
 #include "../common/b3.h"
 #include "../common/crc32.h"
+#include "../common/fpm_util.h"
 #include "../common/md5.h"
 #include "../common/sha256.h"
 #include "../fpm.h"
@@ -117,7 +118,7 @@ struct FileHashState {
   bool failed;
   bool loaded[ALG_COUNT];
   std::string paths[ALG_COUNT];
-  FILE *fps[ALG_COUNT];
+  fpm_util::AtomicFile *afs[ALG_COUNT];
   std::map<std::string, std::string> expect[ALG_COUNT];
   std::vector<uint8_t> io_buf;
   uint64_t hashed_files;
@@ -136,15 +137,21 @@ struct FileHashState {
         unreadable_files(0) {
     for (int i = 0; i < ALG_COUNT; i++) {
       loaded[i] = false;
-      fps[i] = NULL;
+      afs[i] = NULL;
     }
   }
 
-  void close_files() {
+  void close_files(bool commit_ok = false) {
     for (int i = 0; i < ALG_COUNT; i++) {
-      if (fps[i]) {
-        fclose(fps[i]);
-        fps[i] = NULL;
+      if (afs[i]) {
+        if (commit_ok) {
+          if (!afs[i]->commit())
+            failed = true;
+        } else {
+          afs[i]->abort();
+        }
+        delete afs[i];
+        afs[i] = NULL;
       }
     }
   }
@@ -202,15 +209,6 @@ static std::string to_lower_copy(const std::string &s) {
   for (size_t i = 0; i < out.size(); i++)
     out[i] = (char)tolower((unsigned char)out[i]);
   return out;
-}
-
-static bool parse_bool(const std::string &v, bool fallback) {
-  std::string lv = to_lower_copy(v);
-  if (lv == "1" || lv == "true" || lv == "yes" || lv == "on")
-    return true;
-  if (lv == "0" || lv == "false" || lv == "no" || lv == "off")
-    return false;
-  return fallback;
 }
 
 static unsigned alg_token_to_mask(const std::string &raw) {
@@ -373,7 +371,10 @@ static bool parse_params(const char *params, FileHashState &st) {
       else
         return false;
     } else if (k == "stem") {
-      st.stem_override = parse_bool(v, false) ? 1 : 0;
+      bool b = false;
+      if (!fpm_util::parse_strict_bool(v, b))
+        return false;
+      st.stem_override = b ? 1 : 0;
     } else if (k == "on_mismatch") {
       std::string lv = to_lower_copy(v);
       if (lv == "error" || lv == "fail")
@@ -385,9 +386,11 @@ static bool parse_params(const char *params, FileHashState &st) {
       else
         return false;
     } else if (k == "optional") {
-      st.optional_sidecar = parse_bool(v, st.optional_sidecar);
+      if (!fpm_util::parse_strict_bool(v, st.optional_sidecar))
+        return false;
     } else if (k == "strict") {
-      st.strict = parse_bool(v, st.strict);
+      if (!fpm_util::parse_strict_bool(v, st.strict))
+        return false;
     } else {
       return false;
     }
@@ -408,21 +411,6 @@ static FILE *open_utf8(const std::string &path, const char *mode) {
   return _wfopen(wp.c_str(), wm.c_str());
 #else
   return fopen(path.c_str(), mode);
-#endif
-}
-
-static void remove_utf8(const std::string &path) {
-  if (path.empty())
-    return;
-#ifdef _WIN32
-  int wn = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, NULL, 0);
-  if (wn > 1) {
-    std::wstring wp((size_t)wn - 1, L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, &wp[0], wn);
-    DeleteFileW(wp.c_str());
-  }
-#else
-  unlink(path.c_str());
 #endif
 }
 
@@ -569,13 +557,22 @@ static bool consttime_eq_hex(const std::string &a, const std::string &b) {
 
 static bool load_sfv_file(const std::string &path,
                           std::map<std::string, std::string> &out) {
+  static const size_t kMaxLineBytes = 1024u * 1024u;
+  static const size_t kMaxTotalBytes = 64u * 1024u * 1024u;
   FILE *fp = open_utf8(path, "rb");
   if (!fp)
     return false;
   std::string line;
   char buf[4096];
+  size_t total_read = 0;
   while (fgets(buf, sizeof(buf), fp)) {
-    line += buf;
+    size_t blen = strlen(buf);
+    if (blen > kMaxTotalBytes - total_read || line.size() + blen > kMaxLineBytes) {
+      fclose(fp);
+      return false;
+    }
+    total_read += blen;
+    line.append(buf, blen);
     if (!line.empty() && line[line.size() - 1] != '\n' && !feof(fp))
       continue;
     while (!line.empty() &&
@@ -610,13 +607,22 @@ static bool load_sfv_file(const std::string &path,
 
 static bool load_hex_file(const std::string &path, size_t expected_len,
                           std::map<std::string, std::string> &out) {
+  static const size_t kMaxLineBytes = 1024u * 1024u;
+  static const size_t kMaxTotalBytes = 64u * 1024u * 1024u;
   FILE *fp = open_utf8(path, "rb");
   if (!fp)
     return false;
   std::string line;
   char buf[4096];
+  size_t total_read = 0;
   while (fgets(buf, sizeof(buf), fp)) {
-    line += buf;
+    size_t blen = strlen(buf);
+    if (blen > kMaxTotalBytes - total_read || line.size() + blen > kMaxLineBytes) {
+      fclose(fp);
+      return false;
+    }
+    total_read += blen;
+    line.append(buf, blen);
     if (!line.empty() && line[line.size() - 1] != '\n' && !feof(fp))
       continue;
     while (!line.empty() &&
@@ -756,15 +762,15 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"Per-file BLAKE3 / SHA-256 / MD5 / SFV (CRC-32) / XXH3-64 / XXH3-128 writer and verifier",
              0);
-    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=filehash[:opt1,opt2,...]\n  alg=<list>          blake3|sha256|md5|sfv|xxh64|xxh128|both|repack|all\n  out=<path>          Explicit output file path (single algorithm)\n  check=<path>        Verify extracted files against checksum list\n  verify=0|1, strict=0|1, optional=0|1, on_mismatch=<act>\n  eol=lf|crlf         Line endings; mode=gnu|bsd; sep=<str>; stem=0|1", 0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=filehash[:opt1,opt2,...]\n  alg=<list>          blake3|sha256|md5|sfv|xxh64|xxh128|both|repack|all\n  out=<path>          Explicit output file path (single algorithm)\n  check=<path>        Verify extracted files against checksum list (alias: verify=<path>)\n  strict=0|1, optional=0|1, on_mismatch=<act>\n  eol=lf|crlf         Line endings; mode=gnu|bsd; sep=<str>; stem=0|1", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK);
-    char params[1024];
-    params[0] = '\0';
-    int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
-                     (int64_t)sizeof(params));
-    if (n > 0 && !parse_params(params, g_st)) {
+    std::string param_str, perr;
+    if (!fpm_util::get_param_str(callback, instance, 4096, param_str, perr) ||
+        (!param_str.empty() && !parse_params(param_str.c_str(), g_st))) {
       callback(instance, FPM_CB_LOG,
-               (void *)"invalid option (expected alg=blake3|sha256|md5|sfv|xxh64|xxh128|both|repack|all, eol=lf|crlf, sep=/|\\, mode=gnu|bsd, check=<path>, on_mismatch=error|warn|abort)",
+               (void *)(!perr.empty()
+                            ? perr.c_str()
+                            : "invalid option (expected alg=blake3|sha256|md5|sfv|xxh64|xxh128|both|repack|all, eol=lf|crlf, sep=/|\\, mode=gnu|bsd, check=<path>, on_mismatch=error|warn|abort)"),
                FPM_LOG_ERROR);
       erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
@@ -817,20 +823,17 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       for (int i = 0; i < ALG_COUNT; i++) {
         if (!(g_st.alg_mask & (1u << i)))
           continue;
-        g_st.fps[i] = open_utf8(g_st.paths[i], "wb");
-        if (!g_st.fps[i]) {
+        g_st.afs[i] = new fpm_util::AtomicFile();
+        if (!g_st.afs[i]->open_temp(g_st.paths[i], false)) {
           g_st.failed = true;
-          g_st.close_files();
-          for (int j = 0; j < i; j++) {
-            if (g_st.alg_mask & (1u << j))
-              remove_utf8(g_st.paths[j]);
-          }
+          g_st.close_files(false);
           std::string msg = "cannot open output file: " + g_st.paths[i];
           callback(instance, FPM_CB_LOG, (void *)msg.c_str(), FPM_LOG_ERROR);
           return FPM_ERROR_IO;
         }
         if (kAlgMeta[i].is_sfv)
-          fprintf(g_st.fps[i], "; Generated by FreeArc-c fpm-filehash%s", eol);
+          fprintf(g_st.afs[i]->fp(), "; Generated by FreeArc-c fpm-filehash%s",
+                  eol);
       }
     } else if (g_st.verify_mode) {
       bool any_loaded = false;
@@ -878,7 +881,8 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       return FPM_OK;
 
     if (g_st.write_mode && !g_st.failed) {
-      if (!e->disk_path || !e->disk_path[0]) {
+      if (e->status == FPM_STATUS_SKIPPED || e->status == FPM_STATUS_ERROR ||
+          !e->disk_path || !e->disk_path[0]) {
         g_st.skipped_files++;
         return FPM_OK;
       }
@@ -892,8 +896,8 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       }
       std::string rel = normalize_rel(e->rel_path);
       for (int i = 0; i < ALG_COUNT; i++) {
-        if (g_st.fps[i])
-          write_entry_line(g_st.fps[i], i, d.hex[i], rel, g_st);
+        if (g_st.afs[i] && g_st.afs[i]->fp())
+          write_entry_line(g_st.afs[i]->fp(), i, d.hex[i], rel, g_st);
       }
       g_st.hashed_files++;
     } else if (g_st.verify_mode) {
@@ -976,21 +980,20 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     int io_err = 0;
     bool was_verify = false;
     for (int i = 0; i < ALG_COUNT; i++) {
-      if (g_st.fps[i] && ferror(g_st.fps[i]))
+      if (g_st.afs[i] && g_st.afs[i]->fp() && ferror(g_st.afs[i]->fp()))
         io_err = 1;
       if (g_st.loaded[i])
         was_verify = true;
     }
     bool was_write = g_st.write_mode;
     bool had_failed = g_st.failed;
-    g_st.close_files();
+    bool commit_ok = (was_write && exit_code == 0 && !io_err && !had_failed);
+    g_st.close_files(commit_ok);
+    if (was_write && commit_ok && g_st.failed)
+      io_err = 1;
 
     if (was_write) {
       if (exit_code != 0 || io_err || had_failed) {
-        for (int i = 0; i < ALG_COUNT; i++) {
-          if (g_st.alg_mask & (1u << i))
-            remove_utf8(g_st.paths[i]);
-        }
         g_st.reset_run();
         return (io_err || had_failed) ? FPM_ERROR_IO : FPM_OK;
       }

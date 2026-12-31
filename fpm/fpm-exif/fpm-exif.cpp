@@ -59,6 +59,7 @@
 #include <unistd.h>
 #endif
 
+#include "../common/fpm_util.h"
 #include "../fpm.h"
 
 namespace {
@@ -219,24 +220,19 @@ static std::map<void *, ExifState> &states() {
 }
 
 static void erase_state(void *inst) {
-  if (g_states)
-    g_states->erase(inst);
+  if (!g_states)
+    return;
+  g_states->erase(inst);
+  if (g_states->empty()) {
+    delete g_states;
+    g_states = NULL;
+  }
 }
 
 static FILE *open_utf8(const char *path, const char *mode) {
-#ifdef _WIN32
   if (!path || !mode)
     return NULL;
-  int wp = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
-  int wm = MultiByteToWideChar(CP_UTF8, 0, mode, -1, NULL, 0);
-  if (wp > 0 && wm > 0) {
-    std::vector<wchar_t> wpath(wp), wmode(wm);
-    MultiByteToWideChar(CP_UTF8, 0, path, -1, &wpath[0], wp);
-    MultiByteToWideChar(CP_UTF8, 0, mode, -1, &wmode[0], wm);
-    return _wfopen(&wpath[0], &wmode[0]);
-  }
-#endif
-  return fopen(path, mode);
+  return fpm_util::open_utf8(path, mode);
 }
 
 static int seek64(FILE *fp, int64_t off, int whence) {
@@ -255,73 +251,8 @@ static int64_t tell64(FILE *fp) {
 #endif
 }
 
-static void remove_utf8(const char *path) {
-#ifdef _WIN32
-  int wlen = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
-  if (wlen > 0) {
-    std::vector<wchar_t> wp(wlen);
-    MultiByteToWideChar(CP_UTF8, 0, path, -1, &wp[0], wlen);
-    DeleteFileW(&wp[0]);
-    return;
-  }
-  DeleteFileA(path);
-#else
-  unlink(path);
-#endif
-}
-
-static bool atomic_replace_utf8(const char *tmp_path, const char *dst_path) {
-#ifdef _WIN32
-  int wt = MultiByteToWideChar(CP_UTF8, 0, tmp_path, -1, NULL, 0);
-  int wd = MultiByteToWideChar(CP_UTF8, 0, dst_path, -1, NULL, 0);
-  if (wt > 0 && wd > 0) {
-    std::vector<wchar_t> wtmp(wt), wdst(wd);
-    MultiByteToWideChar(CP_UTF8, 0, tmp_path, -1, &wtmp[0], wt);
-    MultiByteToWideChar(CP_UTF8, 0, dst_path, -1, &wdst[0], wd);
-    return MoveFileExW(&wtmp[0], &wdst[0],
-                       MOVEFILE_REPLACE_EXISTING |
-                           MOVEFILE_WRITE_THROUGH) != 0;
-  }
-  return MoveFileExA(tmp_path, dst_path,
-                     MOVEFILE_REPLACE_EXISTING |
-                         MOVEFILE_WRITE_THROUGH) != 0;
-#else
-  return rename(tmp_path, dst_path) == 0;
-#endif
-}
-
 static bool write_all_atomic(const std::string &dst, const std::string &data) {
-  char pid_buf[32];
-#ifdef _WIN32
-  snprintf(pid_buf, sizeof(pid_buf), ".tmp.%lu",
-           (unsigned long)GetCurrentProcessId());
-#else
-  snprintf(pid_buf, sizeof(pid_buf), ".tmp.%lu", (unsigned long)getpid());
-#endif
-  std::string tmp = dst + pid_buf;
-  FILE *fp = open_utf8(tmp.c_str(), "wb");
-  if (!fp)
-    return false;
-  bool ok = (data.empty() ||
-             fwrite(data.data(), 1, data.size(), fp) == data.size());
-  if (ok && fflush(fp) != 0)
-    ok = false;
-  if (ok) {
-#ifdef _WIN32
-    if (_commit(_fileno(fp)) != 0)
-      ok = false;
-#else
-    if (fsync(fileno(fp)) != 0)
-      ok = false;
-#endif
-  }
-  if (fclose(fp) != 0)
-    ok = false;
-  if (!ok || !atomic_replace_utf8(tmp.c_str(), dst.c_str())) {
-    remove_utf8(tmp.c_str());
-    return false;
-  }
-  return true;
+  return fpm_util::write_all_atomic(dst, data, false);
 }
 
 static std::string lower_ascii(const char *s) {
@@ -1626,43 +1557,31 @@ static std::string strip_arc_ext(const std::string &path) {
   return path;
 }
 
-static std::string resolve_out_path(const ExifState &st) {
+static std::string resolve_out_path(const ExifState &st, FPM_CALLBACK cb,
+                                    void *inst) {
   if (st.out_path == "none" || st.out_path == "-")
     return "";
   if (!st.out_path.empty())
     return st.out_path;
+  const char *sfx = st.fmt_csv ? ".exif.csv" : ".exif.jsonl";
+  if (st.stem_override < 0 && cb) {
+    char buf[4096];
+    strncpy(buf, sfx, sizeof(buf) - 1);
+    buf[sizeof(buf) - 1] = '\0';
+    int n = cb(inst, FPM_CB_GET_SIDECAR_PATH, buf, (int64_t)sizeof(buf));
+    if (n > 0 && buf[0] != '\0')
+      return std::string(buf);
+  }
   bool use_stem = (st.stem_override >= 0) ? (st.stem_override != 0)
                                           : st.archive_stem_flag;
   std::string base = st.archive_path.empty() ? "archive" : st.archive_path;
   if (use_stem)
     base = strip_arc_ext(base);
-  return base + (st.fmt_csv ? ".exif.csv" : ".exif.jsonl");
+  return base + sfx;
 }
 
 static void append_json_str(std::string &out, const char *s) {
-  out.push_back('"');
-  if (s) {
-    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-      if (*p == '"')
-        out += "\\\"";
-      else if (*p == '\\')
-        out += "\\\\";
-      else if (*p == '\n')
-        out += "\\n";
-      else if (*p == '\r')
-        out += "\\r";
-      else if (*p == '\t')
-        out += "\\t";
-      else if (*p < 0x20) {
-        char buf[8];
-        snprintf(buf, sizeof(buf), "\\u%04x", (unsigned)*p);
-        out += buf;
-      } else {
-        out.push_back((char)*p);
-      }
-    }
-  }
-  out.push_back('"');
+  fpm_util::append_json_str(out, s);
 }
 
 static void append_csv_field(std::string &out, const char *s) {
@@ -1711,7 +1630,9 @@ static int emit_report(const ExifState &st, FPM_CALLBACK cb, void *inst) {
   if (!st.list_path.empty()) {
     std::string ldata;
     for (size_t i = 0; i < st.records.size(); i++) {
-      if (st.records[i].has_meta()) {
+      if (st.records[i].has_meta() &&
+          st.records[i].path.find('\n') == std::string::npos &&
+          st.records[i].path.find('\r') == std::string::npos) {
         ldata += st.records[i].path;
         ldata.push_back('\n');
       }
@@ -1723,7 +1644,7 @@ static int emit_report(const ExifState &st, FPM_CALLBACK cb, void *inst) {
     }
   }
 
-  std::string dst = resolve_out_path(st);
+  std::string dst = resolve_out_path(st, cb, inst);
   if (dst.empty())
     return rc;
 
@@ -1940,18 +1861,16 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     callback(instance, FPM_CB_SET_DESC,
              (void *)"Zero-dependency JPEG/PNG/TIFF/WebP/GIF metadata & EXIF auditor",
              0);
-    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=exif[:opt1,opt2,...]\n  out=<path>          Report path (default: <archive>.exif.jsonl/.csv)\n  fmt=jsonl|csv       Output format\n  gps=0|1             Include GPS coordinates (default: 0)\n  thumb=0|1           Report thumbnail IFD1 presence\n  list=<path>         Export @listfile of files with metadata\n  fail=off|gps|meta   Abort PRE_ADD on GPS or metadata presence\n  maxread=<bytes>     Header scan limit; dry_run=0|1, stem=0|1, soft=0|1", 0);
+    callback(instance, FPM_CB_SET_HELP, (void *)"Usage: --fpm=exif[:opt1,opt2,...]\n  out=<path>          Report path (default: <archive>.exif.jsonl/.csv)\n  fmt=jsonl|csv       Output format\n  gps=0|1             Include GPS coordinates (default: 0)\n  thumb=0             Excluded in v1 (thumb=1 unsupported)\n  list=<path>         Export @listfile of files with metadata\n  fail=off|gps|meta   Abort PRE_ADD on GPS or metadata presence\n  maxread=<bytes>     Header scan limit; dry_run=0|1, stem=0|1, soft=0|1", 0);
     callback(instance, FPM_CB_SET_CAPS, NULL, FPM_CAP_HOOK | FPM_CAP_PRE_ADD);
-    char params[1024];
-    params[0] = '\0';
-    int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
-                     (int64_t)sizeof(params));
-    std::string err;
-    if (n > 0 && !parse_params(params, st, err)) {
+    std::string param_str, err;
+    if (!fpm_util::get_param_str(callback, instance, 4096, param_str, err) ||
+        (!param_str.empty() && !parse_params(param_str.c_str(), st, err))) {
       callback(instance, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_ERROR);
       erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
     }
+    callback(instance, FPM_CB_SET_SOFT_FAIL, NULL, st.soft ? 1 : 0);
     return FPM_OK;
   }
 
@@ -1961,14 +1880,18 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
 
   case FPM_ARCHIVE_BEGIN: {
     ExifState &st = states()[instance];
-    st.reset_run();
-    const FpmArchiveInfo *info = NULL;
-    int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &info, 0);
-    if (sz >= (int)sizeof(FpmArchiveInfo) && info) {
-      st.expected_entries = info->entry_count;
-      if (info->archive_path)
-        st.archive_path = info->archive_path;
-      st.archive_stem_flag = (info->flags & FPM_ARC_FLAG_STEM_NAME) != 0;
+    if (!st.seen_pre_add) {
+      st.reset_run();
+      const FpmArchiveInfo *info = NULL;
+      int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &info, 0);
+      if (sz >= (int)sizeof(FpmArchiveInfo) && info) {
+        st.expected_entries = info->entry_count;
+        if (info->archive_path)
+          st.archive_path = info->archive_path;
+        st.archive_stem_flag = (info->flags & FPM_ARC_FLAG_STEM_NAME) != 0;
+        if (st.dry_run && info->entry_count == 0)
+          return FPM_ACTION_STOP;
+      }
     }
     return FPM_OK;
   }
@@ -2058,8 +1981,12 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
 
   case FPM_ARCHIVE_END: {
     ExifState &st = states()[instance];
+    const FpmArchiveSummary *sum = NULL;
+    int ssz = callback(instance, FPM_CB_GET_EVENT_DATA, &sum, 0);
+    int exit_code =
+        (ssz >= (int)sizeof(FpmArchiveSummary) && sum) ? sum->exit_code : 0;
     int rc = FPM_OK;
-    if (st.seen_entries > 0)
+    if (st.seen_entries > 0 && (exit_code == 0 || st.seen_pre_add))
       rc = emit_report(st, callback, instance);
     st.reset_run();
     return rc;
