@@ -151,6 +151,8 @@ void BigFree(void *address) throw()
 
 // Копирует строчку from в to, но не более len символов
 void strncopy( char *to, char *from, int len ) {
+  if (!to || len <= 0) return;
+  if (!from) { *to = '\0'; return; }
   for (int i = len; --i && *from; )     *to++ = *from++;
   *to = '\0';
 }
@@ -202,9 +204,11 @@ char *subst (char *original, char *from, char *to)
 // Пропускает пробелы в начале строки и убирает их в конце, модифицируя строку
 char *trim_spaces(char *s)
 {
-  while(isspace(*s)) s++;
+  if (!s) return s;
+  while(isspace((unsigned char)*s)) s++;
+  if (*s == '\0') return s;
   char *last = &last_char(s);
-  while(last>=s && isspace(*last))  *last-- = '\0';
+  while(last>=s && isspace((unsigned char)*last))  *last-- = '\0';
   return s;
 }
 
@@ -409,6 +413,7 @@ void SetTempDir (const CFILENAME dir)
 // Return last value set or OS-default temporary directory
 CFILENAME GetTempDir (void)
 {
+  static FA_THREAD_LOCAL char tls_temp_dir[MY_FILENAME_MAX];
   TempDirLock lock;
   if (!TempDir)
   {
@@ -425,14 +430,19 @@ CFILENAME GetTempDir (void)
     TempDir = strdup_msg((char*)env_tmp);
 #endif
   }
-  return TempDir;
+  snprintf(tls_temp_dir, sizeof(tls_temp_dir), "%s", TempDir ? TempDir : "");
+  return tls_temp_dir;
 }
 
 // Return explicitly configured -w temp directory, or NULL when unset
 CFILENAME GetExplicitTempDir (void)
 {
+  static FA_THREAD_LOCAL char tls_exp_temp_dir[MY_FILENAME_MAX];
   TempDirLock lock;
-  return (TempDirExplicit && TempDir && *TempDir) ? TempDir : NULL;
+  if (!(TempDirExplicit && TempDir && *TempDir))
+    return NULL;
+  snprintf(tls_exp_temp_dir, sizeof(tls_exp_temp_dir), "%s", TempDir);
+  return tls_exp_temp_dir;
 }
 
 
@@ -912,15 +922,44 @@ int RunCommandStdio (const CFILENAME command, const CFILENAME curdir,
   HANDLE wake_ev = CreateEventW (NULL, FALSE, FALSE, NULL);
   WinStdioRing in_ring, out_ring;
   HANDLE h_in_thr = NULL, h_out_thr = NULL;
-  if (read_cb) {
+  bool thr_fail = (wake_ev == NULL);
+  if (!thr_fail && read_cb) {
     win_ring_init (&in_ring, in_wr, wake_ev);
     in_wr = INVALID_HANDLE_VALUE;
     h_in_thr = CreateThread (NULL, 0, win_stdin_thread, &in_ring, 0, NULL);
+    if (!h_in_thr) {
+      win_ring_destroy (&in_ring);
+      thr_fail = true;
+    }
   }
-  if (write_cb) {
+  if (!thr_fail && write_cb) {
     win_ring_init (&out_ring, out_rd, wake_ev);
     out_rd = INVALID_HANDLE_VALUE;
     h_out_thr = CreateThread (NULL, 0, win_stdout_thread, &out_ring, 0, NULL);
+    if (!h_out_thr) {
+      win_ring_destroy (&out_ring);
+      thr_fail = true;
+    }
+  }
+  if (thr_fail) {
+    TerminateProcess (pi.hProcess, 1);
+    if (read_cb && h_in_thr) {
+      EnterCriticalSection (&in_ring.cs); in_ring.stop = true; LeaveCriticalSection (&in_ring.cs);
+      SetEvent (in_ring.data_ev);
+      WaitForSingleObject (h_in_thr, INFINITE); CloseHandle (h_in_thr); win_ring_destroy (&in_ring);
+    }
+    if (write_cb && h_out_thr) {
+      EnterCriticalSection (&out_ring.cs); out_ring.stop = true; LeaveCriticalSection (&out_ring.cs);
+      SetEvent (out_ring.space_ev);
+      WaitForSingleObject (h_out_thr, INFINITE); CloseHandle (h_out_thr); win_ring_destroy (&out_ring);
+    }
+    if (in_wr  != INVALID_HANDLE_VALUE) CloseHandle (in_wr);
+    if (out_rd != INVALID_HANDLE_VALUE) CloseHandle (out_rd);
+    if (wake_ev) CloseHandle (wake_ev);
+    WaitForSingleObject (pi.hProcess, INFINITE);
+    CloseHandle (pi.hProcess);
+    CloseHandle (pi.hThread);
+    return 1;
   }
 
   BYTE tmp[65536];
@@ -1160,6 +1199,7 @@ int RunCommandStdio (const CFILENAME command, const CFILENAME curdir,
     return 1;
   }
   if (pid == 0) {
+    setpgid (0, 0);
     if (sig_masked) pthread_sigmask (SIG_SETMASK, &old_sigset, NULL);
     if (curdir && *curdir && chdir (curdir) != 0)
       _exit (127);
@@ -1176,6 +1216,7 @@ int RunCommandStdio (const CFILENAME command, const CFILENAME curdir,
     execl ("/bin/sh", "sh", "-c", resolved.c_str(), (char *)NULL);
     _exit (127);
   }
+  setpgid (pid, pid);
 
   int in_fd  = in_pipe[1];
   int out_fd = out_pipe[0];
@@ -1253,12 +1294,31 @@ int RunCommandStdio (const CFILENAME command, const CFILENAME curdir,
 
   if (in_fd >= 0)  close (in_fd);
   if (out_fd >= 0) close (out_fd);
-  if (cb_err)
+  if (cb_err) {
+    kill (-pid, SIGTERM);
     kill (pid, SIGTERM);
+  }
 
   int status = 0;
-  while (waitpid (pid, &status, 0) < 0) {
-    if (errno != EINTR) { status = -1; break; }
+  if (cb_err) {
+    int waited = 0;
+    pid_t wr;
+    while ((wr = waitpid (pid, &status, WNOHANG)) == 0 && waited < 50) {
+      struct timespec ts = {0, 20000000L}; // 20 ms * 50 = 1s bounded wait
+      nanosleep (&ts, NULL);
+      waited++;
+    }
+    if (wr == 0) {
+      kill (-pid, SIGKILL);
+      kill (pid, SIGKILL);
+      while (waitpid (pid, &status, 0) < 0 && errno == EINTR) {}
+    } else if (wr < 0 && errno != ECHILD) {
+      status = -1;
+    }
+  } else {
+    while (waitpid (pid, &status, 0) < 0) {
+      if (errno != EINTR) { status = -1; break; }
+    }
   }
   if (sig_masked) {
     if (!was_pending) {

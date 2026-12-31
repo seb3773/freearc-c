@@ -424,7 +424,10 @@ char *prepare_cmd (EXTERNAL_METHOD *p, char *cmd)
                 if (ch < 0x20u || ch == 0x7fu ||
                     ch == ';' || ch == '|' || ch == '&' || ch == '$' ||
                     ch == '`' || ch == '(' || ch == ')' || ch == '<' ||
-                    ch == '>' || ch == '\'' || ch == '"' || ch == '\\')
+                    ch == '>' || ch == '\'' || ch == '"' || ch == '\\' ||
+                    ch == '*' || ch == '?' || ch == '[' || ch == ']' ||
+                    ch == '~' || ch == '!' || ch == '%' || ch == '^' ||
+                    ch == '#' || ch == '{' || ch == '}')
                     return NULL;
             }
             param_str += before;
@@ -469,11 +472,16 @@ void EXTERNAL_METHOD::ShowCompressionMethod (char *buf)
         showMem (cmem, MemStr);
         sprintf (buf, "pmm:%d:%s%s", order, MemStr, MRMethod==2? ":r2": (MRMethod==0? ":r0":""));
     } else {
-        strcpy (buf, name);
+        strncopy (buf, name, MAX_METHOD_STRLEN);
+        size_t pos = strlen(buf);
         for (char** opt=options; *opt; opt++)
         {
-            strcat(buf, ":");
-            strcat(buf, *opt);
+            size_t olen = strlen(*opt);
+            if (pos + 1 + olen >= MAX_METHOD_STRLEN) break;
+            buf[pos++] = ':';
+            memcpy(buf + pos, *opt, olen);
+            pos += olen;
+            buf[pos] = '\0';
         }
     }
 }
@@ -565,11 +573,16 @@ COMPRESSION_METHOD* parse_EXTERNAL (char** parameters, void *method_template)
 
     // Копируем параметры метода внутрь нашего объекта
     char **param = parameters+1, **opt = p->options, *place = p->option_strings;
-    while (*param)
+    char *place_end = p->option_strings + MAX_METHOD_STRLEN;
+    int max_opts = MAX_PARAMETERS - 1;
+    while (*param && max_opts > 0)
     {
-      strcpy (place, *param++);
+      size_t plen = strlen(*param);
+      if (place + plen + 1 > place_end) { delete p; return NULL; }
+      memcpy (place, *param++, plen + 1);
       *opt++ = place;
-      place += strlen(place)+1;
+      place += plen + 1;
+      max_opts--;
     }
     *opt++ = NULL;
 

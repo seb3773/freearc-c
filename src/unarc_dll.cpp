@@ -733,13 +733,17 @@ public:
     uint64 packed = 0;
     std::vector<char> fullname(MY_FILENAME_MAX * 4);
     iterate_var(i, dirblock->total_files) {
-      if (i >= dirblock->block_end(b)) b++;
-      if (i == dirblock->block_start(b)) {
+      while (b + 1 < dirblock->num_of_blocks && i >= dirblock->block_end(b)) b++;
+      if (b < dirblock->num_of_blocks && i == dirblock->block_start(b)) {
         packed = dirblock->data_block[b].compsize;
       }
       if (command.accept_file(dirblock, i)) {
         if (!is_legacy && modern_cb) {
-          dirblock->fullname(i, &fullname[0]);
+          if (!dirblock->copy_fullname(i, &fullname[0], fullname.size())) {
+            last_cb_err = FREEARC_ERRCODE_GENERAL;
+            if (CurrentProcess) CurrentProcess->quit(FREEARC_ERRCODE_GENERAL);
+            return;
+          }
           int64_t p2 = ((int64_t)(dirblock->isdir[i] ? 1 : 0) << 32) | (int64_t)(uint32_t)dirblock->crc[i];
           if (!dispatch_progress("list_item", (int64_t)dirblock->size[i], p2, &fullname[0], fullname.size(), false)) {
             if (CurrentProcess) CurrentProcess->quit(last_cb_err);

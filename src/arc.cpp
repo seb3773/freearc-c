@@ -322,8 +322,6 @@ static std::string g_hdr_secret;
 static bool g_has_hdr_secret = false;
 static std::string g_decrypt_secret;
 static bool g_has_decrypt_secret = false;
-static std::string g_old_decrypt_secret;
-static bool g_has_old_decrypt_secret = false;
 
 static bool read_binary_file_bytes(const std::string &path, std::string &out) {
   out.clear();
@@ -1704,8 +1702,10 @@ public:
     if (vol_first_size == 0)
       return base_name;
     char buf[MY_FILENAME_MAX * 4];
-    snprintf(buf, sizeof(buf), "%s.%03d", base_name.c_str(), num);
-    return std::string(buf);
+    int n = snprintf(buf, sizeof(buf), "%s.%03d", base_name.c_str(), num);
+    CHECK(n > 0 && (size_t)n < sizeof(buf),
+          (s, "ERROR: volume path exceeds maximum path length"));
+    return std::string(buf, (size_t)n);
   }
 
   static FILE *fopen_exclusive_write(const char *path, bool replace_regular = true) {
@@ -7871,7 +7871,8 @@ static void write_recovery_and_footer(
   RecoveryPlan plan;
   std::vector<uint8_t> footer_wire;
   uint64_t tail_est = 512;
-  for (int iter = 0; iter < 5; iter++) {
+  bool converged = false;
+  for (int iter = 0; iter < 8; iter++) {
     CHECK(recovery_make_plan(rec_pos, tail_est, rr_spec, plan),
           (s, "ERROR: invalid recovery record specification '%s'",
            rr_spec.c_str()));
@@ -7903,11 +7904,14 @@ static void write_recovery_and_footer(
     if (plan2.rec_len == plan.rec_len &&
         plan2.rec_descr_len == plan.rec_descr_len) {
       plan = plan2;
+      converged = true;
       break;
     }
     tail_est = footer_wire.size();
     plan = plan2;
   }
+  CHECK(converged,
+        (s, "ERROR: recovery footer plan failed to converge"));
 
   uint32_t payload_crc = 0;
   std::string rr_err;
@@ -10749,7 +10753,6 @@ static void arc_atexit_cleanup() {
   secure_wipe_string(g_data_secret);
   secure_wipe_string(g_hdr_secret);
   secure_wipe_string(g_decrypt_secret);
-  secure_wipe_string(g_old_decrypt_secret);
   if (g_cleanup_open_fp) {
     fclose(g_cleanup_open_fp);
     g_cleanup_open_fp = NULL;
@@ -13009,8 +13012,6 @@ int main(int argc, char **argv) {
     g_decrypt_secret = g_hdr_secret;
     g_has_decrypt_secret = true;
   }
-  g_old_decrypt_secret = g_decrypt_secret;
-  g_has_old_decrypt_secret = g_has_decrypt_secret;
   secure_wipe_string(keyfile_bytes);
   secure_wipe_string(old_keyfile_bytes);
   if (g_opt_lock || cmd == 'k')

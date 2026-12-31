@@ -29,7 +29,7 @@ TTA_METHOD::TTA_METHOD()
 int TTA_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 {
   // Use faster function from DLL if possible
-  static FARPROC f = LoadFromDLL ("tta_decompress");
+  STATIC_DLL_FUNC(f, "tta_decompress");
   if (!f) f = (FARPROC) tta_decompress;
 
   return ((int (__cdecl *)(CALLBACK_FUNC*, void*)) f) (callback, auxdata);
@@ -41,7 +41,7 @@ int TTA_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 int TTA_METHOD::compress (CALLBACK_FUNC *callback, void *auxdata)
 {
   // Use faster function from DLL if possible
-  static FARPROC f = LoadFromDLL ("tta_compress");
+  STATIC_DLL_FUNC(f, "tta_compress");
   if (!f) f = (FARPROC) tta_compress;
 
   return ((int (__cdecl *)(int, int, int, int, int, int, int, CALLBACK_FUNC*, void*)) f)

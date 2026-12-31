@@ -21,7 +21,7 @@ DELTA_METHOD::DELTA_METHOD()
 int DELTA_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 {
   // Use faster function from DLL if possible
-  static FARPROC f = LoadFromDLL ("delta_decompress");
+  STATIC_DLL_FUNC(f, "delta_decompress");
   if (!f) f = (FARPROC) delta_decompress;
 
   return ((int (__cdecl *)(MemSize, int, CALLBACK_FUNC*, void*)) f)
@@ -34,7 +34,7 @@ int DELTA_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 int DELTA_METHOD::compress (CALLBACK_FUNC *callback, void *auxdata)
 {
   // Use faster function from DLL if possible
-  static FARPROC f = LoadFromDLL ("delta_compress");
+  STATIC_DLL_FUNC(f, "delta_compress");
   if (!f) f = (FARPROC) delta_compress;
 
   return ((int (__cdecl *)(MemSize, int, CALLBACK_FUNC*, void*)) f)

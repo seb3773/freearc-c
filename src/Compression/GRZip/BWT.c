@@ -467,7 +467,7 @@ static sint32 BWT_UnLF4(uint8 * Input,sint32 Size,const uint32 * T,const uint32 
 {
   sint32 i;
   size_t ESize=(size_t)Entries*sizeof(uint64_t);
-  GRZipWorkSlot *e_slot=NULL;
+  GRZipWorkSlot *e_slot=GRZ_SLOT_PTR(bwt_E);
   uint64_t * E=(uint64_t *)grz_slot_acquire(e_slot,ESize,true);
   if (E==NULL) return (GRZ_NOT_ENOUGH_MEMORY);
 
@@ -524,7 +524,7 @@ sint32 GRZip_StrongBWT_Decode(uint8 * Input,sint32 Size,sint32 FBP)
   uint32 Sum;
 
   size_t TSize=((size_t)Size+1)*sizeof(uint32);
-  GRZipWorkSlot *t_slot=NULL;
+  GRZipWorkSlot *t_slot=GRZ_SLOT_PTR(bwt_T);
   uint32 * T=(uint32 *)grz_slot_acquire(t_slot,TSize,true);
   if (T==NULL) return (GRZ_NOT_ENOUGH_MEMORY);
 
@@ -1080,7 +1080,7 @@ sint32 GRZip_FastBWT_Decode(uint8 * Input,sint32 Size,sint32 FBP)
   uint32 Sum;
 
   size_t TSize=(size_t)Size*sizeof(uint32);
-  GRZipWorkSlot *t_slot=NULL;
+  GRZipWorkSlot *t_slot=GRZ_SLOT_PTR(bwt_T);
   uint32 * T=(uint32 *)grz_slot_acquire(t_slot,TSize,true);
   if (T==NULL) return (GRZ_NOT_ENOUGH_MEMORY);
 

@@ -49,9 +49,9 @@ sint32 GRZip_Rec_Test(uint8 * Input,sint32 Size)
   sint32 Freq0[Rec_MaxByte];
   sint32 Freq2[2][Rec_MaxByte];
   sint32 Freq4[4][Rec_MaxByte];
-  memset(Freq0,0,Rec_MaxByte*sizeof(Rec_MaxByte));
-  memset(Freq2,0,2*Rec_MaxByte*sizeof(Rec_MaxByte));
-  memset(Freq4,0,4*Rec_MaxByte*sizeof(Rec_MaxByte));
+  memset(Freq0,0,sizeof(Freq0));
+  memset(Freq2,0,sizeof(Freq2));
+  memset(Freq4,0,sizeof(Freq4));
 
   sint32 j,i,Min,Pos2=0,Pos4=0;
   while (Input<InputEnd)

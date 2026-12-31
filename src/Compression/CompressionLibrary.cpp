@@ -478,10 +478,8 @@ static DWORD WINAPI multi_decompress_thread (void *paramPtr)
   CoalesceBuffer cb;
   cb.buf = NULL;
   cb.fill = 0;
-  if (param->thread_num < param->threads_total-1) {
-    cb.buf = (BYTE*) malloc (MULTI_COMPRESS_COALESCE_SIZE);
-    if (cb.buf) param->coalesce = &cb;
-  }
+  if (param->thread_num < param->threads_total-1)
+    param->coalesce = &cb;
 #ifdef FREEARC_DLL
   int ret;
   if (!jmpready && setjmp(jumper) != 0) {
@@ -607,6 +605,11 @@ static int multi_coalesce_callback (const char *what, void *_buf, int size, void
       if (ret<0)  return ret;
       return multi_decompress_callback (what, _buf, size, param);
     }
+    if (size > 0 && !cb->buf) {
+      cb->buf = (BYTE*) malloc (MULTI_COMPRESS_COALESCE_SIZE);
+      if (!cb->buf)
+        return multi_decompress_callback (what, _buf, size, param);
+    }
     if (size > 0 && cb->fill + size > MULTI_COMPRESS_COALESCE_SIZE)
     {
       int ret = multi_coalesce_flush (param);
@@ -723,7 +726,12 @@ static int multi_compress_callback (const char *what, void *_buf, int size, void
       if (ret<0)  return ret;
       return multi_decompress_callback (what, _buf, size, param);
     }
-    if (cb->fill + size > MULTI_COMPRESS_COALESCE_SIZE)
+    if (size > 0 && !cb->buf) {
+      cb->buf = (BYTE*) malloc (MULTI_COMPRESS_COALESCE_SIZE);
+      if (!cb->buf)
+        return multi_decompress_callback (what, _buf, size, param);
+    }
+    if (size > 0 && cb->fill + size > MULTI_COMPRESS_COALESCE_SIZE)
     {
       int ret = multi_compress_flush (param, cb);
       if (ret<0)  return ret;
@@ -745,9 +753,9 @@ static DWORD WINAPI multi_compress_thread (void *paramPtr)
   if (nobitexact_speed_mode  &&  param->thread_num < param->threads_total-1)
   {
     CoalesceBuffer cb;
-    cb.buf  = (BYTE*) malloc (MULTI_COMPRESS_COALESCE_SIZE);
+    cb.buf  = NULL;
     cb.fill = 0;
-    param->coalesce = cb.buf? &cb : NULL;
+    param->coalesce = &cb;
     ret = Compress (param->method, multi_compress_callback, param);
     param->coalesce = NULL;
     if (ret>=0 && cb.buf)
@@ -893,15 +901,15 @@ MemSize compressorGetDecompressionMem (COMPRESSOR c)
 
 
 // Get/set number of threads used for (de)compression. 0 means "autodetect"
-static int CompressionThreads = 1;
-int  __cdecl GetCompressionThreads (void)         {return CompressionThreads;}
+static volatile int CompressionThreads = 1;
+int  __cdecl GetCompressionThreads (void)         {return __atomic_load_n(&CompressionThreads, __ATOMIC_RELAXED);}
 void __cdecl SetCompressionThreads (int threads)
 {
   if (threads <= 0) threads = 1;
   else if (threads > 256) threads = 256;
-  CompressionThreads = threads;
+  __atomic_store_n(&CompressionThreads, threads, __ATOMIC_RELAXED);
 #ifndef FREEARC_DLL
-  static FARPROC f = LoadFromDLL ("SetCompressionThreads");
+  STATIC_DLL_FUNC(f, "SetCompressionThreads");
   if (f)  ((void (__cdecl *)(int)) f) (threads);
 #endif
 }
@@ -911,28 +919,40 @@ void __cdecl SetCompressionThreads (int threads)
 FARPROC LoadFromDLL (char *funcname)
 {
 #ifdef FREEARC_WIN  // Non-Windows platforms aren't yet supported
-  static bool loaded = FALSE;
+  static volatile LONG state = 0L;
   static HMODULE dll = NULL;
 
-  if (!loaded)
+  if (__atomic_load_n(&state, __ATOMIC_ACQUIRE) != 2L)
   {
-    loaded = TRUE;
-
-    // Get program's executable filename
-    wchar_t path[MY_FILENAME_MAX];
-    GetModuleFileNameW (NULL, path, MY_FILENAME_MAX);
-
-    // Replace basename part with "facompress.dll"
-    wchar_t *basename = wcsrchr (path, L'\\');
-    if (basename)
-      wcscpy (basename + 1, L"facompress.dll");
-
-    // Load facompress.dll from the same directory as executable
-    dll = LoadLibraryW(path);
+    for (;;) {
+      LONG expected = 0L;
+      if (__atomic_compare_exchange_n(&state, &expected, 1L, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        // Get program's executable filename
+        wchar_t path[MY_FILENAME_MAX];
+        DWORD n = GetModuleFileNameW (NULL, path, MY_FILENAME_MAX);
+        HMODULE loaded_dll = NULL;
+        if (n > 0 && n < MY_FILENAME_MAX) {
+          // Replace basename part with "facompress.dll"
+          wchar_t *basename = wcsrchr (path, L'\\');
+          if (basename && (size_t)(basename + 1 - path) + 15 < MY_FILENAME_MAX) {
+            wcscpy (basename + 1, L"facompress.dll");
+            loaded_dll = LoadLibraryW(path);
+          }
+        }
+        __atomic_store_n(&dll, loaded_dll, __ATOMIC_RELAXED);
+        __atomic_store_n(&state, 2L, __ATOMIC_RELEASE);
+        break;
+      }
+      if (__atomic_load_n(&state, __ATOMIC_ACQUIRE) == 2L)
+        break;
+      Sleep(0);
+    }
   }
 
-  return GetProcAddress (dll, funcname);
+  HMODULE h = __atomic_load_n(&dll, __ATOMIC_RELAXED);
+  return h ? GetProcAddress (h, funcname) : NULL;
 #else
+  (void)funcname;
   return NULL;
 #endif
 }
@@ -952,6 +972,53 @@ void compressionLib_cleanup (void)
 // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ *
 // ****************************************************************************************************************************
 
+#ifdef FREEARC_WIN
+static volatile LONG g_cm_table_lock_owner = 0L;
+static int g_cm_table_lock_depth = 0;
+struct CmTableLock {
+  CmTableLock() {
+    LONG tid = (LONG)GetCurrentThreadId();
+    if (tid == 0L) tid = 1L;
+    if (__atomic_load_n(&g_cm_table_lock_owner, __ATOMIC_RELAXED) == tid) {
+      g_cm_table_lock_depth++;
+      return;
+    }
+    for (;;) {
+      LONG expected = 0L;
+      if (__atomic_compare_exchange_n(&g_cm_table_lock_owner, &expected, tid, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        g_cm_table_lock_depth = 1;
+        return;
+      }
+      Sleep(0);
+    }
+  }
+  ~CmTableLock() {
+    if (--g_cm_table_lock_depth == 0)
+      __atomic_store_n(&g_cm_table_lock_owner, 0L, __ATOMIC_RELEASE);
+  }
+};
+#else
+#include <pthread.h>
+static pthread_mutex_t g_cm_table_mtx;
+static pthread_once_t g_cm_table_once = PTHREAD_ONCE_INIT;
+static void init_cm_table_mtx(void) {
+  pthread_mutexattr_t attr;
+  pthread_mutexattr_init(&attr);
+  pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+  pthread_mutex_init(&g_cm_table_mtx, &attr);
+  pthread_mutexattr_destroy(&attr);
+}
+struct CmTableLock {
+  CmTableLock() {
+    pthread_once(&g_cm_table_once, init_cm_table_mtx);
+    pthread_mutex_lock(&g_cm_table_mtx);
+  }
+  ~CmTableLock() {
+    pthread_mutex_unlock(&g_cm_table_mtx);
+  }
+};
+#endif
+
 template <class PARSER>
 struct Parser
 {
@@ -966,6 +1033,7 @@ Parser<CM_PARSER>  cmTable[MAX_COMPRESSION_METHODS];   // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½,
 // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
 int AddCompressionMethod (CM_PARSER parser)
 {
+  CmTableLock lock;
   CHECK (cmCount < elements(cmTable), (s,"INTERNAL ERROR: Overflow of compression methods table"));
   cmTable[cmCount++].parser = parser;
   return 0;
@@ -978,6 +1046,7 @@ Parser<CM_PARSER2> cmExternalTable[MAX_COMPRESSION_METHODS];   // ï¿½ï¿½ï¿½ï¿½ï¿
 // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
 void ClearExternalCompressorsTable (void)
 {
+  CmTableLock lock;
   static int builtins = -1;  if (builtins<0)  builtins=cmExternalCount;
   cmExternalCount = builtins;
   FreeExternalCompressorBatches();  // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
@@ -986,6 +1055,7 @@ void ClearExternalCompressorsTable (void)
 // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½, ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
 int AddExternalCompressionMethod (CM_PARSER2 parser, void *data)
 {
+  CmTableLock lock;
   CHECK (cmExternalCount < elements(cmExternalTable), (s,"INTERNAL ERROR: Overflow of external compression methods table"));
   cmExternalTable[cmExternalCount].parser = parser;
   cmExternalTable[cmExternalCount].data   = data;
@@ -1055,13 +1125,16 @@ static COMPRESSION_METHOD *ParseCompressionMethodEx (char* method, bool allow_in
        size_t used = 0;
        int mc = 0;
        merged[mc++] = parameters[0];
-       iterate_var (i, cmExternalCount) {
-         EXTERNAL_METHOD *ext = (EXTERNAL_METHOD *)cmExternalTable[i].data;
-         if (ext && ext->name && strcasecmp (ext->name, "srep") == 0) {
-           append_srep_tokens (ext->packcmd, storage, sizeof(storage), &used, merged, &mc, MAX_PARAMETERS, true);
-           if (!parameters[1] && ext->defaultopt && ext->defaultopt[0])
-             append_srep_tokens (ext->defaultopt, storage, sizeof(storage), &used, merged, &mc, MAX_PARAMETERS, false);
-           break;
+       {
+         CmTableLock lock;
+         iterate_var (i, cmExternalCount) {
+           EXTERNAL_METHOD *ext = (EXTERNAL_METHOD *)cmExternalTable[i].data;
+           if (ext && ext->name && strcasecmp (ext->name, "srep") == 0) {
+             append_srep_tokens (ext->packcmd, storage, sizeof(storage), &used, merged, &mc, MAX_PARAMETERS, true);
+             if (!parameters[1] && ext->defaultopt && ext->defaultopt[0])
+               append_srep_tokens (ext->defaultopt, storage, sizeof(storage), &used, merged, &mc, MAX_PARAMETERS, false);
+             break;
+           }
          }
        }
        for (int j = 1; parameters[j] && mc < MAX_PARAMETERS - 1; j++)
@@ -1083,16 +1156,19 @@ static COMPRESSION_METHOD *ParseCompressionMethodEx (char* method, bool allow_in
      delete m;
   }
 
-  iterate_var (i, cmExternalCount)  {
-     COMPRESSION_METHOD *m = (*cmExternalTable[i].parser) (parameters, cmExternalTable[i].data);
-     if (m)  return m;
-  }
-  iterate_var (i, cmCount)  {
-     if (GetSrepExternalMode() && parameters[0] && strcasecmp (parameters[0], "srep") == 0 &&
-         cmTable[i].parser == parse_SREP)
-       continue;
-     COMPRESSION_METHOD *m = (*cmTable[i].parser) (parameters);
-     if (m)  return m;
+  {
+    CmTableLock lock;
+    iterate_var (i, cmExternalCount)  {
+       COMPRESSION_METHOD *m = (*cmExternalTable[i].parser) (parameters, cmExternalTable[i].data);
+       if (m)  return m;
+    }
+    iterate_var (i, cmCount)  {
+       if (GetSrepExternalMode() && parameters[0] && strcasecmp (parameters[0], "srep") == 0 &&
+           cmTable[i].parser == parse_SREP)
+         continue;
+       COMPRESSION_METHOD *m = (*cmTable[i].parser) (parameters);
+       if (m)  return m;
+    }
   }
   return NULL;
 }

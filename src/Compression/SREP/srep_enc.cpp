@@ -502,14 +502,24 @@ static void fill_random_bytes(void *dst, size_t n) {
 #if defined(_WIN32)
   typedef LONG (WINAPI *PFN_BCryptGenRandom)(HANDLE, PUCHAR, ULONG, ULONG);
   static PFN_BCryptGenRandom pBCryptGenRandom = NULL;
-  static int bcrypt_loaded = 0;
-  if (!bcrypt_loaded) {
-    HMODULE h = LoadLibraryW(L"bcrypt.dll");
-    if (h)
-      pBCryptGenRandom = (PFN_BCryptGenRandom)GetProcAddress(h, "BCryptGenRandom");
-    bcrypt_loaded = 1;
+  static volatile LONG bcrypt_state = 0;
+  if (__atomic_load_n(&bcrypt_state, __ATOMIC_ACQUIRE) != 2L) {
+    for (;;) {
+      LONG expected = 0L;
+      if (__atomic_compare_exchange_n(&bcrypt_state, &expected, 1L, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        HMODULE h = LoadLibraryW(L"bcrypt.dll");
+        PFN_BCryptGenRandom fn = h ? (PFN_BCryptGenRandom)GetProcAddress(h, "BCryptGenRandom") : NULL;
+        __atomic_store_n(&pBCryptGenRandom, fn, __ATOMIC_RELAXED);
+        __atomic_store_n(&bcrypt_state, 2L, __ATOMIC_RELEASE);
+        break;
+      }
+      if (__atomic_load_n(&bcrypt_state, __ATOMIC_ACQUIRE) == 2L)
+        break;
+      Sleep(0);
+    }
   }
-  if (pBCryptGenRandom && pBCryptGenRandom(NULL, (PUCHAR)out, (ULONG)n, 0x00000002UL) == 0) {
+  PFN_BCryptGenRandom fn = __atomic_load_n(&pBCryptGenRandom, __ATOMIC_RELAXED);
+  if (fn && fn(NULL, (PUCHAR)out, (ULONG)n, 0x00000002UL) == 0) {
     filled = n;
   } else {
     LARGE_INTEGER qpc;

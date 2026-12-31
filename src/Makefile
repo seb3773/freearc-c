@@ -388,7 +388,7 @@ $(DEC_OBJDIR):
 	mkdir -p $(DEC_OBJDIR)
 
 $(DEC_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) FpmHost.h ../fpm/fpm.h | $(DEC_OBJDIR)
-	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(CFLAGS))) $(FPM_DEFS) -o $@ $<
+	$(CXX) -c $(call AS_OWNED,$(CFLAGS)) $(FPM_DEFS) -o $@ $<
 
 $(DEC_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(DEC_OBJDIR)
 	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(CFLAGS))) $(FPM_DEFS) -o $@ $<
@@ -492,13 +492,13 @@ $(ENC_OBJDIR)/Common.o: Compression/Common.cpp $(HEADERS) | $(ENC_OBJDIR)
 	$(CXX) -c $(ENC_CFLAGS) -o $@ $<
 
 $(ENC_OBJDIR)/Checksum.o: Checksum.cpp Checksum.h WinCompat.h | $(ENC_OBJDIR)
-	$(CXX) -c $(call AS_COLD,$(ENC_CFLAGS)) -o $@ $<
+	$(CXX) -c $(ENC_CFLAGS) -o $@ $<
 
 $(ENC_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(ENC_OBJDIR)
 	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(ENC_CFLAGS))) $(FPM_DEFS) -o $@ $<
 
 $(ENC_OBJDIR)/C_External.o: Compression/External/C_External.cpp Compression/External/C_External.h $(HEADERS) | $(ENC_OBJDIR)
-	$(CXX) -c $(call AS_COLD,$(ENC_CFLAGS)) -o $@ $<
+	$(CXX) -c $(ENC_CFLAGS) -o $@ $<
 
 $(ENC_OBJDIR)/C_CLS.o: Compression/CLS/C_CLS.cpp Compression/CLS/C_CLS.h $(HEADERS) | $(ENC_OBJDIR)
 	$(CXX) -c $(call AS_OWNED,$(ENC_CFLAGS)) -o $@ $<
@@ -581,7 +581,7 @@ $(DEC_WIN64_OBJDIR):
 	mkdir -p $(DEC_WIN64_OBJDIR)
 
 $(DEC_WIN64_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) FpmHost.h ../fpm/fpm.h | $(DEC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(call AS_OWNED,$(call AS_COLD,$(WIN64_CFLAGS))) $(FPM_DEFS) -o $@ $<
+	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_CFLAGS)) $(FPM_DEFS) -o $@ $<
 
 $(DEC_WIN64_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(DEC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(call AS_OWNED,$(call AS_COLD,$(WIN64_CFLAGS))) $(FPM_DEFS) -o $@ $<
@@ -688,10 +688,10 @@ $(ENC_WIN64_OBJDIR)/Common.o: Compression/Common.cpp $(HEADERS) | $(ENC_WIN64_OB
 	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) -o $@ $<
 
 $(ENC_WIN64_OBJDIR)/Checksum.o: Checksum.cpp Checksum.h WinCompat.h | $(ENC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(call AS_COLD,$(WIN64_ENC_CFLAGS)) -o $@ $<
+	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) -o $@ $<
 
 $(ENC_WIN64_OBJDIR)/C_External.o: Compression/External/C_External.cpp Compression/External/C_External.h $(HEADERS) | $(ENC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(call AS_COLD,$(WIN64_ENC_CFLAGS)) -o $@ $<
+	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) -o $@ $<
 
 $(ENC_WIN64_OBJDIR)/C_CLS.o: Compression/CLS/C_CLS.cpp Compression/CLS/C_CLS.h $(HEADERS) | $(ENC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_ENC_CFLAGS)) -o $@ $<
@@ -813,7 +813,7 @@ $(DEC_ARM64_OBJDIR):
 	mkdir -p $(DEC_ARM64_OBJDIR)
 
 $(DEC_ARM64_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) FpmHost.h ../fpm/fpm.h | $(DEC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(call AS_OWNED,$(call AS_COLD,$(ARM64_CFLAGS))) $(FPM_DEFS) -o $@ $<
+	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_CFLAGS)) $(FPM_DEFS) -o $@ $<
 
 $(DEC_ARM64_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(DEC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(call AS_OWNED,$(call AS_COLD,$(ARM64_CFLAGS))) $(FPM_DEFS) -o $@ $<
@@ -920,10 +920,10 @@ $(ENC_ARM64_OBJDIR)/Common.o: Compression/Common.cpp $(HEADERS) | $(ENC_ARM64_OB
 	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS) -o $@ $<
 
 $(ENC_ARM64_OBJDIR)/Checksum.o: Checksum.cpp Checksum.h WinCompat.h | $(ENC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(call AS_COLD,$(ARM64_ENC_CFLAGS)) -o $@ $<
+	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS) -o $@ $<
 
 $(ENC_ARM64_OBJDIR)/C_External.o: Compression/External/C_External.cpp Compression/External/C_External.h $(HEADERS) | $(ENC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(call AS_COLD,$(ARM64_ENC_CFLAGS)) -o $@ $<
+	$(CXX_ARM64) -c $(ARM64_ENC_CFLAGS) -o $@ $<
 
 $(ENC_ARM64_OBJDIR)/C_CLS.o: Compression/CLS/C_CLS.cpp Compression/CLS/C_CLS.h $(HEADERS) | $(ENC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(call AS_OWNED,$(call AS_COLD,$(ARM64_ENC_CFLAGS))) -o $@ $<
@@ -1178,7 +1178,7 @@ DEC_LIB_RISCV64_LINKOBJ = $(call LIB_DEC_OBJECTS,$(DEC_LIB_RISCV64_OBJDIR),)
 
 $(eval $(call FREEARC_CODEC_RULES,$(DEC_RISCV64_OBJDIR),$(CXX_RISCV64),$(CC_RISCV64),$(RISCV64_CFLAGS),$(RISCV64_CFLAGS_NO_SA),-O3))
 $(DEC_RISCV64_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) FpmHost.h ../fpm/fpm.h | $(DEC_RISCV64_OBJDIR)
-	$(CXX_RISCV64) -c $(call AS_OWNED,$(call AS_COLD,$(RISCV64_CFLAGS))) $(FPM_DEFS) -o $@ $<
+	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_CFLAGS)) $(FPM_DEFS) -o $@ $<
 $(DEC_RISCV64_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(DEC_RISCV64_OBJDIR)
 	$(CXX_RISCV64) -c $(call AS_OWNED,$(call AS_COLD,$(RISCV64_CFLAGS))) $(FPM_DEFS) -o $@ $<
 $(DEC_RISCV64_OBJDIR)/unarc_sfx.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_RISCV64_OBJDIR)

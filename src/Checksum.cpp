@@ -716,21 +716,46 @@ static bool write_sidecar_file(const std::string &sidecar_path,
   }
   return true;
 #else
-  FILE *f = open_file_bin(sidecar_path, "wb");
-  if (!f) {
+  std::string tmp_s = sidecar_path + ".tmp." + std::to_string((unsigned long)GetCurrentProcessId());
+  std::wstring wtmp = win_utf8_to_wide(tmp_s.c_str());
+  std::wstring wdst = win_utf8_to_wide(sidecar_path.c_str());
+  if (wtmp.empty() || wdst.empty()) {
+    err_out = std::string("ERROR: can't create checksum file ") + sidecar_path;
+    return false;
+  }
+  HANDLE h = CreateFileW(wtmp.c_str(), GENERIC_WRITE, 0, NULL,
+                         CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+  if (h == INVALID_HANDLE_VALUE) {
     err_out = std::string("ERROR: can't create checksum file ") + sidecar_path;
     return false;
   }
   for (size_t i = 0; i < target_names.size(); i++) {
     std::string bname = basename_of(target_names[i]);
-    if (fprintf(f, "%s  %s\n", hexes[i].c_str(), bname.c_str()) < 0) {
-      fclose(f);
+    std::string line = hexes[i] + "  " + bname + "\n";
+    DWORD written = 0;
+    if (!WriteFile(h, line.data(), (DWORD)line.size(), &written, NULL) ||
+        written != (DWORD)line.size()) {
+      CloseHandle(h);
+      DeleteFileW(wtmp.c_str());
       err_out = std::string("ERROR: write error on checksum file ") + sidecar_path;
       return false;
     }
   }
-  if (fclose(f) != 0) {
+  if (!CloseHandle(h)) {
+    DeleteFileW(wtmp.c_str());
     err_out = std::string("ERROR: failed to flush checksum file ") + sidecar_path;
+    return false;
+  }
+  DWORD dst_attr = GetFileAttributesW(wdst.c_str());
+  if (dst_attr != INVALID_FILE_ATTRIBUTES &&
+      (dst_attr & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY))) {
+    DeleteFileW(wtmp.c_str());
+    err_out = std::string("ERROR: refusing to overwrite unsafe checksum path ") + sidecar_path;
+    return false;
+  }
+  if (!MoveFileExW(wtmp.c_str(), wdst.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+    DeleteFileW(wtmp.c_str());
+    err_out = std::string("ERROR: failed to finalize checksum file ") + sidecar_path;
     return false;
   }
   return true;
@@ -977,17 +1002,28 @@ bool write_archive_checksums(const std::string &arcname,
     if (want_sha256) sha_hexes[i] = shex;
   }
 
+  std::string written_sha_path;
   if (want_sha256) {
     std::string sp = sidecar_path_for(arcname, ".sha256", stem_naming);
     if (!write_sidecar_file(sp, files, sha_hexes, err_out))
       return false;
+    written_sha_path = sp;
     written_summary += "SHA-256: " + sp;
     if (files.size() == 1) written_summary += " (" + sha_hexes[0] + ")";
   }
   if (want_md5) {
     std::string mp = sidecar_path_for(arcname, ".md5", stem_naming);
-    if (!write_sidecar_file(mp, files, md5_hexes, err_out))
+    if (!write_sidecar_file(mp, files, md5_hexes, err_out)) {
+      if (!written_sha_path.empty()) {
+#ifdef _WIN32
+        std::wstring wsp = win_utf8_to_wide(written_sha_path.c_str());
+        if (!wsp.empty()) DeleteFileW(wsp.c_str());
+#else
+        unlink(written_sha_path.c_str());
+#endif
+      }
       return false;
+    }
     if (!written_summary.empty()) written_summary += "\n";
     written_summary += "MD5: " + mp;
     if (files.size() == 1) written_summary += " (" + md5_hexes[0] + ")";

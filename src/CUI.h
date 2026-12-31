@@ -71,7 +71,7 @@ bool CUI::ProgressFile (bool isdir, const char *operation, FILENAME filename, ui
   }
   if (cur_cmd == 'p' || silent_mode) return TRUE;
   printf (isdir?  "%s %s" STR_PATH_DELIMITER "\n"  :  "%s %s (%llu bytes)\n",
-          operation, filename, filesize);
+          operation, filename, (unsigned long long)filesize);
   return TRUE;
 }
 
@@ -152,7 +152,7 @@ char CUI::AskOverwrite (FILENAME filename, uint64 size, time_t modified)
   while (len > 0 && (answer[len - 1] == '\n' || answer[len - 1] == '\r'))
     answer[--len] = '\0';
   *answer = (char)tolower((unsigned char)*answer);
-  if (len != 1 || !strchr("ynasq", *answer))  {printf (help);  goto again;}
+  if (len != 1 || !strchr("ynasq", *answer))  {fputs (help, stdout);  goto again;}
   if (*answer=='q') {printf ("Extraction aborted\n");  exit(1);}
   return *answer;
 }

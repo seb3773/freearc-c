@@ -760,12 +760,26 @@ extern "C" void SetClsSearchDirs(const char *ini_dir, const char *exe_dir) {
   refresh_cls_locked();
 }
 
+static void teardown_plugin_info(ClsPluginInfo *info);
+
+static void evict_idle_plugins_locked(void) {
+  for (size_t i = g_cls_plugins.size(); i > 0; i--) {
+    ClsPluginInfo *p = g_cls_plugins[i - 1];
+    if (__atomic_load_n(&p->refs, __ATOMIC_ACQUIRE) <= 1 &&
+        __atomic_load_n(&p->in_flight, __ATOMIC_ACQUIRE) == 0) {
+      g_cls_plugins.erase(g_cls_plugins.begin() + (i - 1));
+      teardown_plugin_info(p);
+    }
+  }
+}
+
 extern "C" void SetClsExplicitDir(const char *dir) {
   ClsLock lock;
   std::string next = (dir && *dir) ? dir : "";
   if (next != g_cls_explicit_dir) {
     g_cls_explicit_dir = next;
     g_cls_scanned_dirs.clear();
+    evict_idle_plugins_locked();
     g_cls_initialized = false;
   }
 }
@@ -773,6 +787,7 @@ extern "C" void SetClsExplicitDir(const char *dir) {
 extern "C" int RefreshClsCompressors(void) {
   ClsLock lock;
   g_cls_scanned_dirs.clear();
+  evict_idle_plugins_locked();
   return refresh_cls_locked();
 }
 
@@ -1066,7 +1081,19 @@ struct ClsProbeContext {
   size_t len;
   size_t pos;
   std::vector<void *> allocs;
-  ~ClsProbeContext() { free_tracked_allocs(allocs); }
+#ifdef FREEARC_WIN
+  CRITICAL_SECTION cs;
+  void lock()   { EnterCriticalSection(&cs); }
+  void unlock() { LeaveCriticalSection(&cs); }
+  ClsProbeContext() : buf(NULL), len(0), pos(0) { InitializeCriticalSection(&cs); }
+  ~ClsProbeContext() { free_tracked_allocs(allocs); DeleteCriticalSection(&cs); }
+#else
+  pthread_mutex_t mtx;
+  void lock()   { pthread_mutex_lock(&mtx); }
+  void unlock() { pthread_mutex_unlock(&mtx); }
+  ClsProbeContext() : buf(NULL), len(0), pos(0) { pthread_mutex_init(&mtx, NULL); }
+  ~ClsProbeContext() { free_tracked_allocs(allocs); pthread_mutex_destroy(&mtx); }
+#endif
 };
 
 static int __cdecl cls_probe_cb(void *instance, int op, void *ptr, int n) {
@@ -1078,13 +1105,17 @@ static int __cdecl cls_probe_cb(void *instance, int op, void *ptr, int n) {
   case CLS_PARTIAL_READ: {
     if (!ptr || n < 0)
       return CLS_ERROR_GENERAL;
-    if (n == 0 || ctx->pos >= ctx->len)
+    ctx->lock();
+    if (n == 0 || ctx->pos >= ctx->len) {
+      ctx->unlock();
       return 0;
+    }
     size_t take = ctx->len - ctx->pos;
     if (take > (size_t)n)
       take = (size_t)n;
     memcpy(ptr, ctx->buf + ctx->pos, take);
     ctx->pos += take;
+    ctx->unlock();
     return (int)take;
   }
   case CLS_MALLOC: {
@@ -1093,12 +1124,15 @@ static int __cdecl cls_probe_cb(void *instance, int op, void *ptr, int n) {
     void *p = malloc(n > 0 ? (size_t)n : 1);
     if (!p)
       return CLS_ERROR_NOT_ENOUGH_MEMORY;
+    ctx->lock();
     ctx->allocs.push_back(p);
+    ctx->unlock();
     *(void **)ptr = p;
     return CLS_OK;
   }
   case CLS_FREE: {
     if (ptr) {
+      ctx->lock();
       for (size_t i = 0; i < ctx->allocs.size(); i++) {
         if (ctx->allocs[i] == ptr) {
           ctx->allocs[i] = ctx->allocs.back();
@@ -1106,6 +1140,7 @@ static int __cdecl cls_probe_cb(void *instance, int op, void *ptr, int n) {
           break;
         }
       }
+      ctx->unlock();
       free(ptr);
     }
     return CLS_OK;

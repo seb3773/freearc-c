@@ -684,6 +684,21 @@ int sfx_gui_ask_password(int attempt) {
   return (act == 'q') ? 'q' : 'n';
 }
 
+static inline void sfx_gui_wipe_secrets() {
+  g_sfx_gui.lock();
+  if (!g_sfx_gui.pwd_storage.empty()) {
+    volatile char *p = (volatile char *)&g_sfx_gui.pwd_storage[0];
+    for (size_t i = 0; i < g_sfx_gui.pwd_storage.size(); i++) p[i] = 0;
+    g_sfx_gui.pwd_storage.clear();
+  }
+  if (!g_sfx_gui.modal_input.empty()) {
+    volatile char *p = (volatile char *)&g_sfx_gui.modal_input[0];
+    for (size_t i = 0; i < g_sfx_gui.modal_input.size(); i++) p[i] = 0;
+    g_sfx_gui.modal_input.clear();
+  }
+  g_sfx_gui.unlock();
+}
+
 struct SfxWorkerArg {
   COMMAND *cmd;
 };
@@ -1197,6 +1212,7 @@ static inline int sfx_gui_main_run(COMMAND &command) {
   if (g_win_font) DeleteObject(g_win_font);
   if (g_win_font_bold) DeleteObject(g_win_font_bold);
   CoUninitialize();
+  sfx_gui_wipe_secrets();
   return g_sfx_gui.worker_ok ? EXIT_SUCCESS : FREEARC_EXIT_ERROR;
 }
 
@@ -1749,6 +1765,7 @@ static inline int sfx_gui_main_run(COMMAND &command) {
   x.XDestroyWindow(dpy, win);
   x.XCloseDisplay(dpy);
   dlclose(x.lib);
+  sfx_gui_wipe_secrets();
   return g_sfx_gui.worker_ok ? EXIT_SUCCESS : FREEARC_EXIT_ERROR;
 }
 #endif

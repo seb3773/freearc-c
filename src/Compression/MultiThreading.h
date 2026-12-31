@@ -225,6 +225,7 @@ struct WorkerThread
     Event  StartOperation;            // Signals that data are ready to be processed
     Event  OperationFinished;         // Signals that data were processed and need to be flushed
     Event  Finished;                  // Signals that all compressed data was written
+    CThread Thread;                   // OS thread handle joined during WaitJobsFinished()
     char*  InBuf;                     // Buffer pointing to input (original) data
     char*  OutBuf;                    // Buffer pointing to output (processed) data
     volatile int InSize;              // Amount of data in inbuf
@@ -292,6 +293,7 @@ int MTCompressor<Job>::run()
             // Wait for Writer thread to finish
             WriterJobs.Put(NULL);
             Finished.Lock();
+            t.Wait();
         }
     }
     WaitJobsFinished();
@@ -347,6 +349,7 @@ void MTCompressor<Job>::WaitJobsFinished()
         jobs[i].InSize = 0;
         jobs[i].StartOperation.Signal();
         jobs[i].Finished.Lock();
+        jobs[i].Thread.Wait();
     }
 }
 
@@ -376,8 +379,7 @@ void MTCompressor<Job>::CreateJobs ()
         job->Running = false;
         if (job->init() >= 0)
         {
-            CThread t;
-            if (t.Create (RunWorkerThread, job)) {
+            if (job->Thread.Create (RunWorkerThread, job)) {
                 job->Running = true;
                 threads++;
                 FreeJobs.Put(job);

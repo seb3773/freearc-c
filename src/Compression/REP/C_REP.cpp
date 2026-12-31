@@ -27,7 +27,7 @@ REP_METHOD::REP_METHOD()
 int REP_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 {
   // Use faster function from DLL if possible
-  static FARPROC f = LoadFromDLL ("rep_decompress");
+  STATIC_DLL_FUNC(f, "rep_decompress");
   if (!f) f = (FARPROC) rep_decompress;
 
   return ((int (__cdecl *)(MemSize, int, int, int, int, int, int, int, CALLBACK_FUNC*, void*)) f)
@@ -40,7 +40,7 @@ int REP_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 int REP_METHOD::compress (CALLBACK_FUNC *callback, void *auxdata)
 {
   // Use faster function from DLL if possible
-  static FARPROC f = LoadFromDLL ("rep_compress");
+  STATIC_DLL_FUNC(f, "rep_compress");
   if (!f) f = (FARPROC) rep_compress;
 
   return ((int (__cdecl *)(MemSize, int, int, int, int, int, int, int, CALLBACK_FUNC*, void*)) f)

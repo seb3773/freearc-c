@@ -199,7 +199,7 @@ DICT_METHOD::DICT_METHOD()
 int DICT_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 {
   // Use faster function from DLL if possible
-  static FARPROC f = LoadFromDLL ("dict_decompress");
+  STATIC_DLL_FUNC(f, "dict_decompress");
   if (!f) f = (FARPROC) dict_decompress;
 
   return ((int (*)(MemSize, int, int, int, int, int, int, CALLBACK_FUNC*, void*)) f)
@@ -212,7 +212,7 @@ int DICT_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 int DICT_METHOD::compress (CALLBACK_FUNC *callback, void *auxdata)
 {
   // Use faster function from DLL if possible
-  static FARPROC f = LoadFromDLL ("dict_compress");
+  STATIC_DLL_FUNC(f, "dict_compress");
   if (!f) f = (FARPROC) dict_compress;
 
   return ((int (*)(MemSize, int, int, int, int, int, int, CALLBACK_FUNC*, void*)) f)

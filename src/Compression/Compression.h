@@ -94,7 +94,12 @@ typedef int CALLBACK_FUNC (const char *what, void *data, int size, void *auxdata
 #define READ(buf, size)                                                    \
 {                                                                          \
     void *localBuf = (buf);                                                \
-    int localSize  = (size);                                               \
+    uint64 rawSize = (uint64)(size);                                       \
+    if (rawSize > (uint64)INT_MAX) {                                       \
+        errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;                     \
+        goto finished;                                                     \
+    }                                                                      \
+    int localSize  = (int)rawSize;                                         \
     if (localSize  &&  (errcode=callback("read",localBuf,localSize,auxdata)) != localSize) { \
         if (errcode>=0) errcode=FREEARC_ERRCODE_READ;                      \
         goto finished;                                                     \
@@ -214,6 +219,33 @@ void __cdecl SetCompressionThreads (int threads);
 
 // Load (accelerated) function from facompress.dll
 FARPROC LoadFromDLL (char *funcname);
+#ifdef FREEARC_WIN
+static inline FARPROC LoadFromDLLOnce (FARPROC *slot, volatile LONG *state, const char *funcname)
+{
+  if (__atomic_load_n (state, __ATOMIC_ACQUIRE) == 2L)
+    return __atomic_load_n (slot, __ATOMIC_RELAXED);
+  for (;;) {
+    LONG expected = 0L;
+    if (__atomic_compare_exchange_n (state, &expected, 1L, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+      FARPROC fn = LoadFromDLL ((char *)funcname);
+      __atomic_store_n (slot, fn, __ATOMIC_RELAXED);
+      __atomic_store_n (state, 2L, __ATOMIC_RELEASE);
+      return fn;
+    }
+    if (__atomic_load_n (state, __ATOMIC_ACQUIRE) == 2L)
+      return __atomic_load_n (slot, __ATOMIC_RELAXED);
+    Sleep (0);
+  }
+}
+#define STATIC_DLL_FUNC(var, name) \
+  static FARPROC var##_cache = NULL; \
+  static volatile LONG var##_state = 0L; \
+  FARPROC var = (__atomic_load_n (&var##_state, __ATOMIC_ACQUIRE) == 2L) \
+                  ? __atomic_load_n (&var##_cache, __ATOMIC_RELAXED) \
+                  : LoadFromDLLOnce (&var##_cache, &var##_state, (name))
+#else
+#define STATIC_DLL_FUNC(var, name) FARPROC var = NULL
+#endif
 
 // Thread-local storage qualifier (GCC/Clang/MinGW and MSVC)
 #ifndef FA_THREAD_LOCAL

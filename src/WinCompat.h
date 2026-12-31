@@ -71,8 +71,11 @@ static inline std::wstring win_utf8_to_wide(const char *s) {
     if (len <= 0)
       return std::wstring();
   }
-  std::wstring w((size_t)len - 1, L'\0');
-  MultiByteToWideChar(cp, flags, s, -1, &w[0], len);
+  std::wstring w((size_t)len, L'\0');
+  int written = MultiByteToWideChar(cp, flags, s, -1, &w[0], len);
+  if (written <= 0)
+    return std::wstring();
+  w.resize((size_t)written - 1);
   return w;
 }
 
@@ -82,8 +85,11 @@ static inline std::string win_wide_to_utf8(const wchar_t *w) {
   int len = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
   if (len <= 0)
     return std::string();
-  std::string s((size_t)len - 1, '\0');
-  WideCharToMultiByte(CP_UTF8, 0, w, -1, &s[0], len, NULL, NULL);
+  std::string s((size_t)len, '\0');
+  int written = WideCharToMultiByte(CP_UTF8, 0, w, -1, &s[0], len, NULL, NULL);
+  if (written <= 0)
+    return std::string();
+  s.resize((size_t)written - 1);
   return s;
 }
 
@@ -109,8 +115,10 @@ static inline int win_rename_utf8(const char *oldp, const char *newp) {
 static inline void win_init_utf8_argv(int &argc, char **&argv) {
   int wargc = 0;
   LPWSTR *wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
-  if (!wargv || wargc <= 0)
+  if (!wargv || wargc <= 0) {
+    if (wargv) LocalFree(wargv);
     return;
+  }
 
   static std::vector<std::string> utf8_storage;
   static std::vector<char *> utf8_ptrs;

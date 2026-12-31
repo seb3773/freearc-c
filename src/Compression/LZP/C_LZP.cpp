@@ -512,7 +512,7 @@ LZP_METHOD::LZP_METHOD()
 int LZP_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 {
   // Use faster function from DLL if possible
-  static FARPROC f = LoadFromDLL ("lzp_decompress");
+  STATIC_DLL_FUNC(f, "lzp_decompress");
   if (!f) f = (FARPROC) lzp_decompress;
 
   return ((int (*)(MemSize, int, int, int, int, int, CALLBACK_FUNC*, void*)) f)
@@ -525,7 +525,7 @@ int LZP_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 int LZP_METHOD::compress (CALLBACK_FUNC *callback, void *auxdata)
 {
   // Use faster function from DLL if possible
-  static FARPROC f = LoadFromDLL ("lzp_compress");
+  STATIC_DLL_FUNC(f, "lzp_compress");
   if (!f) f = (FARPROC) lzp_compress;
 
   return ((int (*)(MemSize, int, int, int, int, int, CALLBACK_FUNC*, void*)) f)

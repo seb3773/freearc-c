@@ -192,7 +192,7 @@ PPMD_METHOD::PPMD_METHOD()
 int PPMD_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 {
   // Use faster function from DLL if possible
-  static FARPROC f = LoadFromDLL ("ppmd_decompress");
+  STATIC_DLL_FUNC(f, "ppmd_decompress");
   if (!f) f = (FARPROC) ppmd_decompress;
 
   return ((int (*)(int, MemSize, int, CALLBACK_FUNC*, void*)) f) (order, mem, MRMethod, callback, auxdata);
@@ -204,7 +204,7 @@ int PPMD_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 int PPMD_METHOD::compress (CALLBACK_FUNC *callback, void *auxdata)
 {
   // Use faster function from DLL if possible
-  static FARPROC f = LoadFromDLL ("ppmd_compress");
+  STATIC_DLL_FUNC(f, "ppmd_compress");
   if (!f) f = (FARPROC) ppmd_compress;
 
   return ((int (*)(int, MemSize, int, CALLBACK_FUNC*, void*)) f) (order, mem, MRMethod, callback, auxdata);

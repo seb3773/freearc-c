@@ -144,6 +144,8 @@ struct _4x4Job : WorkerThread
   _4x4MTCompressor *compressor;
   uint32 orig_size;
   void *CodecState;
+  COMPRESSION_METHOD *dec_cmethod;
+  bool dec_parse_attempted;
   int InBufSize;
   int OutBufSize;
   int init();
@@ -229,6 +231,8 @@ int _4x4Job::init()
   OutBufSize = 0;
   orig_size = 0;
   CodecState = NULL;
+  dec_cmethod = NULL;
+  dec_parse_attempted = false;
   if (compressor->direction == 0) {
     InBuf  = (char *) BigAlloc (compressor->in_buf_size);
     OutBuf = (char *) BigAlloc (compressor->out_buf_size);
@@ -241,9 +245,15 @@ int _4x4Job::init()
 
 int _4x4Job::done()
 {
-  if (CodecState && compressor && compressor->cmethod)
-    compressor->cmethod->DeCompressMem ((COMPRESSION) compressor->direction, NULL, 0, NULL, NULL, NULL, NULL, &CodecState);
+  COMPRESSION_METHOD *m = (compressor && compressor->direction == 1 && dec_cmethod)
+                            ? dec_cmethod
+                            : (compressor ? compressor->cmethod : NULL);
+  if (CodecState && m)
+    m->DeCompressMem ((COMPRESSION) compressor->direction, NULL, 0, NULL, NULL, NULL, NULL, &CodecState);
   CodecState = NULL;
+  delete dec_cmethod;
+  dec_cmethod = NULL;
+  dec_parse_attempted = false;
   BigFree (OutBuf); OutBuf = NULL; OutBufSize = 0;
   BigFree (InBuf);  InBuf  = NULL; InBufSize = 0;
   return 0;
@@ -302,18 +312,35 @@ static int _4x4_process_job (_4x4Job *job)
     memcpy (OutBuf, InBuf, InSize);
     return InSize;
   }
-#ifdef FREEARC_DLL
+  if (!job->dec_parse_attempted) {
+    job->dec_parse_attempted = true;
+    if (strchr (compressor->Method, COMPRESSION_METHODS_DELIMITER) == NULL)
+      job->dec_cmethod = ParseCompressionMethod (compressor->Method);
+  }
   int rc;
+#ifdef FREEARC_DLL
   if (!jmpready && setjmp(jumper) != 0) {
     jmpready = FALSE;
     rc = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
   } else {
     jmpready = TRUE;
-    rc = decompress_mem_local (compressor->Method, InBuf, InSize, OutBuf, (int) job->orig_size);
+    if (job->dec_cmethod) {
+      int out_sz = (int) job->orig_size;
+      rc = job->dec_cmethod->DeCompressMem (DECOMPRESS, InBuf, InSize, OutBuf, &out_sz, NULL, NULL, &CodecState);
+      if (rc >= 0) rc = out_sz;
+    } else {
+      rc = decompress_mem_local (compressor->Method, InBuf, InSize, OutBuf, (int) job->orig_size);
+    }
     jmpready = FALSE;
   }
 #else
-  int rc = decompress_mem_local (compressor->Method, InBuf, InSize, OutBuf, (int) job->orig_size);
+  if (job->dec_cmethod) {
+    int out_sz = (int) job->orig_size;
+    rc = job->dec_cmethod->DeCompressMem (DECOMPRESS, InBuf, InSize, OutBuf, &out_sz, NULL, NULL, &CodecState);
+    if (rc >= 0) rc = out_sz;
+  } else {
+    rc = decompress_mem_local (compressor->Method, InBuf, InSize, OutBuf, (int) job->orig_size);
+  }
 #endif
   if (rc < 0) return rc;
   if (rc != (int) job->orig_size) return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;

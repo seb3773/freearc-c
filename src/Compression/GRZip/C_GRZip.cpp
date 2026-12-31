@@ -855,7 +855,7 @@ int GRZIP_METHOD::doit (char *what, int param, void *data, CALLBACK_FUNC *callba
 int GRZIP_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 {
   // Use faster function from DLL if possible
-  static FARPROC f = LoadFromDLL ("grzip_decompress");
+  STATIC_DLL_FUNC(f, "grzip_decompress");
   if (!f) f = (FARPROC) grzip_decompress;
 
   return ((int (__cdecl *)(CALLBACK_FUNC*, void*)) f) (callback, auxdata);
@@ -867,7 +867,7 @@ int GRZIP_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 int GRZIP_METHOD::compress (CALLBACK_FUNC *callback, void *auxdata)
 {
   // Use faster function from DLL if possible
-  static FARPROC f = LoadFromDLL ("grzip_compress");
+  STATIC_DLL_FUNC(f, "grzip_compress");
   if (!f) f = (FARPROC) grzip_compress;
 
   return ((int (__cdecl *)(int, int, int, int, int, int, int, int, CALLBACK_FUNC*, void*)) f)

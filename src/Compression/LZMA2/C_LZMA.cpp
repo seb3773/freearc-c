@@ -449,7 +449,7 @@ LZMA_METHOD::LZMA_METHOD()
 int LZMA_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 {
   // Use faster function from DLL if possible
-  static FARPROC f = LoadFromDLL ("lzma_decompress");
+  STATIC_DLL_FUNC(f, "lzma_decompress");
   if (!f) f = (FARPROC) lzma_decompress;
 
   return ((int (*)(unsigned, int, int, int, int, int, int, int, int, CALLBACK_FUNC*, void*)) f)
@@ -498,7 +498,7 @@ int LZMA_METHOD::DeCompressMem (COMPRESSION direction, void *input, int inputSiz
 int LZMA_METHOD::compress (CALLBACK_FUNC *callback, void *auxdata)
 {
   // Use faster function from DLL if possible
-  static FARPROC f = LoadFromDLL ("lzma_compress");
+  STATIC_DLL_FUNC(f, "lzma_compress");
   if (!f) f = (FARPROC) lzma_compress;
 
   SetDictionary (dictionarySize);   // ��������� ������ ������� ����� ������ ������� � 4�� ������ :)

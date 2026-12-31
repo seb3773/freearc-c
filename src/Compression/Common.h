@@ -115,7 +115,8 @@ typedef off_t                FILESIZE;
 
 #define PATH_CHARS               ":/\\"
 #define is_path_char(c)          in_set(c, PATH_CHARS)
-#define in_set(c, set)           (strchr (set, c ) != NULL)
+#define EQUAL                    0   /* result of strcmp/memcmp for equal strings */
+#define in_set(c, set)           ((c) != '\0' && strchr (set, (unsigned char)(c)) != NULL)
 #define in_set0(c, set)          (memchr (set, c, sizeof(set) ) != 0)
 #define str_end(str)             (strchr (str,'\0'))
 #define last_char(str)           (str_end(str) [-1])
@@ -123,7 +124,11 @@ typedef off_t                FILESIZE;
 #define namecmp                  strcasecmp
 #define nameequ(s1,s2)           (namecmp(s1,s2)==EQUAL)
 #define start_with(str,with)     (strncmp (str, with, strlen(with))==EQUAL)
-#define end_with(str,with)       (nameequ (str_end(str)-strlen(with), with))
+static inline bool end_with (const char *str, const char *with)
+{
+  size_t sl = strlen(str), wl = strlen(with);
+  return sl >= wl && nameequ(str + sl - wl, with);
+}
 #define find_extension(str)      (find_extension_in_entry (drop_dirname(str)))
 #define mymax(a,b)               ((a)>(b)? (a) : (b))
 #define mymin(a,b)               ((a)<(b)? (a) : (b))
@@ -131,11 +136,11 @@ typedef off_t                FILESIZE;
 #define elements(arr)            (sizeof(arr)/sizeof(*arr))
 #define endof(arr)               ((arr)+elements(arr))
 #define zeroArray(arr)           (memset (arr, 0, sizeof(arr)))
-#define EQUAL                    0   /* result of strcmp/memcmp for equal strings */
 
 // Skip directory in filename
 static inline char *drop_dirname (char *filename)
 {
+  if (!filename || !*filename) return filename;
   char *p;
   for (p = &last_char(filename); p >= filename; p--)
   {
@@ -185,6 +190,7 @@ static inline void WINAPI UnixTimeToFileTime( time_t time, FILETIME* ft )
 #include <fcntl.h>
 #include <sys/types.h>
 #include <utime.h>
+#include <errno.h>
 
 #define __cdecl
 #define SSIZE_T ssize_t
@@ -784,6 +790,7 @@ static inline void *malloc_msg (unsigned long size = MY_FILENAME_MAX * 4)
 // Checked strdup
 static inline char *strdup_msg (char *old)
 {
+  if (!old) return NULL;
   char *str = (char*) malloc_msg (strlen(old)+1);
   strcpy (str, old);
   return str;
@@ -1072,7 +1079,21 @@ struct MYFILE
     }
   }
   bool isopen()    {return handle>=0;}
-  void tryClose()  {if (isopen()) close();}
+  void tryClose()
+  {
+    if (handle >= 0) {
+      ::close(handle);
+      handle = -1;
+    }
+    if (vols) {
+      for (int i = 0; i < num_vols; i++)
+        free(vols[i].name);
+      free(vols);
+      vols = NULL;
+      num_vols = 0;
+      cur_vol_idx = -1;
+    }
+  }
 
 #ifdef FREEARC_WIN
   FILESIZE size    ()                {return num_vols > 0 ? total_virt_size : _filelengthi64 (handle);}
@@ -1186,7 +1207,24 @@ struct MYFILE
     }
   }
   void     read    (void *buf, FILESIZE size)   {CHECK (tryRead (buf, size) == size, (s,"ERROR: can't read %lu bytes", (unsigned long)size));}
-  void     write   (void *buf, FILESIZE size)   {CHECK (::write (handle, buf, size) == size, (s,"ERROR: file write operation failed"));}
+  void     write   (void *buf, FILESIZE size)
+  {
+    const char *src = (const char*)buf;
+    FILESIZE left = size;
+    while (left > 0) {
+      size_t chunk = (left > (FILESIZE)0x40000000) ? (size_t)0x40000000 : (size_t)left;
+      ssize_t w = ::write (handle, src, (unsigned int)chunk);
+      if (w < 0) {
+#ifndef FREEARC_WIN
+        if (errno == EINTR) continue;
+#endif
+        CHECK (FALSE, (s,"ERROR: file write operation failed"));
+      }
+      CHECK (w > 0, (s,"ERROR: file write operation failed"));
+      src += (size_t)w;
+      left -= (FILESIZE)w;
+    }
+  }
 };
 
 
@@ -1200,13 +1238,26 @@ struct MYDIR : MYFILE
   // Make it a temporary directory, removed automatically by destructor
   bool create_tempdir()
   {
-    strcpy(utf8name, GetTempDir());
+    const char *tdir = GetTempDir();
+    if (!tdir) return FALSE;
+    snprintf(utf8name, MY_FILENAME_MAX * 4, "%s", tdir);
     SetBaseDir (utf8name);
+#ifndef FREEARC_WIN
+    char tmpl[MY_FILENAME_MAX * 4];
+    int tn = snprintf(tmpl, sizeof(tmpl), "%s%sfreearcXXXXXX",
+                      utf8name, (utf8name[0] && utf8name[strlen(utf8name)-1] == '/') ? "" : "/");
+    if (tn > 0 && (size_t)tn < sizeof(tmpl) && mkdtemp(tmpl) != NULL) {
+      const char *base = strrchr(tmpl, '/');
+      setname((FILENAME)(base ? base + 1 : tmpl));
+      mark_as_temporary();
+      return TRUE;
+    }
+#endif
     for (unsigned i = time_based_random(), cnt=0; cnt<1000; cnt++)
     {
         i = i*54322457 + 137;
-        char dirname[100];
-        sprintf(dirname, "%s%u", "freearc", i);
+        char dirname[64];
+        snprintf(dirname, sizeof(dirname), "freearc%u", i);
         setname(dirname);
         BuildPathTo(filename);
         if (create_dir() == 0)   {mark_as_temporary(); return TRUE;}  // Success
