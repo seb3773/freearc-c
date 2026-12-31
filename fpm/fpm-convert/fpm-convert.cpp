@@ -99,6 +99,8 @@ struct ConvertState {
   bool soft_fail;
   bool verbose;
   std::string password;
+  std::string sevenzip_path;
+  std::string unar_path;
   std::vector<std::string> extra_exts;
 
   uint64_t converted_archives;
@@ -111,6 +113,15 @@ struct ConvertState {
         max_ratio_explicit(false), allow_symlinks(false), keep_root(false),
         soft_fail(false), verbose(false), converted_archives(0),
         extracted_files(0), extracted_bytes(0) {}
+
+  void wipe_secrets() {
+    if (!password.empty()) {
+      volatile char *p = (volatile char *)&password[0];
+      for (size_t i = 0; i < password.size(); i++)
+        p[i] = 0;
+      password.clear();
+    }
+  }
 
   void reset_stats() {
     converted_archives = 0;
@@ -205,16 +216,26 @@ static void host_log(FPM_CALLBACK cb, void *inst, int level,
     cb(inst, FPM_CB_LOG, (void *)msg.c_str(), level);
 }
 
-static std::string get_param_str(FPM_CALLBACK cb, void *inst) {
+static bool get_param_str_checked(FPM_CALLBACK cb, void *inst,
+                                  std::string &out, std::string &err) {
+  out.clear();
   if (!cb)
-    return std::string();
+    return true;
   char buf[4096];
   buf[0] = '\0';
   int n = cb(inst, FPM_CB_GET_PARAMSTR, buf, (int64_t)sizeof(buf));
-  if (n <= 0)
-    return std::string();
-  buf[sizeof(buf) - 1] = '\0';
-  return std::string(buf);
+  if (n < 0)
+    return true;
+  if (n >= (int)sizeof(buf)) {
+    err = "option string exceeds 4095 bytes";
+    return false;
+  }
+  buf[n] = '\0';
+  out.assign(buf, (size_t)n);
+  volatile char *vb = (volatile char *)buf;
+  for (size_t i = 0; i < sizeof(buf); i++)
+    vb[i] = 0;
+  return true;
 }
 
 static bool parse_options(const std::string &params, ConvertState &st,
@@ -280,6 +301,10 @@ static bool parse_options(const std::string &params, ConvertState &st,
       }
     } else if (k == "password" || k == "pw") {
       st.password = v;
+    } else if (k == "sevenzip" || k == "7z") {
+      st.sevenzip_path = trim_ascii(v);
+    } else if (k == "unar") {
+      st.unar_path = trim_ascii(v);
     } else if (k == "keep_root") {
       if (!parse_bool(v, st.keep_root)) {
         err = "invalid keep_root: " + v;
@@ -536,6 +561,23 @@ static bool is_container_candidate(const std::string &path,
 
 /* --- Path safety & filesystem helpers --- */
 
+static bool is_win_reserved_name(const std::string &seg) {
+  size_t dot = seg.find('.');
+  std::string stem = (dot == std::string::npos) ? seg : seg.substr(0, dot);
+  std::string up;
+  up.reserve(stem.size());
+  for (size_t i = 0; i < stem.size(); i++)
+    up.push_back((char)toupper((unsigned char)stem[i]));
+  if (up == "CON" || up == "PRN" || up == "AUX" || up == "NUL" ||
+      up == "CONIN$" || up == "CONOUT$")
+    return true;
+  if (up.size() == 4 &&
+      (up.compare(0, 3, "COM") == 0 || up.compare(0, 3, "LPT") == 0) &&
+      up[3] >= '1' && up[3] <= '9')
+    return true;
+  return false;
+}
+
 static bool sanitize_rel_path(const std::string &raw, std::string &clean,
                               bool &is_root_dot, std::string &reason) {
   clean.clear();
@@ -544,10 +586,10 @@ static bool sanitize_rel_path(const std::string &raw, std::string &clean,
     is_root_dot = true;
     return true;
   }
-  /* Reject control chars including NUL */
+  /* Reject control chars including NUL and DEL (0x7F) */
   for (size_t i = 0; i < raw.size(); i++) {
     unsigned char c = (unsigned char)raw[i];
-    if (c == 0 || c < 0x20) {
+    if (c == 0 || c < 0x20 || c == 0x7Fu) {
       reason = "control character in entry path";
       return false;
     }
@@ -579,6 +621,18 @@ static bool sanitize_rel_path(const std::string &raw, std::string &clean,
       continue;
     if (seg == "..") {
       reason = "path traversal ('..') in entry: " + raw;
+      return false;
+    }
+    if (seg.find(':') != std::string::npos) {
+      reason = "colon / ADS in entry segment: " + raw;
+      return false;
+    }
+    if (!seg.empty() && (seg[seg.size() - 1] == '.' || seg[seg.size() - 1] == ' ')) {
+      reason = "trailing dot/space in entry segment: " + raw;
+      return false;
+    }
+    if (is_win_reserved_name(seg)) {
+      reason = "reserved Windows device name in entry: " + raw;
       return false;
     }
     if (!seg.empty())
@@ -1140,10 +1194,108 @@ static ExtractStatus extract_via_libarchive(
 
 /* --- Backend 2/3: CLI fallback (7z / unar) with zero shell injection --- */
 
-static int run_subprocess(const std::vector<std::string> &args) {
-  if (args.empty())
+static bool is_existing_regular_exec(const std::string &path) {
+  if (path.empty())
+    return false;
+#ifdef _WIN32
+  std::wstring wp = utf8_to_wide(path);
+  if (wp.empty())
+    return false;
+  DWORD attr = GetFileAttributesW(wp.c_str());
+  return attr != INVALID_FILE_ATTRIBUTES &&
+         !(attr & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
+#else
+  struct stat st;
+  return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) &&
+         access(path.c_str(), X_OK) == 0;
+#endif
+}
+
+static std::string resolve_trusted_tool(const char *tool_name,
+                                        const std::string &explicit_path) {
+  if (!explicit_path.empty()) {
+    return is_existing_regular_exec(explicit_path) ? explicit_path : std::string();
+  }
+#ifdef _WIN32
+  std::string fname = std::string(tool_name) + ".exe";
+  std::vector<std::string> dirs;
+  wchar_t mod_buf[MAX_PATH];
+  DWORD mn = GetModuleFileNameW(NULL, mod_buf, MAX_PATH);
+  if (mn > 0 && mn < MAX_PATH) {
+    std::string ms = wide_to_utf8(mod_buf);
+    size_t sl = ms.find_last_of("\\/");
+    if (sl != std::string::npos)
+      dirs.push_back(ms.substr(0, sl));
+  }
+  const wchar_t *envs[] = {L"ProgramFiles", L"ProgramFiles(x86)"};
+  for (size_t i = 0; i < 2; i++) {
+    wchar_t pbuf[MAX_PATH];
+    DWORD pn = GetEnvironmentVariableW(envs[i], pbuf, MAX_PATH);
+    if (pn > 0 && pn < MAX_PATH) {
+      std::string ps = wide_to_utf8(pbuf);
+      dirs.push_back(join_os(ps, "7-Zip"));
+      dirs.push_back(join_os(ps, "The Unarchiver"));
+    }
+  }
+  for (size_t i = 0; i < dirs.size(); i++) {
+    std::string cand = join_os(dirs[i], fname);
+    if (is_existing_regular_exec(cand))
+      return cand;
+  }
+  /* Also scan absolute entries of PATH (never relative or CWD). */
+  const char *path_env = getenv("PATH");
+  if (path_env) {
+    std::string pe = path_env;
+    size_t pos = 0;
+    while (pos < pe.size()) {
+      size_t sep = pe.find(';', pos);
+      std::string dir = (sep == std::string::npos) ? pe.substr(pos)
+                                                   : pe.substr(pos, sep - pos);
+      pos = (sep == std::string::npos) ? pe.size() : sep + 1;
+      if (dir.size() >= 3 && isalpha((unsigned char)dir[0]) && dir[1] == ':' &&
+          (dir[2] == '\\' || dir[2] == '/')) {
+        std::string cand = join_os(dir, fname);
+        if (is_existing_regular_exec(cand))
+          return cand;
+      }
+    }
+  }
+  return std::string();
+#else
+  std::vector<std::string> dirs;
+  dirs.push_back("/usr/bin");
+  dirs.push_back("/usr/local/bin");
+  dirs.push_back("/bin");
+  const char *path_env = getenv("PATH");
+  if (path_env) {
+    std::string pe = path_env;
+    size_t pos = 0;
+    while (pos < pe.size()) {
+      size_t sep = pe.find(':', pos);
+      std::string dir = (sep == std::string::npos) ? pe.substr(pos)
+                                                   : pe.substr(pos, sep - pos);
+      pos = (sep == std::string::npos) ? pe.size() : sep + 1;
+      if (!dir.empty() && dir[0] == '/')
+        dirs.push_back(dir);
+    }
+  }
+  for (size_t i = 0; i < dirs.size(); i++) {
+    std::string cand = join_os(dirs[i], tool_name);
+    if (is_existing_regular_exec(cand))
+      return cand;
+  }
+  return std::string();
+#endif
+}
+
+static int run_subprocess(const std::string &exe_path,
+                          const std::vector<std::string> &args) {
+  if (exe_path.empty() || args.empty())
     return -1;
 #ifdef _WIN32
+  std::wstring wexe = utf8_to_wide(exe_path);
+  if (wexe.empty())
+    return -1;
   std::wstring cmdline;
   for (size_t i = 0; i < args.size(); i++) {
     if (i > 0)
@@ -1183,8 +1335,13 @@ static int run_subprocess(const std::vector<std::string> &args) {
   si.cb = sizeof(si);
   si.dwFlags = STARTF_USESHOWWINDOW;
   si.wShowWindow = SW_HIDE;
-  if (!CreateProcessW(NULL, &buf[0], NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL,
-                      NULL, &si, &pi)) {
+  BOOL ok = CreateProcessW(wexe.c_str(), &buf[0], NULL, NULL, FALSE,
+                           CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+  if (!buf.empty()) {
+    volatile wchar_t *vb = &buf[0];
+    for (size_t bi = 0; bi < buf.size(); bi++) vb[bi] = 0;
+  }
+  if (!ok) {
     return -1;
   }
   WaitForSingleObject(pi.hProcess, INFINITE);
@@ -1211,7 +1368,7 @@ static int run_subprocess(const std::vector<std::string> &args) {
     for (size_t i = 0; i < args.size(); i++)
       argv.push_back(const_cast<char *>(args[i].c_str()));
     argv.push_back(NULL);
-    execvp(argv[0], &argv[0]);
+    execv(exe_path.c_str(), &argv[0]);
     _exit(127);
   }
   int wstatus = 0;
@@ -1367,8 +1524,13 @@ static ExtractStatus extract_via_7z(const ConvertState &st,
                                     std::string &err) {
   out_files = 0;
   out_bytes = 0;
+  std::string exe_path = resolve_trusted_tool("7z", st.sevenzip_path);
+  if (exe_path.empty()) {
+    err = "7z executable not found in trusted system directories";
+    return EX_FAILED;
+  }
   std::vector<std::string> args;
-  args.push_back("7z");
+  args.push_back(exe_path);
   args.push_back("x");
   args.push_back("-y");
   args.push_back("-bd");
@@ -1376,7 +1538,13 @@ static ExtractStatus extract_via_7z(const ConvertState &st,
   args.push_back(std::string("-o") + dest_dir);
   args.push_back("--");
   args.push_back(src_path);
-  int rc = run_subprocess(args);
+  int rc = run_subprocess(exe_path, args);
+  for (size_t ai = 0; ai < args.size(); ai++) {
+    if (!args[ai].empty()) {
+      volatile char *p = (volatile char *)&args[ai][0];
+      for (size_t j = 0; j < args[ai].size(); j++) p[j] = 0;
+    }
+  }
   if (rc != 0) {
     clear_dir_contents(dest_dir);
     err = (rc == 127 || rc < 0) ? "7z executable not found"
@@ -1403,8 +1571,13 @@ static ExtractStatus extract_via_unar(const ConvertState &st,
                                       std::string &err) {
   out_files = 0;
   out_bytes = 0;
+  std::string exe_path = resolve_trusted_tool("unar", st.unar_path);
+  if (exe_path.empty()) {
+    err = "unar executable not found in trusted system directories";
+    return EX_FAILED;
+  }
   std::vector<std::string> args;
-  args.push_back("unar");
+  args.push_back(exe_path);
   args.push_back("-quiet");
   args.push_back("-force-overwrite");
   args.push_back("-no-directory");
@@ -1416,7 +1589,13 @@ static ExtractStatus extract_via_unar(const ConvertState &st,
   }
   args.push_back("--");
   args.push_back(src_path);
-  int rc = run_subprocess(args);
+  int rc = run_subprocess(exe_path, args);
+  for (size_t ai = 0; ai < args.size(); ai++) {
+    if (!args[ai].empty()) {
+      volatile char *p = (volatile char *)&args[ai][0];
+      for (size_t j = 0; j < args[ai].size(); j++) p[j] = 0;
+    }
+  }
   if (rc != 0) {
     clear_dir_contents(dest_dir);
     err = (rc == 127 || rc < 0) ? "unar executable not found"
@@ -1472,8 +1651,10 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK cb,
        (int64_t)(FPM_CAP_HOOK | FPM_CAP_CONTAINER));
 
     ConvertState st;
-    std::string err;
-    if (!parse_options(get_param_str(cb, instance), st, err)) {
+    std::string param_str, err;
+    if (!get_param_str_checked(cb, instance, param_str, err) ||
+        !parse_options(param_str, st, err)) {
+      st.wipe_secrets();
       host_log(cb, instance, FPM_LOG_ERROR, err);
       return FPM_ERROR_INVALID_PARAM;
     }
@@ -1484,8 +1665,17 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK cb,
   }
 
   case FPM_DONE:
-    if (g_states)
-      g_states->erase(instance);
+    if (g_states) {
+      std::map<void *, ConvertState>::iterator it = g_states->find(instance);
+      if (it != g_states->end()) {
+        it->second.wipe_secrets();
+        g_states->erase(it);
+      }
+      if (g_states->empty()) {
+        delete g_states;
+        g_states = NULL;
+      }
+    }
     return FPM_OK;
 
   case FPM_ARCHIVE_BEGIN:

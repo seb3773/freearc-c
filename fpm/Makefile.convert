@@ -190,7 +190,7 @@ $(CV_LIN_DIR)/zlib/zutil.o: $(ZLIB_DIR)/zutil.c
 
 $(CV_LIN_DIR)/zlib/%.o: $(ZLIB_DIR)/%.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CONVERT_BASE_CFLAGS) -fPIC $(ZLIB_SOLO_FLAGS) -I$(ZLIB_DIR) -c $< -o $@
+	$(CC) $(CONVERT_BASE_CFLAGS) -fPIC -DZ_SOLO $(ZLIB_SOLO_FLAGS) -I$(ZLIB_DIR) -c $< -o $@
 
 $(OUT_DIR)/fpm-convert.so: fpm-convert/fpm-convert.cpp fpm.h fpm-exports.map $(CV_DEPS_LIN) | $(OUT_DIR)
 	$(CXX) $(CXXFLAGS) -DLIBARCHIVE_STATIC -I. -I$(LA_DIR) $< $(CV_DEPS_LIN) $(LDFLAGS_SO) -o $@
@@ -222,7 +222,7 @@ $(CV_WIN64_DIR)/zlib/zutil.o: $(ZLIB_DIR)/zutil.c
 
 $(CV_WIN64_DIR)/zlib/%.o: $(ZLIB_DIR)/%.c
 	@mkdir -p $(dir $@)
-	$(CC_WIN64) $(CONVERT_BASE_CFLAGS) $(ZLIB_SOLO_FLAGS) -I$(ZLIB_DIR) -c $< -o $@
+	$(CC_WIN64) $(CONVERT_BASE_CFLAGS) -DZ_SOLO $(ZLIB_SOLO_FLAGS) -I$(ZLIB_DIR) -c $< -o $@
 
 $(WIN64_OUT_DIR)/fpm-convert.dll: fpm-convert/fpm-convert.cpp fpm.h $(CV_DEPS_WIN) | $(WIN64_OUT_DIR)
 	$(CXX_WIN64) $(WIN64_CXXFLAGS) -DLIBARCHIVE_STATIC -I. -I$(LA_DIR) $< $(CV_DEPS_WIN) $(WIN64_LDFLAGS_DLL) -o $@
@@ -254,7 +254,7 @@ $(CV_RV64_DIR)/zlib/zutil.o: $(ZLIB_DIR)/zutil.c
 
 $(CV_RV64_DIR)/zlib/%.o: $(ZLIB_DIR)/%.c
 	@mkdir -p $(dir $@)
-	$(CC_RISCV64) $(CONVERT_BASE_CFLAGS) -fPIC $(ZLIB_SOLO_FLAGS) -I$(ZLIB_DIR) -c $< -o $@
+	$(CC_RISCV64) $(CONVERT_BASE_CFLAGS) -fPIC -DZ_SOLO $(ZLIB_SOLO_FLAGS) -I$(ZLIB_DIR) -c $< -o $@
 
 $(RISCV64_OUT_DIR)/fpm-convert.so: fpm-convert/fpm-convert.cpp fpm.h fpm-exports.map $(CV_DEPS_RV) | $(RISCV64_OUT_DIR)
 	$(CXX_RISCV64) $(CXXFLAGS) -DLIBARCHIVE_STATIC -I. -I$(LA_DIR) $< $(CV_DEPS_RV) $(LDFLAGS_SO) -o $@

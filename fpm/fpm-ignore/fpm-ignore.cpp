@@ -265,7 +265,7 @@ static void write_json_str(FILE *fp, const std::string &s) {
       fputs("\\r", fp);
     else if (c == '\t')
       fputs("\\t", fp);
-    else if (c < 0x20)
+    else if (c < 0x20 || c >= 0x80u)
       fprintf(fp, "\\u%04x", (unsigned)c);
     else
       fputc((char)c, fp);
@@ -283,109 +283,135 @@ static bool char_eq(char a, char b) {
 #endif
 }
 
-static bool glob_match(const char *pat, const char *str) {
-  while (*pat && *str) {
-    if (pat[0] == '\\' && pat[1]) {
-      if (!char_eq(pat[1], *str))
-        return false;
-      pat += 2;
-      str++;
-      continue;
+static bool match_char_class(const char *pat, size_t plen, size_t pi, char ch,
+                             size_t &next_pi) {
+  const char *p = pat + pi + 1;
+  const char *end = pat + plen;
+  bool neg = false;
+  if (p < end && (*p == '!' || *p == '^')) {
+    neg = true;
+    p++;
+  }
+  bool matched = false;
+  bool closed = false;
+  bool first = true;
+  while (p < end) {
+    if (*p == ']' && !first) {
+      closed = true;
+      break;
     }
-    if (pat[0] == '*') {
-      if (pat[1] == '*') {
-        while (pat[1] == '*')
-          pat++;
-        if (pat[1] == '/') {
-          /* double-star followed by slash: zero or more directory segments */
-          if (glob_match(pat + 2, str))
-            return true;
-          while (*str) {
-            if (*str == '/' && glob_match(pat + 2, str + 1))
-              return true;
-            str++;
+    first = false;
+    char c1 = *p++;
+    if (c1 == '\\' && p < end)
+      c1 = *p++;
+    if (p + 1 < end && p[0] == '-' && p[1] != ']') {
+      p++;
+      char c2 = *p++;
+      if (c2 == '\\' && p < end)
+        c2 = *p++;
+      unsigned char sc = (unsigned char)ch;
+      unsigned char lo = (unsigned char)c1;
+      unsigned char hi = (unsigned char)c2;
+#ifdef _WIN32
+      sc = (unsigned char)tolower(sc);
+      lo = (unsigned char)tolower(lo);
+      hi = (unsigned char)tolower(hi);
+#endif
+      if (sc >= lo && sc <= hi)
+        matched = true;
+    } else if (char_eq(c1, ch)) {
+      matched = true;
+    }
+  }
+  if (!closed)
+    return false;
+  if (ch == '/' || matched == neg)
+    return false;
+  next_pi = (size_t)(p - pat) + 1;
+  return true;
+}
+
+static bool glob_match_dp(const char *pat, size_t plen, size_t pi,
+                          const char *str, size_t slen, size_t si,
+                          std::vector<uint8_t> &memo, size_t stride) {
+  uint8_t &slot = memo[pi * stride + si];
+  if (slot != 0)
+    return slot == 2;
+
+  bool res = false;
+  if (pi >= plen) {
+    res = (si >= slen);
+  } else if (pat[pi] == '\\' && pi + 1 < plen) {
+    res = (si < slen && char_eq(pat[pi + 1], str[si]) &&
+           glob_match_dp(pat, plen, pi + 2, str, slen, si + 1, memo, stride));
+  } else if (pat[pi] == '*') {
+    if (pi + 1 < plen && pat[pi + 1] == '*') {
+      size_t npi = pi + 1;
+      while (npi + 1 < plen && pat[npi + 1] == '*')
+        npi++;
+      if (npi + 1 < plen && pat[npi + 1] == '/') {
+        /* Double-star followed by slash: zero or more directory segments */
+        if (glob_match_dp(pat, plen, npi + 2, str, slen, si, memo, stride)) {
+          res = true;
+        } else {
+          for (size_t k = si; k < slen; k++) {
+            if (str[k] == '/' &&
+                glob_match_dp(pat, plen, npi + 2, str, slen, k + 1, memo, stride)) {
+              res = true;
+              break;
+            }
           }
-          return false;
         }
+      } else {
         /* "**": match anything including '/' */
-        for (;;) {
-          if (glob_match(pat + 1, str))
-            return true;
-          if (!*str)
-            return false;
-          str++;
+        for (size_t k = si; k <= slen; k++) {
+          if (glob_match_dp(pat, plen, npi + 1, str, slen, k, memo, stride)) {
+            res = true;
+            break;
+          }
         }
       }
-      /* single '*': match anything except '/' */
-      for (;;) {
-        if (glob_match(pat + 1, str))
-          return true;
-        if (!*str || *str == '/')
-          return false;
-        str++;
-      }
-    }
-    if (pat[0] == '?') {
-      if (*str == '/')
-        return false;
-      pat++;
-      str++;
-      continue;
-    }
-    if (pat[0] == '[') {
-      const char *p = pat + 1;
-      bool neg = false;
-      if (*p == '!' || *p == '^') {
-        neg = true;
-        p++;
-      }
-      bool matched = false;
-      bool closed = false;
-      bool first = true;
-      while (*p) {
-        if (*p == ']' && !first) {
-          closed = true;
+    } else {
+      /* Single '*': match anything except '/' */
+      for (size_t k = si; k <= slen; k++) {
+        if (glob_match_dp(pat, plen, pi + 1, str, slen, k, memo, stride)) {
+          res = true;
           break;
         }
-        first = false;
-        char c1 = *p++;
-        if (c1 == '\\' && *p)
-          c1 = *p++;
-        if (p[0] == '-' && p[1] && p[1] != ']') {
-          p++;
-          char c2 = *p++;
-          if (c2 == '\\' && *p)
-            c2 = *p++;
-          unsigned char sc = (unsigned char)*str;
-          unsigned char lo = (unsigned char)c1;
-          unsigned char hi = (unsigned char)c2;
-#ifdef _WIN32
-          sc = (unsigned char)tolower(sc);
-          lo = (unsigned char)tolower(lo);
-          hi = (unsigned char)tolower(hi);
-#endif
-          if (sc >= lo && sc <= hi)
-            matched = true;
-        } else if (char_eq(c1, *str)) {
-          matched = true;
-        }
-      }
-      if (closed) {
-        if (*str == '/' || matched == neg)
-          return false;
-        pat = p + 1;
-        str++;
-        continue;
+        if (k == slen || str[k] == '/')
+          break;
       }
     }
-    if (!char_eq(*pat, *str))
-      return false;
-    pat++;
-    str++;
+  } else if (pat[pi] == '?') {
+    res = (si < slen && str[si] != '/' &&
+           glob_match_dp(pat, plen, pi + 1, str, slen, si + 1, memo, stride));
+  } else if (pat[pi] == '[') {
+    size_t next_pi = pi;
+    if (si < slen && match_char_class(pat, plen, pi, str[si], next_pi)) {
+      res = glob_match_dp(pat, plen, next_pi, str, slen, si + 1, memo, stride);
+    } else if (si < slen && next_pi == pi) {
+      /* Unclosed '[': match literal '[' */
+      res = (char_eq('[', str[si]) &&
+             glob_match_dp(pat, plen, pi + 1, str, slen, si + 1, memo, stride));
+    }
+  } else {
+    res = (si < slen && char_eq(pat[pi], str[si]) &&
+           glob_match_dp(pat, plen, pi + 1, str, slen, si + 1, memo, stride));
   }
-  while (*pat == '*')
-    pat++;
-  return (*pat == '\0' && *str == '\0');
+
+  slot = res ? 2 : 1;
+  return res;
+}
+
+static bool glob_match(const char *pat, const char *str) {
+  if (!pat || !str)
+    return false;
+  size_t plen = strlen(pat);
+  size_t slen = strlen(str);
+  if (plen > 4096 || slen > 8192 || (plen + 1) * (slen + 1) > 4000000u)
+    return false;
+  std::vector<uint8_t> memo((plen + 1) * (slen + 1), 0);
+  return glob_match_dp(pat, plen, 0, str, slen, 0, memo, slen + 1);
 }
 
 static bool add_rule_line(std::vector<Rule> &rules, const std::string &raw_line,
@@ -561,26 +587,33 @@ static void maybe_discover_dir_rules(IgnoreState &st, const char *rel_c,
   std::string rel = norm_slashes(rel_c);
   std::string d_dir = parent_dir_raw(disk_c);
   std::string r_dir = parent_dir_raw(rel);
-  /* Walk up from immediate parent along aligned (disk_dir, rel_dir) pairs */
+  /* Collect aligned (disk_dir, rel_dir) pairs from leaf up to archive root,
+   * never ascending past r_dir == "" (so rules outside the input tree are not read),
+   * then apply root-to-leaf so child .gitignore/.arcignore override parents. */
+  std::vector<std::pair<std::string, std::string> > chain;
   for (int depth = 0; depth < 64; depth++) {
-    if (d_dir.empty())
-      break;
-    if (st.scanned_dirs.find(d_dir) != st.scanned_dirs.end())
-      break;
-    st.scanned_dirs[d_dir] = true;
-    std::string err;
-    if (st.use_gitignore)
-      (void)load_rules_file(join_raw(d_dir, ".gitignore"), r_dir, st.rules, err);
-    if (st.use_arcignore)
-      (void)load_rules_file(join_raw(d_dir, ".arcignore"), r_dir, st.rules, err);
+    std::string eff_d = d_dir.empty() ? std::string(".") : d_dir;
+    chain.push_back(std::make_pair(eff_d, r_dir));
     if (r_dir.empty())
       break;
     std::string next_d = parent_dir_raw(d_dir);
     std::string next_r = parent_dir_raw(r_dir);
-    if (next_d == d_dir)
+    if (next_d == d_dir && next_r == r_dir)
       break;
     d_dir = next_d;
     r_dir = next_r;
+  }
+  for (size_t i = chain.size(); i > 0; i--) {
+    const std::string &dd = chain[i - 1].first;
+    const std::string &rr = chain[i - 1].second;
+    if (st.scanned_dirs.find(dd) != st.scanned_dirs.end())
+      continue;
+    st.scanned_dirs[dd] = true;
+    std::string err;
+    if (st.use_gitignore)
+      (void)load_rules_file(join_raw(dd, ".gitignore"), rr, st.rules, err);
+    if (st.use_arcignore)
+      (void)load_rules_file(join_raw(dd, ".arcignore"), rr, st.rules, err);
   }
 }
 
@@ -766,6 +799,12 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
                      (int64_t)sizeof(params));
     std::string err;
+    if (n >= (int)sizeof(params)) {
+      err = "option string exceeds 2047 bytes";
+      callback(instance, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_ERROR);
+      erase_state(instance);
+      return FPM_ERROR_INVALID_PARAM;
+    }
     if (n > 0 && !parse_params(params, st, err)) {
       callback(instance, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_ERROR);
       erase_state(instance);
@@ -799,7 +838,28 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       }
     }
     if (!st.out_path.empty()) {
-      st.resolved_out = st.out_path;
+      if (st.out_path == "auto") {
+        char sc_buf[4096];
+        sc_buf[0] = '\0';
+        int sn = callback(instance, FPM_CB_GET_SIDECAR_PATH, sc_buf,
+                          (int64_t)sizeof(sc_buf));
+        std::string base = (sn > 0 && sc_buf[0]) ? std::string(sc_buf) : "archive";
+        if (st.stem_override == 0 && info && info->archive_path && info->archive_path[0])
+          base = info->archive_path;
+        else if (st.stem_override == 1) {
+          size_t sl = base.find_last_of("/\\");
+          size_t dot = base.find_last_of('.');
+          if (dot != std::string::npos && (sl == std::string::npos || dot > sl) &&
+              base.size() - dot == 4 &&
+              tolower((unsigned char)base[dot + 1]) == 'a' &&
+              tolower((unsigned char)base[dot + 2]) == 'r' &&
+              tolower((unsigned char)base[dot + 3]) == 'c')
+            base.resize(dot);
+        }
+        st.resolved_out = base + ".ignore.jsonl";
+      } else {
+        st.resolved_out = st.out_path;
+      }
       st.out_fp = open_utf8(st.resolved_out, "wb");
       if (!st.out_fp) {
         std::string err = "cannot open ignore report for write: " + st.resolved_out;

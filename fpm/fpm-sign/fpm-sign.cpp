@@ -114,6 +114,7 @@ struct SignState {
   uint8_t pk[32];
 
   /* Per-run streaming state */
+  int32_t active_cmd;
   bool active_vol;
   uint32_t cur_vol_index;
   uint64_t cur_vol_bytes;
@@ -125,7 +126,7 @@ struct SignState {
   SignState()
       : mode(MODE_AUTO), force(false), optional(false), use_crlf(false),
         dry_run(true), stem_override(-1), has_sk(false), has_pk(false),
-        active_vol(false), cur_vol_index(0), cur_vol_bytes(0), total_bytes(0),
+        active_cmd(0), active_vol(false), cur_vol_index(0), cur_vol_bytes(0), total_bytes(0),
         keygen_done(false), b2(64) {
     memset(sk_id, 0, sizeof(sk_id));
     memset(sk, 0, sizeof(sk));
@@ -211,74 +212,93 @@ static void remove_utf8(const std::string &path) {
 #endif
 }
 
-static bool atomic_replace_utf8(const std::string &tmp_path,
-                                const std::string &dst_path) {
 #ifdef _WIN32
-  int wt = MultiByteToWideChar(CP_UTF8, 0, tmp_path.c_str(), -1, NULL, 0);
-  int wd = MultiByteToWideChar(CP_UTF8, 0, dst_path.c_str(), -1, NULL, 0);
-  if (wt > 0 && wd > 0) {
-    std::vector<wchar_t> wtmp(wt), wdst(wd);
-    MultiByteToWideChar(CP_UTF8, 0, tmp_path.c_str(), -1, &wtmp[0], wt);
-    MultiByteToWideChar(CP_UTF8, 0, dst_path.c_str(), -1, &wdst[0], wd);
-    return MoveFileExW(&wtmp[0], &wdst[0],
-                       MOVEFILE_REPLACE_EXISTING |
-                           MOVEFILE_WRITE_THROUGH) != 0;
-  }
-  return MoveFileExA(tmp_path.c_str(), dst_path.c_str(),
-                     MOVEFILE_REPLACE_EXISTING |
-                         MOVEFILE_WRITE_THROUGH) != 0;
-#else
-  return rename(tmp_path.c_str(), dst_path.c_str()) == 0;
-#endif
+static std::wstring utf8_to_wide(const std::string &path) {
+  int wlen = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, NULL, 0);
+  if (wlen <= 1)
+    return std::wstring();
+  std::wstring out((size_t)(wlen - 1), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, &out[0], wlen);
+  return out;
 }
+#endif
 
 static bool write_all_atomic(const std::string &dst, const std::string &data,
                              bool secret_mode) {
-  char pid_buf[32];
 #ifdef _WIN32
-  snprintf(pid_buf, sizeof(pid_buf), ".tmp.%lu",
-           (unsigned long)GetCurrentProcessId());
-  std::string tmp = dst + pid_buf;
-  FILE *fp = open_utf8(tmp, "wb");
+  static volatile LONG g_tmp_seq = 0L;
+  long seq = InterlockedIncrement(&g_tmp_seq);
+  char uniq[64];
+  snprintf(uniq, sizeof(uniq), ".tmp.%lu.%llu.%ld",
+           (unsigned long)GetCurrentProcessId(),
+           (unsigned long long)GetTickCount64(), seq);
+  std::string tmp = dst + uniq;
+  std::wstring wtmp = utf8_to_wide(tmp);
+  std::wstring wdst = utf8_to_wide(dst);
+  if (wtmp.empty() || wdst.empty())
+    return false;
+  HANDLE h = CreateFileW(wtmp.c_str(), GENERIC_WRITE, 0, NULL,
+                         CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+  if (h == INVALID_HANDLE_VALUE)
+    return false;
+  bool ok = true;
+  size_t off = 0;
+  while (off < data.size()) {
+    DWORD chunk = (data.size() - off > 0x40000000u)
+                      ? 0x40000000u
+                      : (DWORD)(data.size() - off);
+    DWORD wr = 0;
+    if (!WriteFile(h, data.data() + off, chunk, &wr, NULL) || wr != chunk) {
+      ok = false;
+      break;
+    }
+    off += (size_t)wr;
+  }
+  if (ok && !FlushFileBuffers(h))
+    ok = false;
+  if (!CloseHandle(h))
+    ok = false;
+  DWORD attr = GetFileAttributesW(wdst.c_str());
+  if (attr != INVALID_FILE_ATTRIBUTES &&
+      (attr & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))
+    ok = false;
+  if (!ok || !MoveFileExW(wtmp.c_str(), wdst.c_str(),
+                          MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    DeleteFileW(wtmp.c_str());
+    return false;
+  }
   (void)secret_mode;
+  return true;
 #else
-  snprintf(pid_buf, sizeof(pid_buf), ".tmp.%lu", (unsigned long)getpid());
-  std::string tmp = dst + pid_buf;
-  int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC,
-                secret_mode ? 0600 : 0644);
+  std::string tmp = dst + ".tmp.XXXXXX";
+  std::vector<char> tmpl(tmp.begin(), tmp.end());
+  tmpl.push_back('\0');
+  int fd = mkstemp(&tmpl[0]);
   if (fd < 0)
     return false;
-  if (secret_mode)
-    (void)fchmod(fd, 0600);
+  tmp.assign(&tmpl[0]);
+  (void)fcntl(fd, F_SETFD, FD_CLOEXEC);
+  (void)fchmod(fd, secret_mode ? 0600 : 0644);
   FILE *fp = fdopen(fd, "wb");
   if (!fp) {
     close(fd);
     unlink(tmp.c_str());
     return false;
   }
-#endif
-  if (!fp)
-    return false;
   bool ok = (data.empty() ||
              fwrite(data.data(), 1, data.size(), fp) == data.size());
   if (ok && fflush(fp) != 0)
     ok = false;
-  if (ok) {
-#ifdef _WIN32
-    if (_commit(_fileno(fp)) != 0)
-      ok = false;
-#else
-    if (fsync(fileno(fp)) != 0)
-      ok = false;
-#endif
-  }
+  if (ok && fsync(fileno(fp)) != 0)
+    ok = false;
   if (fclose(fp) != 0)
     ok = false;
-  if (!ok || !atomic_replace_utf8(tmp, dst)) {
+  if (!ok || rename(tmp.c_str(), dst.c_str()) != 0) {
     remove_utf8(tmp);
     return false;
   }
   return true;
+#endif
 }
 
 static bool read_small_file(const std::string &path, std::string &out) {
@@ -668,7 +688,7 @@ static bool generate_keypair_files(const SignState &st, std::string &err,
 
 static bool write_minisig(const SignState &st, const std::string &dst,
                           const uint8_t digest[64], const std::string &arc_name,
-                          std::string &err) {
+                          size_t total_vols, std::string &err) {
   uint8_t sig_raw[kMinisigSigRawLen];
   sig_raw[0] = 'E';
   sig_raw[1] = 'D'; /* prehashed BLAKE2b-512 */
@@ -679,6 +699,11 @@ static bool write_minisig(const SignState &st, const std::string &dst,
   snprintf(ts_buf, sizeof(ts_buf), "%lld", (long long)time(NULL));
   std::string trusted_body = std::string("timestamp:") + ts_buf + "\tfile:" +
                              base_name_of(arc_name);
+  if (total_vols > 1) {
+    char vb[32];
+    snprintf(vb, sizeof(vb), "\tvolumes:%zu", total_vols);
+    trusted_body += vb;
+  }
   if (!st.comment.empty())
     trusted_body += "\t" + st.comment;
 
@@ -1042,13 +1067,35 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
                      (int64_t)sizeof(params));
     std::string err;
-    if (n > 0 && !parse_params(params, st, err)) {
+    if (n >= (int)sizeof(params)) {
+      fpm_sha512::secure_zero(params, sizeof(params));
+      err = "option string exceeds 2047 bytes";
       callback(instance, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_ERROR);
       erase_state(instance);
       return FPM_ERROR_INVALID_PARAM;
     }
+    bool parse_ok = !(n > 0 && !parse_params(params, st, err));
+    fpm_sha512::secure_zero(params, sizeof(params));
+    if (!parse_ok) {
+      callback(instance, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_ERROR);
+      erase_state(instance);
+      return FPM_ERROR_INVALID_PARAM;
+    }
+    if (!st.keygen_prefix.empty()) {
+      if (st.mode == MODE_SIGN || st.mode == MODE_VERIFY) {
+        err = "keygen= cannot be combined with mode=sign|verify";
+        callback(instance, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_ERROR);
+        erase_state(instance);
+        return FPM_ERROR_INVALID_PARAM;
+      }
+      st.mode = MODE_KEYGEN;
+    }
     int64_t caps = FPM_CAP_HOOK | FPM_CAP_ARC_TAP;
-    if (st.mode == MODE_KEYGEN && st.dry_run)
+    bool need_pre_add_guard =
+        (st.mode == MODE_AUTO && st.key_path.empty() &&
+         st.pub_inline.empty() && st.pub_file.empty() &&
+         st.keygen_prefix.empty());
+    if ((st.mode == MODE_KEYGEN && st.dry_run) || need_pre_add_guard)
       caps |= FPM_CAP_PRE_ADD;
     callback(instance, FPM_CB_SET_CAPS, NULL, caps);
 
@@ -1090,6 +1137,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
       return FPM_ERROR_INVALID_PARAM;
 
     SignMode m = effective_mode(st, info->cmd);
+    st.active_cmd = info->cmd;
     if (m == MODE_KEYGEN) {
       std::string err, id_hex;
       if (!generate_keypair_files(st, err, id_hex)) {
@@ -1130,10 +1178,20 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
                            hex_id_upper(st.pk_id) + ", " + trusted + ")";
       callback(instance, FPM_CB_LOG, (void *)ok_msg.c_str(), FPM_LOG_INFO);
       /* Multi-volume: verify subsequent .002, .003, ... volumes before extract. */
+      unsigned expected_vols = 0;
+      size_t vpos = trusted.find("volumes:");
+      if (vpos != std::string::npos &&
+          (vpos == 0 || trusted[vpos - 1] == '\t' || trusted[vpos - 1] == ' ')) {
+        char *vend = NULL;
+        unsigned long ev = strtoul(trusted.c_str() + vpos + 8, &vend, 10);
+        if (vend != trusted.c_str() + vpos + 8 && ev >= 2 && ev <= 99999)
+          expected_vols = (unsigned)ev;
+      }
       if (st.sig_path.empty() && arc_file.size() > 4 &&
           arc_file.compare(arc_file.size() - 4, 4, ".001") == 0) {
         std::string vbase = arc_file.substr(0, arc_file.size() - 4);
-        for (unsigned vi = 2; vi <= 99999; vi++) {
+        unsigned vi = 2;
+        for (; vi <= 99999; vi++) {
           char nb[32];
           snprintf(nb, sizeof(nb), ".%03u", vi);
           std::string vpath = vbase + nb;
@@ -1142,7 +1200,7 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
           std::string vsig = vpath + ".minisig";
           if (!file_exists_utf8(vsig)) {
             std::string msg = "signature file not found: " + vsig;
-            if (st.optional) {
+            if (st.optional && expected_vols == 0) {
               callback(instance, FPM_CB_LOG, (void *)msg.c_str(), FPM_LOG_WARN);
               continue;
             }
@@ -1158,6 +1216,19 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
                             hex_id_upper(st.pk_id) + ", " + vtrusted + ")";
           callback(instance, FPM_CB_LOG, (void *)vok.c_str(), FPM_LOG_INFO);
         }
+        if (expected_vols > 0 && vi - 1 != expected_vols) {
+          char emsg[256];
+          snprintf(emsg, sizeof(emsg),
+                   "multi-volume set mismatch: signed %u volumes, verified %u",
+                   expected_vols, vi - 1);
+          callback(instance, FPM_CB_LOG, emsg, FPM_LOG_ERROR);
+          return FPM_ACTION_ABORT;
+        }
+      } else if (expected_vols > 0) {
+        callback(instance, FPM_CB_LOG,
+                 (void *)"signed multi-volume archive missing .001 volume",
+                 FPM_LOG_ERROR);
+        return FPM_ACTION_ABORT;
       }
       return FPM_OK;
     }
@@ -1177,9 +1248,16 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     SignState &st = states()[instance];
     const FpmEntryInfo *e = NULL;
     int sz = callback(instance, FPM_CB_GET_EVENT_DATA, &e, 0);
-    if (sz >= (int)sizeof(FpmEntryInfo) && e &&
-        e->stage == FPM_STAGE_PRE_ADD && st.mode == MODE_KEYGEN && st.dry_run)
-      return FPM_ACTION_STOP;
+    if (sz >= (int)sizeof(FpmEntryInfo) && e && e->stage == FPM_STAGE_PRE_ADD) {
+      if (st.mode == MODE_KEYGEN && st.dry_run)
+        return FPM_ACTION_STOP;
+      if (st.mode == MODE_AUTO && !st.has_sk &&
+          effective_mode(st, st.active_cmd ? st.active_cmd : 'a') == MODE_SIGN) {
+        callback(instance, FPM_CB_LOG, (void *)"sign mode requires key=<path>",
+                 FPM_LOG_ERROR);
+        return FPM_ACTION_ABORT;
+      }
+    }
     return FPM_OK;
   }
 
@@ -1242,7 +1320,8 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
         sig_dst = sidecar_path_for(callback, instance, s->archive_path, st, true);
       }
       std::string err;
-      if (!write_minisig(st, sig_dst, st.vol_hashes[i].digest, vol_name, err)) {
+      if (!write_minisig(st, sig_dst, st.vol_hashes[i].digest, vol_name,
+                         multivol ? st.vol_hashes.size() : 1u, err)) {
         callback(instance, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_ERROR);
         st.reset_run();
         return FPM_ERROR_IO;

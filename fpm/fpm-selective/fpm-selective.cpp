@@ -36,6 +36,7 @@
  *                                bonus, soundtrack, artbook, tools)
  */
 #include <ctype.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -149,8 +150,13 @@ static std::map<void *, SelectiveState> &states() {
 }
 
 static void erase_state(void *inst) {
-  if (g_states)
-    g_states->erase(inst);
+  if (!g_states)
+    return;
+  g_states->erase(inst);
+  if (g_states->empty()) {
+    delete g_states;
+    g_states = NULL;
+  }
 }
 
 static FILE *open_utf8(const char *path, const char *mode) {
@@ -322,46 +328,59 @@ static bool lang_matches_set(const std::string &lang_cat,
   return false;
 }
 
-/* Glob matcher on normalized lowercase '/' paths supporting **, *, and ?. */
-static bool glob_match(const char *pat, const char *str) {
-  while (*pat) {
-    if (pat[0] == '*' && pat[1] == '*') {
-      pat += 2;
-      if (*pat == '/')
-        pat++;
-      if (!*pat)
-        return true;
-      for (const char *q = str;; q++) {
-        if (glob_match(pat, q))
-          return true;
-        if (!*q)
+/* Glob matcher on normalized lowercase '/' paths supporting **, *, and ? (O(P*S) DP). */
+static bool glob_match_dp(const char *pat, size_t plen, size_t pi,
+                          const char *str, size_t slen, size_t si,
+                          std::vector<uint8_t> &memo, size_t stride) {
+  uint8_t &slot = memo[pi * stride + si];
+  if (slot != 0)
+    return slot == 2;
+  bool res = false;
+  if (pi >= plen) {
+    res = (si >= slen);
+  } else if (pat[pi] == '*' && pi + 1 < plen && pat[pi + 1] == '*') {
+    size_t npi = pi + 2;
+    if (npi < plen && pat[npi] == '/')
+      npi++;
+    if (npi >= plen) {
+      res = true;
+    } else {
+      for (size_t k = si; k <= slen; k++) {
+        if (glob_match_dp(pat, plen, npi, str, slen, k, memo, stride)) {
+          res = true;
           break;
+        }
       }
-      return false;
     }
-    if (*pat == '*') {
-      pat++;
-      for (const char *q = str;; q++) {
-        if (glob_match(pat, q))
-          return true;
-        if (!*q || *q == '/')
-          break;
+  } else if (pat[pi] == '*') {
+    for (size_t k = si; k <= slen; k++) {
+      if (glob_match_dp(pat, plen, pi + 1, str, slen, k, memo, stride)) {
+        res = true;
+        break;
       }
-      return false;
+      if (k == slen || str[k] == '/')
+        break;
     }
-    if (*pat == '?') {
-      if (!*str || *str == '/')
-        return false;
-      pat++;
-      str++;
-      continue;
-    }
-    if (*pat != *str)
-      return false;
-    pat++;
-    str++;
+  } else if (pat[pi] == '?') {
+    res = (si < slen && str[si] != '/' &&
+           glob_match_dp(pat, plen, pi + 1, str, slen, si + 1, memo, stride));
+  } else {
+    res = (si < slen && pat[pi] == str[si] &&
+           glob_match_dp(pat, plen, pi + 1, str, slen, si + 1, memo, stride));
   }
-  return *str == '\0';
+  slot = res ? 2 : 1;
+  return res;
+}
+
+static bool glob_match(const char *pat, const char *str) {
+  if (!pat || !str)
+    return false;
+  size_t plen = strlen(pat);
+  size_t slen = strlen(str);
+  if (plen > 4096 || slen > 8192 || (plen + 1) * (slen + 1) > 4000000u)
+    return false;
+  std::vector<uint8_t> memo((plen + 1) * (slen + 1), 0);
+  return glob_match_dp(pat, plen, 0, str, slen, 0, memo, slen + 1);
 }
 
 static bool load_rules(const std::string &path, std::vector<Rule> &out,
@@ -708,7 +727,8 @@ static bool parse_params(const char *params, SelectiveState &st,
     } else if (k == "minconf") {
       char *endp = NULL;
       double val = strtod(v.c_str(), &endp);
-      if (!endp || endp == v.c_str() || *endp != '\0' || val < 0.0 || val > 1.0) {
+      if (!endp || endp == v.c_str() || *endp != '\0' || !isfinite(val) ||
+          val < 0.0 || val > 1.0) {
         err = "invalid minconf value '" + v + "' (expected 0.0..1.0)";
         return false;
       }
@@ -897,7 +917,8 @@ static int emit_outputs(const SelectiveState &st, FPM_CALLBACK cb, void *inst) {
     }
     for (std::map<std::string, std::string>::const_iterator it = lists.begin();
          it != lists.end(); ++it) {
-      if (it->second.empty())
+      if (it->second.empty() || it->first == "optional" ||
+          it->first == "required")
         continue;
       std::string lp = base + ".selective." + it->first;
       if (!write_all_atomic(lp, it->second)) {
@@ -1006,6 +1027,12 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
                      (int64_t)sizeof(params));
     std::string err;
+    if (n >= (int)sizeof(params)) {
+      err = "option string exceeds 2047 bytes";
+      callback(instance, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_ERROR);
+      erase_state(instance);
+      return FPM_ERROR_INVALID_PARAM;
+    }
     if (n > 0 && !parse_params(params, st, err)) {
       callback(instance, FPM_CB_LOG, (void *)err.c_str(), FPM_LOG_ERROR);
       erase_state(instance);

@@ -51,6 +51,8 @@ namespace {
 
 static const uint64_t kMaxEntriesPerIfd = 4096;
 static const uint64_t kMaxTagPayloadBytes = 1024ULL * 1024ULL;
+static const uint64_t kMaxRetainedBytesPerFile = 2ULL * 1024ULL * 1024ULL;
+static const uint64_t kMaxRetainedBytesTotal = 64ULL * 1024ULL * 1024ULL;
 static const uint32_t kDefaultMaxIfds = 64;
 static const uint32_t kHardMaxIfds = 4096;
 
@@ -160,13 +162,16 @@ struct GeoState {
   uint64_t geotiff_files;
   uint64_t bigtiff_files;
   uint64_t total_ifds;
+  uint64_t retained_bytes;
+  bool retention_capped_logged;
   std::vector<GeoFileRec> records;
 
   GeoState()
       : out_disabled(false), max_ifds(kDefaultMaxIfds), dry_run(false),
         pre_add_seen(false), is_list_mode(false), expected_entries(0),
         seen_entries(0), non_tiff_skipped(0), geotiff_files(0),
-        bigtiff_files(0), total_ifds(0) {}
+        bigtiff_files(0), total_ifds(0), retained_bytes(0),
+        retention_capped_logged(false) {}
 
   void reset_run() {
     pre_add_seen = false;
@@ -177,6 +182,8 @@ struct GeoState {
     geotiff_files = 0;
     bigtiff_files = 0;
     total_ifds = 0;
+    retained_bytes = 0;
+    retention_capped_logged = false;
     records.clear();
   }
 };
@@ -604,7 +611,18 @@ static void decode_geokeys(const std::vector<uint64_t> &dir,
       }
     } else if (loc == 34736 && count >= 1 &&
                (size_t)val_off < double_params.size()) {
-      gk.double_keys.push_back(std::make_pair(key_id, double_params[val_off]));
+      bool replaced = false;
+      for (size_t dk = 0; dk < gk.double_keys.size(); dk++) {
+        if (gk.double_keys[dk].first == key_id) {
+          gk.double_keys[dk].second = double_params[val_off];
+          replaced = true;
+          break;
+        }
+      }
+      if (!replaced) {
+        gk.double_keys.push_back(
+            std::make_pair(key_id, double_params[val_off]));
+      }
     } else if (loc == 34737) {
       std::string s = extract_geo_ascii(ascii_params, count, val_off);
       if (key_id == 1026)
@@ -715,9 +733,35 @@ static std::string classify_ifd_hint(const IfdRec &ifd, bool bigtiff) {
   return "lzma / zstd";
 }
 
+static uint64_t estimate_ifd_bytes(const IfdRec &d) {
+  uint64_t n = sizeof(IfdRec);
+  n += (uint64_t)d.bits.capacity() * sizeof(uint32_t);
+  n += (uint64_t)d.sample_formats.capacity() * sizeof(uint32_t);
+  n += (uint64_t)d.bbox_source.size();
+  n += (uint64_t)d.nodata.size();
+  n += (uint64_t)d.geokeys.gt_citation.size();
+  n += (uint64_t)d.geokeys.geog_citation.size();
+  n += (uint64_t)d.geokeys.pcs_citation.size();
+  n += (uint64_t)d.geokeys.double_keys.capacity() *
+       sizeof(std::pair<uint16_t, double>);
+  n += (uint64_t)d.hint_cls.size();
+  return n;
+}
+
+static uint64_t estimate_rec_bytes(const GeoFileRec &r) {
+  uint64_t n = sizeof(GeoFileRec) + (uint64_t)r.path.size();
+  for (size_t i = 0; i < r.ifds.size(); i++)
+    n += estimate_ifd_bytes(r.ifds[i]);
+  return n;
+}
+
 static bool inspect_tiff(const char *disk_path, const char *rel_path,
                          uint64_t reported_size, uint32_t max_ifds,
-                         GeoFileRec &rec) {
+                         uint64_t max_retain_bytes, GeoFileRec &rec,
+                         uint64_t &retained_out) {
+  retained_out = 0;
+  if (max_ifds > kHardMaxIfds)
+    max_ifds = kHardMaxIfds;
   FILE *fp = open_utf8(disk_path, "rb");
   if (!fp)
     return false;
@@ -777,6 +821,10 @@ static bool inspect_tiff(const char *disk_path, const char *rel_path,
 
   std::set<uint64_t> visited;
   size_t entry_sz = bigtiff ? 20 : 12;
+  uint64_t file_retained = sizeof(GeoFileRec) + (uint64_t)rec.path.size();
+  uint64_t cap = kMaxRetainedBytesPerFile;
+  if (max_retain_bytes < cap)
+    cap = max_retain_bytes;
 
   for (uint32_t idx = 0; ifd_off != 0 && idx < max_ifds; idx++) {
     if (visited.count(ifd_off) != 0) {
@@ -953,6 +1001,12 @@ static bool inspect_tiff(const char *disk_path, const char *rel_path,
     }
     compute_bbox(tiepoints, scales, transform, ifd);
     ifd.hint_cls = classify_ifd_hint(ifd, bigtiff);
+    uint64_t ifd_bytes = estimate_ifd_bytes(ifd);
+    if (file_retained > cap || ifd_bytes > cap - file_retained) {
+      rec.truncated = true;
+      break;
+    }
+    file_retained += ifd_bytes;
     rec.ifds.push_back(ifd);
 
     uint8_t nb[8];
@@ -964,6 +1018,7 @@ static bool inspect_tiff(const char *disk_path, const char *rel_path,
   }
 
   fclose(fp);
+  retained_out = estimate_rec_bytes(rec);
   return true;
 }
 
@@ -1202,6 +1257,13 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
     params[0] = '\0';
     int n = callback(instance, FPM_CB_GET_PARAMSTR, params,
                      (int64_t)sizeof(params));
+    if (n < 0 || n >= (int)sizeof(params)) {
+      callback(instance, FPM_CB_LOG,
+               (void *)"geo: parameter string exceeds maximum supported length",
+               FPM_LOG_ERROR);
+      erase_state(instance);
+      return FPM_ERROR_INVALID_PARAM;
+    }
     if (n > 0 && !parse_params(params, st)) {
       callback(instance, FPM_CB_LOG,
                (void *)"invalid option (expected out=<path|none>, "
@@ -1257,21 +1319,45 @@ extern "C" FPM_EXPORT int __cdecl FpmMain(int operation, FPM_CALLBACK callback,
           GeoFileRec rec;
           rec.path = e->rel_path ? e->rel_path : "";
           rec.size = e->size;
-          st.records.push_back(rec);
+          uint64_t rbytes = estimate_rec_bytes(rec);
+          if (st.retained_bytes <= kMaxRetainedBytesTotal &&
+              rbytes <= kMaxRetainedBytesTotal - st.retained_bytes) {
+            st.retained_bytes += rbytes;
+            st.records.push_back(rec);
+          } else if (!st.retention_capped_logged) {
+            st.retention_capped_logged = true;
+            callback(instance, FPM_CB_LOG,
+                     (void *)"geo: retained metadata budget (64 MiB) reached; "
+                             "remaining records omitted from sidecar",
+                     FPM_LOG_WARN);
+          }
         } else {
           st.non_tiff_skipped++;
         }
       } else if (e->disk_path && e->disk_path[0] != '\0' &&
                  is_tiff_ext(e->rel_path) && e->size >= 8) {
+        uint64_t avail = (st.retained_bytes < kMaxRetainedBytesTotal)
+                             ? (kMaxRetainedBytesTotal - st.retained_bytes)
+                             : 0;
         GeoFileRec rec;
+        uint64_t rbytes = 0;
         if (inspect_tiff(e->disk_path, e->rel_path, e->size, st.max_ifds,
-                         rec)) {
+                         avail, rec, rbytes)) {
           if (rec.geotiff == 1)
             st.geotiff_files++;
           if (rec.bigtiff == 1)
             st.bigtiff_files++;
           st.total_ifds += (uint64_t)rec.ifds.size();
-          st.records.push_back(rec);
+          if (avail > 0 && rbytes <= avail) {
+            st.retained_bytes += rbytes;
+            st.records.push_back(rec);
+          } else if (!st.retention_capped_logged) {
+            st.retention_capped_logged = true;
+            callback(instance, FPM_CB_LOG,
+                     (void *)"geo: retained metadata budget (64 MiB) reached; "
+                             "remaining records omitted from sidecar",
+                     FPM_LOG_WARN);
+          }
         } else {
           st.non_tiff_skipped++;
         }
