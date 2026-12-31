@@ -1148,8 +1148,19 @@ void BLOCK_EXTRACTOR::ExtractBlock (DIRECTORY_BLOCK *dirblock, int block_num, co
 
     char *compressor = AddTempfile(resolved);
     int result = MultiDecompress(compressor ? compressor : resolved, extractor_callback, this);
-    if (has_error) {
+    char safe_method[MAX_METHOD_STRLEN];
+    HideEncryptionKeys(resolved, safe_method);
+    {
+      volatile char *vp = resolved;
+      for (size_t zi = 0; zi < sizeof(resolved); zi++) vp[zi] = 0;
+    }
+    if (compressor) {
+      volatile char *vp = compressor;
+      while (*vp) *vp++ = 0;
       free(compressor);
+      compressor = NULL;
+    }
+    if (has_error) {
       if (outfile_p->isopen()) { outfile_p->close(); outfile_p->remove(); }
       flush_progress(true, true);
       return;
@@ -1160,20 +1171,17 @@ void BLOCK_EXTRACTOR::ExtractBlock (DIRECTORY_BLOCK *dirblock, int block_num, co
     }
     if (!threaded_ui) {
       if (result < 0 && result != FREEARC_ERRCODE_NO_MORE_DATA_REQUIRED) {
-        free(compressor);
         if (outfile_p->isopen()) { outfile_p->close(); outfile_p->remove(); }
       }
       CHECK(result != FREEARC_ERRCODE_OPERATION_TERMINATED, (s, "ERROR: operation terminated by user"));
     } else if (result == FREEARC_ERRCODE_OPERATION_TERMINATED) {
-      free(compressor);
       if (outfile_p->isopen()) { outfile_p->close(); outfile_p->remove(); }
       set_error(result, "ERROR: operation terminated by user");
       return;
     }
 #endif
     if (result == FREEARC_ERRCODE_INVALID_COMPRESSOR) {
-      std::string rcopy(resolved);
-      free(compressor);
+      std::string rcopy(safe_method);
       if (threaded_ui) {
         set_error(result, std::string("ERROR: unsupported compression method ") + rcopy);
         return;
@@ -1181,7 +1189,6 @@ void BLOCK_EXTRACTOR::ExtractBlock (DIRECTORY_BLOCK *dirblock, int block_num, co
       CHECK(false, (s, "ERROR: unsupported compression method %s", rcopy.c_str()));
     }
     if (result < 0 && result != FREEARC_ERRCODE_NO_MORE_DATA_REQUIRED) {
-      free(compressor);
       if (outfile_p->isopen()) { outfile_p->close(); outfile_p->remove(); }
       if (threaded_ui) {
         set_error(result, "ERROR: archive data corrupted (decompression fails)");
@@ -1189,7 +1196,6 @@ void BLOCK_EXTRACTOR::ExtractBlock (DIRECTORY_BLOCK *dirblock, int block_num, co
       }
       CHECK(false, (s, "ERROR: archive data corrupted (decompression fails)"));
     }
-    free(compressor);
     outfile_close(false);
   }
   flush_progress(true, true);

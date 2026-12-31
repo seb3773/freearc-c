@@ -72,9 +72,9 @@
 
 #define Encode_LZP_MinMatchLen(Len)  ((Len)*65536)
 #define Encode_LZP_HT_Size(Size)     ((Size)*256)
-#define Get_LZP_MinMatchLen(Mode)    ((Mode)/65536%32767)
+#define Get_LZP_MinMatchLen(Mode)    ((uint32)(Mode)/65536u%32767u)
 #define LZP_MaxMatchLen              32768
-#define Get_LZP_HT_Size(Mode)        ((1<<((Mode)/256%256))-1)
+#define Get_LZP_HT_Size(Mode)        ((1u<<(((uint32)(Mode)>>8)&0x1Fu))-1u)
 #define LZP_Enabled(Mode)            ((Mode)/256)
 #define Disable_LZP(Mode)            ((Mode)%256)
 #define DisableAllButLZP(Mode)       ((Mode)/256*256)

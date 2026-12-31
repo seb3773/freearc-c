@@ -298,6 +298,56 @@ struct SfxInstallerState {
 
 static SfxInstallerState g_sfx_inst;
 
+static inline void sfx_installer_atexit_wipe(void) {
+  if (g_sfx_inst.wipe_after && !g_sfx_inst.workdir.empty()) {
+    std::string dir = g_sfx_inst.workdir;
+    g_sfx_inst.workdir.clear();
+    g_sfx_inst.wipe_after = false;
+    sfx_wipe_dir(dir);
+  }
+}
+
+static inline bool sfx_create_exclusive_tempdir(std::string &out_dir) {
+#ifdef _WIN32
+  wchar_t base[MAX_PATH] = {0};
+  DWORD tlen = GetTempPathW(MAX_PATH, base);
+  if (tlen == 0 || tlen >= MAX_PATH - 24) return false;
+  unsigned long pid = (unsigned long)GetCurrentProcessId();
+  ULONGLONG tick = GetTickCount64();
+  for (unsigned attempt = 0; attempt < 256; attempt++) {
+    wchar_t cand[MAX_PATH];
+    _snwprintf(cand, MAX_PATH, L"%lsfreearc_%lu_%llu_%u",
+               base, pid, (unsigned long long)(tick + attempt), attempt);
+    cand[MAX_PATH - 1] = L'\0';
+    if (CreateDirectoryW(cand, NULL)) {
+      DWORD attr = GetFileAttributesW(cand);
+      if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        RemoveDirectoryW(cand);
+        continue;
+      }
+      int n = WideCharToMultiByte(CP_UTF8, 0, cand, -1, NULL, 0, NULL, NULL);
+      if (n <= 0) { RemoveDirectoryW(cand); return false; }
+      std::string u8((size_t)n, '\0');
+      WideCharToMultiByte(CP_UTF8, 0, cand, -1, &u8[0], n, NULL, NULL);
+      if (!u8.empty() && u8.back() == '\0') u8.pop_back();
+      out_dir = u8;
+      return true;
+    }
+  }
+  return false;
+#else
+  const char *tmp = getenv("TMPDIR");
+  if (!tmp || !*tmp) tmp = "/tmp";
+  char tmpl[PATH_MAX];
+  int n = snprintf(tmpl, sizeof(tmpl), "%s/freearc_inst_XXXXXX", tmp);
+  if (n < 0 || (size_t)n >= sizeof(tmpl)) return false;
+  char *d = mkdtemp(tmpl);
+  if (!d) return false;
+  out_dir = d;
+  return true;
+#endif
+}
+
 class SfxInstallerUI : public CUI {
 public:
   bool AllowProcessing(char cmd, int silent, FILENAME arcname,
@@ -312,12 +362,12 @@ public:
         COMMAND *c = CurrentProcess->cmd;
         bool want_temp = c->force_temp || (!c->user_set_outpath && g_sfx_inst.cfg.use_temp);
         if (want_temp) {
-          MYDIR tmp;
-          if (!tmp.create_tempdir()) {
+          std::string tmp_dir;
+          if (!sfx_create_exclusive_tempdir(tmp_dir)) {
             fprintf(stderr, "ERROR: cannot create temporary installer directory\n");
             return FALSE;
           }
-          effective_out = tmp.utf8name;
+          effective_out = tmp_dir;
           g_sfx_inst.wipe_after = !(c->keep_temp || g_sfx_inst.cfg.keep_temp);
         } else {
           if (effective_out.empty()) effective_out = ".";
@@ -332,6 +382,13 @@ public:
       }
       g_sfx_inst.active_run = true;
       g_sfx_inst.workdir = effective_out;
+      if (g_sfx_inst.wipe_after) {
+        static bool sfx_atexit_reg = false;
+        if (!sfx_atexit_reg) {
+          sfx_atexit_reg = true;
+          atexit(sfx_installer_atexit_wipe);
+        }
+      }
     }
 
     if (silent == 0 && is_extract && !g_sfx_inst.cfg.title.empty()) {
@@ -509,8 +566,6 @@ static inline int sfx_installer_finalize(const COMMAND &command) {
                                      command.installer_extra_args, is_explicit);
     }
   }
-  if (g_sfx_inst.wipe_after && !g_sfx_inst.workdir.empty()) {
-    sfx_wipe_dir(g_sfx_inst.workdir);
-  }
+  sfx_installer_atexit_wipe();
   return rc;
 }

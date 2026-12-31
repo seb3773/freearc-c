@@ -1053,10 +1053,10 @@ extern "C" int InjectDecryptionKeyEx (char *method, const char *password, size_t
             return FREEARC_ERRCODE_INVALID_COMPRESSOR;
         }
         uint64 need_bytes = (uint64)e->argon2_mem_kib * 1024ULL;
-        if ((g_enc_decomp_mem_limit > 0 && need_bytes > g_enc_decomp_mem_limit) ||
+        if (e->argon2_time > ENC_ARGON2_DEFAULT_MAX_TIME ||
+            (g_enc_decomp_mem_limit > 0 && need_bytes > g_enc_decomp_mem_limit) ||
             (g_enc_decomp_mem_limit == 0 &&
-             (e->argon2_mem_kib > ENC_ARGON2_DEFAULT_DECODE_CAP_KIB ||
-              e->argon2_time > ENC_ARGON2_DEFAULT_MAX_TIME)))
+             e->argon2_mem_kib > ENC_ARGON2_DEFAULT_DECODE_CAP_KIB))
         {
             delete cm;
             return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
@@ -1082,7 +1082,7 @@ extern "C" int InjectDecryptionKeyEx (char *method, const char *password, size_t
     }
     else
     {
-        if (g_enc_decomp_mem_limit == 0 && e->numIterations > ENC_PBKDF2_DEFAULT_MAX_ITER)
+        if (e->numIterations > ENC_PBKDF2_DEFAULT_MAX_ITER)
         {
             delete cm;
             return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;

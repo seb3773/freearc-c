@@ -11,9 +11,9 @@
 #define _4x4_VERSION     0
 #define _4x4_HEADER_SIZE 8
 
-static MemSize _4x4_max_out (MemSize insize)
+static uint64 _4x4_max_out (uint64 insize)
 {
-  return insize + (insize/4) + 16*kb;
+  return insize + (insize/4) + 16ull*kb;
 }
 
 static MemSize _4x4_effective_block (_4x4_METHOD *method)
@@ -187,7 +187,7 @@ struct _4x4MTCompressor : MTCompressor<_4x4Job>
     }
     BlockSize = (int) eff;
     in_buf_size = BlockSize;
-    MemSize max_o = (MemSize)_4x4_HEADER_SIZE + _4x4_max_out (eff);
+    uint64 max_o = (uint64)_4x4_HEADER_SIZE + _4x4_max_out ((uint64)eff);
     out_buf_size = (max_o > (MemSize)INT_MAX) ? INT_MAX : (int)max_o;
     if (out_buf_size < BlockSize + _4x4_HEADER_SIZE)
       out_buf_size = BlockSize + _4x4_HEADER_SIZE;
@@ -360,17 +360,16 @@ int _4x4MTCompressor::main_cycle()
   // while the encoder sized chunks to the inner codec dictionary (e.g. 96 MiB
   // for -m3/-m4/-m5). Derive the safety cap from GetDecompressionMem64() in
   // that case (matching doit("get_block_size")).
+  if (BlockSize <= 0) return FREEARC_ERRCODE_INVALID_COMPRESSOR;
   uint64 max_chunk_base = (uint64)BlockSize;
 #ifdef FREEARC_DECOMPRESS_ONLY
-  if (!has_explicit_block && max_chunk_base > 0) {
+  if (!has_explicit_block) {
     uint64 tmem = ::GetDecompressionMem64 (Method);
     if (tmem > max_chunk_base)
       max_chunk_base = mymin (tmem, (uint64)(1024 * mb));
   }
 #endif
-  uint64 max_chunk = (max_chunk_base > 0)
-      ? mymin((uint64)INT_MAX, mymax(max_chunk_base * 2, (uint64)(64 * mb)))
-      : (uint64)INT_MAX;
+  uint64 max_chunk = mymin((uint64)INT_MAX, _4x4_max_out(max_chunk_base));
 
   for (;;) {
     unsigned char hdr[_4x4_HEADER_SIZE];
@@ -492,7 +491,7 @@ uint64 _4x4_METHOD::GetCompressionMem64 (void)
   uint64 tmem = ::GetCompressionMem64 (Method);
   compress_4x4_workers = save_w;
   compress_all_at_once = save_once;
-  uint64 imem = 2ull * (_4x4_HEADER_SIZE + _4x4_max_out ((MemSize)bs));
+  uint64 imem = 2ull * (_4x4_HEADER_SIZE + _4x4_max_out (bs));
   return slots * (tmem + imem);
 }
 
@@ -525,7 +524,7 @@ void _4x4_METHOD::SetCompressionMem64 (uint64 mem)
   uint64 per = ::GetCompressionMem64 (Method);
   compress_4x4_workers = save_w;
   compress_all_at_once = save_once;
-  uint64 imem = 2ull * (_4x4_HEADER_SIZE + _4x4_max_out ((MemSize)bs));
+  uint64 imem = 2ull * (_4x4_HEADER_SIZE + _4x4_max_out (bs));
   per += imem;
   if (per == 0) per = 1;
   uint64 max_nt64 = mem / per;
@@ -545,7 +544,7 @@ void _4x4_METHOD::SetDecompressionMem (MemSize mem)
   compress_all_at_once = 1;
   uint64 inner_decomp = ::GetDecompressionMem64 (Method);
   compress_all_at_once = save_once;
-  uint64 imem = 2ull * (_4x4_HEADER_SIZE + _4x4_max_out ((MemSize)bs));
+  uint64 imem = 2ull * (_4x4_HEADER_SIZE + _4x4_max_out (bs));
   uint64 per = inner_decomp + imem;
   if (per == 0) per = 1;
   int max_nt = (int) ((uint64)mem / per);
@@ -605,7 +604,7 @@ uint64 _4x4_METHOD::GetDecompressionMem64 (void)
   if (!BlockSize) bs = mymin ((uint64)(1024ull * mb - 1), mymax (8ull * mb, tmem));
 #endif
   compress_all_at_once = save_once;
-  uint64 imem = 2ull * (_4x4_HEADER_SIZE + _4x4_max_out ((MemSize)bs));
+  uint64 imem = 2ull * (_4x4_HEADER_SIZE + _4x4_max_out (bs));
   return t * (tmem + imem) + i * imem;
 }
 
@@ -642,7 +641,7 @@ COMPRESSION_METHOD* parse_4x4 (char** parameters)
       if (!error) p->NumThreads = n;
       else        error = 0, p->BlockSize = parseMem (param, &error);
     }
-    if (error) { delete p; return NULL; }
+    if (error || p->BlockSize > (MemSize)(INT_MAX - _4x4_HEADER_SIZE - 16*kb)) { delete p; return NULL; }
     return p;
   }
   return NULL;

@@ -14,9 +14,144 @@
 #  include <commctrl.h>
 #  include <shlobj.h>
 #else
-#  include <X11/Xlib.h>
-#  include <X11/Xutil.h>
-#  include <X11/keysym.h>
+#  if defined(__has_include)
+#    if __has_include(<X11/Xlib.h>) && __has_include(<X11/Xutil.h>) && __has_include(<X11/keysym.h>)
+#      include <X11/Xlib.h>
+#      include <X11/Xutil.h>
+#      include <X11/keysym.h>
+#      define SFX_HAVE_X11_HEADERS 1
+#    endif
+#  endif
+#  ifndef SFX_HAVE_X11_HEADERS
+/* Minimal ABI-compatible X11 types/constants for dlopen("libX11.so.6") without libx11-dev */
+typedef struct _XDisplay Display;
+typedef struct _XGC *GC;
+typedef struct _XGCValues XGCValues;
+typedef unsigned long XID;
+typedef XID Window;
+typedef XID Colormap;
+typedef XID Drawable;
+typedef XID Font;
+typedef XID KeySym;
+typedef unsigned long Atom;
+typedef int Bool;
+typedef int Status;
+typedef struct {
+  unsigned long pixel;
+  unsigned short red, green, blue;
+  char flags;
+  char pad;
+} XColor;
+typedef struct {
+  long flags;
+  int x, y, width, height;
+  int min_width, min_height, max_width, max_height;
+  int width_inc, height_inc;
+  struct { int x, y; } min_aspect, max_aspect;
+  int base_width, base_height, win_gravity;
+} XSizeHints;
+typedef struct {
+  void *ext_data;
+  Font fid;
+  unsigned direction;
+  unsigned min_char_or_byte2;
+  unsigned max_char_or_byte2;
+  unsigned min_byte1;
+  unsigned max_byte1;
+  Bool all_chars_exist;
+  unsigned default_char;
+  int n_properties;
+  void *properties;
+  struct { short lbearing, rbearing, width, ascent, descent; unsigned short attributes; } min_bounds, max_bounds;
+  void *per_char;
+  int ascent, descent;
+} XFontStruct;
+typedef struct {
+  int type;
+  unsigned long serial;
+  Bool send_event;
+  Display *display;
+  Window window, root, subwindow;
+  unsigned long time;
+  int x, y, x_root, y_root;
+  unsigned int state, keycode;
+  Bool same_screen;
+} XKeyEvent;
+typedef struct {
+  int type;
+  unsigned long serial;
+  Bool send_event;
+  Display *display;
+  Window window, root, subwindow;
+  unsigned long time;
+  int x, y, x_root, y_root;
+  unsigned int state, button;
+  Bool same_screen;
+} XButtonEvent;
+typedef struct {
+  int type;
+  unsigned long serial;
+  Bool send_event;
+  Display *display;
+  Window window;
+  int x, y, width, height, count;
+} XExposeEvent;
+typedef struct {
+  int type;
+  unsigned long serial;
+  Bool send_event;
+  Display *display;
+  Window window;
+  Atom message_type;
+  int format;
+  union { char b[20]; short s[10]; long l[5]; } data;
+} XClientMessageEvent;
+typedef union _XEvent {
+  int type;
+  XKeyEvent xkey;
+  XButtonEvent xbutton;
+  XExposeEvent xexpose;
+  XClientMessageEvent xclient;
+  long pad[24];
+} XEvent;
+typedef struct _XComposeStatus {
+  void *compose_ptr;
+  int chars_matched;
+} XComposeStatus;
+#    ifndef False
+#      define False 0
+#    endif
+#    ifndef DoRed
+#      define DoRed   (1 << 0)
+#      define DoGreen (1 << 1)
+#      define DoBlue  (1 << 2)
+#    endif
+#    ifndef PMinSize
+#      define PMinSize (1L << 4)
+#      define PMaxSize (1L << 5)
+#    endif
+#    ifndef KeyPressMask
+#      define KeyPressMask        (1L << 0)
+#      define ButtonPressMask     (1L << 2)
+#      define ExposureMask        (1L << 15)
+#      define StructureNotifyMask (1L << 17)
+#    endif
+#    ifndef KeyPress
+#      define KeyPress      2
+#      define ButtonPress   4
+#      define Expose        12
+#      define ClientMessage 33
+#    endif
+#    ifndef NoSymbol
+#      define NoSymbol 0L
+#    endif
+#    ifndef XK_BackSpace
+#      define XK_BackSpace 0xff08
+#      define XK_Return    0xff0d
+#      define XK_Escape    0xff1b
+#      define XK_KP_Enter  0xff8d
+#    endif
+#  endif
 #  include <dlfcn.h>
 #  include <errno.h>
 #  include <poll.h>

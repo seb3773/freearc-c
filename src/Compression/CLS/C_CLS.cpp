@@ -377,6 +377,8 @@ struct ClsCallContext {
   bool allow_mutate;
   volatile int host_abort_err;
   bool alloc_cleaned;
+  bool mtx_initialized;
+  bool owned_by_tls_slot;
   std::vector<void *> call_allocs;
 #ifdef FREEARC_WIN
   CRITICAL_SECTION alloc_cs;
@@ -385,14 +387,27 @@ struct ClsCallContext {
 #endif
 
   ClsCallContext(CLS_METHOD *m, const char *p, CALLBACK_FUNC *cb, void *aux,
-                 bool mutate)
+                 bool mutate, bool tls_owned = false)
       : method(m), params(p), callback(cb), auxdata(aux), allow_mutate(mutate),
-        host_abort_err(0), alloc_cleaned(false) {
+        host_abort_err(0), alloc_cleaned(false), mtx_initialized(true),
+        owned_by_tls_slot(tls_owned) {
 #ifdef FREEARC_WIN
     InitializeCriticalSection(&alloc_cs);
 #else
     pthread_mutex_init(&alloc_mtx, NULL);
 #endif
+  }
+
+  void reset(CLS_METHOD *m, const char *p, CALLBACK_FUNC *cb, void *aux,
+             bool mutate) {
+    cleanup();
+    method = m;
+    params = p;
+    callback = cb;
+    auxdata = aux;
+    allow_mutate = mutate;
+    host_abort_err = 0;
+    alloc_cleaned = false;
   }
 
   void track_alloc(void *p) {
@@ -432,14 +447,19 @@ struct ClsCallContext {
       return;
     alloc_cleaned = true;
     free_tracked_allocs(call_allocs);
-#ifdef FREEARC_WIN
-    DeleteCriticalSection(&alloc_cs);
-#else
-    pthread_mutex_destroy(&alloc_mtx);
-#endif
   }
 
-  ~ClsCallContext() { cleanup(); }
+  ~ClsCallContext() {
+    cleanup();
+    if (mtx_initialized) {
+      mtx_initialized = false;
+#ifdef FREEARC_WIN
+      DeleteCriticalSection(&alloc_cs);
+#else
+      pthread_mutex_destroy(&alloc_mtx);
+#endif
+    }
+  }
 };
 
 static int map_host_cb_err(ClsCallContext *ctx, int err) {
@@ -756,9 +776,43 @@ extern "C" int RefreshClsCompressors(void) {
   return refresh_cls_locked();
 }
 
+struct ClsTlsCtxHolder {
+  ClsCallContext *ctx;
+  ClsTlsCtxHolder() : ctx(NULL) {}
+  ~ClsTlsCtxHolder() {
+    if (ctx) {
+      delete ctx;
+      ctx = NULL;
+    }
+  }
+};
+
 static FA_THREAD_LOCAL ClsPluginInfo *tl_inflight_cls = NULL;
 static FA_THREAD_LOCAL ClsPluginInfo *tl_locked_cls = NULL;
 static FA_THREAD_LOCAL ClsCallContext *tl_active_cls_ctx = NULL;
+static thread_local ClsTlsCtxHolder tl_cls_ctx_holder;
+
+static ClsCallContext *acquire_tls_cls_ctx(CLS_METHOD *m, const char *p,
+                                           CALLBACK_FUNC *cb, void *aux,
+                                           bool mutate) {
+  if (tl_active_cls_ctx == NULL) {
+    if (!tl_cls_ctx_holder.ctx) {
+      tl_cls_ctx_holder.ctx = new ClsCallContext(m, p, cb, aux, mutate, true);
+    } else {
+      tl_cls_ctx_holder.ctx->reset(m, p, cb, aux, mutate);
+    }
+    return tl_cls_ctx_holder.ctx;
+  }
+  return new ClsCallContext(m, p, cb, aux, mutate, false);
+}
+
+static void release_tls_cls_ctx(ClsCallContext *ctx) {
+  if (!ctx)
+    return;
+  ctx->cleanup();
+  if (!ctx->owned_by_tls_slot)
+    delete ctx;
+}
 
 static void teardown_plugin_info(ClsPluginInfo *info) {
   if (!info)
@@ -803,8 +857,9 @@ extern "C" void UnwindClsThreadState(void) {
     tl_inflight_cls = NULL;
   }
   if (tl_active_cls_ctx) {
-    tl_active_cls_ctx->cleanup();
+    ClsCallContext *ctx = tl_active_cls_ctx;
     tl_active_cls_ctx = NULL;
+    release_tls_cls_ctx(ctx);
   }
 }
 
@@ -851,11 +906,14 @@ CLS_METHOD::~CLS_METHOD() {
 }
 
 static int invoke_plugin(const ClsPluginInfo *plug, int op, ClsCallContext *ctx) {
-  if (!plug || !plug->main_fn)
+  if (!plug || !plug->main_fn) {
+    release_tls_cls_ctx(ctx);
     return CLS_ERROR_GENERAL;
+  }
   ClsPluginInfo *mut = const_cast<ClsPluginInfo *>(plug);
   __atomic_add_fetch(&mut->in_flight, 1, __ATOMIC_ACQ_REL);
   tl_inflight_cls = mut;
+  ClsCallContext *prev_ctx = tl_active_cls_ctx;
   tl_active_cls_ctx = ctx;
 
   int rc;
@@ -877,16 +935,18 @@ static int invoke_plugin(const ClsPluginInfo *plug, int op, ClsCallContext *ctx)
 #endif
   }
 
-  tl_active_cls_ctx = NULL;
+  tl_active_cls_ctx = prev_ctx;
   tl_inflight_cls = NULL;
   __atomic_sub_fetch(&mut->in_flight, 1, __ATOMIC_ACQ_REL);
-  ctx->cleanup();
+  release_tls_cls_ctx(ctx);
   return rc;
 }
 
 int CLS_METHOD::prepare_method(void) {
-  ClsCallContext ctx(this, params, NULL, NULL, true);
-  int rc = invoke_plugin(plugin, CLS_PREPARE_METHOD, &ctx);
+  ClsCallContext *ctx = acquire_tls_cls_ctx(this, params, NULL, NULL, true);
+  if (!ctx)
+    return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
+  int rc = invoke_plugin(plugin, CLS_PREPARE_METHOD, ctx);
   if (rc == CLS_ERROR_NOT_IMPLEMENTED) {
     prepared = true;
     return CLS_OK;
@@ -904,9 +964,11 @@ int CLS_METHOD::doit(char *what, int param, void *data, CALLBACK_FUNC *cb) {
 }
 
 int CLS_METHOD::decompress(CALLBACK_FUNC *cb, void *data) {
-  ClsCallContext ctx(this, params, cb, data, false);
-  int rc = invoke_plugin(plugin, CLS_DECOMPRESS, &ctx);
-  int abort_err = __atomic_load_n(&ctx.host_abort_err, __ATOMIC_ACQUIRE);
+  ClsCallContext *ctx = acquire_tls_cls_ctx(this, params, cb, data, false);
+  if (!ctx)
+    return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
+  int rc = invoke_plugin(plugin, CLS_DECOMPRESS, ctx);
+  int abort_err = __atomic_load_n(&ctx->host_abort_err, __ATOMIC_ACQUIRE);
   if (rc < 0)
     return abort_err != 0 ? abort_err : cls_to_freearc_err(rc);
   return rc;
@@ -918,9 +980,11 @@ MemSize CLS_METHOD::GetDecompressionMem(void) {
 
 #ifndef FREEARC_DECOMPRESS_ONLY
 int CLS_METHOD::compress(CALLBACK_FUNC *cb, void *data) {
-  ClsCallContext ctx(this, params, cb, data, false);
-  int rc = invoke_plugin(plugin, CLS_COMPRESS, &ctx);
-  int abort_err = __atomic_load_n(&ctx.host_abort_err, __ATOMIC_ACQUIRE);
+  ClsCallContext *ctx = acquire_tls_cls_ctx(this, params, cb, data, false);
+  if (!ctx)
+    return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
+  int rc = invoke_plugin(plugin, CLS_COMPRESS, ctx);
+  int abort_err = __atomic_load_n(&ctx->host_abort_err, __ATOMIC_ACQUIRE);
   if (rc < 0)
     return abort_err != 0 ? abort_err : cls_to_freearc_err(rc);
   return rc;

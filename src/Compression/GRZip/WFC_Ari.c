@@ -631,7 +631,8 @@ sint32 GRZip_WFC_Ari_Encode(uint8* Input,sint32 Size,uint8* Output)
 sint32 GRZip_WFC_Ari_Decode(uint8* Input,uint32 InSize,uint32 Size,uint8* Output)
 {
   if (Size == 0) return GRZ_CRC_ERROR;
-  uint8* InputEnd=Input+(size_t)InSize+8;
+  if (__builtin_expect(InSize < 5, 0)) return GRZ_CRC_ERROR;
+  uint8* InputEnd=Input+(size_t)InSize;
   uint8* SOutput=Output;
   uint8* OutputEnd=SOutput+Size;
 
@@ -648,7 +649,8 @@ sint32 GRZip_WFC_Ari_Decode(uint8* Input,uint32 InSize,uint32 Size,uint8* Output
   ARICode-=ACumFreq*Range;                                 \
   Range*=AFreq;                                            \
   while(Range<ARI_RangeTOP)                                \
-    {ARICode=(ARICode<<8)|ARI_InTgtByte();Range<<=8;}      \
+    {if (__builtin_expect(Input>=InputEnd, 0)) goto bad_data; \
+     ARICode=(ARICode<<8)|ARI_InTgtByte();Range<<=8;}      \
 }                                                          \
 
 #define ARI_Decode_0(FFreq0)                               \
@@ -663,7 +665,6 @@ sint32 GRZip_WFC_Ari_Decode(uint8* Input,uint32 InSize,uint32 Size,uint8* Output
   ARI_Decode(Model_MaxFreq-FAFreq,FAFreq,Model_MaxFreq);   \
 }                                                          \
 
-  if (__builtin_expect((size_t)(InputEnd - Input) < 5, 0)) return GRZ_CRC_ERROR;
   ARICode|=ARI_InTgtByte();ARICode<<=8;
   ARICode|=ARI_InTgtByte();ARICode<<=8;
   ARICode|=ARI_InTgtByte();ARICode<<=8;

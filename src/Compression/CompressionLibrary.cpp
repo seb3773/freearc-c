@@ -389,9 +389,16 @@ static int multi_coalesce_callback (const char *what, void *buf, int size, void 
 
 
 // ����������� ������, ������ �������� �������
+static inline void clib_secure_zero_str(char *s) {
+  if (!s) return;
+  volatile unsigned char *p = (volatile unsigned char *)s;
+  while (*p) *p++ = 0;
+}
+
 int MultiDecompress (char *_method, CALLBACK_FUNC *callback, void *auxdata)
 {
   char *method = strdup_msg(_method);
+  if (!method) return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
 
   // �������� ���������� �� ��������� ��������� � �������� ��� ������� �� ��� ��������� ����
   CMETHOD cm[MAX_METHODS_IN_COMPRESSOR];
@@ -409,7 +416,10 @@ int MultiDecompress (char *_method, CALLBACK_FUNC *callback, void *auxdata)
     param[i].write.Create(0,1);
   }
   int cur_block_threads = decompress_block_threads;
+  if (N <= 0) { clib_secure_zero_str(method); FreeAndNil(method); return FREEARC_ERRCODE_INVALID_COMPRESSOR; }
   // Start N threads
+  int started = 0;
+  bool spawn_failed = false;
   for (int i=0; i<N; i++)
   {
     param[i].thread_num    = i;
@@ -426,15 +436,30 @@ int MultiDecompress (char *_method, CALLBACK_FUNC *callback, void *auxdata)
     param[i].eof           = 0;
     param[i].cancelled     = 0;
     param[i].block_threads = cur_block_threads;
-    param[i].thread.Create (multi_decompress_thread, &param[i]);
+    if (!param[i].thread.Create (multi_decompress_thread, &param[i])) {
+      spawn_failed = true;
+      break;
+    }
+    started++;
   }
 
-  done.Lock();    // wait for error or finish of last thread
+  if (spawn_failed) {
+    param[0].SetExitCode(FREEARC_ERRCODE_NOT_ENOUGH_MEMORY);
+    for (int i=0; i<N; i++) {
+      __atomic_store_n(&param[i].eof, 1, __ATOMIC_RELEASE);
+      __atomic_store_n(&param[i].cancelled, 1, __ATOMIC_RELEASE);
+      param[i].read.Release();
+      param[i].write.Release();
+    }
+  } else {
+    done.Lock();    // wait for error or finish of last thread
+  }
 
-  // Wait until all threads will be finished and return errcode or 0 at success
-  for (int i=0; i<N; i++)
+  // Wait until all started threads will be finished and return errcode or 0 at success
+  for (int i=0; i<started; i++)
     param[i].thread.Wait();
     //printf("\nreleased %d    ", i);
+  clib_secure_zero_str(method);
   FreeAndNil(method);
   return retcode;
 }
@@ -622,9 +647,11 @@ int MultiCompress (char *_method, CALLBACK_FUNC *callback, void *auxdata)
     return Compress (_method, callback, auxdata);
 
   char *method = strdup_msg(_method);
+  if (!method) return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
   CMETHOD cm[MAX_METHODS_IN_COMPRESSOR];
   Params  param[MAX_METHODS_IN_COMPRESSOR];
   int N = split (method, COMPRESSION_METHODS_DELIMITER, cm, MAX_METHODS_IN_COMPRESSOR);
+  if (N <= 0) { clib_secure_zero_str(method); FreeAndNil(method); return FREEARC_ERRCODE_INVALID_COMPRESSOR; }
 
   CManualResetEvent  done;
   int                retcode = 0;
@@ -635,6 +662,8 @@ int MultiCompress (char *_method, CALLBACK_FUNC *callback, void *auxdata)
     param[i].read .Create(0,1);
     param[i].write.Create(0,1);
   }
+  int started = 0;
+  bool spawn_failed = false;
   for (int i=0; i<N; i++)
   {
     param[i].thread_num    = i;
@@ -650,13 +679,28 @@ int MultiCompress (char *_method, CALLBACK_FUNC *callback, void *auxdata)
     param[i].eof           = 0;
     param[i].cancelled     = 0;
     param[i].coalesce      = NULL;
-    param[i].thread.Create (multi_compress_thread, &param[i]);
+    if (!param[i].thread.Create (multi_compress_thread, &param[i])) {
+      spawn_failed = true;
+      break;
+    }
+    started++;
   }
 
-  done.Lock();
+  if (spawn_failed) {
+    param[0].SetExitCode(FREEARC_ERRCODE_NOT_ENOUGH_MEMORY);
+    for (int i=0; i<N; i++) {
+      __atomic_store_n(&param[i].eof, 1, __ATOMIC_RELEASE);
+      __atomic_store_n(&param[i].cancelled, 1, __ATOMIC_RELEASE);
+      param[i].read.Release();
+      param[i].write.Release();
+    }
+  } else {
+    done.Lock();
+  }
 
-  for (int i=0; i<N; i++)
+  for (int i=0; i<started; i++)
     param[i].thread.Wait();
+  clib_secure_zero_str(method);
   FreeAndNil(method);
   return retcode;
 }

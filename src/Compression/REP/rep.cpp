@@ -884,7 +884,7 @@ int rep_decompress (unsigned BlockSize, int MinCompression, int ChunkSize, int M
         READ(buf, ComprSize);
 
         // ��������� ����� �������� ������ ������ lens/offsets/datalens; ����� ���� ���� ��� ������� � ������� ����������� ������
-        if (ComprSize < sizeof(int32))  ReturnErrorCode (FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
+        if (ComprSize < 2 * sizeof(int32))  ReturnErrorCode (FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
         int         num = *(int32*)buf;  buf += sizeof(int32);
         if (num < 0 || (uint64)num > ((uint64)ComprSize - 2u*sizeof(int32)) / (3u*sizeof(int32)))
             ReturnErrorCode (FREEARC_ERRCODE_BAD_COMPRESSED_DATA);

@@ -1701,6 +1701,53 @@ public:
     return std::string(buf);
   }
 
+  static FILE *fopen_exclusive_write(const char *path, bool replace_regular = true) {
+#ifdef _WIN32
+    std::wstring wp = win_utf8_to_wide(path);
+    HANDLE h = CreateFileW(wp.c_str(), GENERIC_WRITE, FILE_SHARE_READ, NULL,
+                           CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE && GetLastError() == ERROR_FILE_EXISTS && replace_regular) {
+      DWORD attr = GetFileAttributesW(wp.c_str());
+      if (attr != INVALID_FILE_ATTRIBUTES &&
+          !(attr & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY))) {
+        DeleteFileW(wp.c_str());
+        h = CreateFileW(wp.c_str(), GENERIC_WRITE, FILE_SHARE_READ, NULL,
+                        CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+      }
+    }
+    if (h == INVALID_HANDLE_VALUE)
+      return NULL;
+    int fd = _open_osfhandle((intptr_t)h, _O_WRONLY | _O_BINARY);
+    if (fd < 0) {
+      CloseHandle(h);
+      return NULL;
+    }
+    FILE *fp = _fdopen(fd, "wb");
+    if (!fp) {
+      _close(fd);
+      return NULL;
+    }
+    return fp;
+#else
+    int fd = ::open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0666);
+    if (fd < 0 && errno == EEXIST && replace_regular) {
+      struct stat st;
+      if (lstat(path, &st) == 0 && S_ISREG(st.st_mode)) {
+        if (unlink(path) == 0)
+          fd = ::open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0666);
+      }
+    }
+    if (fd < 0)
+      return NULL;
+    FILE *fp = fdopen(fd, "wb");
+    if (!fp) {
+      ::close(fd);
+      return NULL;
+    }
+    return fp;
+#endif
+  }
+
   bool open_next_vol() {
     if (cur_f) {
       if (g_cleanup_open_fp == cur_f)
@@ -1711,7 +1758,7 @@ public:
     cur_vol_num++;
     std::string vname = get_vol_name(cur_vol_num);
     ensure_parent_dirs(vname);
-    cur_f = fopen(vname.c_str(), "wb");
+    cur_f = fopen_exclusive_write(vname.c_str(), true);
     if (!cur_f) {
       err_msg("ERROR: can't create volume %s (%s)\n", vname.c_str(),
               strerror(errno));
@@ -9393,7 +9440,7 @@ static void copy_used_cls_beside_archive(const std::string &arcname,
       err_msg("WARNING: --copy-cls cannot read '%s'\n", src.c_str());
       continue;
     }
-    FILE *fo = fopen(dst.c_str(), "wb");
+    FILE *fo = VolumeWriter::fopen_exclusive_write(dst.c_str(), true);
     if (!fo) {
       fclose(fi);
       err_msg("WARNING: --copy-cls cannot write '%s' (%s)\n", dst.c_str(),
@@ -10690,23 +10737,65 @@ static void arc_atexit_cleanup() {
 
 static std::string make_temp_dir() {
 #ifdef _WIN32
-  wchar_t tmp_path[MAX_PATH];
+  wchar_t tmp_path[MAX_PATH] = {0};
+  bool have_base = false;
   if (!g_work_dir.empty()) {
     std::wstring wwork = win_utf8_to_wide(g_work_dir.c_str());
-    wcsncpy(tmp_path, wwork.c_str(), MAX_PATH - 1);
-    tmp_path[MAX_PATH - 1] = L'\0';
-  } else {
-    GetTempPathW(MAX_PATH, tmp_path);
+    if (!wwork.empty() && wwork.size() < MAX_PATH - 24) {
+      wcsncpy(tmp_path, wwork.c_str(), MAX_PATH - 1);
+      tmp_path[MAX_PATH - 1] = L'\0';
+      size_t l = wcslen(tmp_path);
+      if (l > 0 && tmp_path[l - 1] != L'\\' && tmp_path[l - 1] != L'/') {
+        tmp_path[l++] = L'\\';
+        tmp_path[l] = L'\0';
+      }
+      have_base = true;
+    }
   }
-  wchar_t tmp_file[MAX_PATH];
-  if (GetTempFileNameW(tmp_path, L"arc", 0, tmp_file) == 0 &&
-      !g_work_dir.empty()) {
-    GetTempPathW(MAX_PATH, tmp_path);
-    GetTempFileNameW(tmp_path, L"arc", 0, tmp_file);
+  if (!have_base) {
+    DWORD tlen = GetTempPathW(MAX_PATH, tmp_path);
+    if (tlen == 0 || tlen >= MAX_PATH - 24)
+      CHECK(false, (s, "ERROR: can't determine temporary directory"));
   }
-  DeleteFileW(tmp_file);
-  CreateDirectoryW(tmp_file, NULL);
-  std::string res = win_wide_to_utf8(tmp_file);
+  unsigned long pid = (unsigned long)GetCurrentProcessId();
+  ULONGLONG tick = GetTickCount64();
+  wchar_t cand[MAX_PATH] = {0};
+  bool created = false;
+  for (unsigned attempt = 0; attempt < 256; attempt++) {
+    _snwprintf(cand, MAX_PATH, L"%lsarc_%lu_%llu_%u",
+               tmp_path, pid, (unsigned long long)(tick + attempt), attempt);
+    cand[MAX_PATH - 1] = L'\0';
+    if (CreateDirectoryW(cand, NULL)) {
+      DWORD attr = GetFileAttributesW(cand);
+      if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        RemoveDirectoryW(cand);
+        continue;
+      }
+      created = true;
+      break;
+    }
+  }
+  if (!created && !g_work_dir.empty()) {
+    DWORD tlen = GetTempPathW(MAX_PATH, tmp_path);
+    if (tlen > 0 && tlen < MAX_PATH - 24) {
+      for (unsigned attempt = 0; attempt < 256; attempt++) {
+        _snwprintf(cand, MAX_PATH, L"%lsarc_%lu_%llu_%u",
+                   tmp_path, pid, (unsigned long long)(tick + 256 + attempt), attempt);
+        cand[MAX_PATH - 1] = L'\0';
+        if (CreateDirectoryW(cand, NULL)) {
+          DWORD attr = GetFileAttributesW(cand);
+          if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_REPARSE_POINT)) {
+            RemoveDirectoryW(cand);
+            continue;
+          }
+          created = true;
+          break;
+        }
+      }
+    }
+  }
+  CHECK(created, (s, "ERROR: can't create temporary directory"));
+  std::string res = win_wide_to_utf8(cand);
   g_active_temp_dirs.push_back(res);
   return res;
 #else
@@ -10806,7 +10895,7 @@ static void replace_archive_files(const std::string &arcname,
         snprintf(rb, sizeof(rb), "%s.%03d.bak_replace", arcname.c_str(), j);
         arc_rename(rb, rv);
       }
-      CHECK(false, (s, "ERROR: failed to back up volume %s (%s); original preserved",
+      CHECK(false, (s, "ERROR: failed to back up volume %.200s (%s); original preserved",
                     vbuf, strerror(err)));
     }
     old_count = i;
@@ -10837,7 +10926,7 @@ static void replace_archive_files(const std::string &arcname,
       }
       if (had_single)
         arc_rename(single_bak.c_str(), arcname.c_str());
-      CHECK(false, (s, "ERROR: failed to install volume %s (%s); original preserved",
+      CHECK(false, (s, "ERROR: failed to install volume %.200s (%s); original preserved",
                     new_vbuf, strerror(err)));
     }
   }
@@ -13236,7 +13325,7 @@ int main(int argc, char **argv) {
 
     std::string tmp_dest = sfx_dest + ".tmp_sfx";
     ensure_parent_dirs(tmp_dest);
-    FILE *fout = fopen(tmp_dest.c_str(), "wb");
+    FILE *fout = VolumeWriter::fopen_exclusive_write(tmp_dest.c_str(), true);
     CHECK(fout, (s, "ERROR: cannot create output file %s (%s)",
                  tmp_dest.c_str(), strerror(errno)));
 

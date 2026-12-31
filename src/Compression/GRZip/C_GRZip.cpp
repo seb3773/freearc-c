@@ -347,19 +347,30 @@ sint32 GRZip_CheckBlockSign(uint8 * Input,sint32 Size)
   return (GRZ_NO_ERROR);
 }
 
+static inline bool GRZ_Valid_LZP_Mode(sint32 Mode)
+{
+  if (Mode < 0) return false;
+  uint32 um = (uint32)Mode;
+  uint32 ht_bits = (um >> 8) & 0xFFu;
+  uint32 mml = (um >> 16) % 32767u;
+  if (ht_bits < 1 || ht_bits > 24) return false;
+  if (mml < 4 || mml >= LZP_MaxMatchLen) return false;
+  return true;
+}
+
 static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Output,int depth)
 {
   if (depth > 8) return (GRZ_CRC_ERROR);
   if (Size<28) return (GRZ_UNEXPECTED_EOF);
   if ((*(sint32 *)(Input+24))!=RESERVED)
     return (GRZ_CRC_ERROR);
-  if ((*(sint32 *)(Input+16))+28>Size) return (GRZ_UNEXPECTED_EOF);
+  sint32 Result=*(sint32 *)(Input+16);
+  if (Result < 0 || Result > Size - 28) return (GRZ_UNEXPECTED_EOF);
   if ((*(sint32 *)(Input+20))!=RESERVED)
     return (GRZ_CRC_ERROR);
   sint32 OrigSize=*(sint32 *)(Input);
   sint32 Mode=*(sint32 *)(Input+4);
-  sint32 Result=*(sint32 *)(Input+16);
-  if (OrigSize < 0 || OrigSize > GRZ_MaxBlockSize || Result < 0)
+  if (OrigSize < 0 || OrigSize > GRZ_MaxBlockSize)
     return (GRZ_CRC_ERROR);
   if (Mode==-1)
   {
@@ -370,6 +381,7 @@ static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Outp
       memcpy(Output,Input+28,Result);
       return (Result);
     }
+    if (!GRZ_Valid_LZP_Mode(Mode)) return (GRZ_CRC_ERROR);
     Result=GRZip_LZP_Decode(Input+28,Result,Output,(uint32)OrigSize,Get_LZP_MinMatchLen(Mode),Get_LZP_HT_Size(Mode));
     return (Result);
   }
@@ -414,6 +426,8 @@ static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Outp
     return (Size);
   }
 
+  if (Mode < 0) return (GRZ_CRC_ERROR);
+  if (LZP_Enabled(Mode) && !GRZ_Valid_LZP_Mode(Mode)) return (GRZ_CRC_ERROR);
   sint32 LZPOrig = *(sint32 *)(Input+8);
   if (LZPOrig < 0 || LZPOrig > GRZ_MaxBlockSize) return (GRZ_CRC_ERROR);
   if (!LZP_Enabled(Mode) && LZPOrig != OrigSize) return (GRZ_CRC_ERROR);

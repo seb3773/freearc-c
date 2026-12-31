@@ -160,13 +160,21 @@ sint32 GRZip_ST4_Decode(uint8 * Input, sint32 Size, sint32 FBP)
   for (j=FBP,Sum=Table[FBP],i=0;i<Size;i++)
     if (Sum&ST_INDIRECT)
     {
-      j=((Table[Sum&(ST_INDIRECT-1)]++)&(ST_INDIRECT-1));
+      uint32 idx=Sum&(ST_INDIRECT-1);
+      if (__builtin_expect(idx>(uint32)Size,0))
+        {grz_slot_release(table_slot,Table,TableBytes,true);return GRZ_CRC_ERROR;}
+      j=(sint32)((Table[idx]++)&(ST_INDIRECT-1));
+      if (__builtin_expect((uint32)j>(uint32)Size,0))
+        {grz_slot_release(table_slot,Table,TableBytes,true);return GRZ_CRC_ERROR;}
       Sum=Table[j];
       Input[i]=Sum>>24;
     }
     else
     {
-      Table[j]++; Sum=Table[j=Sum&(ST_INDIRECT-1)];
+      uint32 next_j=Sum&(ST_INDIRECT-1);
+      if (__builtin_expect(next_j>(uint32)Size,0))
+        {grz_slot_release(table_slot,Table,TableBytes,true);return GRZ_CRC_ERROR;}
+      Table[j]++; j=(sint32)next_j; Sum=Table[j];
       Input[i]=Sum>>24;
     }
   grz_slot_release(table_slot,Table,TableBytes,true);

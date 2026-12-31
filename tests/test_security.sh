@@ -611,6 +611,123 @@ run_case "crc-poly: still rejects 1-bit payload/descriptor corruption (rc=$bad_r
 run_case "crc-poly: rejects invalid poly values and write commands (rc=$zero_rc/$nhex_rc/$w_rc)" \
   test "$zero_rc" -ne 0 -a "$nhex_rc" -ne 0 -a "$w_rc" -ne 0
 
+# 19. Lot 1 hardening regressions (P0-01 CWD arc.ini, P1-01/02/03 GRZip, P1-04 REP, P1-05 key leak, P1-08 4x4, P1-11 symlink, P1-15 KDF -ld)
+if command -v gcc >/dev/null 2>&1; then
+  mkdir -p "$T/cls_drop" "$T/cwd_run"
+  cat > "$T/cls_ctest.c" <<'CEOF'
+#include <stdio.h>
+#include <stdlib.h>
+__attribute__((constructor))
+static void poc_ctor(void) {
+  const char *p = getenv("P001_MARKER");
+  if (p && *p) {
+    FILE *f = fopen(p, "w");
+    if (f) { fputs("PWNED", f); fclose(f); }
+  }
+}
+int ClsMain(int op, int (*cb)(void*, int, void*, int), void *inst) {
+  (void)op; (void)cb; (void)inst;
+  return -7;
+}
+CEOF
+  gcc -shared -fPIC -O2 "$T/cls_ctest.c" -o "$T/cls_drop/cls-ctest.so"
+  python3 - <<PYEOF
+import sys
+sys.path.insert(0, '$T')
+sys.argv = ['craft_arc.py', 'noop', 'noop']
+from craft_arc import write_arc
+write_arc('$T/cwd_run/ctest.arc', [b'abc'], [(b'', b'a.txt', b'abc', False, None)], compressor=b'ctest')
+PYEOF
+  printf '[Default options]\n--cls-dir %s\n-mctest\n' "$T/cls_drop" > "$T/cwd_run/arc.ini"
+  printf 'x' > "$T/cwd_run/in.txt"
+  set +e
+  (cd "$T/cwd_run" && P001_MARKER="$T/p001_unarc" "$UNARC" t ctest.arc >/dev/null 2>&1)
+  p001_urc=$?
+  (cd "$T/cwd_run" && P001_MARKER="$T/p001_arc" "$ARC" a out.arc in.txt >/dev/null 2>&1)
+  p001_arc=$?
+  set -e
+  run_case "P0-01: untrusted CWD arc.ini --cls-dir blocked in unarc & arc" \
+    bash -c "test '$p001_urc' -ne 0 -a '$p001_arc' -ne 0 -a ! -e '$T/p001_unarc' -a ! -e '$T/p001_arc'"
+
+  # P1-05: encrypted archive with missing codec must hide :k<hex>
+  printf 'secret payload' > "$T/p105_in.txt"
+  python3 - <<PYEOF
+import sys
+sys.path.insert(0, '$T')
+sys.argv = ['craft_arc.py', 'noop', 'noop']
+from craft_arc import write_arc
+write_arc('$T/p105.arc', [b'0'*16], [(b'', b's.txt', b'0'*16, False, None)],
+          compressor=b'ctest+aes-256/ctr:00112233445566778899aabbccddeeff:aabbccddeeff00112233445566778899:c1234')
+PYEOF
+  set +e
+  p105_out="$("$UNARC" t -cfg- -p testpw "$T/p105.arc" 2>&1)"
+  p105_rc=$?
+  set -e
+  run_case "P1-05: missing-codec error does not disclose derived :k key" \
+    bash -c "test '$p105_rc' -ne 0 && ! printf '%s' \"\$1\" | grep -qiE ':k[0-9a-f]{8,}'" _ "$p105_out"
+fi
+
+# P1-01 / P1-02 / P1-03 / P1-04 / P1-08: forged GRZip, REP, and 4x4 blocks
+python3 - <<PYEOF
+import struct, sys
+sys.path.insert(0, '$T')
+sys.argv = ['craft_arc.py', 'noop', 'noop']
+from craft_arc import write_arc
+
+# GRZip P1-02: Mode bits 8..15 = 31 (would attempt 16 GiB HT memset)
+grz_bad_ht = struct.pack('<iiiIiiI', 16, (32 << 16) | (31 << 8), 16, 0, 8, 0x002468AC, 0x002468AC) + b'\x00'*8
+write_arc('$T/grz_ht.arc', [grz_bad_ht], [(b'', b'g.bin', b'A'*16, False, None)], compressor=b'grzip:8m')
+
+# GRZip P1-01: WFC truncated arithmetic payload (<5 bytes and truncated renorm)
+grz_short_ari = struct.pack('<iiiIiiI', 16, 0, 16, 0, 2, 0x002468AC, 0x002468AC) + b'\x00\x00'
+write_arc('$T/grz_ari1.arc', [grz_short_ari], [(b'', b'g.bin', b'A'*16, False, None)], compressor=b'grzip:8m')
+grz_trunc_ari = struct.pack('<iiiIiiI', 4096, 0, 4096, 0, 6, 0x002468AC, 0x002468AC) + b'\x00\xff\xff\xff\xff\xff'
+write_arc('$T/grz_ari2.arc', [grz_trunc_ari], [(b'', b'g.bin', b'A'*4096, False, None)], compressor=b'grzip:8m')
+
+# REP P1-04: ComprSize = 5 (< 8) with large num
+rep_underflow = struct.pack('<IIiB', 4096, 5, 0x100000, 0) + struct.pack('<I', 0)
+write_arc('$T/rep_uf.arc', [rep_underflow], [(b'', b'r.bin', b'A'*4096, False, None)], compressor=b'rep:8m')
+
+# 4x4 P1-08: forged 64m chunk inside 4x4:b1m:storing
+chunk_4x4 = struct.pack('<II', 0, 64*1024*1024) + struct.pack('<II', 64*1024*1024, 64*1024*1024)
+write_arc('$T/f4x4.arc', [chunk_4x4], [(b'', b'x.bin', b'A'*16, False, None)], compressor=b'4x4:b1m:storing')
+PYEOF
+
+for lbl_arc in "P1-02:grz_ht.arc" "P1-01a:grz_ari1.arc" "P1-01b:grz_ari2.arc" "P1-04:rep_uf.arc" "P1-08:f4x4.arc"; do
+  lbl="${lbl_arc%%:*}"
+  f="${lbl_arc#*:}"
+  set +e
+  (ulimit -v 1048576 2>/dev/null || true; "$UNARC" t -cfg- "$T/$f" >/dev/null 2>&1)
+  rc=$?
+  set -e
+  run_case "$lbl: crafted stream rejected cleanly without crash/OOM (rc=$rc)" \
+    test "$rc" -ne 0 -a "$rc" -lt 128
+done
+
+# P1-15: -ld must not relax Argon2id time cap (t20 > 16 rejected even with -ld16m)
+mkdir -p "$T/p115_src"
+printf 'hello kdf limit test\n' > "$T/p115_src/k.txt"
+set +e
+"$ARC" a -cfg- -y -ep -p testpw -ae "aes-256-gcm:m8m:t20" "$T/p115.arc" "$T/p115_src/k.txt" >/dev/null 2>&1
+p115_mk=$?
+"$UNARC" t -cfg- -p testpw -ld16m "$T/p115.arc" >/dev/null 2>&1
+p115_ld_rc=$?
+set -e
+run_case "P1-15: -ld16m still enforces Argon2id t<=16 cap" \
+  test "$p115_mk" -eq 0 -a "$p115_ld_rc" -ne 0
+
+# P1-11: symlink planted at .tmp_sfx / .tmp_rr must not be followed
+printf 'DO_NOT_OVERWRITE' > "$T/victim.txt"
+printf 'sfx_src' > "$T/s_in.txt"
+"$ARC" a -cfg- -y -ep "$T/sym_src.arc" "$T/s_in.txt" >/dev/null 2>&1
+ln -s "$T/victim.txt" "$T/sym_out.sfx.tmp_sfx"
+set +e
+"$ARC" s -cfg- "$T/sym_src.arc" "$T/sym_out.sfx" >/dev/null 2>&1
+sym_sfx_rc=$?
+set -e
+run_case "P1-11: .tmp_sfx symlink not followed or overwritten" \
+  bash -c "test '$sym_sfx_rc' -ne 0 && test \"\$(cat '$T/victim.txt')\" = 'DO_NOT_OVERWRITE'"
+
 echo "=================================================================="
 echo " Security Tests Summary: $PASS passed, $FAIL failed"
 echo "=================================================================="

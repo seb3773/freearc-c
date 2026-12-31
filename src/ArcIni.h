@@ -517,6 +517,99 @@ public:
     return false;
   }
 
+  static bool is_known_two_token_unsafe_cwd_opt(const std::string &tok) {
+    static const char *const kTwoTok[] = {
+      "--cls-dir", "--fpm", "--fpm-dir", "--cls-info", "--fpm-info",
+      "--groups", "--crc-poly", "-cfg", "--config", "-w", "--work-dir",
+      "-dp", "-ap", "-sfx", "--sfx", "-log", "--logfile",
+      "-kf", "--keyfile", "-okf", "--old-keyfile", "-p", "-hp", "-op",
+      "-z", "--comment", "--run"
+    };
+    for (size_t i = 0; i < sizeof(kTwoTok) / sizeof(kTwoTok[0]); i++) {
+      if (strcasecmp(tok.c_str(), kTwoTok[i]) == 0)
+        return true;
+    }
+    return false;
+  }
+
+  static bool is_safe_cwd_default_option(const std::string &tok, bool &takes_value) {
+    takes_value = false;
+    if (tok.size() < 2 || tok[0] != '-')
+      return false;
+    const char *s = tok.c_str();
+    if (strcasecmp(s, "--") == 0)
+      return false;
+    if (strcasecmp(s, "--method") == 0 || strcasecmp(s, "--dictionary") == 0 ||
+        strcasecmp(s, "--limit-decomp") == 0 || strcasecmp(s, "--limit-comp") == 0) {
+      takes_value = true;
+      return true;
+    }
+    if (strncasecmp(s, "--method=", 9) == 0 ||
+        strncasecmp(s, "--dictionary=", 13) == 0 ||
+        strncasecmp(s, "--limit-decomp=", 15) == 0 ||
+        strncasecmp(s, "--limit-comp=", 13) == 0 ||
+        strcasecmp(s, "--storecompressed") == 0 ||
+        strcasecmp(s, "--storecompressed-") == 0 ||
+        strcasecmp(s, "--max-ratio") == 0 ||
+        strcasecmp(s, "--nobitexact") == 0 ||
+        strcasecmp(s, "--bitexact") == 0 ||
+        strcasecmp(s, "--solid") == 0 ||
+        strcasecmp(s, "--no-solid") == 0 ||
+        strcasecmp(s, "--recurse") == 0 ||
+        strcasecmp(s, "--no-recurse") == 0 ||
+        strcasecmp(s, "--keep-time") == 0 ||
+        strcasecmp(s, "--no-rr") == 0)
+      return true;
+    if (s[1] == '-')
+      return false;
+    /* Short options safe for untrusted CWD arc.ini (compression/filter/display only) */
+    char c = (char)tolower((unsigned char)s[1]);
+    if (c == 'm') {
+      /* -m*, -mc*, -md*, -mm*, -ms*, -mt*, -mx, -max */
+      return true;
+    }
+    if (c == 's') {
+      /* -s*, -sl*, -sm* (solid & size filters) */
+      return true;
+    }
+    if (c == 'r') {
+      /* -r, -r+, -r-, -rr* */
+      return (s[2] == '\0' || s[2] == '+' || s[2] == '-' ||
+              tolower((unsigned char)s[2]) == 'r');
+    }
+    if (c == 'l') {
+      /* -ld*, -lc* only (never -log) */
+      char c2 = (char)tolower((unsigned char)s[2]);
+      return (c2 == 'd' || c2 == 'c');
+    }
+    if (c == 'd') {
+      /* -ds* only (never -dp) */
+      return (tolower((unsigned char)s[2]) == 's');
+    }
+    if (c == 'e') {
+      /* -ep* only (never -ec) */
+      return (tolower((unsigned char)s[2]) == 'p');
+    }
+    if (c == 'n') {
+      /* -n*, -nbx */
+      return true;
+    }
+    if (c == 't') {
+      /* -t, -tk, -tl */
+      return (s[2] == '\0' || tolower((unsigned char)s[2]) == 'k' ||
+              tolower((unsigned char)s[2]) == 'l');
+    }
+    if (c == 'i') {
+      /* -i0/-i1/-i2/-i* display/include */
+      return true;
+    }
+    if (c == 'x' || c == 'q' || c == 'v')
+      return true;
+    if (c == 'f' && tolower((unsigned char)s[2]) == 'b')
+      return true;
+    return false;
+  }
+
   std::vector<std::string> get_default_options(char cmd, const std::string &cmd_word = "") const {
     std::vector<std::string> opts = global_options;
     for (size_t i = 0; i < default_rules.size(); i++) {
@@ -537,18 +630,22 @@ public:
       filtered.reserve(opts.size());
       for (size_t i = 0; i < opts.size(); i++) {
         const std::string &tok = opts[i];
-        if (strncasecmp(tok.c_str(), "--fpm=", 6) == 0 ||
-            strncasecmp(tok.c_str(), "--fpm-dir=", 10) == 0) {
-          fprintf(stderr, "WARNING: ignoring '%s' from untrusted CWD arc.ini\n", tok.c_str());
-          continue;
-        }
-        if (strcasecmp(tok.c_str(), "--fpm") == 0 ||
-            strcasecmp(tok.c_str(), "--fpm-dir") == 0) {
-          fprintf(stderr, "WARNING: ignoring '%s' from untrusted CWD arc.ini\n", tok.c_str());
-          if (i + 1 < opts.size()) i++;
+        bool takes_value = false;
+        if (!is_safe_cwd_default_option(tok, takes_value)) {
+          fprintf(stderr, "WARNING: ignoring '%s' from untrusted CWD arc.ini (use -cfg ./arc.ini to trust)\n",
+                  tok.c_str());
+          if (is_known_two_token_unsafe_cwd_opt(tok) && i + 1 < opts.size())
+            i++;
           continue;
         }
         filtered.push_back(tok);
+        if (takes_value) {
+          if (i + 1 < opts.size()) {
+            filtered.push_back(opts[++i]);
+          } else {
+            filtered.pop_back();
+          }
+        }
       }
       opts.swap(filtered);
     }
