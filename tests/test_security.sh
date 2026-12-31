@@ -704,17 +704,166 @@ for lbl_arc in "P1-02:grz_ht.arc" "P1-01a:grz_ari1.arc" "P1-01b:grz_ari2.arc" "P
     test "$rc" -ne 0 -a "$rc" -lt 128
 done
 
-# P1-15: -ld must not relax Argon2id time cap (t20 > 16 rejected even with -ld16m)
+# P1-15 + CRY-03: encode rejects t20 > 16 and n3000000 > 2M; forged t20 archive is also rejected under -ld16m
 mkdir -p "$T/p115_src"
 printf 'hello kdf limit test\n' > "$T/p115_src/k.txt"
 set +e
-"$ARC" a -cfg- -y -ep -p testpw -ae "aes-256-gcm:m8m:t20" "$T/p115.arc" "$T/p115_src/k.txt" >/dev/null 2>&1
+"$ARC" a -cfg- -y -ep -p testpw -ae "aes-256-gcm:m8m:t20" "$T/p115_enc.arc" "$T/p115_src/k.txt" >/dev/null 2>&1
 p115_mk=$?
+"$ARC" a -cfg- -y -ep -p testpw -ae "aes-256/ctr:n3000000" "$T/cry03_n.arc" "$T/p115_src/k.txt" >/dev/null 2>&1
+cry03_n_rc=$?
+"$ARC" a -cfg- -y -ep -m0 -dm storing -p testpw -ae "aes-256-gcm:m8m:t8" "$T/p115.arc" "$T/p115_src/k.txt" >/dev/null 2>&1
+python3 - "$T/p115.arc" <<'PY'
+import sys, struct, zlib
+def rdvar(b,p):
+    b0=b[p]
+    if b0&1==0: return b0>>1,p+1
+    if b0&3==1: return struct.unpack_from('<H',b,p)[0]>>2,p+2
+    if b0&7==3: return int.from_bytes(b[p:p+3],'little')>>3,p+3
+    if b0&15==7: return struct.unpack_from('<I',b,p)[0]>>4,p+4
+    if b0&31==15: return int.from_bytes(b[p:p+5],'little')>>5,p+5
+    if b0&63==31: return int.from_bytes(b[p:p+6],'little')>>6,p+6
+    if b0&127==63: return int.from_bytes(b[p:p+7],'little')>>7,p+7
+    if b0&255==127: return struct.unpack_from('<Q',b,p)[0]>>8,p+8
+    return struct.unpack_from('<Q',b,p+1)[0],p+9
+def wrvar(x):
+    if x<128: return bytes([x*2])
+    if x<128*128: return struct.pack('<H',x*4+1)
+    if x<128**3: return (x*8+3).to_bytes(3,'little')
+    if x<128**4: return struct.pack('<I',x*16+7)
+    if x<1<<35: return ((x<<5)+15).to_bytes(5,'little')
+    if x<1<<42: return ((x<<6)+31).to_bytes(6,'little')
+    if x<1<<49: return ((x<<7)+63).to_bytes(7,'little')
+    if x<1<<56: return ((x<<8)+127).to_bytes(8,'little')
+    return bytes([255])+struct.pack('<Q',x)
+def rdstr(b,p):
+    e=b.index(0,p); return b[p:e].decode('latin1'),e+1
+def parse_desc(b,p):
+    if b[p:p+4]!=b'ArC\x01': return None
+    q=p+4; typ,q=rdvar(b,q); comp,q=rdstr(b,q); orig,q=rdvar(b,q); csz,q=rdvar(b,q)
+    if q+8>len(b): return None
+    crc,dcrc=struct.unpack_from('<II',b,q); q+=8
+    if zlib.crc32(b[p:q-4])&0xffffffff!=dcrc: return None
+    return dict(pos=p,type=typ,comp=comp,orig=orig,csz=csz,crc=crc)
+def make_desc(typ,comp,orig,csz,crc):
+    d=b'ArC\x01'+wrvar(typ)+comp.encode()+b'\0'+wrvar(orig)+wrvar(csz)+struct.pack('<I',crc)
+    return d+struct.pack('<I',zlib.crc32(d)&0xffffffff)
+def patch_method(path, fn):
+    b=open(path,'rb').read()
+    foot=None
+    for p in range(len(b)-4,-1,-1):
+        if b[p:p+4]==b'ArC\x01':
+            d=parse_desc(b,p)
+            if d and d['type']==4: foot=d; break
+    assert foot; fpos=foot['pos']-foot['csz']; fc=b[fpos:foot['pos']]
+    q=0; ncb,q=rdvar(fc,q); entries=[]
+    for _ in range(ncb):
+        t,q=rdvar(fc,q); comp,q=rdstr(fc,q); rel,q=rdvar(fc,q)
+        orig,q=rdvar(fc,q); csz,q=rdvar(fc,q); crc=struct.unpack_from('<I',fc,q)[0]; q+=4
+        entries.append(dict(type=t,comp=comp,orig=orig,csz=csz,crc=crc,abs=fpos-rel))
+    rest=fc[q:]; de=[e for e in entries if e['type']==3][0]
+    ds=de['abs']; dl=de['orig']; dc=b[ds:ds+dl]
+    r=0; nb,r=rdvar(dc,r)
+    for _ in range(nb): _,r=rdvar(dc,r)
+    oldm,r2=rdstr(dc,r); newm=fn(oldm)
+    ndc=dc[:r]+newm.encode()+b'\0'+dc[r2:]
+    ncrc=zlib.crc32(ndc)&0xffffffff; ndd=make_desc(3,'storing',len(ndc),len(ndc),ncrc)
+    nfp=ds+len(ndc)+len(ndd); ofc=bytearray(wrvar(ncb))
+    for e in entries:
+        o,c,crc=e['orig'],e['csz'],e['crc']
+        if e['type']==3: o=c=len(ndc); crc=ncrc
+        ofc+=wrvar(e['type'])+e['comp'].encode()+b'\0'+wrvar(nfp-e['abs'])+wrvar(o)+wrvar(c)+struct.pack('<I',crc)
+    ofc+=rest
+    fnd=make_desc(4,'storing',len(ofc),len(ofc),zlib.crc32(ofc)&0xffffffff)
+    open(path,'wb').write(b[:ds]+ndc+ndd+bytes(ofc)+fnd)
+patch_method(sys.argv[1], lambda m: m.replace(':t8:', ':t20:', 1))
+PY
 "$UNARC" t -cfg- -p testpw -ld16m "$T/p115.arc" >/dev/null 2>&1
 p115_ld_rc=$?
 set -e
-run_case "P1-15: -ld16m still enforces Argon2id t<=16 cap" \
-  test "$p115_mk" -eq 0 -a "$p115_ld_rc" -ne 0
+run_case "P1-15 + CRY-03: encode rejects t20/n3M and -ld16m rejects forged t20" \
+  test "$p115_mk" -ne 0 -a "$cry03_n_rc" -ne 0 -a "$p115_ld_rc" -ne 0
+
+# SEC-02 + MEM-01: LZMA 32-bit wrap & 4x4:lzma d2G must be caught by -ld
+printf 'hello\n' > "$T/sec02_in.txt"
+"$ARC" a -cfg- -y -m storing -dm storing "$T/sec02_base.arc" "$T/sec02_in.txt" >/dev/null 2>&1
+cp "$T/sec02_base.arc" "$T/sec02_lz.arc"
+cp "$T/sec02_base.arc" "$T/mem01_f4.arc"
+python3 - "$T/sec02_lz.arc" "lzma:d4294901760b" "$T/mem01_f4.arc" "4x4:lzma:d2147483648b" <<'PY'
+import sys, struct, zlib
+def rdvar(b,p):
+    b0=b[p]
+    if b0&1==0: return b0>>1,p+1
+    if b0&3==1: return struct.unpack_from('<H',b,p)[0]>>2,p+2
+    if b0&7==3: return int.from_bytes(b[p:p+3],'little')>>3,p+3
+    if b0&15==7: return struct.unpack_from('<I',b,p)[0]>>4,p+4
+    if b0&31==15: return int.from_bytes(b[p:p+5],'little')>>5,p+5
+    if b0&63==31: return int.from_bytes(b[p:p+6],'little')>>6,p+6
+    if b0&127==63: return int.from_bytes(b[p:p+7],'little')>>7,p+7
+    if b0&255==127: return struct.unpack_from('<Q',b,p)[0]>>8,p+8
+    return struct.unpack_from('<Q',b,p+1)[0],p+9
+def wrvar(x):
+    if x<128: return bytes([x*2])
+    if x<128*128: return struct.pack('<H',x*4+1)
+    if x<128**3: return (x*8+3).to_bytes(3,'little')
+    if x<128**4: return struct.pack('<I',x*16+7)
+    if x<1<<35: return ((x<<5)+15).to_bytes(5,'little')
+    if x<1<<42: return ((x<<6)+31).to_bytes(6,'little')
+    if x<1<<49: return ((x<<7)+63).to_bytes(7,'little')
+    if x<1<<56: return ((x<<8)+127).to_bytes(8,'little')
+    return bytes([255])+struct.pack('<Q',x)
+def rdstr(b,p):
+    e=b.index(0,p); return b[p:e].decode('latin1'),e+1
+def parse_desc(b,p):
+    if b[p:p+4]!=b'ArC\x01': return None
+    q=p+4; typ,q=rdvar(b,q); comp,q=rdstr(b,q); orig,q=rdvar(b,q); csz,q=rdvar(b,q)
+    if q+8>len(b): return None
+    crc,dcrc=struct.unpack_from('<II',b,q); q+=8
+    if zlib.crc32(b[p:q-4])&0xffffffff!=dcrc: return None
+    return dict(pos=p,type=typ,comp=comp,orig=orig,csz=csz,crc=crc)
+def make_desc(typ,comp,orig,csz,crc):
+    d=b'ArC\x01'+wrvar(typ)+comp.encode()+b'\0'+wrvar(orig)+wrvar(csz)+struct.pack('<I',crc)
+    return d+struct.pack('<I',zlib.crc32(d)&0xffffffff)
+def patch(path, meth):
+    b=open(path,'rb').read()
+    foot=None
+    for p in range(len(b)-4,-1,-1):
+        if b[p:p+4]==b'ArC\x01':
+            d=parse_desc(b,p)
+            if d and d['type']==4: foot=d; break
+    assert foot; fpos=foot['pos']-foot['csz']; fc=b[fpos:foot['pos']]
+    q=0; ncb,q=rdvar(fc,q); entries=[]
+    for _ in range(ncb):
+        t,q=rdvar(fc,q); comp,q=rdstr(fc,q); rel,q=rdvar(fc,q)
+        orig,q=rdvar(fc,q); csz,q=rdvar(fc,q); crc=struct.unpack_from('<I',fc,q)[0]; q+=4
+        entries.append(dict(type=t,comp=comp,orig=orig,csz=csz,crc=crc,abs=fpos-rel))
+    rest=fc[q:]; de=[e for e in entries if e['type']==3][0]
+    ds=de['abs']; dl=de['orig']; dc=b[ds:ds+dl]
+    r=0; nb,r=rdvar(dc,r)
+    for _ in range(nb): _,r=rdvar(dc,r)
+    _,r2=rdstr(dc,r); ndc=dc[:r]+meth.encode()+b'\0'+dc[r2:]
+    ncrc=zlib.crc32(ndc)&0xffffffff; ndd=make_desc(3,'storing',len(ndc),len(ndc),ncrc)
+    nfp=ds+len(ndc)+len(ndd); ofc=bytearray(wrvar(ncb))
+    for e in entries:
+        o,c,crc=e['orig'],e['csz'],e['crc']
+        if e['type']==3: o=c=len(ndc); crc=ncrc
+        ofc+=wrvar(e['type'])+e['comp'].encode()+b'\0'+wrvar(nfp-e['abs'])+wrvar(o)+wrvar(c)+struct.pack('<I',crc)
+    ofc+=rest
+    fnd=make_desc(4,'storing',len(ofc),len(ofc),zlib.crc32(ofc)&0xffffffff)
+    open(path,'wb').write(b[:ds]+ndc+ndd+bytes(ofc)+fnd)
+patch(sys.argv[1], sys.argv[2])
+patch(sys.argv[3], sys.argv[4])
+PY
+set +e
+sec02_out=$("$UNARC" t -cfg- -ld16m "$T/sec02_lz.arc" 2>&1)
+sec02_rc=$?
+mem01_out=$("$UNARC" t -cfg- -ld16m "$T/mem01_f4.arc" 2>&1)
+mem01_rc=$?
+set -e
+run_case "SEC-02: -ld16m rejects wrapped lzma:d4294901760b" \
+  bash -c "test $sec02_rc -ne 0 && printf '%s' \"\$1\" | grep -q 'exceeding -ld limit'" _ "$sec02_out"
+run_case "MEM-01: -ld16m rejects 4x4:lzma:d2147483648b" \
+  bash -c "test $mem01_rc -ne 0 && printf '%s' \"\$1\" | grep -q 'exceeding -ld limit'" _ "$mem01_out"
 
 # P1-11: symlink planted at .tmp_sfx / .tmp_rr must not be followed
 printf 'DO_NOT_OVERWRITE' > "$T/victim.txt"

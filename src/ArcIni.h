@@ -572,8 +572,28 @@ public:
       return true;
     }
     if (c == 's') {
-      /* -s*, -sl*, -sm* (solid & size filters) */
-      return true;
+      /* Strict allowlist: solid & size filters ONLY (never -sfx*, -srep*) */
+      if (strncasecmp(s, "-sfx", 4) == 0 || strncasecmp(s, "-srep", 5) == 0)
+        return false;
+      if (strcasecmp(s, "-s") == 0 || strcasecmp(s, "-s+") == 0 ||
+          strcasecmp(s, "-s-") == 0 || strcasecmp(s, "-se") == 0 ||
+          strcasecmp(s, "-solid") == 0 || strcasecmp(s, "-s0") == 0 ||
+          strcasecmp(s, "-s1") == 0 || strcasecmp(s, "-s2") == 0 ||
+          strcasecmp(s, "-s7z") == 0 || strcasecmp(s, "-scab") == 0 ||
+          strcasecmp(s, "-szip") == 0 || strcasecmp(s, "-sarj") == 0)
+        return true;
+      if (strcasecmp(s, "-sl") == 0 || strcasecmp(s, "-sm") == 0) {
+        takes_value = true;
+        return true;
+      }
+      if ((strncasecmp(s, "-sl", 3) == 0 || strncasecmp(s, "-sm", 3) == 0) &&
+          s[3] != '\0')
+        return true;
+      if (s[2] == '=' && s[3] != '\0')
+        return true;
+      if (isdigit((unsigned char)s[2]))
+        return true;
+      return false;
     }
     if (c == 'r') {
       /* -r, -r+, -r-, -rr* */

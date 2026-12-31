@@ -748,6 +748,21 @@ extern "C" int GenerateEncryptionMethodEx (char *algorithm, const char *password
         return FREEARC_ERRCODE_INVALID_COMPRESSOR;
     }
     ENCRYPTION_METHOD *e = (ENCRYPTION_METHOD*) cm;
+    // Reject KDF parameters that the decoder will always refuse without explicit override.
+    if (e->kdf == ENC_KDF_ARGON2ID)
+    {
+        if (e->argon2_time > ENC_ARGON2_DEFAULT_MAX_TIME ||
+            e->argon2_mem_kib > ENC_ARGON2_DEFAULT_DECODE_CAP_KIB)
+        {
+            delete cm;
+            return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
+        }
+    }
+    else if (e->numIterations > ENC_PBKDF2_DEFAULT_MAX_ITER)
+    {
+        delete cm;
+        return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
+    }
     int keySize = e->keySize;
     int ivSize  = e->ivSize;
     if (keySize <= 0 || keySize > MAXKEYSIZE || ivSize <= 0 || ivSize > MAXKEYSIZE)

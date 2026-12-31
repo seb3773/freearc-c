@@ -1521,6 +1521,11 @@ static DWORD WINAPI parallel_block_worker (void *arg)
       ex.set_base_dir(st->base_dir.c_str());
 
     extract_block_guarded(&ex, st->dirblock, t.block_num, t.resolved.c_str(), picked_w);
+    if (!t.resolved.empty()) {
+      volatile char *vp = (volatile char *)&t.resolved[0];
+      for (size_t k = 0; k < t.resolved.size(); k++) vp[k] = 0;
+      t.resolved.clear();
+    }
 
     st->sched_cs.Enter();
     t.done = true;
@@ -1584,6 +1589,15 @@ void PROCESS::ExtractDirBlockParallel (DIRECTORY_BLOCK *dirblock, bool use_async
     task.started = false;
     if (has_non_empty) {
       char resolved[MAX_METHOD_STRLEN];
+      resolved[0] = 0;
+      struct ResolvedWiper {
+        char *p;
+        size_t n;
+        ~ResolvedWiper() {
+          volatile char *vp = (volatile char *)p;
+          for (size_t k = 0; k < n; k++) vp[k] = 0;
+        }
+      } _resolved_wiper = {resolved, sizeof(resolved)};
 #if defined(FREEARC_LIBRARY) || defined(FREEARC_GUI)
       int prc = ResolveArchiveBlockPassword(dirblock->data_block[b].compressor, resolved);
 #ifdef FREEARC_LIBRARY
@@ -1701,6 +1715,9 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI, uint64 &total_files, uint64 &origs
   arcinfo.read_structure();
 #ifdef FREEARC_SFX
   if (!cmd->list_cmd()) {
+    CHECK(arcinfo.control_blocks_descriptors.size > 0 &&
+              arcinfo.control_blocks_descriptors[0].type == HEADER_BLOCK,
+          (s, "ERROR: archive structure corrupted (first control block is not HEADER_BLOCK)"));
     std::string embed_err;
     CHECK(sfx_embed_cls_prepare(arcinfo.arcfile, arcinfo.SFXSize, embed_err),
           (s, "%s", embed_err.c_str()));
@@ -1796,6 +1813,9 @@ void PROCESS::run ()
   arcinfo.read_structure();
 #ifdef FREEARC_SFX
   if (!cmd->list_cmd()) {
+    CHECK(arcinfo.control_blocks_descriptors.size > 0 &&
+              arcinfo.control_blocks_descriptors[0].type == HEADER_BLOCK,
+          (s, "ERROR: archive structure corrupted (first control block is not HEADER_BLOCK)"));
     std::string embed_err;
     CHECK(sfx_embed_cls_prepare(arcinfo.arcfile, arcinfo.SFXSize, embed_err),
           (s, "%s", embed_err.c_str()));

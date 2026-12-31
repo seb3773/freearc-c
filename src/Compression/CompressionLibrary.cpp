@@ -303,12 +303,14 @@ int ReadWriteMemBuf (const char *what, void *buf, int size, void *_membuf)
 {
   MemBuf *membuf = (MemBuf*)_membuf;
   if (strequ(what,"read")  &&  membuf->readPtr) {
+    if (size <= 0 || membuf->readLeft <= 0)  return 0;
     int read_bytes = membuf->readLeft<size ? membuf->readLeft : size;
     memcpy (buf, membuf->readPtr, read_bytes);
     membuf->readPtr  += read_bytes;
     membuf->readLeft -= read_bytes;
     return read_bytes;
   } else if (strequ(what,"write")  &&  membuf->writePtr) {
+    if (size <= 0)  return 0;
     if (size > membuf->writeLeft)  return FREEARC_ERRCODE_OUTBLOCK_TOO_SMALL;
     memcpy (membuf->writePtr, buf, size);
     membuf->writePtr  += size;
@@ -850,6 +852,7 @@ int ApplyPasswordBytesToCompressor (char *compressor, const char *password, size
     int rc = InjectDecryptionKeyEx (arr[i], password, pwd_len, part);
     if (rc < 0) {
       wipe_buf (part, sizeof(part));
+      wipe_buf (out_compressor, MAX_METHOD_STRLEN);
       wipe_buf (copy, copy_len);
       free (copy);
       return rc;
@@ -857,6 +860,7 @@ int ApplyPasswordBytesToCompressor (char *compressor, const char *password, size
     int need = (int) strlen (part) + (i ? 1 : 0);
     if (need >= remaining) {
       wipe_buf (part, sizeof(part));
+      wipe_buf (out_compressor, MAX_METHOD_STRLEN);
       wipe_buf (copy, copy_len);
       free (copy);
       return FREEARC_ERRCODE_INVALID_COMPRESSOR;
@@ -1113,6 +1117,14 @@ static COMPRESSION_METHOD *ParseCompressionMethodEx (char* method, bool allow_in
 {
   char* parameters [MAX_PARAMETERS];
   char  local_method [MAX_METHOD_STRLEN];
+  struct LocalMethodWiper {
+    char *p;
+    size_t n;
+    ~LocalMethodWiper() {
+      volatile char *vp = (volatile char *)p;
+      for (size_t k = 0; k < n; k++) vp[k] = 0;
+    }
+  } _lm_wiper = {local_method, sizeof(local_method)};
   strncopy (local_method, method, sizeof (local_method));
   split (local_method, COMPRESSION_METHOD_PARAMETERS_DELIMITER, parameters, MAX_PARAMETERS);
 

@@ -457,6 +457,15 @@ public:
       origbuf = (char*) calloc ((size_t)origsize + 8, 1);
       CHECK (origbuf, (s,"ERROR: can't alloc %lu memory bytes", (unsigned long)(origsize+8)));
       char resolved[MAX_METHOD_STRLEN];
+      resolved[0] = 0;
+      struct ResolvedWiper {
+        char *p;
+        size_t n;
+        ~ResolvedWiper() {
+          volatile char *vp = (volatile char *)p;
+          for (size_t k = 0; k < n; k++) vp[k] = 0;
+        }
+      } _resolved_wiper = {resolved, sizeof(resolved)};
 #if defined(FREEARC_LIBRARY) || defined(FREEARC_GUI)
       int prc = ResolveArchiveBlockPassword (compressor, resolved);
 #ifdef FREEARC_LIBRARY

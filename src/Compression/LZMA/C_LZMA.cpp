@@ -426,9 +426,15 @@ void LZMA_METHOD::SetDictionary (MemSize mem)
 
 #endif  // !defined (FREEARC_DECOMPRESS_ONLY)
 
+uint64 LZMA_METHOD::GetDecompressionMem64 (void)
+{
+  return (uint64)dictionarySize + (uint64)RangeDecoderBufferSize(dictionarySize);
+}
+
 MemSize LZMA_METHOD::GetDecompressionMem (void)
 {
-  return dictionarySize + RangeDecoderBufferSize(dictionarySize);
+  uint64 m = GetDecompressionMem64();
+  return m > (uint64)MemSize(-1) ? MemSize(-1) : (MemSize)m;
 }
 
 // Конструирует объект типа LZMA_METHOD с заданными параметрами упаковки

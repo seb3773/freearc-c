@@ -382,7 +382,8 @@ int lzma_decompress( unsigned dictionarySize,
                      void *auxdata )
 {
   int errcode = FREEARC_OK;
-  UInt32 _inPos = 0, _inSize = 0, _inBufferSize = RangeDecoderBufferSize(dictionarySize);
+  size_t _inPos = 0, _inSize = 0, _inBufferSize = (size_t)RangeDecoderBufferSize(dictionarySize);
+  if (_inBufferSize == 0)  return FREEARC_ERRCODE_INVALID_COMPRESSOR;
   Byte  *_inBuf = (Byte*) MyAlloc(_inBufferSize);
   if (_inBuf == NULL)  return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
   lzfd *d = lzfd_create (litContextBits, litPosBits, posStateBits, dictionarySize);
@@ -392,8 +393,10 @@ int lzma_decompress( unsigned dictionarySize,
   {
     if (_inPos == _inSize)
     {
-      _inSize = errcode = callback ("read", _inBuf, _inBufferSize, auxdata);
+      int req = (_inBufferSize > (size_t)INT_MAX) ? INT_MAX : (int)_inBufferSize;
+      errcode = callback ("read", _inBuf, req, auxdata);
       if (errcode < 0)  break;
+      _inSize = (size_t)errcode;
       _inPos = 0;
     }
     size_t oldDicPos = lzfd_dicPos (d);
@@ -666,9 +669,15 @@ void LZMA_METHOD::SetDictionary (MemSize mem)
 
 #endif  // !defined (FREEARC_DECOMPRESS_ONLY)
 
+uint64 LZMA_METHOD::GetDecompressionMem64 (void)
+{
+  return (uint64)dictionarySize + (uint64)RangeDecoderBufferSize(dictionarySize);
+}
+
 MemSize LZMA_METHOD::GetDecompressionMem (void)
 {
-  return dictionarySize + RangeDecoderBufferSize(dictionarySize);
+  uint64 m = GetDecompressionMem64();
+  return m > (uint64)MemSize(-1) ? MemSize(-1) : (MemSize)m;
 }
 
 // ������������ ������ ���� LZMA_METHOD � ��������� ����������� ��������

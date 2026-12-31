@@ -366,12 +366,120 @@ static inline void sfx_ec_atexit_handler(void) {
   sfx_embed_cls_cleanup();
 }
 
+static inline bool sfx_ec_detect_stub_end(MYFILE &arcfile, FILESIZE sfx_size,
+                                          uint64_t &out_stub_end) {
+  out_stub_end = 0;
+  if (sfx_size < 64)
+    return false;
+  uint8_t hdr[64];
+  arcfile.seek(0);
+  if (arcfile.tryRead(hdr, 64) != 64)
+    return false;
+
+  // ELF64 little-endian: max(max PT_LOAD end, section header table end)
+  if (hdr[0] == 0x7fu && hdr[1] == 'E' && hdr[2] == 'L' && hdr[3] == 'F' &&
+      hdr[4] == 2 && hdr[5] == 1) {
+    uint64_t e_phoff = sfx_ec_get64(hdr + 32);
+    uint64_t e_shoff = sfx_ec_get64(hdr + 40);
+    uint16_t e_phent = sfx_ec_get16(hdr + 54);
+    uint16_t e_phnum = sfx_ec_get16(hdr + 56);
+    uint16_t e_shent = sfx_ec_get16(hdr + 58);
+    uint16_t e_shnum = sfx_ec_get16(hdr + 60);
+    if (e_phent < 56 || e_phnum == 0 || e_phnum > 128)
+      return false;
+    uint64_t stub_end = 0;
+    for (uint16_t i = 0; i < e_phnum; i++) {
+      uint64_t off = e_phoff + (uint64_t)i * e_phent;
+      if (off + 56 > (uint64_t)sfx_size)
+        return false;
+      uint8_t ph[56];
+      arcfile.seek((FILESIZE)off);
+      if (arcfile.tryRead(ph, 56) != 56)
+        return false;
+      uint32_t p_type = sfx_ec_get32(ph + 0);
+      if (p_type == 1 /* PT_LOAD */) {
+        uint64_t p_offset = sfx_ec_get64(ph + 8);
+        uint64_t p_filesz = sfx_ec_get64(ph + 32);
+        if (p_offset > UINT64_MAX - p_filesz)
+          return false;
+        uint64_t seg_end = p_offset + p_filesz;
+        if (seg_end > stub_end)
+          stub_end = seg_end;
+      }
+    }
+    if (e_shoff != 0 && e_shnum != 0 && e_shent != 0) {
+      if (e_shnum <= 4096 && e_shent <= 256) {
+        uint64_t sh_sz = (uint64_t)e_shnum * e_shent;
+        if (e_shoff <= UINT64_MAX - sh_sz) {
+          uint64_t sh_end = e_shoff + sh_sz;
+          if (sh_end <= (uint64_t)sfx_size && sh_end > stub_end)
+            stub_end = sh_end;
+        }
+      }
+    }
+    if (stub_end == 0)
+      return false;
+    out_stub_end = stub_end;
+    return true;
+  }
+
+  // PE32 / PE32+ (MZ): max(PointerToRawData + SizeOfRawData) over sections
+  if (hdr[0] == 'M' && hdr[1] == 'Z') {
+    uint32_t pe_off = sfx_ec_get32(hdr + 60);
+    if (pe_off < 64 || (uint64_t)pe_off + 24 > (uint64_t)sfx_size)
+      return false;
+    uint8_t pe[24];
+    arcfile.seek((FILESIZE)pe_off);
+    if (arcfile.tryRead(pe, 24) != 24)
+      return false;
+    if (pe[0] != 'P' || pe[1] != 'E' || pe[2] != 0 || pe[3] != 0)
+      return false;
+    uint16_t nsec = sfx_ec_get16(pe + 6);
+    uint16_t opt_sz = sfx_ec_get16(pe + 20);
+    if (nsec == 0 || nsec > 96)
+      return false;
+    uint64_t sec_off = (uint64_t)pe_off + 24 + opt_sz;
+    if (sec_off + (uint64_t)nsec * 40 > (uint64_t)sfx_size)
+      return false;
+    uint64_t stub_end = 0;
+    for (uint16_t i = 0; i < nsec; i++) {
+      uint8_t sh[40];
+      arcfile.seek((FILESIZE)(sec_off + (uint64_t)i * 40));
+      if (arcfile.tryRead(sh, 40) != 40)
+        return false;
+      uint32_t raw_sz = sfx_ec_get32(sh + 16);
+      uint32_t raw_ptr = sfx_ec_get32(sh + 20);
+      if (raw_sz > 0) {
+        uint64_t end = (uint64_t)raw_ptr + (uint64_t)raw_sz;
+        if (end > stub_end)
+          stub_end = end;
+      }
+    }
+    if (stub_end == 0)
+      return false;
+    out_stub_end = stub_end;
+    return true;
+  }
+
+  return false;
+}
+
 static inline bool sfx_embed_cls_prepare(MYFILE &arcfile, FILESIZE sfx_size,
                                          std::string &err_msg) {
   sfx_embed_cls_cleanup();
 
   if (sfx_size < (FILESIZE)SFX_EMBED_CLS_TRAILER_SIZE)
     return true;
+
+  uint64_t stub_end = 0;
+  if (sfx_ec_detect_stub_end(arcfile, sfx_size, stub_end)) {
+    if ((uint64_t)sfx_size < stub_end) {
+      err_msg = "ERROR: SFX header boundary precedes end of executable stub";
+      return false;
+    }
+    if ((uint64_t)sfx_size == stub_end)
+      return true;
+  }
 
   uint8_t tr[SFX_EMBED_CLS_TRAILER_SIZE];
   arcfile.seek(sfx_size - (FILESIZE)SFX_EMBED_CLS_TRAILER_SIZE);
@@ -398,6 +506,13 @@ static inline bool sfx_embed_cls_prepare(MYFILE &arcfile, FILESIZE sfx_size,
       orig_size < 4 || orig_size > max_payload) {
     err_msg = "ERROR: embedded CLS container header corrupted";
     return false;
+  }
+  if (stub_end > 0) {
+    uint64_t container_start = (uint64_t)sfx_size - SFX_EMBED_CLS_TRAILER_SIZE - comp_size;
+    if (container_start != stub_end) {
+      err_msg = "ERROR: embedded CLS container does not align with SFX stub end";
+      return false;
+    }
   }
 
   std::vector<uint8_t> comp_buf((size_t)comp_size);

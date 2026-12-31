@@ -2573,6 +2573,15 @@ static void wrap_encryption_bytes(const char *base, const char *password,
     return;
   }
   char enc[MAX_METHOD_STRLEN];
+  enc[0] = 0;
+  struct BufWiper {
+    char *p;
+    size_t n;
+    ~BufWiper() {
+      volatile char *vp = (volatile char *)p;
+      for (size_t k = 0; k < n; k++) vp[k] = 0;
+    }
+  } _enc_wiper = {enc, sizeof(enc)};
   std::string alg = map_enc_alg(algorithm);
   int rc =
       GenerateEncryptionMethodEx((char *)alg.c_str(), password, pwd_len, enc);
@@ -8269,6 +8278,16 @@ static BlockInfo compress_range(IArchiveWriter *out, const char *method,
   std::string prepared = canonize_method_chain(
       method ? method : aNO_COMPRESSION, haskell_dict_limit((FILESIZE)orig));
   char compress_m[MAX_METHOD_STRLEN], store_m[MAX_METHOD_STRLEN];
+  compress_m[0] = 0;
+  store_m[0] = 0;
+  struct CmpBufWiper {
+    char *p;
+    size_t n;
+    ~CmpBufWiper() {
+      volatile char *vp = (volatile char *)p;
+      for (size_t k = 0; k < n; k++) vp[k] = 0;
+    }
+  } _cm_wiper = {compress_m, sizeof(compress_m)}, _sm_wiper = {store_m, sizeof(store_m)};
   if (g_has_data_secret)
     wrap_encryption_bytes(prepared.c_str(), g_data_secret.data(),
                           g_data_secret.size(), algorithm, compress_m, store_m);
@@ -10672,6 +10691,16 @@ static bool write_archive(
                                 : std::string(aDEFAULT_DIR_COMPRESSION);
   std::string dir_method = canonize_method_chain(dir_base.c_str(), 0);
   char dir_compress_m[MAX_METHOD_STRLEN], dir_store_m[MAX_METHOD_STRLEN];
+  dir_compress_m[0] = 0;
+  dir_store_m[0] = 0;
+  struct DirBufWiper {
+    char *p;
+    size_t n;
+    ~DirBufWiper() {
+      volatile char *vp = (volatile char *)p;
+      for (size_t k = 0; k < n; k++) vp[k] = 0;
+    }
+  } _dcm_wiper = {dir_compress_m, sizeof(dir_compress_m)}, _dsm_wiper = {dir_store_m, sizeof(dir_store_m)};
   if (g_has_hdr_secret)
     wrap_encryption_bytes(dir_method.c_str(), g_hdr_secret.data(),
                           g_hdr_secret.size(), algorithm, dir_compress_m,
@@ -10703,6 +10732,16 @@ static bool write_archive(
 
   std::string footer_method = canonize_method_chain(dir_base.c_str(), 0);
   char footer_compress_m[MAX_METHOD_STRLEN], footer_store_m[MAX_METHOD_STRLEN];
+  footer_compress_m[0] = 0;
+  footer_store_m[0] = 0;
+  struct FtrBufWiper {
+    char *p;
+    size_t n;
+    ~FtrBufWiper() {
+      volatile char *vp = (volatile char *)p;
+      for (size_t k = 0; k < n; k++) vp[k] = 0;
+    }
+  } _fcm_wiper = {footer_compress_m, sizeof(footer_compress_m)}, _fsm_wiper = {footer_store_m, sizeof(footer_store_m)};
   if (g_has_hdr_secret)
     wrap_encryption_bytes(footer_method.c_str(), g_hdr_secret.data(),
                           g_hdr_secret.size(), algorithm, footer_compress_m,
@@ -11455,6 +11494,15 @@ static bool extract_preserved_files(const std::string &arcname,
       ctx.bytes_to_write = ctx.file_sizes[0];
       arc.arcfile.seek(dir.data_block[b].pos);
       char resolved[MAX_METHOD_STRLEN];
+      resolved[0] = 0;
+      struct PresResolvedWiper {
+        char *p;
+        size_t n;
+        ~PresResolvedWiper() {
+          volatile char *vp = (volatile char *)p;
+          for (size_t k = 0; k < n; k++) vp[k] = 0;
+        }
+      } _pres_res_wiper = {resolved, sizeof(resolved)};
       size_t plen = 0;
       const char *pbytes = GetArchivePasswordBytes(&plen);
       int prc = ApplyPasswordBytesToCompressor(dir.data_block[b].compressor,

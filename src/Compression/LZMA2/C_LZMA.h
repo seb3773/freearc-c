@@ -67,6 +67,7 @@ public:
   virtual void    SetBlockSize          (MemSize)      {}
 #endif
   virtual MemSize GetDecompressionMem   (void);
+  virtual uint64  GetDecompressionMem64 (void);
 };
 
 // ��������� ������ ������ ������ LZMA

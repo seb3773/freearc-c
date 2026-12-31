@@ -625,6 +625,22 @@ EOF
 }
 check "External compressor <stdin>/<stdout> piping and deferred --noarcext" test_external_stdio_and_noarcext_order
 
+test_sec03_cwd_sfx_blocked() {
+    local d="$T/sec03_cwd"
+    mkdir -p "$d"
+    printf 'hello\n' > "$d/f.txt"
+    printf '[Default options]\n* = -sfx=./payload\n' > "$d/arc.ini"
+    printf '#!/bin/sh\necho PWNED\n' > "$d/payload"
+    chmod +x "$d/payload"
+    (cd "$d" && "$ARC" a out.arc f.txt >"$d/out.txt" 2>"$d/err.txt") || return 1
+    grep -q "untrusted CWD arc.ini" "$d/err.txt" || return 1
+    ! head -c 2 "$d/out.arc" | grep -q '#!' || return 1
+    printf '[Default options]\n* = -srep\n' > "$d/arc.ini"
+    (cd "$d" && "$ARC" a out2.arc f.txt >"$d/out2.txt" 2>"$d/err2.txt") || return 1
+    grep -q "ignoring '-srep'" "$d/err2.txt" || return 1
+}
+check "SEC-03: untrusted CWD arc.ini blocks -sfx=<path> and -srep" test_sec03_cwd_sfx_blocked
+
 # ------------------------------------------------------------------
 # Summary
 # ------------------------------------------------------------------
