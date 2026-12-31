@@ -734,9 +734,9 @@ def main():
         if name not in handles:
             continue
         h = handles[name]
-        rc_c, comp, _, _, _, _, _ = h.call(CLS_COMPRESS, pr_sample, unsupported_ops={CLS_PARTIAL_READ})
+        rc_c, comp, _, _, _, _, _ = h.call(CLS_COMPRESS, pr_sample, partial_not_impl=True)
         assert rc_c == CLS_OK, f"{name}: compress with PARTIAL_READ=-2 failed ({rc_c})"
-        rc_d, dec, _, _, _, _, _ = h.call(CLS_DECOMPRESS, comp, unsupported_ops={CLS_PARTIAL_READ})
+        rc_d, dec, _, _, _, _, _ = h.call(CLS_DECOMPRESS, comp, partial_not_impl=True)
         assert rc_d == CLS_OK and dec == pr_sample, f"{name}: decompress with PARTIAL_READ=-2 failed ({rc_d})"
 
     # P1-05: Rust orz/pco truncated input must return -8 (BadCompressedData), not -4
@@ -756,11 +756,11 @@ def main():
         if name not in handles:
             continue
         h = handles[name]
-        rc_c, comp, _, _, _, _, _ = h.call(CLS_COMPRESS, raw_incomp, params="verify=0")
+        rc_c, comp, _, _, _, _, _ = h.call(CLS_COMPRESS, raw_incomp, params=b"verify=0")
         assert rc_c == CLS_OK and len(comp) > 4096, f"{name}: verify=0 raw compress rc={rc_c}"
         mut = bytearray(comp)
         mut[len(mut) // 2] ^= 0xFF
-        rc_d, _, _, _, _, _, _ = h.call(CLS_DECOMPRESS, bytes(mut), params="verify=0")
+        rc_d, _, _, _, _, _, _ = h.call(CLS_DECOMPRESS, bytes(mut), params=b"verify=0")
         assert rc_d == -8, f"{name}: verify=0 tampered raw returned {rc_d}, expected -8"
 
     # P1-06: cls-pcap literal coalescing (< 0.1% expansion on random & newline text)
@@ -777,8 +777,16 @@ def main():
 
     # P2-04: cls-lz6 rejects b>maxout at PREPARE
     if "lz6" in handles:
-        rc_lz6, _, _, _, _, _, _ = handles["lz6"].call(CLS_PREPARE_METHOD, params="b=64m:maxout=1m")
+        rc_lz6, _, _, _, _, _, _ = handles["lz6"].call(CLS_PREPARE_METHOD, params=b"b=64m:maxout=1m")
         assert rc_lz6 == CLS_ERROR_INVALID_COMPRESSOR, f"lz6: b>maxout returned {rc_lz6}, expected -7"
+
+    # P2-13: balrogg EXPAND_DATA=1 and bsc DMEM < CMEM
+    if "balrogg" in handles:
+        rc_b, _, b_info, _, _, _, _ = handles["balrogg"].call(CLS_PREPARE_METHOD)
+        assert rc_b == CLS_OK and b_info.get(CLS_EXPAND_DATA) == 1, f"balrogg EXPAND_DATA={b_info.get(CLS_EXPAND_DATA)}"
+    if "bsc" in handles:
+        rc_s, _, s_info, _, _, _, _ = handles["bsc"].call(CLS_PREPARE_METHOD)
+        assert rc_s == CLS_OK and 0 < s_info.get(CLS_DECOMPRESSION_MEMORY, 0) < s_info.get(CLS_MEMORY, 0), f"bsc mem info={s_info}"
 
     if os.environ.get("RUN_VALGRIND") == "1":
         run_valgrind_optional(cls_lin)
