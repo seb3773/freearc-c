@@ -272,9 +272,20 @@ static int __cdecl fpm_host_callback(void *instance, int op, void *ptr,
     return (int)out.size();
   }
 
-  case FPM_CB_SET_CAPS:
-    p->caps = n;
+  case FPM_CB_SET_CAPS: {
+    const int64_t known = FPM_CAP_HOOK | FPM_CAP_VERIFY |
+                          FPM_CAP_CONTAINER | FPM_CAP_PRE_ADD |
+                          FPM_CAP_ARC_TAP;
+    if (n & ~known) {
+      if (!g_fpm_quiet)
+        fprintf(stderr,
+                "[fpm:%s] WARNING: ignoring unknown capability bits 0x%llx\n",
+                p->id.empty() ? p->spec_name.c_str() : p->id.c_str(),
+                (unsigned long long)(n & ~known));
+    }
+    p->caps = (n & known);
     return FPM_OK;
+  }
 
   case FPM_CB_SET_ID:
     p->id = ptr ? (const char *)ptr : "";
@@ -301,10 +312,10 @@ static int __cdecl fpm_host_callback(void *instance, int op, void *ptr,
   }
 }
 
-static void close_plugin_handle(FpmLoadedPlugin *p) {
+static void close_plugin_handle(FpmLoadedPlugin *p, bool call_done = true) {
   if (!p)
     return;
-  if (p->main_fn)
+  if (call_done && p->main_fn)
     (void)p->main_fn(FPM_DONE, fpm_host_callback, p);
   if (p->handle) {
 #ifdef FREEARC_WIN
@@ -321,7 +332,8 @@ static void close_plugin_handle(FpmLoadedPlugin *p) {
 extern "C" {
 
 void fpm_host_set_exe_path(const char *argv0) {
-  if (!argv0 || !*argv0)
+  resolve_exe_dir_default();
+  if (!g_fpm_exe_dir.empty() || !argv0 || !*argv0)
     return;
   std::string d = dir_of_path(argv0);
   if (!d.empty())
@@ -437,7 +449,7 @@ int fpm_host_load_all(void) {
     if (rc < 0 && rc != FPM_ERROR_NOT_IMPLEMENTED) {
       fprintf(stderr, "ERROR: FPM plugin '%s' FPM_INIT failed (%d)\n",
               full_path.c_str(), rc);
-      close_plugin_handle(p);
+      close_plugin_handle(p, false);
       fpm_host_unload_all();
       return rc;
     }
@@ -472,6 +484,8 @@ static int dispatch_event(int op, const void *payload, uint32_t size,
     if (!(p->caps & FPM_CAP_HOOK))
       continue;
     if (op == FPM_ARCHIVE_BEGIN && p->begin_sent)
+      continue;
+    if (op == FPM_ARCHIVE_END && !p->begin_sent)
       continue;
     if (archive_path)
       p->archive_path = archive_path;
@@ -525,6 +539,8 @@ static int dispatch_pre_add(int op, const void *payload, uint32_t size,
     if (!(p->caps & FPM_CAP_PRE_ADD))
       continue;
     if (op == FPM_ARCHIVE_BEGIN && p->begin_sent)
+      continue;
+    if (op == FPM_ARCHIVE_END && !p->begin_sent)
       continue;
     if (archive_path)
       p->archive_path = archive_path;
@@ -640,8 +656,11 @@ int fpm_host_arc_bytes(const void *data, uint64_t len, uint32_t volume_index,
     int rc = p->main_fn(FPM_ARC_BYTES, fpm_host_callback, p);
     p->event_data = NULL;
     p->event_size = 0;
-    if (rc < 0 && rc != FPM_ERROR_NOT_IMPLEMENTED && rc != FPM_ERROR_SOFT &&
-        !p->soft_fail && hard_err == FPM_OK) {
+    if (rc == FPM_ACTION_ABORT) {
+      if (hard_err == FPM_OK)
+        hard_err = FPM_ERROR_GENERAL;
+    } else if (rc < 0 && rc != FPM_ERROR_NOT_IMPLEMENTED &&
+               rc != FPM_ERROR_SOFT && !p->soft_fail && hard_err == FPM_OK) {
       hard_err = rc;
     }
   }
@@ -657,6 +676,21 @@ void fpm_host_notify_error_exit(int cmd, const char *archive_path,
       return;
   }
   uint64_t now_ms = fpm_host_now_ms();
+  int need_begin = 0;
+  for (size_t i = 0; i < g_fpm_plugins.size(); i++) {
+    if ((g_fpm_plugins[i]->caps & FPM_CAP_HOOK) && !g_fpm_plugins[i]->begin_sent) {
+      need_begin = 1;
+      break;
+    }
+  }
+  if (need_begin) {
+    FpmArchiveInfo binfo;
+    memset(&binfo, 0, sizeof(binfo));
+    binfo.struct_size = (uint32_t)sizeof(binfo);
+    binfo.cmd = (int32_t)cmd;
+    binfo.archive_path = archive_path ? archive_path : "";
+    (void)fpm_host_archive_begin(&binfo);
+  }
   FpmArchiveSummary sum;
   memset(&sum, 0, sizeof(sum));
   sum.struct_size = (uint32_t)sizeof(sum);

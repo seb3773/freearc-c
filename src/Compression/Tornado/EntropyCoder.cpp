@@ -105,6 +105,7 @@ struct InputByteStream
     byte          *read_point;  // Fence before next read callback
 //  byte          *dataend;     // End of real data in buf[]
     int           errcode;      // Value returned by last "read" callback
+    bool          eof_hit;
 
     // In order to improve speed, we use MAXELEM bytes at the buffer beginning
     // to hold last bytes of previous data chunk read. This allows us
@@ -119,7 +120,11 @@ struct InputByteStream
         errcode    = buf==NULL?  FREEARC_ERRCODE_NOT_ENOUGH_MEMORY : FREEARC_OK;
         input      = buf + MAXELEM;
         read_point = buf + bufsize;
-        if (error()==FREEARC_OK)   errcode = callback ("read", buf+MAXELEM, bufsize, auxdata);
+        eof_hit    = false;
+        if (error()==FREEARC_OK) {
+            errcode = callback ("read", buf+MAXELEM, bufsize, auxdata);
+            if (errcode == 0) eof_hit = true;
+        }
     }
     ~InputByteStream()  {BigFree(buf);}
     // Returns error code if there is any problem in stream work
@@ -132,7 +137,17 @@ struct InputByteStream
     byte *fill_slow_ptr (byte *cur_input)
     {
         memcpy (buf, buf+bufsize, MAXELEM);
-        if (error()==FREEARC_OK)   errcode = callback ("read", buf+MAXELEM, bufsize, auxdata);
+        if (error()==FREEARC_OK) {
+            if (eof_hit) {
+                errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+            } else {
+                errcode = callback ("read", buf+MAXELEM, bufsize, auxdata);
+                if (errcode == 0) {
+                    eof_hit = true;
+                    memset(buf + MAXELEM, 0, bufsize);
+                }
+            }
+        }
         return cur_input - bufsize;
     }
 

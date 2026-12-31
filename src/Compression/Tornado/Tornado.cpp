@@ -583,6 +583,7 @@ int tor_decompress0 (CALLBACK_FUNC *callback, void *auxdata, int _bufsize, int m
 
             // Check that it's a proper match
             } else if (len<IMPOSSIBLE_LEN) {
+                if (decoder.error() < 0)  goto finished;
                 // Check that compressed data are not broken
                 if (len==0 || dist==0 || dist>bufsize || (uint64)len > 2ull*(uint64)_bufsize || (output-outbuf+tws.offset<dist && !tws.offset_overflow))  {errcode=FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished;}
                 // Slow match copying route for cases when output-dist points before buffer beginning,

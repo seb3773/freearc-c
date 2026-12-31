@@ -728,6 +728,100 @@ set -e
 run_case "P1-11: .tmp_sfx symlink not followed or overwritten" \
   bash -c "test '$sym_sfx_rc' -ne 0 && test \"\$(cat '$T/victim.txt')\" = 'DO_NOT_OVERWRITE'"
 
+# 20. Lot 2 regressions (P2-01/02/03 FPM, P2-09 -ld wrap, P2-18/20/26 params, P2-56 -ld chain sum)
+# P2-09: -ld overflow must reject archive requiring memory (not wrap to 0=unlimited)
+python3 - <<PYEOF
+import sys
+sys.path.insert(0, '$T')
+sys.argv = ['craft_arc.py', 'noop', 'noop']
+from craft_arc import write_arc
+write_arc('$T/ld16.arc', [b'0'*16], [(b'', b'c.bin', b'0'*16, False, None)],
+          compressor=b'lzma:16m')
+write_arc('$T/chain2x800m.arc', [b'0'*16], [(b'', b'c.bin', b'0'*16, False, None)],
+          compressor=b'lzma:800m+lzma:800m')
+PYEOF
+set +e
+"$UNARC" t -cfg- -ld 1g "$T/chain2x800m.arc" >/dev/null 2>&1
+p256_rc=$?
+"$UNARC" t -cfg- -ld 8m "$T/ld16.arc" >/dev/null 2>&1
+ld8_rc=$?
+set -e
+run_case "P2-56: -ld 1g rejects lzma:800m+lzma:800m summed chain (rc=$p256_rc/$ld8_rc)" \
+  test "$p256_rc" -ne 0 -a "$ld8_rc" -ne 0
+
+for badm in "grzip:l0" "rep:l0" "rep:s0" "lzp:b2g" "dict:b2g"; do
+  set +e
+  "$ARC" a -cfg- -y -m"$badm" "$T/badm.arc" "$T/s_in.txt" >/dev/null 2>&1
+  bm_rc=$?
+  set -e
+  run_case "Lot2: reject invalid method '-m$badm' (rc=$bm_rc)" test "$bm_rc" -ne 0
+done
+
+# P2-01 / P2-02 / P2-03: FPM lifecycle (freshen no-op, append PRE_ADD, ARC_TAP abort)
+if command -v gcc >/dev/null 2>&1; then
+  cat > "$T/fpm_l2test.c" <<'FEOF'
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <string.h>
+typedef int (*FPM_CB)(void*, int, void*, int64_t);
+int FpmMain(int op, FPM_CB cb, void *inst) {
+  char mode[64] = {0};
+  if (op == 1) { /* FPM_INIT */
+    cb(inst, 102, "l2test", 0);
+    cb(inst, 103, "1.0", 0);
+    cb(inst, 101, NULL, (1<<0) | (1<<5) | (1<<6)); /* HOOK | ARC_TAP | PRE_ADD */
+    return 0;
+  }
+  cb(inst, 1, mode, sizeof(mode)); /* FPM_CB_GET_PARAMSTR */
+  if (op == 13 && strstr(mode, "tap_abort")) { /* FPM_ARC_BYTES */
+    return 2; /* FPM_ACTION_ABORT */
+  }
+  if (op == 11 && strstr(mode, "skip_pre")) { /* FPM_ENTRY */
+    const void *ev = NULL;
+    if (cb(inst, 6, &ev, 0) > 0 && ev) {
+      int32_t stage = *(const int32_t*)((const char*)ev + 8);
+      if (stage == 5) { /* FPM_STAGE_PRE_ADD */
+        const char *lp = getenv("FPM_L2_PRELOG");
+        if (lp) { FILE *f = fopen(lp, "a"); if (f) { fputs("PRE\n", f); fclose(f); } }
+      }
+    }
+  }
+  if (op == 12) { /* FPM_ARCHIVE_END */
+    const void *ev = NULL;
+    if (cb(inst, 6, &ev, 0) > 0 && ev) {
+      int32_t exit_code = *(const int32_t*)((const char*)ev + 8);
+      const char *lp = getenv("FPM_L2_ENDLOG");
+      if (lp) { FILE *f = fopen(lp, "a"); if (f) { fprintf(f, "END:%d\n", exit_code); fclose(f); } }
+    }
+  }
+  return 0;
+}
+FEOF
+  mkdir -p "$T/fpm_dir" "$T/fpm_src"
+  gcc -shared -fPIC -O2 "$T/fpm_l2test.c" -o "$T/fpm_dir/fpm-l2test.so"
+  printf 'hello' > "$T/fpm_src/f1.txt"
+  "$ARC" a -cfg- -y -ep "$T/fpm_app.arc" "$T/fpm_src/f1.txt" >/dev/null 2>&1
+  # P2-01: freshen no-op must NOT write END:2
+  rm -f "$T/fpm_endlog"
+  FPM_L2_ENDLOG="$T/fpm_endlog" "$ARC" f -cfg- -y -ep --fpm-dir="$T/fpm_dir" --fpm=l2test "$T/fpm_app.arc" "$T/fpm_src/f1.txt" >/dev/null 2>&1
+  run_case "P2-01: no-op freshen does not emit false error ARCHIVE_END" \
+    test ! -e "$T/fpm_endlog"
+  # P2-02: append on existing archive runs PRE_ADD
+  printf 'world' > "$T/fpm_src/f2.txt"
+  rm -f "$T/fpm_prelog"
+  FPM_L2_PRELOG="$T/fpm_prelog" "$ARC" a -cfg- -y -ep --fpm-dir="$T/fpm_dir" --fpm=l2test:skip_pre "$T/fpm_app.arc" "$T/fpm_src/f2.txt" >/dev/null 2>&1
+  run_case "P2-02: append to existing archive runs FPM PRE_ADD" \
+    grep -q "PRE" "$T/fpm_prelog"
+  # P2-03: ARC_TAP returning FPM_ACTION_ABORT fails archive write
+  set +e
+  "$ARC" a -cfg- -y -ep --fpm-dir="$T/fpm_dir" --fpm=l2test:tap_abort "$T/fpm_tapfail.arc" "$T/fpm_src/f1.txt" >/dev/null 2>&1
+  tap_rc=$?
+  set -e
+  run_case "P2-03: FPM ARC_TAP abort fails archive write cleanly (rc=$tap_rc)" \
+    test "$tap_rc" -ne 0
+fi
+
 echo "=================================================================="
 echo " Security Tests Summary: $PASS passed, $FAIL failed"
 echo "=================================================================="

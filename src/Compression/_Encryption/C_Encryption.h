@@ -31,6 +31,7 @@ public:
   int  ivSize;                   // IV length in bytes (16 for CTR/CFB AES, 12 for GCM)
 
   ENCRYPTION_METHOD();
+  virtual ~ENCRYPTION_METHOD();
 
   virtual int doit (char *what, int param, void *data, CALLBACK_FUNC *callback);
   virtual int decompress (CALLBACK_FUNC *callback, void *auxdata);

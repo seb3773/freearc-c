@@ -89,12 +89,12 @@ int hmac_done(hmac_state *hmac, unsigned char *out, unsigned long *outlen)
 
     err = CRYPT_OK;
 LBL_ERR:
+    zeromem(hmac->key, LTC_HMAC_BLOCKSIZE);
     XFREE(hmac->key);
-#ifdef LTC_CLEAN_STACK
+    hmac->key = NULL;
     zeromem(isha, hashsize);
-    zeromem(buf,  hashsize);
+    zeromem(buf,  LTC_HMAC_BLOCKSIZE);
     zeromem(hmac, sizeof(*hmac));
-#endif
 
     XFREE(isha);
     XFREE(buf);

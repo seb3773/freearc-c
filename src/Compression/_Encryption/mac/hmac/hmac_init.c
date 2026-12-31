@@ -95,11 +95,11 @@ int hmac_init(hmac_state *hmac, int hash, const unsigned char *key, unsigned lon
     goto done;
 LBL_ERR:
     /* free the key since we failed */
+    zeromem(hmac->key, LTC_HMAC_BLOCKSIZE);
     XFREE(hmac->key);
+    hmac->key = NULL;
 done:
-#ifdef LTC_CLEAN_STACK
-   zeromem(buf, LTC_HMAC_BLOCKSIZE);
-#endif
+    zeromem(buf, LTC_HMAC_BLOCKSIZE);
 
    XFREE(buf);
    return err;

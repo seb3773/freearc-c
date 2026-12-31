@@ -452,7 +452,7 @@ int LZMA_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
   static FARPROC f = LoadFromDLL ("lzma_decompress");
   if (!f) f = (FARPROC) lzma_decompress;
 
-  return ((int (*)(int, int, int, int, int, int, int, int, int, CALLBACK_FUNC*, void*)) f)
+  return ((int (*)(unsigned, int, int, int, int, int, int, int, int, CALLBACK_FUNC*, void*)) f)
                          (dictionarySize,
                           hashSize,
                           algorithm,
@@ -507,7 +507,7 @@ int LZMA_METHOD::compress (CALLBACK_FUNC *callback, void *auxdata)
   // ������� ������������ wall clock time ����� �������� ��������
   if (algorithm && GetCompressionThreads()>1)
       addtime = -1;   // ��� ������ �� ������������� wall clock time
-  return ((int (*)(int, int, int, int, int, int, int, int, int, CALLBACK_FUNC*, void*)) f)
+  return ((int (*)(unsigned, int, int, int, int, int, int, int, int, CALLBACK_FUNC*, void*)) f)
                          (dictionarySize,
                           hashSize,
                           algorithm,

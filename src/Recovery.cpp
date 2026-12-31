@@ -824,7 +824,7 @@ struct MultiVolFile {
       is_multivol = true;
       base_name = mv_base;
       uint64_t off = 0;
-      for (int i = 1; i <= 9999; i++) {
+      for (int i = 1; i <= 999999; i++) {
         char buf[32];
         snprintf(buf, sizeof(buf), ".%03d", i);
         std::string vp = mv_base + buf;

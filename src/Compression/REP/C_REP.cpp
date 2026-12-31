@@ -85,7 +85,8 @@ void REP_METHOD::SetCompressionMem (MemSize mem)
     // ����������� �� rep_compress
     int L;
     int HashSize = CalcHashSize (HashSizeLog, mem/5*4, SmallestLen, MinMatchLen, ChunkSize, Amplifier, &L);
-    BlockSize = mem - HashSize*sizeof(int);
+    uint64 hbytes = (uint64)HashSize * sizeof(int);
+    BlockSize = ((uint64)mem > hbytes + 1*mb) ? (MemSize)((uint64)mem - hbytes) : 1*mb;
   }
 }
 
@@ -130,7 +131,11 @@ COMPRESSION_METHOD* parse_REP (char** parameters)
       if (!error) p->MinMatchLen = n;
       else        error=0, p->BlockSize = parseMem (param, &error);
     }
-    if (error)  {delete p; return NULL;}  // ������ ��� �������� ���������� ������
+    if (error || p->BlockSize == 0 || p->MinMatchLen < 8 || p->SmallestLen < 8 ||
+        (p->ChunkSize != 0 && p->ChunkSize < 8) ||
+        p->HashSizeLog < 0 || p->HashSizeLog > 26 ||
+        p->MinCompression <= 0 || p->MinCompression > 1000)
+      {delete p; return NULL;}  // ������ ��� �������� ���������� ������
     return p;
   } else
     return NULL;   // ��� �� ����� REP

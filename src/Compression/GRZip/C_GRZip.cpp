@@ -888,7 +888,7 @@ void GRZIP_METHOD::SetBlockSize (MemSize bs)
 {
   if (bs>0) {
     BlockSize   = mymin (bs, GRZ_MaxBlockSize);
-    HashSizeLog = mymin (HashSizeLog, 1+lb(BlockSize-1));
+    HashSizeLog = (BlockSize > 1) ? mymin (HashSizeLog, 1+lb(BlockSize-1)) : 1;
   }
 }
 
@@ -941,7 +941,10 @@ COMPRESSION_METHOD* parse_GRZIP (char** parameters)
       if (!error) p->MinMatchLen = n;
       else        error=0, p->BlockSize = parseMem (param, &error);
     }
-    if (error || p->BlockSize == 0)  {delete p; return NULL;}  // Ошибка при парсинге параметров метода
+    if (error || p->BlockSize == 0 || p->Method < 1 || p->Method > 2 ||
+        p->MinMatchLen < 4 || p->MinMatchLen >= LZP_MaxMatchLen ||
+        p->HashSizeLog < 1 || p->HashSizeLog > 24)
+      {delete p; return NULL;}  // Ошибка при парсинге параметров метода
     return p;
   } else
     return NULL;   // Это не метод grzip

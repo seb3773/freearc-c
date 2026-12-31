@@ -417,27 +417,32 @@ struct Buffer
     byte*  end;                 // ����� ����� ����� �����������/���������� ������
     byte*  bufend;              // ����� ����������� ������
     byte   smallbuf[16];        // ��������� �����, ������������ ��� ������ ��������� ��������
+    bool   failed;
     int    len()                { return mymax(p,end)-buf; }
-    Buffer (int size)           { buf=p=end= (byte*) malloc(size);  if (!buf) { bufend=NULL; return; } bufend=buf+size;}
+    Buffer (int size)           { failed = false; buf=p=end= (byte*) malloc(size);  if (!buf) { bufend=NULL; failed = true; return; } bufend=buf+size;}
     ~Buffer()                   { free(); }
-    void   free ()              { if (buf) { ::free(buf); }  buf=p=end=NULL; }
-    int    remainingSpace()     { return bufend-p; }
+    void   free ()              { if (buf) { ::free(buf); }  buf=p=end=NULL; bufend=NULL; }
+    int    remainingSpace()     { return (buf && bufend >= p) ? (int)(bufend-p) : 0; }
     void   reserve(int n)       {
+                                  if (failed || n < 0) return;
                                   if (remainingSpace() < n)
                                   {
-                                    int used    = p-buf;
-                                    int endoff  = end-buf;
-                                    int newsize = mymax(used+n, (bufend-buf)*2);
+                                    int used    = buf ? (int)(p-buf) : 0;
+                                    int endoff  = buf ? (int)(end-buf) : 0;
+                                    int curcap  = buf ? (int)(bufend-buf) : 0;
+                                    if (used > INT_MAX - n) { failed = true; return; }
+                                    int dbl     = (curcap <= INT_MAX / 2) ? (curcap * 2) : INT_MAX;
+                                    int newsize = mymax(used+n, dbl);
                                     byte* newbuf = (byte*) realloc(buf, newsize);
-                                    if (!newbuf) abort();
+                                    if (!newbuf) { failed = true; return; }
                                     buf = newbuf;
                                     bufend = buf+newsize;
                                     p = buf+used;
                                     end = buf+endoff;
                                   }
                                 }
-    void   put32(int x)         { reserve(sizeof(int32)); *(int32*)p = x; p+= sizeof(int32); }
-    void   put(void *b, int n)  { reserve(n); memcpy(p,b,n); p+= n; }
+    void   put32(int x)         { reserve(sizeof(int32)); if (failed) return; *(int32*)p = x; p+= sizeof(int32); }
+    void   put(void *b, int n)  { reserve(n); if (failed) return; memcpy(p,b,n); p+= n; }
     void   rewind()             { end=mymax(p,end); p=buf; }
     int    get32()              { int x = *(int32*)p; p+= sizeof(int32); return x; }
     bool   eof()                { return p>=end; }
@@ -481,8 +486,17 @@ const int MAX_READ  = 8*mb;
 MemSize CalcHashSize (MemSize HashBits, MemSize BlockSize, int SmallestLen, int MinMatchLen, int ChunkSize, int Amplifier, int *L)
 {
     int Len = mymin(SmallestLen,MinMatchLen);
-    *L = ChunkSize? ChunkSize : rounddown_to_power_of(Len-1,2)/2;
-    return HashBits>0? (1<<HashBits) : roundup_to_power_of(BlockSize/3*2,2) / mymax(*L/4,16);
+    if (Len < 2) Len = 2;
+    int rawL = ChunkSize? ChunkSize : rounddown_to_power_of(Len-1,2)/2;
+    *L = mymax(1, rawL);
+    if (HashBits > 0) {
+        MemSize hb = mymin(HashBits, (MemSize)26);
+        return (MemSize)(1u << hb);
+    }
+    uint64 target = (uint64)roundup_to_power_of(BlockSize/3*2, 2) / (uint64)mymax(*L/4, 16);
+    if (target < 1024u) target = 1024u;
+    if (target > (1ull << 26)) target = (1ull << 26);
+    return (MemSize)target;
 }
 
 #ifndef FREEARC_DECOMPRESS_ONLY
@@ -569,9 +583,11 @@ struct RepSlot8 {
 template <bool Assoc4>
 static int rep_compress_impl (unsigned BlockSize, int MinCompression, int ChunkSize, int MinMatchLen, int Barrier, int SmallestLen, int HashBits, int Amplifier, size_t AssocBuckets, CALLBACK_FUNC *callback, void *auxdata)
 {
+    if (SmallestLen < 8 || MinMatchLen < 8) return FREEARC_ERRCODE_INVALID_COMPRESSOR;
     if (SmallestLen>MinMatchLen)  SmallestLen=MinMatchLen;
     int L;
     int HashSize = CalcHashSize (HashBits, BlockSize, SmallestLen, MinMatchLen, ChunkSize, Amplifier, &L);
+    if (HashSize < 1024 || L <= 0) return FREEARC_ERRCODE_INVALID_COMPRESSOR;
     int HashMask = HashSize-1;
     size_t BucketMask = AssocBuckets ? (AssocBuckets - 1) : 0;
     int *hasharr = NULL;
@@ -598,6 +614,8 @@ static int rep_compress_impl (unsigned BlockSize, int MinCompression, int ChunkS
 
     int bsize = (mymin(BlockSize,MAX_BLOCK)/SmallestLen+1) * sizeof(int32);
     Buffer lens(bsize), offsets(bsize), datalens(bsize), dataOffsets(bsize);
+    if (lens.failed || offsets.failed || datalens.failed || dataOffsets.failed)
+        { BigFree(buckets); BigFree(hasharr); BigFree(buf); return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY; }
 
     const int HTJOBS  = GetCompressionThreads(),
               HTBUFS  = mymax(16,HTJOBS*2),
@@ -873,6 +891,7 @@ int rep_decompress (unsigned BlockSize, int MinCompression, int ChunkSize, int M
         // ��������� ���� ���� ������ ������
         READ4(ComprSize);
         if (ComprSize == 0)  break;    // EOF flag (see above)
+        if (ComprSize > 128u * mb)  ReturnErrorCode (FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
 
         if (ComprSize > bufsize)
         {

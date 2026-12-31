@@ -464,6 +464,7 @@ int mm_decompress (CALLBACK_FUNC *callback, void *auxdata)
 {
     byte header[3];
     BYTE* buf  = (BYTE*) malloc (BUFFER_SIZE+1);  // buffer for data processed
+    if (!buf) return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
     void* buf1 = NULL;
     void* base = NULL;                            // room for previous values for all channels what will be substracted from next ones
     int errcode,                                  // êîä, âîçâðàù¸ííûé ïîñëåäíåé îïåðàöèåé ÷òåíèÿ/çàïèñè
@@ -504,6 +505,7 @@ int mm_decompress (CALLBACK_FUNC *callback, void *auxdata)
         }
         int chunk     = roundDown (BUFFER_SIZE, N);   // size of data processing chunks
         base = calloc (num_chan, byte_size==3? 4:byte_size);  // room for previous values for all channels what will be substracted from next ones
+        if (!base) { errcode = FREEARC_ERRCODE_NOT_ENOUGH_MEMORY; goto finished; }
         MM_READ (base, roundUp(3+4+offset,N) - (3+4+offset));  // skip alignment bytes
 
         // Process data in chunks

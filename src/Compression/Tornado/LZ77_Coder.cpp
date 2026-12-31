@@ -577,6 +577,8 @@ struct LZ77_Decoder : Decoder
             default: t = s.prevdist3; s.prevdist3 = s.prevdist2; s.prevdist2 = s.prevdist1; s.prevdist1 = s.prevdist0; s.prevdist0 = t; return t;
             }
         }
+        if ((uint)dcode >= elements(extra_dbits))
+            return 0;
         uint dbits = dc.extra_bits(dcode);
         uint dbase = dc.base_value(dcode);
         uint dist = dbase + Decoder::getbits_s(s.ds, dbits) + 1;

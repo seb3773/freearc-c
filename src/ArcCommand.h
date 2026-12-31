@@ -97,24 +97,36 @@ static inline uint64 parse_mem_limit(const char *s) {
   if (!s || !*s) return 0;
   if (*s == '=') s++;
   while (*s == ' ' || *s == '\t') s++;
+  if (!isdigit((unsigned char)*s)) return 0;
   char *endp = NULL;
+  errno = 0;
   unsigned long long val = strtoull(s, &endp, 10);
-  if (!endp || endp == s) return 0;
+  if (errno != 0 || !endp || endp == s) return 0;
   while (*endp == ' ') endp++;
+  unsigned long long mult = 1ULL;
   if (*endp == 'k' || *endp == 'K') {
-    val *= 1024ULL;
+    mult = 1024ULL;
+    endp++;
   } else if (*endp == 'm' || *endp == 'M') {
-    val *= 1024ULL * 1024ULL;
+    mult = 1024ULL * 1024ULL;
+    endp++;
   } else if (*endp == 'g' || *endp == 'G') {
-    val *= 1024ULL * 1024ULL * 1024ULL;
+    mult = 1024ULL * 1024ULL * 1024ULL;
+    endp++;
   } else if (*endp == 'b' || *endp == 'B') {
-    // bytes
+    endp++;
   } else if (*endp == '\0') {
-    if (val <= 65536ULL) {
-      val *= 1024ULL * 1024ULL;
-    }
+    if (val <= 65536ULL)
+      mult = 1024ULL * 1024ULL;
+  } else {
+    return 0;
   }
-  return (uint64)val;
+  while (*endp == ' ') endp++;
+  if (*endp == 'b' || *endp == 'B') endp++;
+  while (*endp == ' ') endp++;
+  if (*endp != '\0') return 0;
+  if (mult > 1ULL && val > UINT64_MAX / mult) return 0;
+  return (uint64)(val * mult);
 }
 
 #ifndef FREEARC_SFX

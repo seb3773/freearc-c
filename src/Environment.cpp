@@ -4,6 +4,11 @@
 #include <utime.h>
 #include <limits.h>
 #include <memory.h>
+#include <errno.h>
+#ifndef FREEARC_WIN
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 #include "Environment.h"
 #include "Compression/Compression.h"
 
@@ -310,6 +315,7 @@ uint CRCTable[8][256];
 #define CRCTab (CRCTable[0])
 static uint32 g_crc_poly = DEFAULT_CRC_POLY;
 static int g_crc_custom = 0;
+static int g_crc_init_state = 0;
 
 void InitCRC()
 {
@@ -327,6 +333,23 @@ void InitCRC()
       CRCTable[K][I] = (CRCTable[K-1][I] >> 8) ^ CRCTable[0][CRCTable[K-1][I] & 0xFF];
     }
   }
+  __atomic_store_n(&g_crc_init_state, 2, __ATOMIC_RELEASE);
+}
+
+static inline void EnsureCRCInit()
+{
+  if (__builtin_expect(__atomic_load_n(&g_crc_init_state, __ATOMIC_ACQUIRE) == 2 && CRCTable[0][1] != 0, 1))
+    return;
+  for (;;) {
+    int expected = 0;
+    if (__atomic_compare_exchange_n(&g_crc_init_state, &expected, 1, false,
+                                    __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+      InitCRC();
+      return;
+    }
+    if (__atomic_load_n(&g_crc_init_state, __ATOMIC_ACQUIRE) == 2 && CRCTable[0][1] != 0)
+      return;
+  }
 }
 
 void SetCRCPoly(uint poly)
@@ -334,6 +357,7 @@ void SetCRCPoly(uint poly)
   if (poly == 0) poly = DEFAULT_CRC_POLY;
   if (poly == g_crc_poly && CRCTable[0][1] != 0)
     return;
+  __atomic_store_n(&g_crc_init_state, 0, __ATOMIC_RELEASE);
   g_crc_poly = poly;
   g_crc_custom = (poly != DEFAULT_CRC_POLY) ? 1 : 0;
   InitCRC();
@@ -526,16 +550,17 @@ static uint32 crc32_arm64_hw_(const unsigned char *buf, size_t len, uint32 crc) 
 
 uint UpdateCRC( void *Addr, uint Size, uint StartCRC)
 {
-  if (CRCTable[0][1]==0)
-    InitCRC();
+  EnsureCRCInit();
   const uint8 *Data = (const uint8 *)Addr;
 
 #if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)) && (defined(__GNUC__) || defined(__clang__))
   static int s_has_pclmul = -1;
-  if (s_has_pclmul < 0) {
-    s_has_pclmul = __builtin_cpu_supports("pclmul") ? 1 : 0;
+  int has_pclmul = __atomic_load_n(&s_has_pclmul, __ATOMIC_RELAXED);
+  if (__builtin_expect(has_pclmul < 0, 0)) {
+    has_pclmul = (__builtin_cpu_supports("pclmul") && __builtin_cpu_supports("sse4.1")) ? 1 : 0;
+    __atomic_store_n(&s_has_pclmul, has_pclmul, __ATOMIC_RELAXED);
   }
-  if (__builtin_expect(!g_crc_custom, 1) && s_has_pclmul && Size >= 64) {
+  if (__builtin_expect(!g_crc_custom, 1) && has_pclmul && Size >= 64) {
     size_t chunk_size = Size & ~15ULL;
     StartCRC = crc32_sse42_simd_(Data, chunk_size, StartCRC);
     Data += chunk_size;
@@ -695,38 +720,47 @@ int systemRandomData (char *rand_buf, int rand_size)
 	/* Use Windows CSPRNG (BCryptGenRandom via bcrypt.dll, fail closed). */
 	typedef LONG (WINAPI *PFN_BCryptGenRandom)(HANDLE, PUCHAR, ULONG, ULONG);
 	static PFN_BCryptGenRandom pBCryptGenRandom = NULL;
-	static int bcrypt_loaded = 0;
-	if (!bcrypt_loaded) {
-		HMODULE h = LoadLibraryW(L"bcrypt.dll");
-		if (h)
-			pBCryptGenRandom = (PFN_BCryptGenRandom)GetProcAddress(h, "BCryptGenRandom");
-		bcrypt_loaded = 1;
+	static LONG bcrypt_state = 0; /* 0 = uninit, 1 = loading, 2 = ready */
+	if (__atomic_load_n(&bcrypt_state, __ATOMIC_ACQUIRE) != 2) {
+		while (InterlockedCompareExchange(&bcrypt_state, 1, 0) == 1)
+			Sleep(0);
+		if (bcrypt_state != 2) {
+			HMODULE h = LoadLibraryW(L"bcrypt.dll");
+			if (h)
+				pBCryptGenRandom = (PFN_BCryptGenRandom)GetProcAddress(h, "BCryptGenRandom");
+			__atomic_store_n(&bcrypt_state, 2, __ATOMIC_RELEASE);
+		}
 	}
-	if (!pBCryptGenRandom)
+	PFN_BCryptGenRandom fn = __atomic_load_n(&pBCryptGenRandom, __ATOMIC_ACQUIRE);
+	if (!fn)
 		return 0;
 	/* BCRYPT_USE_SYSTEM_PREFERRED_RNG = 0x00000002 */
-	if (pBCryptGenRandom(NULL, (PUCHAR)rand_buf, (ULONG)rand_size, 0x00000002UL) != 0)
+	if (fn(NULL, (PUCHAR)rand_buf, (ULONG)rand_size, 0x00000002UL) != 0)
 		return 0;
 	return rand_size;
 
 #else // For Unix:
 
-	FILE *f = fopen ("/dev/urandom", "rb");
-
-	if (f == NULL)
-	{
-		perror ("Cannot open /dev/urandom");
+	int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
 		return 0;
+
+	int off = 0;
+	while (off < rand_size) {
+		ssize_t n = read(fd, rand_buf + off, (size_t)(rand_size - off));
+		if (n < 0) {
+			if (errno == EINTR) continue;
+			close(fd);
+			return 0;
+		}
+		if (n == 0) {
+			close(fd);
+			return 0;
+		}
+		off += (int)n;
 	}
 
-	if (file_read (f, rand_buf, rand_size) != rand_size)
-	{
-		perror ("Read from /dev/urandom failed");
-		fclose (f);
-		return 0;
-	}
-
-	fclose (f);
+	close(fd);
 	return rand_size;
 
 #endif // Windows/Unix

@@ -475,7 +475,7 @@ int lzp_decompress (MemSize BlockSize, int MinCompression, int MinMatchLen, int 
             READ  (In, InSize);
             WRITE (In, InSize);
         } else {
-            if (BlockSize == 0 || HashSizeLog < 1 || HashSizeLog > 30) { errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished; }
+            if (BlockSize == 0 || BlockSize > 1024u*mb || (uint32)InSize > 1024u*mb || HashSizeLog < 1 || HashSizeLog > 26) { errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished; }
             In  = lzp_tls.in.acquire((size_t)InSize);
             Out = lzp_tls.out.acquire((size_t)BlockSize);
             if ((InSize && !In) || (BlockSize && !Out)) {
@@ -537,7 +537,7 @@ void LZP_METHOD::SetBlockSize (MemSize bs)
 {
   if (bs>0) {
     BlockSize   = bs;
-    HashSizeLog = mymin (HashSizeLog, 1+lb(BlockSize-1));
+    HashSizeLog = (BlockSize > 1) ? mymin (HashSizeLog, 1+lb(BlockSize-1)) : 1;
   }
 }
 
@@ -556,14 +556,19 @@ void LZP_METHOD::ShowCompressionMethod (char *buf)
 // ������������� ���������� ������, ������� ������ �������������� ��� �������� � ����������
 void LZP_METHOD::SetCompressionMem (MemSize mem)
 {
-  MemSize hashsize = (1<<HashSizeLog) * sizeof(BYTE*);
+  if (mem < 64) {
+    HashSizeLog = 1;
+    SetBlockSize(1);
+    return;
+  }
+  uint64 hashsize = (1ull << mymin(HashSizeLog, 26)) * sizeof(BYTE*);
   // ���� ��� �������� ������� ����� ����� - �������� ������� ���. ����� ����� ��������� ����������
   if (hashsize > mem/4) {
-    HashSizeLog = lb(mem/16);
+    HashSizeLog = mymax(1, mymin(26, lb(mem/16)));
     if (GetCompressionMem() <= mem)  return;
-    hashsize = (1<<HashSizeLog) * sizeof(BYTE*);
+    hashsize = (1ull << HashSizeLog) * sizeof(BYTE*);
   }
-  SetBlockSize ((mem-hashsize)/2);
+  SetBlockSize (mem > hashsize ? (MemSize)((mem - hashsize) / 2) : 1);
 }
 
 
@@ -606,7 +611,10 @@ COMPRESSION_METHOD* parse_LZP (char** parameters)
       if (!error) p->MinMatchLen = n;
       else        error=0, p->BlockSize = parseMem (param, &error);
     }
-    if (error || p->BlockSize == 0 || p->HashSizeLog < 1 || p->HashSizeLog > 30)  {delete p; return NULL;}  // ������ ��� �������� ���������� ������
+    if (error || p->BlockSize == 0 || p->BlockSize > 1024u*mb ||
+        p->HashSizeLog < 1 || p->HashSizeLog > 26 ||
+        p->MinMatchLen < 4 || p->SmallestLen < 4)
+      {delete p; return NULL;}  // ������ ��� �������� ���������� ������
     return p;
   } else
     return NULL;   // ��� �� ����� lzp

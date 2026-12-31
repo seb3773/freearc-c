@@ -122,6 +122,7 @@ inline void ariDecNormalizeLocal(DWORD &l_low, DWORD &l_code, DWORD &l_range, _P
 /* Encoder only: the decoder divides directly (l_range /= scale). On current
    cores a 32-bit divide costs less than a scattered entry of the 512 KB
    reciprocal table (about -1% cycles on ppmd.arc). */
+#ifndef FREEARC_DECOMPRESS_ONLY
 inline void ariScaleRangeDownLocal(DWORD &l_range, DWORD scale)
 {
     if (__builtin_expect(scale - 1u < 65535u, 1))
@@ -129,6 +130,12 @@ inline void ariScaleRangeDownLocal(DWORD &l_range, DWORD scale)
     else
         l_range /= scale;
 }
+#else
+inline void ariScaleRangeDownLocal(DWORD &l_range, DWORD scale)
+{
+    l_range /= scale;
+}
+#endif
 inline void ariRemoveSubrangeLocal(DWORD &l_low, DWORD &l_range, const SUBRANGE &sr)
 {
     l_low += l_range*sr.LowCount;

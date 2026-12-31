@@ -398,8 +398,6 @@ static bool parse_legacy_size_arg(const char *s, uint64 &out) {
   if (v > UINT64_MAX / mult)
     return false;
   out = (uint64)v * mult;
-  if (out > 2048ull * mb)
-    return false;
   return true;
 }
 
@@ -447,8 +445,6 @@ static bool parse_legacy_dict_spec(const char *s, uint64 &out) {
   if (v > UINT64_MAX / mult)
     return false;
   out = (uint64)v * mult;
-  if (out > 2048ull * mb)
-    return false;
   return true;
 }
 
@@ -903,8 +899,13 @@ static bool parse_strict_solid_arg(const char *sp, int &solid,
     return false;
   size_t slen = strlen(dat);
   if (slen > 0 && (dat[slen - 1] == 'f' || dat[slen - 1] == 'F')) {
+    char *endf = NULL;
+    errno = 0;
+    long nf = strtol(dat, &endf, 10);
+    if (errno != 0 || endf == dat || nf <= 0 || nf > INT_MAX)
+      return false;
     solid = 2;
-    solid_block_files = atoi(dat);
+    solid_block_files = (int)nf;
     solid_block_size = 0;
   } else if (isdigit((unsigned char)dat[0])) {
     uint64 val = parse_vol_size(dat);
@@ -1405,8 +1406,14 @@ static int parse_threads_val(const char *s) {
     return 0;
   if (*s == '=')
     s++;
-  int v = atoi(s);
-  return v > 0 ? v : 0;
+  char *endp = NULL;
+  errno = 0;
+  long v = strtol(s, &endp, 10);
+  if (errno != 0 || endp == s || *endp != '\0' || v <= 0)
+    return 0;
+  if (v > 256)
+    v = 256;
+  return (int)v;
 }
 
 static void open_logfile(const std::string &path) {
@@ -1802,8 +1809,13 @@ public:
         return false;
       }
       if (fpm_host_has_arc_tap()) {
-        (void)fpm_host_arc_bytes(p, (uint64_t)written, (uint32_t)cur_vol_num,
-                                 (uint64_t)cur_vol_written);
+        int tap_rc = fpm_host_arc_bytes(p, (uint64_t)written,
+                                        (uint32_t)cur_vol_num,
+                                        (uint64_t)cur_vol_written);
+        if (tap_rc != 0) {
+          err_msg("ERROR: FPM archive-tap plugin failed (%d)\n", tap_rc);
+          return false;
+        }
       }
       cur_vol_written += written;
       total_written += written;
@@ -2011,7 +2023,8 @@ typedef void *(*ArcThreadFunc)(void *);
 #define ARC_THREAD_RET_VAL NULL
 inline ArcThread arc_spawn_thread(ArcThreadFunc fn, void *arg) {
   pthread_t t = 0;
-  pthread_create(&t, NULL, fn, arg);
+  if (pthread_create(&t, NULL, fn, arg) != 0)
+    return (ArcThread)0;
   return t;
 }
 inline void arc_wait_thread(ArcThread th) {
@@ -5828,7 +5841,8 @@ legacy_parse_solid_crits(bool has_solid_raw, const std::string &solid_raw,
         mult = 1024ull * mb;
       else if (unit == 't')
         mult = 1024ull * 1024ull * mb;
-      crits.push_back(LegacyGroupCrit(LG_SIZE, num * mult));
+      uint64 sz = (num > UINT64_MAX / mult) ? UINT64_MAX : (num * mult);
+      crits.push_back(LegacyGroupCrit(LG_SIZE, sz));
     }
   }
   if (crits.empty())
@@ -7233,6 +7247,8 @@ static void add_entry(std::vector<FileRec> &files, std::set<std::string> &seen,
     return;
   if (!ap.empty())
     name = join_stored(ap, name.c_str());
+  if (!is_safe_archive_relpath(name.c_str()))
+    return;
   if (excluded(name, ex))
     return;
   if (!isdir && !included(name, inc))
@@ -7274,6 +7290,8 @@ static void add_symlink_entry(std::vector<FileRec> &files,
     return;
   if (!ap.empty())
     name = join_stored(ap, name.c_str());
+  if (!is_safe_archive_relpath(name.c_str()))
+    return;
   if (excluded(name, ex))
     return;
   if (!included(name, inc))
@@ -8333,6 +8351,15 @@ static BlockInfo compress_range(IArchiveWriter *out, const char *method,
       arc_spawn_thread((ArcThreadFunc)pipe_reader_func, &reader_ctx);
   ArcThread writer_th =
       arc_spawn_thread((ArcThreadFunc)pipe_writer_func, &writer_ctx);
+  if (!reader_th || !writer_th) {
+    in_queue.stop();
+    free_in_chunks.stop();
+    out_queue.stop();
+    free_out_chunks.stop();
+    if (reader_th) arc_wait_thread(reader_th);
+    if (writer_th) arc_wait_thread(writer_th);
+    CHECK(false, (s, "ERROR: failed to spawn compression I/O pipeline threads"));
+  }
 
   int rc = MultiCompress(compress_m, pipelined_solid_callback, &cb_state);
 
@@ -8383,7 +8410,9 @@ struct BlockCompressJob {
   bool done;
 
   BlockCompressJob()
-      : block_idx(0), start(0), count(0), errcode(0), done(false) {}
+      : block_idx(0), start(0), count(0), errcode(0), done(false) {
+    memset(&info, 0, sizeof(info));
+  }
 };
 
 struct MultiBlockPoolContext {
@@ -8616,8 +8645,12 @@ static void compress_groups_parallel(VolumeWriter &out,
 
   int num_workers = (int)std::min((size_t)threads, jobs.size());
   std::vector<ArcThread> workers;
-  for (int w = 0; w < num_workers; w++)
-    workers.push_back(arc_spawn_thread((ArcThreadFunc)group_worker_func, &ctx));
+  for (int w = 0; w < num_workers; w++) {
+    ArcThread th = arc_spawn_thread((ArcThreadFunc)group_worker_func, &ctx);
+    if (th) workers.push_back(th);
+  }
+  if (workers.empty())
+    group_worker_func(&ctx);
 
   // Append finished blocks in task order as soon as each one (and all before
   // it) is done, which releases buffered output early while later groups are
@@ -8640,7 +8673,7 @@ static void compress_groups_parallel(VolumeWriter &out,
     }
     data_blocks.push_back(rec);
   }
-  for (int w = 0; w < num_workers; w++)
+  for (size_t w = 0; w < workers.size(); w++)
     arc_wait_thread(workers[w]);
   for (size_t i = 0; i < jobs.size(); i++)
     delete jobs[i];
@@ -9147,9 +9180,12 @@ static void compress_blocks_concurrently(
   int worker_cap = std::max(threads, 1);
   int num_workers = (int)std::min((size_t)worker_cap, jobs.size());
   std::vector<ArcThread> workers;
-  for (int w = 0; w < num_workers; w++)
-    workers.push_back(
-        arc_spawn_thread((ArcThreadFunc)concurrent_block_worker, &ctx));
+  for (int w = 0; w < num_workers; w++) {
+    ArcThread th = arc_spawn_thread((ArcThreadFunc)concurrent_block_worker, &ctx);
+    if (th) workers.push_back(th);
+  }
+  if (workers.empty())
+    concurrent_block_worker(&ctx);
 
   for (size_t i = 0; i < jobs.size(); i++) {
     ConcurrentBlockJob *job = jobs[i];
@@ -9170,7 +9206,7 @@ static void compress_blocks_concurrently(
     }
     data_blocks.push_back(rec);
   }
-  for (int w = 0; w < num_workers; w++)
+  for (size_t w = 0; w < workers.size(); w++)
     arc_wait_thread(workers[w]);
   for (size_t i = 0; i < jobs.size(); i++)
     delete jobs[i];
@@ -10596,11 +10632,13 @@ static bool write_archive(
     int num_workers = (int)std::min((size_t)threads, jobs.size());
     std::vector<ArcThread> workers;
     for (int w = 0; w < num_workers; w++) {
-      workers.push_back(
-          arc_spawn_thread((ArcThreadFunc)block_worker_func, &ctx));
+      ArcThread th = arc_spawn_thread((ArcThreadFunc)block_worker_func, &ctx);
+      if (th) workers.push_back(th);
     }
+    if (workers.empty())
+      block_worker_func(&ctx);
 
-    for (int w = 0; w < num_workers; w++) {
+    for (size_t w = 0; w < workers.size(); w++) {
       arc_wait_thread(workers[w]);
     }
 
@@ -11622,6 +11660,13 @@ static void emit_fpm_file_rec(const FileRec &f, int32_t block_index,
   CHECK(erc == 0, (s, "ERROR: FPM entry hook failed (%d)", erc));
 }
 
+static std::string sanitize_container_stem(const std::string &stem) {
+  if (stem.empty() || stem == "." || stem == ".." ||
+      !is_safe_archive_relpath(stem.c_str()))
+    return std::string();
+  return stem;
+}
+
 static std::string fpm_container_stem(const std::string &name) {
   size_t sl = name.find_last_of("/\\");
   std::string base = (sl == std::string::npos) ? name : name.substr(sl + 1);
@@ -11634,12 +11679,12 @@ static std::string fpm_container_stem(const std::string &name) {
   for (int i = 0; tar_exts[i]; i++) {
     size_t elen = strlen(tar_exts[i]);
     if (low.size() > elen && low.compare(low.size() - elen, elen, tar_exts[i]) == 0)
-      return base.substr(0, base.size() - elen);
+      return sanitize_container_stem(base.substr(0, base.size() - elen));
   }
   size_t dot = base.find_last_of('.');
   if (dot != std::string::npos && dot > 0)
-    return base.substr(0, dot);
-  return base;
+    return sanitize_container_stem(base.substr(0, dot));
+  return sanitize_container_stem(base);
 }
 
 static void fpm_release_temp_dir(const std::string &dir) {
@@ -12001,9 +12046,6 @@ int main(int argc, char **argv) {
   g_self_argv0 = (argc > 0) ? argv[0] : NULL;
   fpm_host_set_exe_path(g_self_argv0);
   uint64_t fpm_start_ms = fpm_host_now_ms();
-#ifdef FREEARC_ENABLE_FPM
-  atexit(fpm_arc_atexit_hook);
-#endif
   char cmd = 'a';
   bool cmd_specified = false;
   int custom_threads = 0;
@@ -12089,6 +12131,9 @@ int main(int argc, char **argv) {
   ArcIni::ConfigScanResult cfg_scan = ArcIni::scan_config_options(argc, argv);
   atexit(compressionLib_cleanup);
   atexit(arc_atexit_cleanup);
+#ifdef FREEARC_ENABLE_FPM
+  atexit(fpm_arc_atexit_hook);
+#endif
   if (cfg_scan.print_config) {
     ArcIni ini;
     std::string ini_path = ArcIni::find_arc_ini(argv[0], cfg_scan.custom_cfg,
@@ -12727,8 +12772,16 @@ int main(int argc, char **argv) {
         else if ((strequ(a, "-fb") || strequ(a, "--fb")) && argi + 1 < argc &&
                  argv[argi + 1][0] != '-')
           val = argv[++argi];
-        if (val)
-          g_opt_fb = atoi(val);
+        if (val) {
+          char *endp = NULL;
+          errno = 0;
+          long fbv = strtol(val, &endp, 10);
+          if (errno != 0 || endp == val || *endp != '\0' || fbv < 0 || fbv > INT_MAX) {
+            err_msg("ERROR: invalid -fb value '%s'\n", val);
+            return FREEARC_EXIT_ERROR;
+          }
+          g_opt_fb = (int)fbv;
+        }
       } else if (strequ(a, "-v") && argi + 1 < argc) {
         const char *spec = argv[++argi];
         if (!parse_vol_spec(spec, vol_size, vol_rest_size)) {
@@ -13142,6 +13195,8 @@ int main(int argc, char **argv) {
            arcname.c_str()));
 
     std::string tmp_arc = arcname + ".tmp_rr";
+    g_cleanup_new_arc = tmp_arc;
+    g_cleanup_new_arc_mv = is_mv;
     VolumeWriter out(tmp_arc, is_mv ? mv_first : 0, is_mv ? mv_rest : 0);
     CHECK(out.open(), (s, "ERROR: cannot create temporary archive %s",
                        tmp_arc.c_str()));
@@ -13182,6 +13237,7 @@ int main(int argc, char **argv) {
     out.close();
 
     replace_archive_files(arcname, tmp_arc, is_mv ? mv_first : 0, is_sfx_arc);
+    g_cleanup_new_arc.clear();
     if (g_opt_keeptime)
       preserve_archive_mtime(arcname, orig_st.st_mtime, orig_st.st_atime, is_mv);
     emit_archive_checksums(arcname, nvols, gen_md5, gen_sha256, checksum_stem);
@@ -13324,6 +13380,8 @@ int main(int argc, char **argv) {
     }
 
     std::string tmp_dest = sfx_dest + ".tmp_sfx";
+    g_cleanup_new_arc = tmp_dest;
+    g_cleanup_new_arc_mv = false;
     ensure_parent_dirs(tmp_dest);
     FILE *fout = VolumeWriter::fopen_exclusive_write(tmp_dest.c_str(), true);
     CHECK(fout, (s, "ERROR: cannot create output file %s (%s)",
@@ -13388,6 +13446,7 @@ int main(int argc, char **argv) {
     }
 
     replace_archive_files(sfx_dest, tmp_dest, 0, false);
+    g_cleanup_new_arc.clear();
     chmod(sfx_dest.c_str(), 0755);
     emit_archive_checksums(sfx_dest, 1, gen_md5, gen_sha256, checksum_stem);
     if (g_opt_copy_cls && !g_opt_embed_cls) {
@@ -13615,6 +13674,10 @@ int main(int argc, char **argv) {
       }
     }
     std::string out_path = archive_exists ? (arcname + ".tmp_join") : arcname;
+    if (archive_exists) {
+      g_cleanup_new_arc = out_path;
+      g_cleanup_new_arc_mv = (vol_size > 0);
+    }
     std::vector<std::string> out_vols;
     uint64 total_w = 0;
     write_archive(out_path, vol_size, combined_files, solid, method, password,
@@ -13627,6 +13690,7 @@ int main(int argc, char **argv) {
     if (archive_exists) {
       replace_archive_files(arcname, out_path, vol_size,
                             !active_sfx_stub.empty());
+      g_cleanup_new_arc.clear();
       if (g_opt_keeptime)
         preserve_archive_mtime(arcname, existing_info.orig_mtime,
                                existing_info.orig_atime, vol_size > 0);
@@ -13717,6 +13781,8 @@ int main(int argc, char **argv) {
       vol_rest_size = existing_info.rest_vol_size;
     }
     std::string tmp_arc = arcname + ".tmp_update";
+    g_cleanup_new_arc = tmp_arc;
+    g_cleanup_new_arc_mv = (vol_size > 0);
     std::vector<std::string> out_vols;
     uint64 total_w = 0;
     write_archive(tmp_arc, vol_size, new_files, solid, method, password,
@@ -13727,6 +13793,7 @@ int main(int argc, char **argv) {
                   vol_rest_size, rr_spec,
                   verbatim_blocks.empty() ? NULL : &verbatim_blocks);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
+    g_cleanup_new_arc.clear();
     if (g_opt_keeptime)
       preserve_archive_mtime(arcname, existing_info.orig_mtime,
                              existing_info.orig_atime, vol_size > 0);
@@ -13787,6 +13854,10 @@ int main(int argc, char **argv) {
       }
     }
     if (to_update_from_disk.empty() && !g_opt_recompress) {
+#ifdef FREEARC_ENABLE_FPM
+      g_fpm_armed = false;
+      fpm_host_unload_all();
+#endif
       emit_archive_checksums(arcname, 0, gen_md5, gen_sha256, checksum_stem);
       msg("Archive is up to date, nothing to freshen.\nAll OK\n");
       return 0;
@@ -13829,6 +13900,8 @@ int main(int argc, char **argv) {
       vol_rest_size = existing_info.rest_vol_size;
     }
     std::string tmp_arc = arcname + ".tmp_update";
+    g_cleanup_new_arc = tmp_arc;
+    g_cleanup_new_arc_mv = (vol_size > 0);
     std::vector<std::string> out_vols;
     uint64 total_w = 0;
     write_archive(tmp_arc, vol_size, combined_files, solid, method, password,
@@ -13839,6 +13912,7 @@ int main(int argc, char **argv) {
                   vol_rest_size, rr_spec,
                   verbatim_blocks.empty() ? NULL : &verbatim_blocks);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
+    g_cleanup_new_arc.clear();
     if (g_opt_keeptime)
       preserve_archive_mtime(arcname, existing_info.orig_mtime,
                              existing_info.orig_atime, vol_size > 0);
@@ -13903,6 +13977,10 @@ int main(int argc, char **argv) {
       }
     }
     if (to_update_from_disk.empty() && !g_opt_recompress) {
+#ifdef FREEARC_ENABLE_FPM
+      g_fpm_armed = false;
+      fpm_host_unload_all();
+#endif
       emit_archive_checksums(arcname, 0, gen_md5, gen_sha256, checksum_stem);
       msg("Archive is up to date, nothing to update.\nAll OK\n");
       return 0;
@@ -13945,6 +14023,8 @@ int main(int argc, char **argv) {
       vol_rest_size = existing_info.rest_vol_size;
     }
     std::string tmp_arc = arcname + ".tmp_update";
+    g_cleanup_new_arc = tmp_arc;
+    g_cleanup_new_arc_mv = (vol_size > 0);
     std::vector<std::string> out_vols;
     uint64 total_w = 0;
     write_archive(tmp_arc, vol_size, combined_files, solid, method, password,
@@ -13955,6 +14035,7 @@ int main(int argc, char **argv) {
                   vol_rest_size, rr_spec,
                   verbatim_blocks.empty() ? NULL : &verbatim_blocks);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
+    g_cleanup_new_arc.clear();
     if (g_opt_keeptime)
       preserve_archive_mtime(arcname, existing_info.orig_mtime,
                              existing_info.orig_atime, vol_size > 0);
@@ -13988,6 +14069,32 @@ int main(int argc, char **argv) {
     collect_inputs(disk_files, seen, inputs, diskpath, skip_arc, recurse, ep,
                    excludes, includes, arcprefix, check_arc.c_str(),
                    include_dirs);
+    std::vector<std::string> container_temp_dirs;
+    bool containers_converted = false;
+    {
+      int crc = run_fpm_containers(
+          cmd, arcname, disk_files, seen, skip_arc, excludes, includes, arcprefix,
+          check_arc.c_str(), include_dirs, checksum_stem, fpm_start_ms,
+          container_temp_dirs, containers_converted);
+      if (crc == FPM_ACTION_ABORT || crc < 0)
+        return FREEARC_EXIT_ERROR;
+    }
+    {
+      int prc = run_fpm_pre_add(
+          cmd, arcname, disk_files, solid, method,
+          (password != NULL || hp_password != NULL || has_keyfile),
+          !active_sfx_stub.empty(), checksum_stem, fpm_start_ms);
+      if (prc == FPM_ACTION_STOP) {
+        for (size_t cti = 0; cti < container_temp_dirs.size(); cti++)
+          fpm_release_temp_dir(container_temp_dirs[cti]);
+        return 0;
+      }
+      if (prc == FPM_ACTION_ABORT || prc < 0) {
+        for (size_t cti = 0; cti < container_temp_dirs.size(); cti++)
+          fpm_release_temp_dir(container_temp_dirs[cti]);
+        return FREEARC_EXIT_ERROR;
+      }
+    }
     std::set<std::string> disk_set;
     for (size_t i = 0; i < disk_files.size(); i++) {
       disk_set.insert(
@@ -14097,6 +14204,8 @@ int main(int argc, char **argv) {
       vol_rest_size = existing_info.rest_vol_size;
     }
     std::string tmp_arc = arcname + ".tmp_update";
+    g_cleanup_new_arc = tmp_arc;
+    g_cleanup_new_arc_mv = (vol_size > 0);
     std::vector<std::string> out_vols;
     uint64 total_w = 0;
     write_archive(tmp_arc, vol_size, combined_files, solid, method, password,
@@ -14107,6 +14216,7 @@ int main(int argc, char **argv) {
                   vol_rest_size, rr_spec,
                   verbatim_blocks.empty() ? NULL : &verbatim_blocks);
     replace_archive_files(arcname, tmp_arc, vol_size, !active_sfx_stub.empty());
+    g_cleanup_new_arc.clear();
     if (g_opt_keeptime)
       preserve_archive_mtime(arcname, existing_info.orig_mtime,
                              existing_info.orig_atime, vol_size > 0);
@@ -14121,6 +14231,8 @@ int main(int argc, char **argv) {
                                   has_keyfile),
                          !active_sfx_stub.empty(), checksum_stem, fpm_start_ms,
                          verbatim_blocks.empty() ? NULL : &verbatim_blocks);
+    for (size_t cti = 0; cti < container_temp_dirs.size(); cti++)
+      fpm_release_temp_dir(container_temp_dirs[cti]);
     if (cmd == 'm' || cmd == 'M') {
       int moved = 0;
       for (size_t i = 0; i < disk_files.size(); i++) {

@@ -195,6 +195,7 @@ int find_mode (char *name)
 
 struct KdfCacheEntry {
     int      valid;
+    int      from_encrypt;
     int      m_kib;
     int      t_cost;
     int      lanes;
@@ -228,11 +229,22 @@ struct KdfCacheGuard {
 
 static void clear_kdf_cache_atexit(void)
 {
-    KdfCacheGuard guard;
+#ifdef _WIN32
+    if (InterlockedCompareExchange(&g_kdf_spin, 1, 0) != 0)
+        return;
+#else
+    if (pthread_mutex_trylock(&g_kdf_mtx) != 0)
+        return;
+#endif
     mc_secure_zero(g_kdf_cache, sizeof(g_kdf_cache));
     mc_secure_zero(g_kdf_pepper, sizeof(g_kdf_pepper));
     g_kdf_pepper_ready = 0;
     g_kdf_cache_next = 0;
+#ifdef _WIN32
+    InterlockedExchange(&g_kdf_spin, 0);
+#else
+    pthread_mutex_unlock(&g_kdf_mtx);
+#endif
 }
 
 static int kdf_hash_password_locked(const BYTE *pwd, int pwdSize, uint8_t out_digest[32])
@@ -271,6 +283,8 @@ static int kdf_cache_lookup(const BYTE *pwd, int pwdSize, int m_kib, int t_cost,
         if (salt != NULL) {
             if (e->saltSize != saltSize || mc_ct_memcmp(e->salt, salt, (size_t)saltSize) != 0)
                 continue;
+        } else if (!e->from_encrypt) {
+            continue;
         }
         if (out_salt && out_saltSize) {
             memcpy(out_salt, e->salt, (size_t)e->saltSize);
@@ -285,7 +299,8 @@ static int kdf_cache_lookup(const BYTE *pwd, int pwdSize, int m_kib, int t_cost,
 }
 
 static void kdf_cache_store(const BYTE *pwd, int pwdSize, int m_kib, int t_cost, int lanes,
-                            int keySize, const BYTE *salt, int saltSize, const BYTE *material)
+                            int keySize, const BYTE *salt, int saltSize, const BYTE *material,
+                            int from_encrypt)
 {
     KdfCacheGuard guard;
     KdfCacheEntry *slot = &g_kdf_cache[g_kdf_cache_next];
@@ -296,6 +311,7 @@ static void kdf_cache_store(const BYTE *pwd, int pwdSize, int m_kib, int t_cost,
     slot->lanes    = lanes;
     slot->keySize  = keySize;
     slot->saltSize = saltSize;
+    slot->from_encrypt = from_encrypt ? 1 : 0;
     if (!kdf_hash_password_locked(pwd, pwdSize, slot->pwd_digest)) {
         mc_secure_zero(slot, sizeof(*slot));
         return;
@@ -611,6 +627,7 @@ int docrypt (enum TEncrypt DoEncryption, int cipher, int mode, BYTE *key, int ke
     }
 Exit:
     if (started) encryptor.done();
+    mc_secure_zero (&encryptor, sizeof(encryptor));
     if (Buf) {
         mc_secure_zero (Buf, LARGE_BUFFER_SIZE);
         free (Buf);
@@ -639,6 +656,14 @@ ENCRYPTION_METHOD::ENCRYPTION_METHOD()
     strcpy(iv,   "");
     strcpy(salt, "");
     strcpy(code, "");
+}
+
+ENCRYPTION_METHOD::~ENCRYPTION_METHOD()
+{
+    mc_secure_zero(key,  sizeof(key));
+    mc_secure_zero(iv,   sizeof(iv));
+    mc_secure_zero(salt, sizeof(salt));
+    mc_secure_zero(code, sizeof(code));
 }
 
 int ENCRYPTION_METHOD::doit (char *what, int param, void *data, CALLBACK_FUNC *callback)
@@ -695,8 +720,13 @@ int ENCRYPTION_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
     int ilen = (int)strlen(iv)  / 2;
     if (klen <= 0 || klen > MAXKEYSIZE || ilen != ivSize)
         return FREEARC_ERRCODE_INVALID_COMPRESSOR;
-    BYTE key_bytes[MAXKEYSIZE];  decode16 (key, key_bytes);
-    BYTE iv_bytes [MAXKEYSIZE];  decode16 (iv,  iv_bytes);
+    BYTE key_bytes[MAXKEYSIZE], iv_bytes[MAXKEYSIZE];
+    if (decode16_bounded(key, key_bytes, sizeof(key_bytes)) != (size_t)klen ||
+        decode16_bounded(iv,  iv_bytes,  sizeof(iv_bytes))  != (size_t)ivSize) {
+        mc_secure_zero (key_bytes, sizeof(key_bytes));
+        mc_secure_zero (iv_bytes,  sizeof(iv_bytes));
+        return FREEARC_ERRCODE_INVALID_COMPRESSOR;
+    }
     int rc = docrypt (DECRYPT, cipher, mode, key_bytes, klen, rounds, iv_bytes, callback, auxdata);
     mc_secure_zero (key_bytes, sizeof(key_bytes));
     mc_secure_zero (iv_bytes,  sizeof(iv_bytes));
@@ -774,7 +804,7 @@ extern "C" int GenerateEncryptionMethodEx (char *algorithm, const char *password
             }
             kdf_cache_store ((const BYTE*)(password ? password : ""), pwdSize,
                              e->argon2_mem_kib, e->argon2_time, e->argon2_lanes, keySize,
-                             salt, saltSize, material);
+                             salt, saltSize, material, 1);
         }
     }
     else
@@ -824,8 +854,13 @@ int ENCRYPTION_METHOD::compress (CALLBACK_FUNC *callback, void *auxdata)
     int ilen = (int)strlen(iv)  / 2;
     if (klen <= 0 || klen > MAXKEYSIZE || ilen != ivSize)
         return FREEARC_ERRCODE_INVALID_COMPRESSOR;
-    BYTE key_bytes[MAXKEYSIZE];  decode16 (key, key_bytes);
-    BYTE iv_bytes [MAXKEYSIZE];  decode16 (iv,  iv_bytes);
+    BYTE key_bytes[MAXKEYSIZE], iv_bytes[MAXKEYSIZE];
+    if (decode16_bounded(key, key_bytes, sizeof(key_bytes)) != (size_t)klen ||
+        decode16_bounded(iv,  iv_bytes,  sizeof(iv_bytes))  != (size_t)ivSize) {
+        mc_secure_zero (key_bytes, sizeof(key_bytes));
+        mc_secure_zero (iv_bytes,  sizeof(iv_bytes));
+        return FREEARC_ERRCODE_INVALID_COMPRESSOR;
+    }
     int rc = docrypt (ENCRYPT, cipher, mode, key_bytes, klen, rounds, iv_bytes, callback, auxdata);
     mc_secure_zero (key_bytes, sizeof(key_bytes));
     mc_secure_zero (iv_bytes,  sizeof(iv_bytes));
@@ -911,7 +946,9 @@ COMPRESSION_METHOD* parse_ENCRYPTION (char** parameters)
     split (local_method, '-', parts, 3);
 
     int cipher  = find_cipher(parts[0]);
-    int keySize = parts[1]? parseInt (parts[1], &error)/8 : 0;
+    int keyBits = parts[1]? parseInt (parts[1], &error) : 0;
+    if (parts[1] && (keyBits <= 0 || (keyBits % 8) != 0)) error = 1;
+    int keySize = keyBits / 8;
     if (mode<0 || cipher<0 || error)   return NULL;
 
     ENCRYPTION_METHOD *p = new ENCRYPTION_METHOD;
@@ -1077,7 +1114,7 @@ extern "C" int InjectDecryptionKeyEx (char *method, const char *password, size_t
             }
             kdf_cache_store ((const BYTE*)password, pwdSize,
                              e->argon2_mem_kib, e->argon2_time, e->argon2_lanes, keySize,
-                             salt, saltSize, material);
+                             salt, saltSize, material, 0);
         }
     }
     else

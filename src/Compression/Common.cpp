@@ -260,9 +260,9 @@ MemSize parseMem (char *param, int *error)
   switch (c)
   {
     case 'b':  val = n; break;
-    case 'k':  if (n > (uint64)(MemSize)-1 / kb) {*error=1; return 0;} val = n*kb; break;
-    case 'm':  if (n > (uint64)(MemSize)-1 / mb) {*error=1; return 0;} val = n*mb; break;
-    case 'g':  if (n > (uint64)(MemSize)-1 / gb) {*error=1; return 0;} val = n*gb; break;
+    case 'k':  if (n > ((uint64)(MemSize)-1) / kb) {*error=1; return 0;} val = n*kb; break;
+    case 'm':  if (n > ((uint64)(MemSize)-1) / mb) {*error=1; return 0;} val = n*mb; break;
+    case 'g':  if (n > ((uint64)(MemSize)-1) / gb) {*error=1; return 0;} val = n*gb; break;
     case '^':
     case '\0': if (n >= 32) {*error=1; return 0;} val = (uint64)1u << n; break;
     default:   *error=1; return 0;

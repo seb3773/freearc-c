@@ -161,7 +161,7 @@ int dict_decompress (MemSize BlockSize, int MinCompression, int MinWeakChars, in
         checked_read  (In, -InSize);
         checked_write (In, -InSize);
     } else {
-        if (BlockSize == 0) { x = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished; }
+        if (BlockSize == 0 || BlockSize > 1024u*mb || (unsigned)InSize > 1024u*mb) { x = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished; }
         BYTE *In  = dict_tls.in.acquire((size_t)InSize);
         BYTE *Out = dict_tls.out.acquire((size_t)BlockSize);
         if ((InSize && !In) || (BlockSize && !Out)) {
@@ -279,7 +279,7 @@ COMPRESSION_METHOD* parse_DICT (char** parameters)
       if (!error) p->MinWeakChars = n;
       else        error=0, p->BlockSize = parseMem (param, &error);
     }
-    if (error || p->BlockSize == 0)  {delete p; return NULL;}  // ������ ��� �������� ���������� ������
+    if (error || p->BlockSize == 0 || p->BlockSize > 1024u*mb)  {delete p; return NULL;}  // ������ ��� �������� ���������� ������
     return p;
   } else
     return NULL;   // ��� �� ����� DICT

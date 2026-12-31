@@ -23,10 +23,10 @@ extern "C" {
 // arena reuse across 4x4 blocks). All hot model/coder state lives inside PpmdEngine
 // so inner loops never touch TLS (especially avoiding __emutls_get_address on Win64).
 
+#ifndef FREEARC_DECOMPRESS_ONLY
 /* floor(n/d) for every n in 0..2^32-1 and every d in 1..65535.
    magic(d) = ceil(2^48 / d). The added error is strictly smaller than the gap
-   from n/d up to the next integer, so the shift matches unsigned division.
-   One copy, shared by the compressor and decompressor models in this TU. */
+   from n/d up to the next integer, so the shift matches unsigned division. */
 struct PpmdDivMagic {
     alignas(64) uint64_t v[65536];
     constexpr PpmdDivMagic() : v() {
@@ -40,8 +40,6 @@ static inline __attribute__((always_inline)) UINT ppmd_div_u32_small(UINT n, UIN
     unsigned __int128 prod = (unsigned __int128)n * ppmd_div_magic_table.v[d];
     return (UINT)(prod >> 48);
 }
-
-#ifndef FREEARC_DECOMPRESS_ONLY
 
 namespace PPMD_compression {
 

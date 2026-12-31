@@ -22,11 +22,14 @@
 */
 void zeromem(void *out, size_t outlen)
 {
-   unsigned char *mem = (unsigned char *)out;
+   volatile unsigned char *mem = (volatile unsigned char *)out;
    LTC_ARGCHKVD(out != NULL);
    while (outlen-- > 0) {
       *mem++ = 0;
    }
+#if defined(__GNUC__) || defined(__clang__)
+   __asm__ __volatile__("" : : "r"(out) : "memory");
+#endif
 }
 
 /* $Source: /cvs/libtom/libtomcrypt/src/misc/zeromem.c,v $ */
