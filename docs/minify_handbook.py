@@ -325,6 +325,8 @@ def wrap_lz0(minified: str, script_dir: str, src_name: str) -> tuple:
     title = title_m.group(1) if title_m else "The FreeArc-c Handbook"
     if lang.lower().startswith("ru"):
         noscript = f"Включите JavaScript для распаковки этого LZ0-руководства или откройте {src_name}."
+    elif lang.lower().startswith("fr"):
+        noscript = f"Activez JavaScript pour décompresser ce guide LZ0, ou ouvrez {src_name}."
     else:
         noscript = f"Enable JavaScript to decompress this LZ0 handbook, or open {src_name}."
 

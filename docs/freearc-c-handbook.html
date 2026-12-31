@@ -938,7 +938,7 @@ arc a --fpm=ignore:preset=dev -m5 proj.arc my_project/
 # Convert an existing .7z or .zip straight into .arc
 arc a --fpm=convert out.arc input.7z -m5
 # Encrypted personal vault with 3% recovery + SHA-256 sidecar
-arc a -hp -rr3% --fpm=hash:algo=sha256 -m5 vault.arc docs/</code></pre>
+arc a -hp "YourPassword" -rr3% --fpm=hash:algo=sha256 -m5 vault.arc docs/</code></pre>
       </div>
 
       <div class="callout info" style="margin-top:1rem;">
@@ -991,7 +991,7 @@ arc a --fpm=repack:dry_run=1 game.arc game_dir/
 arc a --fpm=selective:keep_lang=en,dry_run=1 game.arc game_dir/
 # DVD5-split solid repack with bounded unpack RAM + SFV/BLAKE3
 arc a -msrep+xtool+lzma2 -ld512m -v4200m,4480m \
-      --fpm=hash:mode=repack data.arc game_dir/</code></pre>
+      --fpm=hash:alg=repack data.arc game_dir/</code></pre>
       </div>
 
       <div class="callout expert" style="margin-top:1rem;">
@@ -1271,7 +1271,7 @@ arc a -bcj -delta -mlzma:32m bin.arc bin_dir/   # expands to delta+exe+lzma:32m<
       <h3>Group Routing with <code>/</code></h3>
       <p>Send different file types to completely different pipelines in a single archive:</p>
       <div class="code-wrap"><pre><code>arc a -m '$text=dict+ppmd:12:128m/$wav=tta/$compressed=storing/rep:128m+4x4:lzma' mixed.arc data/</code></pre></div>
-      <p><strong>Built-in groups:</strong> <code>$wav</code>, <code>$bmp</code>, <code>$obj</code>, <code>$text</code>, <code>$compressed</code>, <code>$exe</code>, <code>$iso</code>, <code>$precomp</code>. Under <code>-nobitexact</code>, FreeArc-c also auto-recognizes <code>$code</code>, <code>$compressed_img</code>, <code>$dna</code>, and <code>$tar</code>.</p>
+      <p><strong>Built-in groups:</strong> <code>$wav</code>, <code>$bmp</code>, <code>$obj</code>, <code>$text</code>, <code>$compressed</code>, <code>$exe</code>, <code>$iso</code>, <code>$precomp</code>, <code>$binary</code>, <code>$mod</code>, <code>$jpg</code>, <code>$jpgsolid</code>, <code>$default</code>. Under <code>-nobitexact</code>, FreeArc-c also auto-recognizes <code>$code</code>, <code>$compressed_img</code>, <code>$dna</code>, and <code>$tar</code>.</p>
 
       <details class="deep-dive">
         <summary>Deep Dive: Built-in <code>srep</code> vs external <code>srep</code> &amp; MDL probing</summary>
@@ -1301,6 +1301,7 @@ arc a -bcj -delta -mlzma:32m bin.arc bin_dir/   # expands to delta+exe+lzma:32m<
       <h3>Discovery Order &amp; CLS v0.11 Smart Tools</h3>
       <ol>
         <li><strong>Embedded SFX temp dir</strong> (only inside SFX built with <code>--embed-cls</code>)</li>
+        <li><strong><code>--cls-dir=&lt;dir&gt;</code> explicit directory</strong> (highest priority after the embedded SFX temp dir)</li>
         <li><strong><code>unarc.dll</code> / <code>libunarc.so</code> module directory</strong> (vital for installers/host apps)</li>
         <li><strong><code>arc</code> / <code>unarc</code> / <code>arc.sfx</code> executable directory</strong></li>
         <li><strong>Active <code>arc.ini</code> directory</strong></li>
@@ -1453,7 +1454,7 @@ arc a --fpm=manifest backup.arc ./data
 arc a --fpm-dir=./fpm/build/linux --fpm=manifest:fmt=csv,out=inv.csv backup.arc ./data
 
 # Chain multiple plugins (in-flight BLAKE3 + path audit + error alert)
-arc a --fpm=pathcheck:mode=abort --fpm=hash:algo=b3 --fpm=notify:on=error backup.arc ./data
+arc a --fpm=pathcheck:action=abort --fpm=hash:algo=b3 --fpm=notify:on=error backup.arc ./data
 
 # Unpacker commands (forwarded to unarc)
 arc l --fpm=manifest backup.arc
@@ -1469,7 +1470,7 @@ arc a --fpm- --fpm=manifest backup.arc ./data
 arc --list-fpm
 arc --fpm-dir=./fpm/build/linux --fpm-info sign</code></pre></div>
       <ul>
-        <li><strong><code>arc</code> commands:</strong> <code>a</code>, <code>m</code>, <code>M</code>, <code>u</code>, <code>f</code>, <code>d</code>, <code>j</code> (hooks run before <code>unlink()</code> on <code>m</code>/<code>M</code>, and include both new entries and verbatim blocks with per-block <code>compressor</code>).</li>
+        <li><strong><code>arc</code> commands:</strong> <code>a</code>, <code>m</code>, <code>mf</code> (internal id <code>M</code>), <code>u</code>, <code>f</code>, <code>d</code>, <code>j</code> (hooks run before <code>unlink()</code> on <code>m</code>/<code>mf</code>, and include both new entries and verbatim blocks with per-block <code>compressor</code>).</li>
         <li><strong><code>unarc</code> commands:</strong> <code>l</code>, <code>v</code>, <code>lt</code>, <code>lb</code>, <code>t</code>, <code>x</code>, <code>e</code>, <code>p</code> (reports real extraction status: <code>extracted</code>, <code>skipped</code>, <code>overwritten</code>, <code>error</code>).</li>
       </ul>
 
@@ -1599,9 +1600,11 @@ arc a -nobitexact -m5 -v1g game.arc game_dir/
 arc a -nobitexact -m5 -v4200m,4480m data.arc game_dir/</code></pre></div>
       <p><code>unarc</code>, <code>unarc.dll</code>, and <code>libunarc.so</code> stream directly across volumes with zero temporary disk merging.</p>
 
-      <h3>4. Sidecar Checksums (<code>--sha256</code> / <code>--verify-checksum</code>)</h3>
+      <h3>4. Sidecar Checksums (<code>--sha256</code> / <code>--md5</code> / <code>--verify-checksum</code>)</h3>
       <div class="code-wrap"><pre><code>arc a -nobitexact -m5 --sha256 release.arc app/
-unarc x --verify-checksum release.arc   # fails explicitly on missing or mismatched .sha256</code></pre></div>
+arc a -nobitexact -m5 --checksum=both --checksum-stem backup.arc data/
+unarc x --verify-checksum release.arc   # fails explicitly on missing or mismatched sidecar</code></pre></div>
+      <p>Writer flags (<code>arc</code>): <code>--sha256</code>, <code>--md5</code>, <code>--checksum=sha256|md5|both|none</code>, <code>--checksum-stem</code> (writes <code>&lt;stem&gt;.sha256</code> / <code>.md5</code>). Reader flags (<code>unarc</code> / <code>arc t|x|e|p</code>): <code>--verify-checksum</code> (accepts either sidecar), <code>--verify-sha256</code>, <code>--verify-md5</code>, or negate with <code>--verify-checksum-</code> / <code>--no-verify-checksum</code>.</p>
 
       <h3>5. Non-Standard CRC-32 Polynomials (<code>--crc-poly</code>)</h3>
       <p>Standard FreeArc archives use IEEE reflected CRC-32 (<code>0xEDB88320</code>). Some custom FreeArc builds such as <code>FA_Protect</code> (by ProFrager — <code>ISDone.dll</code> itself is only the Inno Setup bridge) keep the exact same algorithm (<code>init=0xffffffff</code>, <code>xorout=0xffffffff</code>) with a custom reflected polynomial (for example <code>0x0895171b</code> on FitGirl <code>.bin</code> archives, producing <code>0xfxxxxxxx</code> CRCs; identified via <a href="https://github.com/seb3773/freearc-c/issues/14">issue #14</a> reported by <code>@fobsthedev</code>, with the <code>FA_Protect</code> origin clarified by <code>@Masquerade64</code> — other <code>FA_Protect</code> configs may differ). Pass <code>--crc-poly=0x0895171b</code> to keep full CRC validation active instead of skipping checks; default IEEE mode stays hardware-accelerated with zero overhead. Read-only commands only (<code>l</code>/<code>v</code>/<code>lt</code>/<code>lb</code>/<code>t</code>/<code>e</code>/<code>x</code>/<code>p</code>); external payload codecs (e.g. <code>dispack070</code>, <code>rzs</code>/<code>rzw</code>) are still required for extraction (or, on Windows, wrapping the bundled <code>unarc.dll</code> via <code>unarcapp</code>).</p>
@@ -1767,6 +1770,8 @@ arc a -mnest:swap16=1+delta+lzma:max be16.arc raw_be/</code></pre></div>
             <tr><td><code>unarc t</code> fails on a CLS archive</td><td><code>unarc l</code> can still list the files. Testing and extraction need the matching <code>cls-*.so</code> or <code>cls-*.dll</code> beside <code>unarc</code>. Copy it, or extract with an SFX built with <code>--embed-cls</code>.</td></tr>
             <tr><td><code>-mlz6:seq:l=15</code> fails</td><td><code>cls-lz6</code> wants <code>key=value</code>. Use <code>-mlz6:mode=seq:l=15</code>, and keep <code>cls-lz6.so</code> / <code>cls-lz6.dll</code> beside both <code>arc</code> and <code>unarc</code>.</td></tr>
             <tr><td>Password appears in shell history</td><td><code>-p</code> and <code>-hp</code> take the secret on the command line. The handbook examples and the command builder show that form; the history keeps it.</td></tr>
+            <tr><td>Scripted exit codes (<code>0</code> vs <code>2</code>)</td><td><code>0</code> = success (including <code>--help</code>, <code>--version</code>, and bare <code>arc</code>/<code>unarc</code> usage). <code>2</code> = error (unknown command/option, I/O or CRC/test failure, wrong/missing password, <code>-ld</code> memory refusal, aborted overwrite prompt on stdin EOF, missing/mismatched sidecar under <code>--verify-*</code>).</td></tr>
+            <tr><td><code>-hp</code> consumes the next flag as password</td><td>Bare <code>-hp</code> always takes the next token as the password (e.g. <code>-hp -rr3%</code> sets password to <code>-rr3%</code> and adds no recovery record). Always place the password immediately after <code>-hp</code>.</td></tr>
           </tbody>
         </table>
       </div>

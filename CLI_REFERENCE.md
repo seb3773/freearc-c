@@ -11,7 +11,7 @@ See also: [README.md](README.md) (overview, benchmarks, `arc.ini`, C library API
 1. [Quick Decision Guide](#quick-decision-guide)
 2. [Bit-Exact vs `-nobitexact` (Important!)](#bit-exact-vs--nobitexact-important)
 3. [Command Syntax & Commands](#command-syntax--commands)
-4. [Compression Methods (`-m`), Chains (`+`) & Group Routing (`/`)](#compression-methods--m-chains--group-routing-)
+4. [Compression Methods (`-m`), Chains (`+`) & Group Routing (`/`)](#compression-methods--m-chains---group-routing-)
 5. [All CLI Options by Category](#all-cli-options-by-category)
 6. [Option Precedence, Combinations & Compatibility Matrix](#option-precedence-combinations--compatibility-matrix)
 
@@ -67,8 +67,8 @@ unarc <command> [options] archive[.arc] [filenames | @listfile ...]
 arc.sfx         [options]               [filenames | @listfile ...]
 ```
 
-* **A `<command>` is required in `arc`:** omitting it fails with `ERROR: unknown command '<arg>'`. Note that bare `-d...` is an extraction option in `unarc`, whereas `d` as first positional word in `arc` is the `delete` command.
-* `.arc` is automatically appended to `archive` unless it already has `.arc` (or `.sfx`/`.run` with `-sfx`), or `--noarcext` is passed. With `-sfx`, pass a basename without `.arc` (e.g. `Setup`, not `Setup.arc`) so the output gets `.sfx`/`.exe`; an explicit `.arc` name is kept and produces an executable file named `.arc`.
+* **A `<command>` is required for any operation:** running `arc` with no arguments prints the usage text (exit `0`); a first positional token that is not a command fails with `ERROR: unknown command '<arg>'` (exit `2`). Note that bare `-d...` is an extraction option in `unarc`, whereas `d` as first positional word in `arc` is the `delete` command.
+* `.arc` is automatically appended to `archive` by `arc` write/manage commands unless it already has `.arc` (or `.sfx`/`.run` with `-sfx`), or `--noarcext` is passed. `unarc` (and `arc`'s delegated `l`/`lb`/`v`/`lt`/`t`/`e`/`x`/`p` commands) never auto-append `.arc` — always pass the exact archive filename (including `.arc`). With `-sfx`, pass a basename without `.arc` (e.g. `Setup`, not `Setup.arc`) so the output gets `.sfx`/`.exe`; an explicit `.arc` name is kept and produces an executable file named `.arc`.
 * Use `--` to stop option parsing so filenames or archive names starting with `-` are treated as literal paths.
 * Use `@listfile` among file arguments (or inside `-x@file` / `-i@file`) to read patterns/paths one per line.
 
@@ -77,9 +77,9 @@ arc.sfx         [options]               [filenames | @listfile ...]
 | Command | Aliases | Handled By | Description |
 | :--- | :--- | :--- | :--- |
 | `a` | `add`, `create` | `arc` | Add files to an archive (`create` is currently an alias for `a`: creates archive if absent, appends/updates blocks if existing). |
-| `c` | *(none)* | `arc` | Add or update archive comment. |
+| `c` | *(none)* | `arc` | Add or update archive comment on an existing archive (takes text/file from `-z <TEXT\|FILE>`; positional text after the archive is ignored). |
 | `cw` | *(none)* | `arc` | Write archive comment to a file (or `stdout`). |
-| `ch` | `modify` | `arc` | Modify an existing archive (options, comment, lock, recompress). |
+| `ch` | `modify` | `arc` | Modify an existing archive (options, comment, lock, recompress). Repackages **all** existing entries: positional filenames and `-x`/`-i` do not filter entries (use `arc d` first); `modify` is an alias of `ch` (no 0.67 `+/-/*` action syntax). |
 | `k` | *(none)* | `arc` | Lock archive against further modifications. |
 | `j` | *(none)* | `arc` | Join archives into a destination archive. |
 | `u` | `update` | `arc` | Update files newer than those in the archive and add new files. |
@@ -89,7 +89,7 @@ arc.sfx         [options]               [filenames | @listfile ...]
 | `mf` | *(none)* | `arc` | Move files only to archive (keeps directories on disk). |
 | `s` | *(none)* | `arc` | Convert an existing `.arc` archive into a standalone SFX executable (`arc s in.arc [out.sfx]`). |
 | `r` | `repair` | `arc` | Repair a damaged archive (single, SFX, `-hp` encrypted, or multi-volume) using its Reed–Solomon recovery record, writing `fixed.<archive>` (or optional `[out.arc]`) without modifying the original. |
-| `rr[spec]` | *(none)* | `arc` | Add, replace, or remove (`arc rr -rr-`) a Reed–Solomon recovery record on an existing archive without recompressing data blocks (e.g., `arc rr5% archive.arc`). |
+| `rr[spec]` | *(none)* | `arc` | Add or replace a Reed–Solomon recovery record on an existing archive without recompressing data blocks (the spec attaches to the command word, e.g., `arc rr5% archive.arc`; a separate argument is ignored). Remove with the `-rr-` option (e.g., `arc rr archive.arc -rr-`); `rr-` is not a command. |
 | `l` | `list` | `unarc` *(delegated by `arc`)* | Compact listing of archive entries (names, sizes, packed info). |
 | `lb` | *(none)* | `unarc` *(delegated by `arc`)* | Bare list of filenames (one per line, suitable for scripting). |
 | `v` | `view` | `unarc` *(delegated by `arc`)* | Verbose listing including Unix mode bits/permissions, symlinks, compressed size, CRC32, block details. |
@@ -147,7 +147,7 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
 | `bmp`, `bmpfast`, `bmpfastest` | Bitmap presets (`mm+grzip:m1:l2048:a`, `mm+grzip:m4:l:a`, `mm:d1+<1binary>:t0`). |
 | `bcj`, `exe` | x86/x64 branch target preprocessor (`exe`). |
 | `rep` | Long-range repetition filter (`rep:64m` bare; `1rep`..`9rep` scale from `96m:256:c256` up to `2040m`). |
-| `srep` | Built-in huge-dictionary SREP `v1`–`v4` deduplication preprocessor (`-msrep:m0..m5`/`o`/`f`, `-l`, `-c`, `-a`, `-b`, `-d*`, `-hash=md5`/`sha1`/`siphash`/`-hash-`). Standalone filter flags `-srep` / `-srep:OPTS` also available. |
+| `srep` | Built-in huge-dictionary SREP `v1`–`v4` deduplication preprocessor (`-msrep:m0..m5[o\|f]`, `srep:mx[o\|f]`, `srep:f`, `-l`, `-c`, `-a`, `-b`, `-d*`, `-hash=md5`/`sha1`/`siphash`/`-hash-`). Standalone filter flags `-srep` / `-srep:OPTS` also available. |
 | `delta` | Multi-byte differential filter. |
 | `dict` | Text dictionary preprocessor. |
 | `lzp` | Lempel-Ziv + Prediction filter. |
@@ -194,7 +194,7 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
 | `-nobitexact-`, `--nobitexact-` | `arc` | *(toggles off)* | Disable `-nobitexact` (useful to override `[Default options]` in `arc.ini`). |
 | `-m<METHOD>`, `-m <METHOD>` | `arc` | `storing` *(or `lzma:8m` if filters set)* | Set preset (`-m0`..`-m9`, `-mx`/`-max`, `-m1x`..`-m9x`, `-mex1`..`-mex9`, `-m1d`..`-m9d`), raw codec/chain (`+`), or slash group rule (`/`). |
 | `-ms`, `-ms-` | `arc` | Off | Store already-compressed files without recompression (`-ms`), or disable (`-ms-` / `--storecompressed-`). |
-| `-md<SIZE>`, `--dictionary[=]<SIZE>` | `arc` | Preset-dependent | Override dictionary size (e.g. `-md64m`, `-mda`..`-mdz`). |
+| `-md<SIZE>`, `--dictionary[=]<SIZE>` | `arc` | Preset-dependent | Override dictionary size (e.g. `-md64m`, `-mda`..`-mdp` = 64 KiB..2 GiB). Applied in Bit-Exact mode (explicit or auto) and in `-nobitexact` auto presets (`-m1`..`-m9`, `-m*x`, `-mex*`, `-m*d`) plus the bare `lzma` alias; ignored for explicit non-auto chains under `-nobitexact`. |
 | `-mc-ALGO`, `-mcd-` | `arc` | *(none)* | Disable (or `+ALGO`, `A/B` replace) a compression stage/filter. |
 | `-dm<METHOD>` | `arc` | Auto | Set compression method for the archive directory block. |
 | `-bcj`, `--bcj`, `-exe`, `--exe` | `arc` | Off | Prepend x86/x64 `exe` branch filter. |
@@ -208,8 +208,8 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
 | `-mt<N>`, `-mt=<N>`, `--multithreaded[=]<N>` | `arc`, `unarc` | Auto *(hardware cores)* | Set compression/decompression worker thread count (`N > 0`). |
 | `-ld<MEM>`, `-ld=<MEM>`, `--limitdecompmem[=]<MEM>` | `arc`, `unarc` | Unlimited | Units: `k`/`m`/`g`/`b` (bare number `<= 65536` means MiB). In `arc`: clamps dictionaries/filters to fit target extraction RAM. In `unarc`: refuses to unpack blocks exceeding `<MEM>`. |
 | `-lc<MEM>`, `-lc=<MEM>`, `--limitcompmem[=]<MEM>` | `arc` *(parsed in `unarc`)* | Auto RAM budget | Limit maximum compression memory (`k`/`m`/`g`/`b`; bare `<= 65536` = MiB). Constrains `rep`, `lzma`, `ppmd`, and `4x4` worker count. |
-| `-mc[=]<N>`, `--mc[=]<N>` | `arc` | Preset-dependent | Override LZMA match-finder search cycles (`1..10000` accepted; `16..1000` recommended). Active in `-nobitexact` presets and on LZMA method chains. |
-| `-fb[=]<N>`, `--fb[=]<N>` | `arc` | Preset-dependent | Override LZMA fast-bytes / nice-match length (`32..273` advertised; positive integer). **Active only in `-nobitexact`** on `-m4`..`-m9` and `-m lzma`. |
+| `-mc<N>`, `-mc <N>`, `-mc=<N>`, `--mc[=]<N>` | `arc` | Preset-dependent | Override LZMA match-finder search cycles (`1..10000` accepted; `16..1000` recommended). Applied in `-nobitexact` auto presets and the bare `lzma` alias; in Bit-Exact mode applied to explicit LZMA chains (not auto presets). Ignored for explicit non-auto chains under `-nobitexact` (e.g. `-nobitexact -m lzma:64m`). |
+| `-fb<N>`, `-fb <N>`, `-fb=<N>`, `--fb[=]<N>` | `arc` | Preset-dependent | Override LZMA fast-bytes / nice-match length (`32..273` advertised; positive integer). Effective in `-nobitexact` auto presets (`-m4`..`-m9`) and the bare `lzma` alias; ignored in Bit-Exact mode and for explicit non-auto chains. |
 
 ### B. Solid Grouping, File Sorting & Type Detection
 
@@ -217,13 +217,13 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
 | :--- | :--- | :--- | :--- |
 | `-s` | `arc` | On *(default)* | Solid compression (files grouped into continuous solid blocks per type). |
 | `--solid`, `-solid`, `-s+` | `arc` | Off | Solid compression **plus continuous-stream lock** (`g_opt_solid_continuous = true`): disables `4x4` chunk splitting in `-nobitexact` auto LZMA/PPMd pipelines for strict continuous-stream solidarity. |
-| `-s-`, `-s0`, `-s1f`, `-szip`, `-sarj` | `arc` | Off | Non-solid mode: 1 file per data block (allows fast random-access extraction at lower ratio). |
+| `-s-`, `-s0`, `-s1f`, `-szip`, `-sarj` | `arc` | Off | Non-solid mode: 1 file per data block (allows fast random-access extraction at lower ratio). **Storing exception:** with `-m0`/`storing`, all files are packed into a single data block and `-s-`/`-s<SIZE>`/`-s<N>f` are ignored. |
 | `-s7z`, `-scab` | `arc` | *(solid all)* | Equivalent to `-s` solid-all grouping per type group. |
-| `-s<SIZE>[k\|m\|g\|t][b]` | `arc` | Unlimited | **Attached form only** (no space!): split solid blocks when uncompressed size reaches `<SIZE>` (e.g., `-s64m`, `-s512k`, `-s2g`). Passing `-s 64m` treats `64m` as the archive name (`64m.arc`). |
-| `-s<N>f` *(or `-s<N>`)* | `arc` | Unlimited | **Attached form only**: split solid blocks every `<N>` files (e.g., `-s100f`). |
+| `-s<SIZE>[k\|m\|g\|t][b]` | `arc` | Unlimited | **Attached form only** (no space!): split solid blocks when uncompressed size reaches `<SIZE>` (e.g., `-s64m`, `-s512k`, `-s2g`). Passing `-s 64m` treats `64m` as the archive name (`64m.arc`). Ignored with `-m0`/`storing`. |
+| `-s<N>f` *(or `-s<N>`)* | `arc` | Unlimited | **Attached form only**: split solid blocks every `<N>` files (e.g., `-s100f`). Ignored with `-m0`/`storing`. |
 | `-se` | `arc` | Off | Split solid blocks whenever the file extension changes (takes no argument). |
-| `-sl<SIZE>`, `--sizeless=<SIZE>` | `arc` | Unlimited | Select files strictly smaller than `<SIZE>`. |
-| `-sm<SIZE>`, `--sizemore=<SIZE>` | `arc` | Unlimited | Select files strictly larger than `<SIZE>`. |
+| `-sl<SIZE>`, `-sl <SIZE>`, `--sizeless=<SIZE>`, `--sizeless <SIZE>` | `arc` | Unlimited | Select files strictly smaller than `<SIZE>`. |
+| `-sm<SIZE>`, `-sm <SIZE>`, `--sizemore=<SIZE>`, `--sizemore <SIZE>` | `arc` | Unlimited | Select files strictly larger than `<SIZE>`. |
 | `-k`, `--lock` | `arc` | Off | Lock archive against further modifications. |
 | `-tk`, `--keeptime` | `arc` | Off | Preserve original archive timestamp on modify. |
 | `--sync` | `arc` | Off | Synchronize archive with disk contents. |
@@ -241,15 +241,15 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
 | :--- | :--- | :--- | :--- |
 | `-dp<DIR>`, `-dp <DIR>`, `-dp=<DIR>`, `--diskpath[=]<DIR>` | `arc`, `unarc` | Current dir | Base directory on disk (inputs in `arc`, extraction destination in `unarc`). Supports `{brace}`-wrapped paths. |
 | `-d<DIR>`, `-d <DIR>` | `unarc`, `arc.sfx` | Current dir | Alias for `-dp<DIR>` when extracting (Note: `d` as first positional word in `arc` is the `delete` command!). |
-| `-ap<PATH>` | `arc`, `unarc` | Empty | Stored archive prefix to prepend (`arc`) or match/strip (`unarc`). |
-| `-w<DIR>`, `--workdir[=]<DIR>` | `arc`, `unarc`, `arc.sfx` | System temp | Set temporary working directory used during archiving/extraction. `arc` accepts `-w DIR`, `-wDIR`, and `--workdir=DIR`; **`unarc` and `arc.sfx` accept attached `-wDIR` only** (passing `-w /tmp` to `unarc` fails). |
+| `-ap<PATH>` | `arc` *(accepted but ignored in `unarc`)* | Empty | Prefix prepended to stored paths (`arc`). In `unarc` the flag is parsed but currently ignored (no subfolder filtering); select files by positional paths instead. |
+| `-w<DIR>` (`arc`, `unarc`, `arc.sfx`); `-w DIR` / `--workdir[=]<DIR>` (`arc` only) | `arc`, `unarc`, `arc.sfx` | System temp | Set temporary working directory used during archiving/extraction. **`unarc` and `arc.sfx` accept attached `-wDIR` only** (`-w /tmp` fails and `--workdir` is ignored there). |
 | `-r` / `-r-` | `arc` | `-r` (On) | Recurse into subdirectories (`-r`) or match top-level entries only (`-r-`). |
 | `--dirs`, `-ed-` | `arc` | `--dirs` (On) | Store directory entries (including empty directories) in the archive. |
 | `-ed`, `-ed+`, `--nodirs` | `arc` | Off | Omit directory entries (don't store empty dirs; non-empty parent dirs are still created implicitly on extract). |
 | `-ep`, `-ep0` | `arc` | Off (`ep=0`) | Store file basenames only (strips all directory paths). |
 | `-ep1` | `arc` | Off (`ep=0`) | Strip the first/topmost path component from stored paths (`ep=2` internally). |
 | `-ep2`, `-ep3` | `arc` | Off | Expand to full path (leading root stripped safely). |
-| `-x<PAT>`, `-x <PAT>` | `arc`, `unarc`, `arc.sfx` | *(none)* | Exclude matching files/wildcards (repeatable; `-x@listfile` loads patterns from file). |
+| `-x<PAT>` (`unarc`: attached only), `-x <PAT>` (`arc`/`arc.sfx`) | `arc`, `unarc`, `arc.sfx` | *(none)* | Exclude matching files/wildcards (repeatable; `-x@listfile` loads patterns from file). `unarc` requires the attached form `-xPAT` / `-x@file`. |
 | `-i<PAT>`, `-i <PAT>` | `arc`, `unarc`, `arc.sfx` | *(all)* | Include only matching files/wildcards (repeatable; `-i@listfile` loads patterns from file). |
 | `@LIST` | `arc`, `unarc`, `arc.sfx` | *(none)* | Positional listfile: reads target file paths/patterns one per line. |
 | `--noarcext` | `arc`, `unarc` | Off | Do not automatically append `.arc` to the archive filename. |
@@ -260,7 +260,7 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
 
 | Option & Syntax | Binary | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `-p<PASS>`, `-p <PASS>` *(only `-p<PASS>` in `arc.sfx`)* | `arc`, `unarc`, `arc.sfx` | *(none)* | Encrypt `DATA_BLOCK`s (`arc`) or supply password for decryption (`unarc`/`arc.sfx`). File directory remains readable when creating with `-p` alone. |
+| `-p<PASS>`, `-p <PASS>` *(space form in `arc.sfx` only if the password does not start with `-`)* | `arc`, `unarc`, `arc.sfx` | *(none)* | Encrypt `DATA_BLOCK`s (`arc`) or supply password for decryption (`unarc`/`arc.sfx`). File directory remains readable when creating with `-p` alone. |
 | `-hp<PASS>`, `-hp <PASS>` | `arc` | *(none)* | Encrypt **both headers/directory (`DIR_BLOCK`) and data blocks** (hides filenames and metadata without password). |
 | `-kf<FILE>`, `-kf <FILE>`, `--keyfile=<FILE>` | `arc`, `unarc` | *(none)* | Encrypt or decrypt using a binary keyfile (combined with password if `-p`/`-hp` is also supplied). |
 | `-op<PASS>`, `-op <PASS>`, `-okf<FILE>`, `--oldkeyfile=<FILE>` | `arc` | *(none)* | Supply the old password or keyfile when reading existing archives during update/modify/recompress. |
@@ -284,6 +284,9 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
 | `--list-cls` | `arc` | — | Scan configured CLS search directories (`--cls-dir`, `<exe_dir>`, `-cfg=` directory, and Linux system dirs), print a table of all detected CLS plugins (`Name`, `Library`, `ID`, `Version`, `TS`, `Probe`, `Mode`, `Description`, `Path`), and exit without compressing. |
 | `--cls-dir=<dir>` / `--cls-dir <dir>` | `arc`, `unarc` | *(none)* | Explicit search directory for CLS plugins (prioritized for `--list-cls`, `--cls-info`, `--auto-cls`, compression, and extraction). |
 | `--cls-info <name>` / `--cls-info=<name>` | `arc` | — | Show full metadata and concise `CLS_HELP` usage/options text for a detected CLS plugin (accepts `lz4` or `cls-lz4`) and exit. |
+| `--fpm=<name\|path>[:opts]`, `--fpm <name\|path>[:opts]` | `arc` (`unarc` accepts/ignores) | Off | Load an FPM ABI v1 extension plugin (repeatable; resolved from trusted dirs only: `--fpm-dir`, `<exe_dir>/fpm/`, `<exe_dir>/`; never CWD). |
+| `--fpm-dir=<dir>`, `--fpm-dir <dir>` | `arc`, `unarc` | *(none)* | Explicit search directory for FPM plugins. |
+| `--no-fpm`, `--fpm-` | `arc` (`unarc` accepts/ignores) | Off | Disable FPM plugins configured in trusted `arc.ini` / `[Default options]`. |
 | `--list-fpm` | `arc` | — | Scan trusted FPM directories only (`--fpm-dir`, `<exe_dir>/fpm/`, `<exe_dir>/`; **never** CWD), print a table of detected FPM plugins (`Name`, `Version`, `Caps`, `Description`), and exit. |
 | `--fpm-info <name\|path>` / `--fpm-info=<name\|path>` | `arc` | — | Show full metadata (`ID`, `Version`, `Caps`, `Path`, `Description`) and concise `FPM_CB_SET_HELP` usage/options text for an FPM plugin and exit. |
 | `--sha256`, `--md5` | `arc` | Off | Opt-in generation of standard `sha256sum`/`md5sum` sidecar file (`<archive>.sha256` / `<archive>.md5`, or per-volume entries when `-v` is used) after archive creation or modification (`a`, `u`, `f`, `d`, `m`, `s`). Negate with `--sha256-` / `--md5-`. |
@@ -294,7 +297,7 @@ Any codec or filter can be passed directly with `-m`, chained with `+`, and appe
 | `--crc-poly=<HEX\|default>` | `unarc`, `libunarc`, `unarc.dll` *(and `arc l`/`v`/`lt`/`lb`/`t`/`e`/`x`/`p`)* | `0xEDB88320` *(IEEE CRC-32)* | Opt-in custom reflected CRC-32 polynomial (`init=0xffffffff`, `xorout=0xffffffff`) for reading non-standard FreeArc-derived archives without disabling CRC checks (e.g. `--crc-poly=0x0895171b` for FitGirl `.bin` archives built with `FA_Protect` — discovered via issue #14, reported by `@fobsthedev`, `FA_Protect` origin clarified by `@Masquerade64`). Other `FA_Protect` builds may use a different polynomial. Also accepts `--crc-poly <HEX>` and `ieee`/`default`. Default path keeps hardware PCLMUL/ARMv8 CRC-32; rejected on write/modify/repair commands (`a`/`u`/`f`/`d`/`m`/`r`/`rr`). |
 | `--logfile=<FILE>`, `--logfile <FILE>`, `-lo<FILE>` | `arc`, `unarc` | Off | Mirror all console output, banners, progress, and errors to `<FILE>` (appends; still logs when `-q` is set). |
 | `-q` | `arc`, `unarc` | Off | Quiet output (suppresses console progress/banners). |
-| `-s0`, `-s1` (`-s`), `-s2` | `unarc`, `arc.sfx` | `0` (`-s1` in `arc.sfx`) | `unarc` / `arc.sfx` verbosity/silent level (`-s0` normal, `-s` / `-s1` / `-q` quiet, `-s2` silent + machine/list output). Note: in `arc` creation commands, `-s` means **solid**, NOT silent! |
+| `-s0`, `-s1` (`-s`), `-s2` | `unarc`, `arc.sfx` | `0` *(both `unarc` and `arc.sfx`)* | `unarc` / `arc.sfx` verbosity/silent level (`-s0` normal, `-s` / `-s1` / `-q` quiet, `-s2` silent + machine/list output). Note: in `arc` creation commands, `-s` means **solid**, NOT silent! |
 | `-so` | `arc`, `unarc` | Off | Write extracted output to `stdout` (in `arc`, triggers delegation to `unarc`). |
 | `--` | `arc`, `unarc`, `arc.sfx` | Off | Stop option parsing; all remaining arguments are treated as archive/file paths or patterns. |
 | `-h`, `--help`, `--about`, `--version`, `-?`, `/?`, `/h`, `/help`, `help`, `about` | `arc`, `unarc`, `arc.sfx` | — | Display command-line usage summary (`--version` prints `version: <ver> - codename: "<name>"` on stdout) and exit (`unarc` prints help on no args / `-h` / `--help` / `/?` / `/help`). |
@@ -312,6 +315,7 @@ For drop-in compatibility with legacy FreeArc `0.67` scripts and `arc.ini` prese
 
 * **Accepted and ignored by `arc` (creation/update):** `-o+`, `-o-`, `-y`, `-n`, `-di*`, `-kb`, `-ka`, `-kc`, `--nodir`, `--no-pause`, `--display*`, `--language*`.
 * **Accepted and ignored by `unarc`:** `-nobitexact*`, `--nobitexact*`, `--max-ratio`, `-max-ratio`, `-mc*`, `--mc*`, `-fb*`, `--fb*`, `-di*`, `-ds*`, `-ed*`, `--dirs`, `--nodirs`, `--nodir`, `--no-pause`, `-kb`, `-ka`, `-kc`, `--display*`, `--language*`.
+* **Unknown option handling:** Unlike `arc` (which prints `WARNING: unrecognized legacy option '...' ignored`), `unarc` **silently ignores** unknown options; an unknown option followed by a value token (e.g. `-ae aes-256`) shifts the value into the archive-name slot.
 
 ---
 
@@ -319,7 +323,7 @@ For drop-in compatibility with legacy FreeArc `0.67` scripts and `arc.ini` prese
 
 ### Precedence Rules (`arc.ini` + CLI Order)
 
-1. **`arc.ini` discovery order:** `-cfg<FILE>` -> `<exe_dir>/arc.ini` -> `./arc.ini` -> `/etc/arc.ini` (Unix). Skipped entirely if `-cfg-` / `--no-config` is passed.
+1. **`arc.ini` discovery order:** `-cfg<FILE>` -> `<exe_dir>/arc.ini` -> `./arc.ini` -> `/etc/arc.ini` (Unix). Skipped entirely if `-cfg-` / `--no-config` is passed. A missing `-cfg` file silently falls back to defaults. **Security:** `[External compressor:*]` sections and `--fpm*` defaults from an auto-discovered CWD `./arc.ini` are ignored with a warning; pass `-cfg ./arc.ini` to trust them.
 2. **CLI overrides `arc.ini` `[Default options]`:** `arc` prepends matching `[Default options]` entries **before** your command-line arguments, then scans left-to-right. Whatever appears **later** wins:
    * Put `arc = -nobitexact -m5` in `arc.ini`, then run `arc a -nobitexact- -m9 out.arc src/` -> `-nobitexact-` cancels `-nobitexact` and `-m9` overrides `-m5`.
    * Repeated toggles follow **last-wins** semantics: `-s` then `-s-` -> non-solid; `-r-` then `-r` -> recursive; `-o+` then `-o-` (`unarc`) -> skip existing; `-nobitexact` then `-nobitexact-` -> Bit-Exact.
@@ -331,7 +335,7 @@ For drop-in compatibility with legacy FreeArc `0.67` scripts and `arc.ini` prese
 | Option Combination | Actual Behavior / Interaction |
 | :--- | :--- |
 | **`-s` vs `--solid` / `-solid` / `-s+`** | Both enable solid mode (`solid = 1`), **but `--solid` / `-solid` / `-s+` also sets `g_opt_solid_continuous = true`**, which **disables `4x4` block splitting in `-nobitexact` auto LZMA/PPMd** (forcing single-stream continuous compression, using more RAM on single large streams and losing multi-core chunk parallelism inside that stream). Use normal `-s` (the default) when you want `-nobitexact`'s RAM-bounded multi-core `4x4` throughput. |
-| **`-mc=N` / `-fb=N` WITHOUT `-nobitexact`** | `-fb=N` is ignored in Bit-Exact mode so presets lock to `0.67` output; `-mc=N` (`1..10000`) overrides LZMA search cycles when `-nobitexact` is set or on explicit LZMA chains (`g_opt_mc > 0`). Neither applies to Tornado, PPMd, GRZip, or TTA. |
+| **`-mc=N` / `-fb=N` WITHOUT `-nobitexact`** | `-fb=N` is ignored in Bit-Exact mode so presets lock to `0.67` output; under `-nobitexact` it applies to auto presets (`-m4`..`-m9`) and the bare `lzma` alias only. `-mc=N` (`1..10000`) overrides LZMA search cycles in Bit-Exact explicit chains (including `-m lzma:...`), in `-nobitexact` auto presets, and on the bare `lzma` alias; under `-nobitexact`, `-md`/`-mc`/`-fb`/`-mc±ALGO` are ignored for explicit non-auto chains (e.g. `-nobitexact -m lzma:64m`). Neither `-mc` nor `-fb` applies to Tornado, PPMd, GRZip, or TTA. |
 | **`-nobitexact` + `-mex1..9` or `-m1d..9d`** | When multithreading is enabled and `--solid` (`-s+`) is off, `-nobitexact` upgrades `-mex2`..`-mex9` (`AUTO_EX`) and `-m3d`..`-m9d` (`AUTO_D`) to RAM-budgeted `4x4` pipelines (`-mex5+` also upgrades `$text`/`$compressed`, `-mex4+` adds `$dna`). With `--solid` or `1` thread, they stay on single-stream templates. |
 | **`-ae <ALG>` WITHOUT `-p` or `-hp`** | **No effect.** Encryption is only wrapped into the method chain when a password is supplied via `-p` or `-hp`. |
 | **`-hp` + `-p` together** | **`-hp` supersedes `-p` when `-p` is omitted** (encrypting headers/directory and data blocks with the same password). If both `-p PASS1` and `-hp PASS2` are given with **different** strings, `DIR_BLOCK`/`FOOTER_BLOCK` use `PASS2` while `DATA_BLOCK`s use `PASS1` (not recommended, as `unarc` expects one password). |
@@ -349,11 +353,12 @@ For drop-in compatibility with legacy FreeArc `0.67` scripts and `arc.ini` prese
 
 When migrating existing `.bat`/`.sh` scripts from FreeArc `0.67` to FreeArc-c:
 
-* **Always pass a command explicitly** (omitting `<command>` fails with `ERROR: unknown command`).
+* **Always pass a command explicitly** for any operation (`arc` with no arguments prints usage and exits `0`; an unknown first positional token fails with `ERROR: unknown command`).
 * **Use `r` / `repair`**, not `recover` (unknown command). Command `y` is not implemented.
-* **Attach values to `-s`, `-se` (no arg), and `unarc -w`:** `-s 64m` creates `64m.arc`, and `unarc -w /tmp` fails; use `-s64m` and `-w/tmp`.
+* **Use attached values for `-s<SIZE>` and `unarc -w<DIR>` (`-se` takes no argument):** `-s 64m` creates `64m.arc`, and `unarc -w /tmp` fails with `this is not FreeArc archive or this archive is corrupt`; use `-s64m`, `-se`, and `-w/tmp`.
 * **Non-interactive `unarc x`:** Always pass `-o+` (overwrite) or `-o-` (skip). On stdin EOF without either flag, `unarc` aborts with exit code `2` on the first filename collision.
-* **Include/exclude collision (`-n<mask>`, `-nocompat`, & `-i<num>`):** `-n<mask>` is supported as an include filter in `arc` (matching legacy FreeArc 0.67 and `-i<mask>`, including `@listfile`; bare `-n` remains an overwrite compatibility no-op in `arc` and the active never-overwrite policy in `unarc`/SFX). **Warning:** any legacy token starting with `-n` (such as `-nocompat` or `-nodata`) is parsed as an include mask (`ocompat`, `odata`) rather than ignored — drop `-nocompat` from scripts. Note that `-i0`/`-i1`/`-i2` are filename include patterns, **not** legacy progress-display switches.
+* **Include/exclude collisions (`-n<mask>`, `-nocompat`, `-i<num>`, `-ioff`, `-mm<MODE>`, `-f`, `-u`):** `-n<mask>` is supported as an include filter in `arc` (matching legacy FreeArc 0.67 and `-i<mask>`, including `@listfile`; bare `-n` remains an overwrite compatibility no-op in `arc` and the active never-overwrite policy in `unarc`/SFX). **Warning:** any legacy token starting with `-n` (such as `-nocompat` or `-nodata`) is parsed as an include mask (`ocompat`, `odata`) rather than ignored — drop `-nocompat` from scripts. Note that `-i0`/`-i1`/`-i2` and `-ioff` are filename include patterns (with explicit file args they fail with `ERROR: no files to archive`), **not** legacy progress/shutdown switches. Legacy `-mm<MODE>` (e.g. `-mm4`) is parsed as a method and fails — plain `-mm` is the multimedia filter. Replace `-f`/`-u` switches with the `arc f` / `arc u` commands.
 * **Fatal attached forms (`-sfxMODULE`, `-scCHARSETS`):** Because `arc` parses `-s...` as solid-mode flags, attached `-sfxMODULE` and `-scCHARSETS` fail with `ERROR: invalid -s solid specification`; use `-sfx=STUB` for SFX creation.
+* **0.67 long options are not supported (security warning!):** In `arc` they emit `WARNING: unrecognized legacy option '...' ignored` and continue; in `unarc` they are silently ignored. **A script using `--password=secret --encryption=aes --HeadersPassword=secret` creates an unencrypted archive (`rc=0`).** Replace them with short forms: `--password=` → `-p`; `--HeadersPassword=` → `-hp`; `--encryption=` → `-ae`; `--include=` → `-i`/`-n`; `--exclude=` → `-x`; `--archive-comment=` → `-z`; `--method=` → `-m`; `--volume=` → `-v`; `--recovery=` → `-rr`; `--solid=` → `-s`/`-s-`; `--overwrite=` → `-o+`/`-o-`; `--arcpath=` → `-ap`; `--Time*`/`-ta*`/`-tb*`/`-tn*`/`-to*` → unsupported; `-f`/`--freshen` → `arc f`; `-u`/`--update` → `arc u`; `--test`/`-t` → `arc t`.
 * **Unsupported legacy switches:** Unrecognized flags such as `-df`, `-t`, `-tp`, `-tl`, `--crconly`, `--nodata`, `-tb*`, `-ta*`, `-tn*`, `-to*`, `-ac`, `-ao`, `-ad`, `-ba`, `-env`, `--bitexact`, `--append`, `--archive-comment`, and `--create-in-workdir` emit `WARNING: unrecognized legacy option '...' ignored` and do **not** fail the command. Use `arc m` / `arc mf` instead of `-df`, `-nobitexact-` instead of `--bitexact`, and `-z` for comments.
 * **RISC-V 64 SFX stubs:** `-sfx=riscv64` requires building the stubs first with `make riscv64` (only `libunarc.{so,a}` + `unarc.h` are prebuilt in `build/linux-riscv64/`).

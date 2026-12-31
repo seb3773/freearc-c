@@ -13,7 +13,7 @@ BCJ/EXE, MM, LZP, 4x4) and native 64-bit CLS v0.10/v0.11 plugins.
 .SH COMMANDS
 .TP
 .B a, add, create
-Add files to archive (\fBcreate\fR is an alias for \fBa\fR: creates if absent, updates/appends if existing). A command is required.
+Add files to archive (\fBcreate\fR is an alias for \fBa\fR: creates if absent, updates/appends if existing). A command is required for any operation; bare \fBarc\fR prints usage and exits 0, and an unknown first argument fails with \fBERROR: unknown command\fR.
 .TP
 .B c
 Add or update archive comment.
@@ -77,7 +77,7 @@ Convert an existing archive to a standalone self-extracting executable (SFX).
 Repair a damaged archive using its embedded Reed–Solomon \fBRECOVERY_BLOCK\fR.
 .TP
 .B rr\fR[\fISPEC\fR]
-Add, update, or remove (\fB-rr-\fR) a Reed–Solomon recovery record on an existing archive (e.g. \fBrr5%\fR).
+Add or update a Reed–Solomon recovery record on an existing archive (e.g. \fBarc rr5% archive.arc\fR). Remove it with the \fB-rr-\fR option (\fBarc rr archive.arc -rr-\fR, or \fB-rr-\fR on \fBa\fR/\fBch\fR).
 .PP
 Note: \fBl\fR, \fBlb\fR, \fBv\fR/\fBview\fR, \fBlt\fR, \fBt\fR, \fBe\fR, \fBx\fR, \fBp\fR (and \fB-so\fR) are delegated to sibling \fBunarc\fR; \fBunarc\fR switches (\fB-o+\fR, \fB-o-\fR, \fB-y\fR, \fB-n\fR, \fB-s\fR silent, \fB-so\fR, \fB--verify-checksum\fR, etc.) apply to those invocations. In \fBarc\fR creation commands, \fB-s\fR still means solid.
 .SH OPTIONS
@@ -89,7 +89,7 @@ Select compression method, level, or filter chain (e.g. \fBstoring\fR, \fBlzma\f
 Store already-compressed files without recompression (\fB-ms\fR) or disable (\fB-ms-\fR / \fB--storecompressed-\fR).
 .TP
 .BI \-md SIZE
-Override dictionary size (attached form, e.g. \fB-md64m\fR, \fB-mda\fR..\fB-mdz\fR; also \fB--dictionary=SIZE\fR).
+Override dictionary size (attached form, e.g. \fB-md64m\fR, \fB-mda\fR..\fB-mdp\fR = 64 KiB..2 GiB; also \fB--dictionary=SIZE\fR).
 .TP
 .BI \-mc\- ALGO\fR,\ \fB\-mcd\-
 Disable a compression stage/filter (or \fB+ALGO\fR, \fBA/B\fR).
@@ -141,7 +141,7 @@ Split solid blocks whenever the file extension changes (takes no argument).
 Set solid block size limit (attached form, no space: e.g. \fB-s64m\fR; passing \fB-s 64m\fR treats \fB64m\fR as the archive name).
 .TP
 .BI \-s N\fRf
-Set solid block limit by file count (attached form, e.g. \fB-s10f\fR).
+Set solid block limit by file count (attached form, e.g. \fB-s10f\fR). With \fB-m0\fR/\fBstoring\fR all files are stored in a single data block and solid split criteria (\fB-s-\fR/\fB-s\fISIZE\fR/\fB-s\fIN\fRf\fR) are ignored.
 .TP
 .BI \-sl SIZE\fR,\ \fB\-sm SIZE
 Select files strictly smaller (\fB-sl\fR / \fB--sizeless=\fR) or larger (\fB-sm\fR / \fB--sizemore=\fR) than \fISIZE\fR.
@@ -202,6 +202,9 @@ Generate standard \fI<archive>.sha256\fR / \fI.md5\fR sidecar checksums (\fB\-\-
 .hy
 Verify matching \fI.sha256\fR / \fI.md5\fR sidecar before extracting or testing (\fBt\fR/\fBx\fR/\fBe\fR/\fBp\fR). Negate with \fB\-\-verify\-checksum\-\fR or \fB\-\-no\-verify\-checksum\fR.
 .TP
+.BI \-\-crc\-poly= HEX|default
+Read, list, test, or extract archives built with a custom reflected CRC-32 polynomial (delegated read commands; rejected on \fBarc\fR write commands).
+.TP
 .BI \-ld \ MEM
 Limit memory usage for decompression (e.g. \fB-ld64m\fR, \fB--LimitDecompMem=64m\fR).
 .TP
@@ -225,11 +228,17 @@ Specify or disable \fBarc.ini\fR configuration, or print built-in \fB[Compressio
 .hy
 Opt-in content-based \fBCLS_PROBE\fR routing across installed plugins (\fB--auto-cls\fR), copy used CLS libraries beside the output archive (\fB--copy-cls\fR / \fB--auto-cls-copy\fR, skipped with \fB--embed-cls\fR), or list all detected CLS plugins and exit (\fB--list-cls\fR).
 .TP
+.BI \-\-cls\-dir= DIR\fR,\ \fB\-\-cls\-info\  NAME
+Explicit CLS plugin search directory (\fB--cls-dir=DIR\fR / \fB--cls-dir DIR\fR; also in \fBunarc\fR), or display metadata and concise usage/options help for a CLS plugin (\fB--cls-info NAME\fR).
+.TP
+.BI \-\-fpm= NAME[:OPTS]\fR,\ \fB\-\-fpm\-dir= DIR\fR,\ \fB\-\-no\-fpm\fR,\ \fB\-\-list\-fpm\fR,\ \fB\-\-fpm\-info\  NAME
+Load an FPM ABI v1 plugin (repeatable; trusted directories only, never CWD), set explicit FPM search directory, disable FPM plugins from \fBarc.ini\fR (\fB--no-fpm\fR / \fB--fpm-\fR), list detected FPM plugins, or inspect FPM metadata and help.
+.TP
 .B \-nobitexact\fR[\fB-\fR],\ \fB\-\-nobitexact\fR[\fB-\fR],\ \fB\-\-max-ratio
 Maximize compression ratio while remaining format-compatible with legacy \fBunarc 0.67\fR.
 .TP
 .BI \-mc= N\fR,\ \fB\-fb= N
-Override LZMA match finder search cycles (\fB1..10000\fR; \fB16..1000\fR recommended) and fast bytes (\fB32..273\fR). \fB-mc\fR applies to \fB-nobitexact\fR presets, Bit-Exact presets, and explicit LZMA chains; \fB-fb\fR applies only to \fB-nobitexact\fR presets \fB-m4\fR..\fB-m9\fR and \fB-m lzma\fR.
+Override LZMA match finder search cycles (\fB1..10000\fR; \fB16..1000\fR recommended) and fast bytes (\fB32..273\fR). \fB-mc\fR applies to Bit-Exact explicit chains (including \fB-m lzma:...\fR), \fB-nobitexact\fR auto presets, and the bare \fBlzma\fR alias; \fB-fb\fR applies to \fB-nobitexact\fR auto presets (\fB-m4\fR..\fB-m9\fR) and the bare \fBlzma\fR alias only. Under \fB-nobitexact\fR, both are ignored for explicit non-auto chains (e.g. \fB-nobitexact -m lzma:64m\fR); in Bit-Exact mode \fB-fb\fR is ignored.
 .TP
 .B \-y\fR,\ \fB\-o+\fR,\ \fB\-o-\fR,\ \fB\-n
 Overwrite/skip policy (active in \fBunarc\fR and delegated \fBarc l/t/e/x/p\fR; compatibility no-ops in \fBarc\fR creation commands). Note: \fB-n\fR\fIMASK\fR is an include filter in \fBarc\fR (same as \fB-i\fR\fIMASK\fR), matching FreeArc 0.67; bare \fB-n\fR is a no-op in \fBarc\fR creation commands and never-overwrite in \fBunarc\fR.

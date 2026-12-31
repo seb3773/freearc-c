@@ -3,7 +3,7 @@
 unarc \- FreeArc high-compression archive unpacker
 .SH SYNOPSIS
 .B unarc
-\fIcommand\fR [\fIoptions\fR] \fIarchive\fR[\fI.arc\fR] [\fIfilenames...\fR]
+\fIcommand\fR [\fIoptions\fR] \fIarchive\fR [\fIfilenames...\fR]
 .SH DESCRIPTION
 .B unarc
 is a lightweight, standalone decompression utility for FreeArc archives (.arc).
@@ -27,7 +27,7 @@ Display bare list of filenames.
 Test archive integrity.
 .TP
 .B e
-Extract files into current directory without pathnames.
+Extract files without pathnames (into the current directory or \fB-dp\fR\fIPATH\fR).
 .TP
 .B x
 Extract files with pathnames.
@@ -40,7 +40,7 @@ Extract files to standard output (pipe).
 Set destination directory for extracted files.
 .TP
 .BI \-ap PATH
-Set archive path prefix.
+Set archive path prefix (accepted for compatibility; currently ignored by \fBunarc\fR — list/extract subfolders by passing paths on the command line).
 .TP
 .BI \-w PATH
 Set temporary files directory (attached form, no space: e.g. \fB-w/tmp\fR).
@@ -57,17 +57,17 @@ Do not overwrite existing files (on stdin EOF without \fB-o+\fR/\fB-o-\fR, extra
 .B \-s\fR[\fB0..2\fR], \fB\-q
 Silent mode (suppress output except errors).
 .TP
-.BI \-x PATTERN\fR,\ \fB\-i PATTERN
-Exclude (\fB-x\fR) or include only (\fB-i\fR) files matching pattern (\fB@listfile\fR supported).
+.BI \-x PATTERN\fR,\ \fB\-i\  PATTERN
+Exclude (\fB-xPATTERN\fR, attached form only in \fBunarc\fR) or include only (\fB-i PATTERN\fR or \fB-iPATTERN\fR) files matching pattern (\fB@listfile\fR supported).
 .TP
 .B \-so
 Write extracted file contents to standard output.
 .TP
 .B \-\-noarcext
-Do not append \fB.arc\fR automatically to the archive filename.
+Accepted for legacy compatibility; \fBunarc\fR never appends \fB.arc\fR (include the extension in the archive name).
 .TP
 .BI \-ld MEM\fR,\ \fB\-lc MEM
-Clamp decompression memory (\fB-ld\fR). \fB-lc\fR\fIMEM\fR (attached or \fB-lc=\fR\fIMEM\fR) accepts a compression-memory budget for shared command lines; space-separated \fB-lc 256m\fR is not accepted.
+Clamp decompression memory (\fB-ld\fR). \fB-lc MEM\fR / \fB-lc\fR\fIMEM\fR / \fB-lc=\fR\fIMEM\fR / \fB--LimitCompMem=\fR\fIMEM\fR accept a compression-memory budget for shared command lines (space-separated \fB-lc 256m\fR is accepted); in \fBunarc\fR this budget has no effect on decompression (use \fB-ld\fR to limit extraction memory).
 .TP
 .BI \-mt \ NUM\fR,\ \fB\-\-multithreaded= NUM
 Set number of worker threads.
@@ -79,6 +79,12 @@ Mirror console output, progress, and errors to \fIFILE\fR.
 .B \-\-verify\-checksum\fR, \fB\-\-verify\-sha256\fR, \fB\-\-verify\-md5\fR, \fB\-\-verify\-hash\fR, \fB\-\-check\-sidecar
 .hy
 Verify matching \fI.sha256\fR / \fI.md5\fR sidecar before unpacking or testing. Negate with \fB\-\-verify\-checksum\-\fR or \fB\-\-no\-verify\-checksum\fR.
+.TP
+.BI \-\-crc\-poly= HEX|default
+Read, test, or extract archives built with a custom reflected CRC-32 polynomial (e.g. \fB0x0895171b\fR).
+.TP
+.BI \-\-cls\-dir= DIR\fR,\ \fB\-\-fpm= NAME[:OPTS]\fR,\ \fB\-\-fpm\-dir= DIR\fR,\ \fB\-\-no\-fpm
+Explicit CLS plugin search directory (\fB--cls-dir=DIR\fR / \fB--cls-dir DIR\fR), or FPM plugin loader flags accepted for shared command lines (\fB--fpm\fR, \fB--fpm-dir\fR, \fB--no-fpm\fR / \fB--fpm-\fR).
 .TP
 .B \-\-external-srep
 Delegate \fBsrep\fR decoding to \fBarc.ini\fR instead of built-in SREP decoder.

@@ -37,7 +37,7 @@ This project fills this 15-year gap with a **100% native C/C++ suite** built dir
 
 ## Highlights
 
-* **100% Native C/C++**: Zero Haskell, zero GHC, zero Wine, zero external library dependencies across Linux and Windows x64.
+* **100% Native C/C++**: Zero Haskell, zero GHC, zero Wine, zero third-party runtime library dependencies (system C/C++ runtime only) across Linux and Windows x64.
 * **100% Bit-Exact Legacy Parity**: Full bit-for-bit parity on `DATA` and `DIR` blocks against original Windows FreeArc 0.67 (`Arc.exe`) across all codecs, filters, and auto-profiles (`-m0` through `-m9x` / `-mx`).
 * **True 64-bit Memory Freedom (No 2 GB Barrier)**: Runs in a flat 64-bit address space with 64-bit `-lc` compression memory budgets (e.g. `-lc8g` for `SREP`, `4x4`, and `LZMA` workspace), multi-gigabyte dictionaries up to the LZMA1 format ceiling of `3.75 GiB` (e.g. `-ld3600m`), and high concurrency (`-mt14`, `-mt32`).
 * **Intra-Stream Multithreading (`4x4`)**: Multi-core parallel compression inside single solid streams (`4x4:lzma`, `4x4:tor`) without creating extra solid block boundaries.
@@ -78,19 +78,19 @@ This project fills this 15-year gap with a **100% native C/C++ suite** built dir
 
 ## Generated Binaries
 
-Binaries are stripped production builds organized cleanly by target platform (`v1.5.1`):
+Binaries produced by the build (stripped production builds generated into `build/<platform>/` by `make`; sizes vary slightly by toolchain or `sstrip`, `v1.5.1`):
 
 ### Linux (x86_64) — `./build/linux/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/linux/arc` | 1.63 MiB (`1,706,936 B`) | Full archiver and archive manager (create, update, freshen, delete, move, lt, SFX conversion) |
-| `build/linux/unarc` | 453 KiB (`463,544 B`) | Standalone unpacker, lister, and integrity tester |
-| `build/linux/arc.sfx` | 457 KiB (`467,640 B`) | Full Linux ELF SFX stub (CLI, all codecs + encryption + CLS/`--embed-cls` + `--verify-checksum`) |
-| `build/linux/arc-mini.sfx` | 184 KiB (`188,436 B`) | Lightweight Linux ELF SFX stub (`LZMA`/`SREP`/`REP`/`BCJ`/`Delta`/`4x4`/CLS/`--embed-cls`) |
-| `build/linux/arc-gui.sfx` | 469 KiB (`479,960 B`) | Minimalist Linux X11 GUI SFX stub (zero X11 link deps; console fallback headless) |
-| `build/linux/arc-inst.sfx` | 461 KiB (`471,736 B`) | Linux Installer SFX stub (temp extract, `-z` `Run=` execution, auto-cleanup) |
-| `build/linux/libunarc.so` | 487 KiB (`498,232 B`) | Shared C/C++ decoder library (`dlopen` / `-lunarc`) |
-| `build/linux/libunarc.a` | 3.24 MiB (`3,396,976 B`) | Static C/C++ decoder archive (link with `-lstdc++ -lpthread -lm`) |
+| `build/linux/arc` | 1.74 MiB (`1,821,696 B`) | Full archiver and archive manager (create, update, freshen, delete, move, lt, SFX conversion) |
+| `build/linux/unarc` | 565 KiB (`578,272 B`) | Standalone unpacker, lister, and integrity tester |
+| `build/linux/arc.sfx` | 497 KiB (`508,608 B`) | Full Linux ELF SFX stub (CLI, all codecs + encryption + CLS/`--embed-cls` + `--verify-checksum`) |
+| `build/linux/arc-mini.sfx` | 200 KiB (`204,820 B`) | Lightweight Linux ELF SFX stub (`LZMA`/`SREP`/`REP`/`BCJ`/`Delta`/`4x4`/CLS/`--embed-cls`) |
+| `build/linux/arc-gui.sfx` | 513 KiB (`524,992 B`) | Minimalist Linux X11 GUI SFX stub (zero X11 link deps; console fallback headless) |
+| `build/linux/arc-inst.sfx` | 505 KiB (`516,800 B`) | Linux Installer SFX stub (temp extract, `-z` `Run=` execution, auto-cleanup) |
+| `build/linux/libunarc.so` | 523 KiB (`535,136 B`) | Shared C/C++ decoder library (`dlopen` / `-lunarc`) |
+| `build/linux/libunarc.a` | 4.66 MiB (`4,888,194 B`) | Static C/C++ decoder archive (link with `-lstdc++ -lpthread -lm`) |
 | `build/linux/unarc.h` | 6.1 KiB (`6,227 B`) | Public C header (legacy `FreeArcExtract` + modern `unarc_run` API) |
 
 ### Linux ARM64 (aarch64) — `./build/linux-arm64/`
@@ -139,6 +139,8 @@ git clone https://github.com/seb3773/freearc-c.git
 cd freearc-c
 
 # Compile Linux x86_64 production binaries (into ./build/linux/)
+# Prerequisite (Linux): libx11-dev / libX11-devel is needed to build arc-gui.sfx
+# (runtime loads libX11 via dlopen). Without it: make -C src arc unarc arc.sfx arc-mini.sfx arc-inst.sfx
 make
 
 # Compile Linux ARM64 (aarch64) production binaries (into ./build/linux-arm64/)
@@ -161,7 +163,7 @@ make lib-riscv64  # ./build/linux-riscv64/{libunarc.so,libunarc.a,unarc.h}
 make lib-all      # all of the above (plus riscv64 if cross-compiler is installed)
 
 # Compile 64-bit CLS v0.10/v0.11 plugins across all available platforms
-make -C cls all-platforms   # or: make cls (45 default C/C++ plugins)
+make -C cls all-platforms   # or: make cls (50 default C/C++ plugins)
 make cls-rust               # optional Rust plugins (precomp2, pco, orz)
 make cls-pascal             # optional Free Pascal plugins (paia, ppa, tovyct, pja)
 
@@ -173,7 +175,7 @@ make test-riscv64 # Linux RISC-V 64 CLI suite (via QEMU)
 make test-all     # Standard CLI suites (Linux, Win64, ARM64)
 
 # Run dedicated subsystem & sanitizer suites
-make test-cls      # 64-bit CLS v0.10/v0.11 host & all 52 plugins (Linux, Win64, ARM64)
+make test-cls      # 64-bit CLS v0.10/v0.11 host & all 50 default C/C++ plugins (plus any built optional plugins; Linux, Win64, ARM64)
 make test-sfx      # Self-extracting executable (SFX) & --embed-cls suite
 make test-checksum # SHA-256 / MD5 sidecar generation & verification
 make test-security # Hostile archive & path/symlink hardening suite
@@ -312,7 +314,7 @@ Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit are 
   * *At extraction (`unarc`)*: Validates required block memory before unpacking and safely aborts with an informative error if the limit is exceeded, preventing out-of-memory crashes.
 * **Compression Memory Limiting (`-lc<mem>` / `--LimitCompMem=<mem>`)**: Constrains compressor RAM usage during archive creation.
 * **Multithreading Control (`-mt<num>` / `--MultiThreaded=<num>`)**: Configures worker thread concurrency for compression algorithms.
-* **Legacy script caveats**: `-n<mask>` is supported as an include filter in `arc` (matching legacy FreeArc 0.67; bare `-n` remains a no-op in `arc` and never-overwrite in `unarc`); `-i0`/`-i1`/`-i2` are include patterns, not progress switches; attached `-sfxMODULE`/`-scCHARSETS` forms must be replaced by `-sfx=STUB`; commands `m`/`mf` replace `-df`/`-d`. See [`CLI_REFERENCE.md`](CLI_REFERENCE.md#legacy-freearc-067-script-migration-notes).
+* **Legacy script caveats**: `-n<mask>` is supported as an include filter in `arc` (matching legacy FreeArc 0.67; bare `-n` remains a no-op in `arc` and never-overwrite in `unarc`); `-i0`/`-i1`/`-i2` and `-ioff` are include patterns, not progress/shutdown switches; attached `-sfxMODULE`/`-scCHARSETS` forms must be replaced by `-sfx=STUB`; `-mm<MODE>` fails as a method (plain `-mm` is the filter); commands `m`/`mf` replace `-df`/`-d` and `f`/`u` replace `-f`/`-u`. **0.67 long-form options (`--password=`, `--HeadersPassword=`, `--encryption=`, `--include=`, `--exclude=`, `--method=`, `--volume=`, `--recovery=`, `--archive-comment=`, ...) are NOT recognized**: `arc` warns and ignores them (so `--password=` creates an **unencrypted** archive!), and `unarc` ignores them silently. Always use short forms (`-p`/`-hp`/`-ae`, `-i`/`-x`/`-n`, `-m`, `-v`, `-rr`, `-z`). See [`CLI_REFERENCE.md`](CLI_REFERENCE.md#legacy-freearc-067-script-migration-notes).
 
 ### Configuration File (`arc.ini`) Support
 
@@ -323,7 +325,8 @@ Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit are 
   2. Executable directory: `arc.ini` located alongside `arc` / `unarc`
   3. Current working directory: `./arc.ini`
   4. System-wide configuration: `/etc/arc.ini` (Unix/Linux)
-* **Disabling Config Loading**: `-cfg-` or `--no-config` skips searching and loading any `arc.ini`.
+* **Disabling Config Loading**: `-cfg-` or `--no-config` skips searching and loading any `arc.ini`. A missing `-cfg` file silently falls back to defaults.
+* **CWD Security**: `[External compressor:*]` sections and `--fpm*` entries in an auto-discovered CWD `./arc.ini` are ignored with a warning; pass `-cfg ./arc.ini` explicitly to trust them.
 * **Inspection**: `--print-config` displays the built-in `[Compression methods]` definitions, any custom `[Compression methods]` aliases from `arc.ini`, and the count of loaded `[External compressor:*]` sections.
 * **Supported INI Sections**:
   * `[Default options]`: Global or per-command default switches automatically injected (e.g. `arc = -mx -nobitexact`, `unarc = -o+`). Supports key-value syntax (`nobitexact = true`), bare options (`-nobitexact`), and command-specific rules (`arc = ...`, `a create = ...`). All default options can be overridden or cancelled via the command line (e.g. `-nobitexact-`).
@@ -337,7 +340,7 @@ Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit are 
       arc a -mzstd:l=19:ldm archive.arc folder/
       ```
     * See [**`CLS_64BITS.md`**](CLS_64BITS.md) for the full 32-bit vs 64-bit explanation, Linux/Windows custom plugin compilation guide, and examples.
-  * **FPM Extension Plugins (`fpm-*.dll` / `fpm-*.so`)**: Above stream-level CLS codecs, FreeArc-c provides an optional, lazy-loaded **FreeArc Plugin Module (FPM)** ABI v1 (`--fpm=<name|path>[:opts]`, `--fpm-dir=<dir>`) for archive-level extensions without modifying the `.arc` format. Zero runtime overhead when unused, excluded from all SFX stubs and `libunarc` (`+0 B`), and never auto-loaded from the current working directory. Pilot plugins: [`fpm-manifest`](fpm/fpm-manifest/) (JSONL/CSV sidecar inventory with per-block `compressor`, `block_compsize`, `uid`/`gid`, `first_volume`), [`fpm-xattr`](fpm/fpm-xattr/) (POSIX xattrs / Win32 attributes sidecar respecting `-n` and `--checksum-stem`), [`fpm-notify`](fpm/fpm-notify/) (completion/error notifications via `cmd=`, webhook, `libnotify.so.4`/`notify-send`, or `syslog`), [`fpm-hash`](fpm/fpm-hash/) (in-flight BLAKE3/SHA-256/MD5/SFV/XXH3-64/XXH3-128 volume sidecars via `FPM_ARC_BYTES`, `repack`/`all`, `eol=`, `mode=`), [`fpm-pathcheck`](fpm/fpm-pathcheck/) (cross-platform path & collision validator with `pre_add` `warn`/`skip`/`abort`), [`fpm-probe`](fpm/fpm-probe/) (sampled pre-flight entropy, duplicate / opt-in `exact=1` BLAKE3 & CLS recommender with `dry_run=1`), [`fpm-filehash`](fpm/fpm-filehash/) (per-file BLAKE3/SHA-256/MD5/SFV/XXH3-64/XXH3-128 lists compatible with `b3sum`/`sha256sum`/`md5sum`/`xxhsum`/RSFV/RapidCRC/NewCrc + `check=<path>`), [`fpm-repack`](fpm/fpm-repack/) (game-directory repack inventory & `arc.groups` generator), [`fpm-selective`](fpm/fpm-selective/) (rule-based selective classifier & `@listfile` exporter), [`fpm-exif`](fpm/fpm-exif/) (JPEG/PNG/TIFF/WebP/GIF metadata & EXIF auditor), [`fpm-dicom`](fpm/fpm-dicom/) (privacy-safe DICOM header & series cataloger), [`fpm-1c`](fpm/fpm-1c/) (1C:Enterprise backup inventory & cold-backup lock checker, EN/[RU](fpm/fpm-1c/README.ru.md)), [`fpm-charset`](fpm/fpm-charset/) (UTF-8 path, Cyrillic NFC & legacy text encoding auditor, EN/[RU](fpm/fpm-charset/README.ru.md)), [`fpm-hdf5`](fpm/fpm-hdf5/) (zero-dependency HDF5/NetCDF-4/MAT v7.3/NetCDF Classic metadata cataloger), [`fpm-sign`](fpm/fpm-sign/) (zero-dependency Minisign-compatible Ed25519 archive signing & fail-closed pre-extraction verification), and [`fpm-ignore`](fpm/fpm-ignore/) (zero-dependency `.arcignore`/`.gitignore` & size-based `PRE_ADD` filter), and [`fpm-convert`](fpm/fpm-convert/) (one-step external container converter via static minimal `libarchive 3.8.12` + `7z`/`unar` fallback). See [**`FPM.md`**](FPM.md) and [`fpm/README.md`](fpm/README.md).
+  * **FPM Extension Plugins (`fpm-*.dll` / `fpm-*.so`)**: Above stream-level CLS codecs, FreeArc-c provides an optional, lazy-loaded **FreeArc Plugin Module (FPM)** ABI v1 (`--fpm=<name|path>[:opts]`, `--fpm-dir=<dir>`) for archive-level extensions without modifying the `.arc` format. Zero runtime overhead when unused, excluded from all SFX stubs and `libunarc` (`+0 B`), and never auto-loaded from the current working directory. Bundled plugins (22): [`fpm-manifest`](fpm/fpm-manifest/) (JSONL/CSV sidecar inventory with per-block `compressor`, `block_compsize`, `uid`/`gid`, `first_volume`), [`fpm-xattr`](fpm/fpm-xattr/) (POSIX xattrs / Win32 attributes sidecar respecting `-n` and `--checksum-stem`), [`fpm-notify`](fpm/fpm-notify/) (completion/error notifications via `cmd=`, webhook, `libnotify.so.4`/`notify-send`, or `syslog`), [`fpm-hash`](fpm/fpm-hash/) (in-flight BLAKE3/SHA-256/MD5/SFV/XXH3-64/XXH3-128 volume sidecars via `FPM_ARC_BYTES`, `repack`/`all`, `eol=`, `mode=`), [`fpm-pathcheck`](fpm/fpm-pathcheck/) (cross-platform path & collision validator with `pre_add` `warn`/`skip`/`abort`), [`fpm-probe`](fpm/fpm-probe/) (sampled pre-flight entropy, duplicate / opt-in `exact=1` BLAKE3 & CLS recommender with `dry_run=1`), [`fpm-filehash`](fpm/fpm-filehash/) (per-file BLAKE3/SHA-256/MD5/SFV/XXH3-64/XXH3-128 lists compatible with `b3sum`/`sha256sum`/`md5sum`/`xxhsum`/RSFV/RapidCRC/NewCrc + `check=<path>`), [`fpm-repack`](fpm/fpm-repack/) (game-directory repack inventory & `arc.groups` generator), [`fpm-selective`](fpm/fpm-selective/) (rule-based selective classifier & `@listfile` exporter), [`fpm-exif`](fpm/fpm-exif/) (JPEG/PNG/TIFF/WebP/GIF metadata & EXIF auditor), [`fpm-dicom`](fpm/fpm-dicom/) (privacy-safe DICOM header & series cataloger), [`fpm-1c`](fpm/fpm-1c/) (1C:Enterprise backup inventory & cold-backup lock checker, EN/[RU](fpm/fpm-1c/README.ru.md)), [`fpm-charset`](fpm/fpm-charset/) (UTF-8 path, Cyrillic NFC & legacy text encoding auditor, EN/[RU](fpm/fpm-charset/README.ru.md)), [`fpm-hdf5`](fpm/fpm-hdf5/) (zero-dependency HDF5/NetCDF-4/MAT v7.3/NetCDF Classic metadata cataloger), [`fpm-sign`](fpm/fpm-sign/) (zero-dependency Minisign-compatible Ed25519 archive signing & fail-closed pre-extraction verification), [`fpm-ignore`](fpm/fpm-ignore/) (zero-dependency `.arcignore`/`.gitignore` & size-based `PRE_ADD` filter), [`fpm-convert`](fpm/fpm-convert/) (one-step external container converter via static minimal `libarchive 3.8.12` + `7z`/`unar` fallback), [`fpm-fastq`](fpm/fpm-fastq/) (streaming FASTQ/FASTQ.GZ QC), [`fpm-fits`](fpm/fpm-fits/) (zero-CFITSIO FITS/FITS.GZ header & HDU cataloger), [`fpm-geo`](fpm/fpm-geo/) (zero-dependency TIFF/BigTIFF/GeoTIFF IFD & GeoKeys cataloger), [`fpm-metrics`](fpm/fpm-metrics/) (command-level JSON/JSONL/Prometheus metrics exporter), and [`fpm-rinex`](fpm/fpm-rinex/) (GNSS RINEX/CRINEX metadata & completeness). See [**`FPM.md`**](FPM.md) and [`fpm/README.md`](fpm/README.md).
     * *Audio specialist ([`cls-wavpack`](cls/cls-wavpack/) vs built-in `tta`):* Built-in `-mtta` typically remains slightly smaller on ordinary 16/24-bit integer WAV and 7.1 PCM, while `cls-wavpack` complements it on **32-bit IEEE float WAV** (`~9–50` percentage points better), **AIFF / AIFF-C** (`tta` leaves non-RIFF AIFF uncompressed), **RF64 / BW64** (`> 4 GiB`), headerless `raw=` PCM, and **~2×–4× faster decoding**.
     * For external CLI tools (`lolz_x64.exe` / `cls-lolz_x64.exe`, `xtool`, or `pja`), declare `[External compressor:NAME]` in `arc.ini` (see [`cls/presets/lolz/`](cls/presets/lolz/), [`cls/presets/pja/`](cls/presets/pja/), and [`arc.ini.example`](arc.ini.example)):
   ```ini
@@ -539,7 +542,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 ├── CLI_REFERENCE.md     # Complete CLI reference, profiles, methods & option matrix
 ├── SFX_REFERENCE.md     # Self-extracting executable (SFX) variants & --embed-cls reference
 ├── FORMAT.md            # FreeArc .arc container technical specification
-├── docs/                # Single-page HTML Handbook EN/RU (source .html, LZ0 self-extracting .lz0.html, minify_handbook.py, MIT lz0.py)
+├── docs/                # Single-page HTML Handbook EN/FR/RU (source .html, LZ0 self-extracting .lz0.html, minify_handbook.py, MIT lz0.py)
 ├── LICENSE              # GPL-2.0 License
 ├── man/                 # Standard roff manual pages (arc.1, unarc.1)
 ├── src/                 # Native C/C++ & x86-64/ARM64 ASM source code
@@ -558,8 +561,8 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── WinCompat.h      # Windows 64-bit POSIX compatibility shims
 │   ├── FpmHost.h/.cpp   # Lazy FPM plugin loader (excluded from SFX & libunarc)
 │   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, SREP enc/dec, CLS, Filters, asm/)
-├── cls/                 # Native 64-bit CLS v0.10/v0.11 plugins (45 default + 6 optional Rust/FPC — see CLS_64BITS.md), common/cls_stdio_bridge.hpp, templates/ & presets/ (lolz, pja)
-├── fpm/                 # FreeArc Plugin Modules (ABI v1 fpm.h, Makefile, fpm-manifest pilot — see FPM.md)
+├── cls/                 # Native 64-bit CLS v0.10/v0.11 plugins (50 default C/C++ + 3 optional Rust + 4 optional Free Pascal = 57 — see CLS_64BITS.md), common/cls_stdio_bridge.hpp, templates/ & presets/ (lolz, pja)
+├── fpm/                 # FreeArc Plugin Modules (ABI v1 fpm.h, Makefile, 22 plugins — see FPM.md)
 ├── gui/                 # Optional lightweight Rust (eframe) CLI wrapper GUI for quick testing
 ├── bench/               # Decoder & encoder A/B benchmark harnesses and fuzzers
 ├── tests/
@@ -573,7 +576,10 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── test_parity_067.sh  # Direct 0.67 Wine parity across -m1..-m9x, multi-chunk dict, MT 4x4:lzma & sort orders
 │   ├── test_arc_ini.sh     # arc.ini configuration parity & external compressor safety suite
 │   ├── test_checksum.sh    # MD5 / SHA-256 sidecar generation & pre-extraction verification suite
-│   ├── test_cls.sh         # CLS v0.10/v0.11 cross-platform host & all 52 plugins test suite
+│   ├── test_cls.sh         # CLS v0.10/v0.11 cross-platform host & default C/C++ plugins test suite (57 plugins exist in cls/: 50 + 3 Rust + 4 FPC)
+│   ├── test_cls_abi.py     # CLS ABI/hardening suite across all built plugins
+│   ├── test_fpm_abi.py     # FPM ABI v1 conformance suite
+│   ├── reference/          # Legacy reference archives/fixtures
 │   ├── test_srep_decoder.sh # Built-in SREP v1..v4 decoder conformance & fuzz suite
 │   ├── test_srep_encoder.sh # Built-in SREP encoder, -lc spill & 0.67 interop suite
 │   ├── test_security.sh    # Adversarial archive, path traversal & bounds-hardening suite

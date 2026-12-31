@@ -58,7 +58,7 @@ arc --fpm-info /opt/freearc/fpm/fpm-sign.so
 ```
 
 Supported host commands:
-- **`arc`**: `a`, `m`, `M`, `u`, `f`, `d`, `j` (emits both newly written entries and `verbatim_blocks` with exact per-block `compressor`).
+- **`arc`**: `a`, `m`, `mf` (internal id `M`), `u`, `f`, `d`, `j` (emits both newly written entries and `verbatim_blocks` with exact per-block `compressor`).
 - **`unarc`**: `l`, `v`, `lt`, `lb`, `t`, `x`, `e`, `p` (emits exact solid-block index and `compressor` from `DIRECTORY_BLOCK`).
 
 ### Security Model

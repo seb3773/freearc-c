@@ -939,7 +939,7 @@ arc a --fpm=ignore:preset=dev -m5 proj.arc my_project/
 # Конвертировать .7z или .zip сразу в .arc
 arc a --fpm=convert out.arc input.7z -m5
 # Зашифрованный архив с 3% восстановления и SHA-256
-arc a -hp -rr3% --fpm=hash:algo=sha256 -m5 vault.arc docs/</code></pre>
+arc a -hp "YourPassword" -rr3% --fpm=hash:algo=sha256 -m5 vault.arc docs/</code></pre>
       </div>
 
       <div class="callout info" style="margin-top:1rem;">
@@ -992,7 +992,7 @@ arc a --fpm=repack:dry_run=1 game.arc game_dir/
 arc a --fpm=selective:keep_lang=ru,dry_run=1 game.arc game_dir/
 # Разбивка под DVD5, ограничение ОЗУ и контрольные суммы для репака
 arc a -msrep+xtool+lzma2 -ld512m -v4200m,4480m \
-      --fpm=hash:mode=repack data.arc game_dir/</code></pre>
+      --fpm=hash:alg=repack data.arc game_dir/</code></pre>
       </div>
 
       <div class="callout expert" style="margin-top:1rem;">
@@ -1272,7 +1272,7 @@ arc a -bcj -delta -mlzma:32m bin.arc bin_dir/   # раскрывается в de
       <h3>Маршрутизация по группам через <code>/</code></h3>
       <p>Направляйте разные типы файлов в разные конвейеры в одном архиве:</p>
       <div class="code-wrap"><pre><code>arc a -m '$text=dict+ppmd:12:128m/$wav=tta/$compressed=storing/rep:128m+4x4:lzma' mixed.arc data/</code></pre></div>
-      <p><strong>Встроенные группы:</strong> <code>$wav</code>, <code>$bmp</code>, <code>$obj</code>, <code>$text</code>, <code>$compressed</code>, <code>$exe</code>, <code>$iso</code>, <code>$precomp</code>. Под <code>-nobitexact</code> FreeArc-c дополнительно определяет <code>$code</code>, <code>$compressed_img</code>, <code>$dna</code> и <code>$tar</code>.</p>
+      <p><strong>Встроенные группы:</strong> <code>$wav</code>, <code>$bmp</code>, <code>$obj</code>, <code>$text</code>, <code>$compressed</code>, <code>$exe</code>, <code>$iso</code>, <code>$precomp</code>, <code>$binary</code>, <code>$mod</code>, <code>$jpg</code>, <code>$jpgsolid</code>, <code>$default</code>. Под <code>-nobitexact</code> FreeArc-c дополнительно определяет <code>$code</code>, <code>$compressed_img</code>, <code>$dna</code> и <code>$tar</code>.</p>
 
       <details class="deep-dive">
         <summary>Подробно: встроенный <code>srep</code> vs внешний <code>srep</code> и MDL-зондирование</summary>
@@ -1302,6 +1302,7 @@ arc a -bcj -delta -mlzma:32m bin.arc bin_dir/   # раскрывается в de
       <h3>Порядок поиска и умные инструменты CLS v0.11</h3>
       <ol>
         <li><strong>Временная папка встроенного SFX</strong> (только для SFX, собранных с <code>--embed-cls</code>)</li>
+        <li><strong>Явный каталог <code>--cls-dir=&lt;dir&gt;</code></strong> (высший приоритет сразу после временной папки встроенного SFX)</li>
         <li><strong>Каталог модуля <code>unarc.dll</code> / <code>libunarc.so</code></strong> (важно для инсталляторов и хост-приложений)</li>
         <li><strong>Каталог исполняемого файла <code>arc</code> / <code>unarc</code> / <code>arc.sfx</code></strong></li>
         <li><strong>Каталог активного <code>arc.ini</code></strong></li>
@@ -1454,7 +1455,7 @@ arc a --fpm=manifest backup.arc ./data
 arc a --fpm-dir=./fpm/build/linux --fpm=manifest:fmt=csv,out=inv.csv backup.arc ./data
 
 # Цепочка из нескольких плагинов (потоковый BLAKE3 + аудит путей + алерт об ошибке)
-arc a --fpm=pathcheck:mode=abort --fpm=hash:algo=b3 --fpm=notify:on=error backup.arc ./data
+arc a --fpm=pathcheck:action=abort --fpm=hash:algo=b3 --fpm=notify:on=error backup.arc ./data
 
 # Команды unarc (пробрасываются через arc)
 arc l --fpm=manifest backup.arc
@@ -1470,7 +1471,7 @@ arc a --fpm- --fpm=manifest backup.arc ./data
 arc --list-fpm
 arc --fpm-dir=./fpm/build/linux --fpm-info sign</code></pre></div>
       <ul>
-        <li><strong>Команды <code>arc</code>:</strong> <code>a</code>, <code>m</code>, <code>M</code>, <code>u</code>, <code>f</code>, <code>d</code>, <code>j</code> (хуки выполняются до <code>unlink()</code> при <code>m</code>/<code>M</code> и включают как новые записи, так и перенесённые блоки с полем <code>compressor</code>).</li>
+        <li><strong>Команды <code>arc</code>:</strong> <code>a</code>, <code>m</code>, <code>mf</code> (внутренний id <code>M</code>), <code>u</code>, <code>f</code>, <code>d</code>, <code>j</code> (хуки выполняются до <code>unlink()</code> при <code>m</code>/<code>mf</code> и включают как новые записи, так и перенесённые блоки с полем <code>compressor</code>).</li>
         <li><strong>Команды <code>unarc</code>:</strong> <code>l</code>, <code>v</code>, <code>lt</code>, <code>lb</code>, <code>t</code>, <code>x</code>, <code>e</code>, <code>p</code> (передают реальный статус: <code>extracted</code>, <code>skipped</code>, <code>overwritten</code>, <code>error</code>).</li>
       </ul>
 
@@ -1600,9 +1601,11 @@ arc a -nobitexact -m5 -v1g game.arc game_dir/
 arc a -nobitexact -m5 -v4200m,4480m data.arc game_dir/</code></pre></div>
       <p><code>unarc</code>, <code>unarc.dll</code> и <code>libunarc.so</code> читают тома потоком напрямую, без промежуточного склеивания на диске.</p>
 
-      <h3>4. Внешние контрольные суммы (<code>--sha256</code> / <code>--verify-checksum</code>)</h3>
+      <h3>4. Внешние контрольные суммы (<code>--sha256</code> / <code>--md5</code> / <code>--verify-checksum</code>)</h3>
       <div class="code-wrap"><pre><code>arc a -nobitexact -m5 --sha256 release.arc app/
-unarc x --verify-checksum release.arc   # явная ошибка при отсутствии или несовпадении .sha256</code></pre></div>
+arc a -nobitexact -m5 --checksum=both --checksum-stem backup.arc data/
+unarc x --verify-checksum release.arc   # явная ошибка при отсутствии или несовпадении файла суммы</code></pre></div>
+      <p>Флаги записи (<code>arc</code>): <code>--sha256</code>, <code>--md5</code>, <code>--checksum=sha256|md5|both|none</code>, <code>--checksum-stem</code> (пишет <code>&lt;stem&gt;.sha256</code> / <code>.md5</code>). Флаги проверки (<code>unarc</code> / <code>arc t|x|e|p</code>): <code>--verify-checksum</code> (любой из файлов), <code>--verify-sha256</code>, <code>--verify-md5</code>, либо отключение через <code>--verify-checksum-</code> / <code>--no-verify-checksum</code>.</p>
 
       <h3>5. Нестандартные полиномы CRC-32 (<code>--crc-poly</code>)</h3>
       <p>Обычные архивы FreeArc используют отражённый полином IEEE CRC-32 (<code>0xEDB88320</code>). Некоторые кастомные сборки вроде <code>FA_Protect</code> (ProFrager — сама <code>ISDone.dll</code> является лишь мостом к Inno Setup) оставляют тот же алгоритм (<code>init=0xffffffff</code>, <code>xorout=0xffffffff</code>), но меняют отражённый полином (например, <code>0x0895171b</code> в <code>.bin</code>-архивах FitGirl, дающий CRC вида <code>0xfxxxxxxx</code>; выявлено в <a href="https://github.com/seb3773/freearc-c/issues/14">issue #14</a>, автор <code>@fobsthedev</code>, происхождение <code>FA_Protect</code> уточнил <code>@Masquerade64</code> — у других сборок полином может отличаться). Передайте <code>--crc-poly=0x0895171b</code> для полноценной проверки CRC (только для команд чтения <code>l</code>/<code>v</code>/<code>lt</code>/<code>lb</code>/<code>t</code>/<code>e</code>/<code>x</code>/<code>p</code>; внешние кодеки вроде <code>dispack070</code>, <code>rzs</code>/<code>rzw</code> всё равно нужны для распаковки).</p>
@@ -1771,6 +1774,8 @@ arc a -mnest:swap16=1+delta+lzma:max be16.arc raw_be/</code></pre></div>
             <tr><td><code>unarc t</code> падает на CLS-архиве</td><td><code>unarc l</code> покажет список файлов, но для проверки и распаковки нужен подходящий <code>cls-*.so</code> / <code>cls-*.dll</code> рядом с <code>unarc</code> (или SFX с <code>--embed-cls</code>).</td></tr>
             <tr><td><code>-mlz6:seq:l=15</code> не принимается</td><td><code>cls-lz6</code> требует форму <code>key=value</code>. Используйте <code>-mlz6:mode=seq:l=15</code> и держите <code>cls-lz6.so</code> / <code>.dll</code> рядом с <code>arc</code> и <code>unarc</code>.</td></tr>
             <tr><td>Пароль попал в историю команд</td><td><code>-p</code> и <code>-hp</code> принимают пароль в командной строке; учитывайте это на общих системах.</td></tr>
+            <tr><td>Коды возврата в скриптах (<code>0</code> vs <code>2</code>)</td><td><code>0</code> = успех (включая <code>--help</code>, <code>--version</code> и справку <code>arc</code>/<code>unarc</code> без аргументов). <code>2</code> = ошибка (неизвестная команда/опция, ошибка ввода-вывода или CRC/проверки, неверный/отсутствующий пароль, отказ по памяти <code>-ld</code>, прерванный запрос перезаписи при EOF, отсутствие или несовпадение контрольной суммы при <code>--verify-*</code>).</td></tr>
+            <tr><td><code>-hp</code> забирает следующий флаг как пароль</td><td>Голый <code>-hp</code> всегда считает следующий аргумент паролем (например, <code>-hp -rr3%</code> задаст пароль <code>-rr3%</code> и не добавит запись восстановления). Всегда указывайте пароль сразу после <code>-hp</code>.</td></tr>
           </tbody>
         </table>
       </div>
