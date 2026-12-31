@@ -478,8 +478,9 @@ COMMAND::COMMAND (int argc, char *argv[])
     return;
 #else
     ArcIni ini;
-    std::string ini_path = ArcIni::find_arc_ini(argv[0], cfg_scan.custom_cfg, cfg_scan.cfg_disabled);
-    if (!ini_path.empty()) ini.load(ini_path);
+    bool pc_from_cwd = false;
+    std::string ini_path = ArcIni::find_arc_ini(argv[0], cfg_scan.custom_cfg, cfg_scan.cfg_disabled, &pc_from_cwd);
+    if (!ini_path.empty()) ini.load(ini_path, pc_from_cwd);
     ini.print_config(stdout);
     exit(0);
 #endif
@@ -695,6 +696,7 @@ COMMAND::COMMAND (int argc, char *argv[])
         }
         else if (start_with(argv[0],"-w"))   workdir.setname(argv[0]+2);
         else if (start_with(argv[0],"-ap"))  arcprefix = argv[0]+3;
+        else if (strequ(argv[0],"-x") && argv[1]) add_exclude(*++argv);
         else if (start_with(argv[0],"-x") && argv[0][2]) add_exclude(argv[0]+2);
         else if (strequ(argv[0],"-i") && argv[1]) add_include(*++argv);
         else if (start_with(argv[0],"-i") && argv[0][2]) add_include(argv[0]+2);
@@ -837,8 +839,12 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (strequ(argv[0],"-so"))      to_stdout=TRUE;
         else if (strequ(argv[0],"-p") && argv[1]) password = *++argv;
         else if (start_with(argv[0],"-p") && argv[0][2]) password = argv[0]+2;
+        else if (strncasecmp(argv[0],"--password=",11)==0 && argv[0][11]) password = argv[0]+11;
+        else if (strcasecmp(argv[0],"--password")==0 && argv[1]) password = *++argv;
         else if (strequ(argv[0],"-hp") && argv[1]) password = *++argv;
         else if (start_with(argv[0],"-hp") && argv[0][3]) password = argv[0]+3;
+        else if (strncasecmp(argv[0],"--headerspassword=",18)==0 && argv[0][18]) password = argv[0]+18;
+        else if (strcasecmp(argv[0],"--headerspassword")==0 && argv[1]) password = *++argv;
         else if ((strcasecmp(argv[0],"-kf")==0 || strcasecmp(argv[0],"--keyfile")==0) && argv[1]) {
           keyfile_path = clean_option_path(*++argv); has_keyfile = true;
         }
@@ -885,6 +891,7 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (strequ(argv[0],"-s") || strequ(argv[0],"-s1") || strequ(argv[0],"-q")) silent = 1;
         else if (strequ(argv[0],"-s2"))      silent = 2;
         else if (strequ(argv[0],"-s0"))      silent = 0;
+        else if (strequ(argv[0],"-x") && argv[1]) add_exclude(*++argv);
         else if (start_with(argv[0],"-x") && argv[0][2]) add_exclude(argv[0]+2);
         else if (strequ(argv[0],"-i") && argv[1]) add_include(*++argv);
         else if (start_with(argv[0],"-i") && argv[0][2]) add_include(argv[0]+2);
@@ -1016,6 +1023,28 @@ COMMAND::COMMAND (int argc, char *argv[])
     filenames = argv;            // the rest of arguments are filenames
     if (cmd == 'p') to_stdout = TRUE;
     if (cmd == 'b') silent = silent || 2;
+    if (!noarcext && arcname && *arcname) {
+      size_t alen = strlen(arcname);
+      bool has_arc_ext = (alen >= 4 && strcasecmp(arcname + alen - 4, ".arc") == 0);
+      if (!has_arc_ext) {
+        auto path_exists = [](const char *p) -> bool {
+#ifdef _WIN32
+          FILE *tf = win_fopen_utf8(p, "rb");
+#else
+          FILE *tf = fopen(p, "rb");
+#endif
+          if (tf) { fclose(tf); return true; }
+          return false;
+        };
+        if (!path_exists(arcname)) {
+          std::string with_ext = std::string(arcname) + ".arc";
+          if (path_exists(with_ext.c_str())) {
+            clean_arcname_storage = with_ext;
+            arcname = (char*)clean_arcname_storage.c_str();
+          }
+        }
+      }
+    }
     ok = ok && strchr("lvLbtexp",cmd) && arcname;
   }
   if (ok) {
@@ -1066,6 +1095,8 @@ COMMAND::COMMAND (int argc, char *argv[])
          "  --verify-sha256   - require & verify .sha256 sidecar before unpack/test\n"
          "  --verify-md5      - require & verify .md5 sidecar before unpack/test\n"
          "  --crc-poly=HEX    - use custom reflected CRC-32 polynomial (e.g. 0x0895171b)\n"
+         "  --cls-dir=DIR     - explicit CLS plugin search directory\n"
+         "  --fpm=NAME[:OPTS] - load an FPM plugin (repeatable; --fpm-dir=DIR, --no-fpm)\n"
          "  --          - no more options\n");
 #endif
 #endif
@@ -1192,6 +1223,26 @@ BOOL COMMAND::accept_file (DIRECTORY_BLOCK *dirblock, int i)
 #endif
   const char *full = dirblock->fullname(i, fullname_buf);
   const char *base = dirblock->name[i];
+
+  // 0. Archive path prefix (-ap)
+  if (!arcprefix.empty()) {
+    std::string p = arcprefix;
+    for (size_t k = 0; k < p.size(); k++)
+      if (p[k] == '\\') p[k] = '/';
+    while (!p.empty() && p[p.size() - 1] == '/')
+      p.resize(p.size() - 1);
+    while (!p.empty() && p[0] == '/')
+      p.erase(0, 1);
+    if (!p.empty()) {
+      std::string f = full;
+      for (size_t k = 0; k < f.size(); k++)
+        if (f[k] == '\\') f[k] = '/';
+      if (f != p && (f.size() <= p.size() ||
+                     f.compare(0, p.size(), p) != 0 ||
+                     f[p.size()] != '/'))
+        return FALSE;
+    }
+  }
 
   // 1. Exclude patterns (-x)
   for (size_t x = 0; x < excludes.size(); x++) {

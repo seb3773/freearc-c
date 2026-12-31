@@ -911,7 +911,12 @@ public:
       }
     }
     if (!external_compressor_sections.empty()) {
-      fprintf(out, "\n;External compressor sections loaded: %u\n", (unsigned)external_compressor_sections.size());
+      if (loaded_from_cwd) {
+        fprintf(out, "\n;External compressor sections ignored (untrusted CWD arc.ini; use -cfg ./arc.ini to trust): %u\n",
+                (unsigned)external_compressor_sections.size());
+      } else {
+        fprintf(out, "\n;External compressor sections loaded: %u\n", (unsigned)external_compressor_sections.size());
+      }
     }
     fprintf(out, "\nAll OK\n");
   }

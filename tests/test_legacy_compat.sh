@@ -285,6 +285,50 @@ mkdir -p "$T/vb_jout"
 [ "$(cat "$T/vb_jout/shared.txt")" = "from j2 shared" ] && [ -f "$T/vb_jout/a.txt" ] && [ -f "$T/vb_jout/b.txt" ] || vb_ok=0
 [ "$vb_ok" -eq 1 ] && ok "Verbatim block copy on d and j (intact solid blocks preserved)" || fail "Verbatim block copy"
 
+# 19. Lot PARITY-CLI regressions
+p_ok=1
+# 19a. Long security options must fail closed (never produce unencrypted archive)
+for opt in "--password=sec" "--headerspassword=sec" "--encryption=aes" "--oldpassword=sec"; do
+  if "$ARC" a -m0 "$opt" "$T/fail_enc.arc" "$T/src/tiny.bin" >/dev/null 2>&1; then
+    echo "    expected error for $opt"
+    p_ok=0
+  fi
+done
+# 19b. Legacy -mm<digit> rejected explicitly (plain -mm stays valid)
+if "$ARC" a -mm4 "$T/fail_mm4.arc" "$T/src/tiny.bin" >/dev/null 2>&1; then
+  echo "    expected error for -mm4"
+  p_ok=0
+fi
+# 19c. Long --include=/--exclude=/--method=/--archive-comment= work safely
+"$ARC" a -ep -ed --method=storing --include='*.txt' --archive-comment="LongCmt" "$T/longopts.arc" "$T/nmask" >/dev/null 2>&1 || p_ok=0
+[ "$("$UNARC" lb "$T/longopts.arc")" = "keep.txt" ] || p_ok=0
+[ "$("$ARC" cw "$T/longopts.arc")" = "LongCmt" ] || p_ok=0
+# 19d. -hp followed by a flag emits warning
+hp_warn=$("$ARC" a -m0 -hp -rr3% "$T/hp_warn.arc" "$T/src/tiny.bin" 2>&1 || true)
+echo "$hp_warn" | grep -q "WARNING: password after '-hp' starts with '-'" || { echo "    missing -hp warning: $hp_warn"; p_ok=0; }
+# 19e. unarc -x <PAT> (space form), .arc auto-append + --noarcext, -ap filtering
+mkdir -p "$T/apsrc/sub1" "$T/apsrc/sub2"
+printf 'one\n' > "$T/apsrc/sub1/a.txt"
+printf 'two\n' > "$T/apsrc/sub1/b.log"
+printf 'three\n' > "$T/apsrc/sub2/c.txt"
+"$ARC" a -m0 -ed -dp"$T/apsrc" "$T/aptest.arc" sub1 sub2 >/dev/null 2>&1 || p_ok=0
+x_list=$("$UNARC" lb -x '*.log' "$T/aptest" 2>/dev/null | sort | tr '\n' ' ')
+[ "$x_list" = "sub1/a.txt sub2/c.txt " ] || { echo "    unarc -x/auto-ext got '$x_list'"; p_ok=0; }
+"$UNARC" l --noarcext "$T/aptest" >/dev/null 2>&1 && { echo "    expected --noarcext to fail without .arc"; p_ok=0; } || true
+ap_list=$("$UNARC" lb -apsub1 "$T/aptest.arc" 2>/dev/null | sort | tr '\n' ' ')
+[ "$ap_list" = "sub1/a.txt sub1/b.log " ] || { echo "    unarc -ap got '$ap_list'"; p_ok=0; }
+# 19f. -nobitexact explicit chain honours -md/-mc (50000 B file clamps 64k -> 50kb)
+nbx_lt=$("$ARC" a -nobitexact -m lzma:64m -md64k -mc77 "$T/nbx_exp.arc" "$T/src/big.bin" >/dev/null 2>&1 && "$UNARC" lt "$T/nbx_exp.arc")
+echo "$nbx_lt" | grep -q 'lzma:50kb' && echo "$nbx_lt" | grep -q 'mc77' || { echo "    nbx explicit override failed: $nbx_lt"; p_ok=0; }
+# 19g. Help text & --print-config CWD trust wording
+"$ARC" --help | grep -q -- '-mda..-mdp' || { echo "    arc --help still shows wrong -md range"; p_ok=0; }
+"$UNARC" --help | grep -q -- '--cls-dir' && "$UNARC" --help | grep -q -- '--fpm' || { echo "    unarc --help missing --cls-dir/--fpm"; p_ok=0; }
+mkdir -p "$T/cwdini"
+printf '[External compressor:fakeext]\npackcmd = fake\nunpackcmd = fake\n' > "$T/cwdini/arc.ini"
+pc_out=$(cd "$T/cwdini" && "$ARC" --print-config)
+echo "$pc_out" | grep -q 'ignored (untrusted CWD arc.ini' || { echo "    --print-config misleading CWD count: $pc_out"; p_ok=0; }
+[ "$p_ok" -eq 1 ] && ok "Lot PARITY-CLI (fail-closed long opts, -mm4, -hp warn, unarc -x/auto-ext/-ap, nbx -md/-mc, help, print-config)" || fail "Lot PARITY-CLI"
+
 echo "=== Summary: $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ]
 

@@ -180,7 +180,7 @@ static const char *g_usage =
     "                     chains: -m exe+lzma, -m rep+lzma, -m dict+ppmd, "
     "etc.\n"
     "  -ms / -ms-         store already-compressed files / disable\n"
-    "  -md<SIZE>          override dictionary size (e.g. -md64m, -mda..-mdz)\n"
+    "  -md<SIZE>          override dictionary size (e.g. -md64m, -mda..-mdp)\n"
     "  -mc-ALGO / -mcd-   disable compression stage/filter (or +ALGO, A/B)\n"
     "  -dm<METHOD>        compression method for archive directory block\n"
     "  -bcj               activate x86 executable filter (alias: -exe)\n"
@@ -7162,7 +7162,7 @@ static std::string apply_ep_ex(const char *fspath, const std::string &stored,
   if (ep == 3)
     return normalize_abs_path(fspath, stored, true);
   if (ep == 4)
-    return normalize_abs_path(fspath, stored, false);
+    return normalize_abs_path(fspath, stored, true);
   return stored;
 }
 
@@ -9772,6 +9772,12 @@ static bool write_archive(
         reordered.insert(reordered.end(), grp.begin(), grp.end());
       }
       files.swap(reordered);
+    } else if (!use_auto && (!g_mc_changes.empty() || g_opt_dict_size > 0 ||
+                             g_opt_mc > 0)) {
+      default_method = apply_mc_and_dict_to_chain(default_method, "");
+      if (limit_decomp_mem > 0 || limit_comp_mem > 0)
+        default_method =
+            apply_mem_limits(default_method, limit_decomp_mem, limit_comp_mem);
     }
 
     if (use_auto && !files.empty()) {
@@ -12150,10 +12156,11 @@ int main(int argc, char **argv) {
 #endif
   if (cfg_scan.print_config) {
     ArcIni ini;
+    bool pc_from_cwd = false;
     std::string ini_path = ArcIni::find_arc_ini(argv[0], cfg_scan.custom_cfg,
-                                                cfg_scan.cfg_disabled);
+                                                cfg_scan.cfg_disabled, &pc_from_cwd);
     if (!ini_path.empty())
-      ini.load(ini_path);
+      ini.load(ini_path, pc_from_cwd);
     ini.print_config(stdout);
     return 0;
   }
@@ -12812,6 +12819,9 @@ int main(int argc, char **argv) {
                   spec);
           return FREEARC_EXIT_ERROR;
         }
+      } else if (start_with(a, "-mm") && isdigit((unsigned char)a[3])) {
+        err_msg("ERROR: legacy option '%s' is not supported (use plain '-mm' for the multimedia filter)\n", a);
+        return FREEARC_EXIT_ERROR;
       } else if (strequ(a, "-m") && argi + 1 < argc) {
         method = argv[++argi];
         method_specified = true;
@@ -12842,6 +12852,9 @@ int main(int argc, char **argv) {
         CHECK(argi + 1 < argc,
               (s, "ERROR: missing password after '-hp' (use -hp<password> or -kf <file>)"));
         hp_password = argv[++argi];
+        if (hp_password[0] == '-')
+          err_msg("WARNING: password after '-hp' starts with '-' ('%s'); if this is an option, place the password immediately after '-hp'\n",
+                  hp_password);
         enc_specified = true;
       } else if (start_with(a, "-hp")) {
         hp_password = a + 3;
@@ -12850,6 +12863,9 @@ int main(int argc, char **argv) {
         CHECK(argi + 1 < argc,
               (s, "ERROR: missing password after '-p' (use -p<password> or -kf <file>)"));
         password = argv[++argi];
+        if (password[0] == '-')
+          err_msg("WARNING: password after '-p' starts with '-' ('%s'); if this is an option, place the password immediately after '-p'\n",
+                  password);
         enc_specified = true;
       } else if (start_with(a, "-p")) {
         password = a + 2;
@@ -12900,6 +12916,39 @@ int main(int argc, char **argv) {
         algorithm = v;
         enc_specified = true;
         ae_specified = true;
+      } else if (strncasecmp(a, "--password=", 11) == 0 ||
+                 strncasecmp(a, "--headerspassword=", 18) == 0 ||
+                 strncasecmp(a, "--encryption=", 13) == 0 ||
+                 strncasecmp(a, "--oldpassword=", 14) == 0) {
+        err_msg("ERROR: legacy long option '%s' is not supported; use -p / -hp / -ae / -op (refusing to continue without requested encryption)\n",
+                a);
+        return FREEARC_EXIT_ERROR;
+      } else if (strcasecmp(a, "--password") == 0 ||
+                 strcasecmp(a, "--headerspassword") == 0 ||
+                 strcasecmp(a, "--encryption") == 0 ||
+                 strcasecmp(a, "--oldpassword") == 0) {
+        err_msg("ERROR: legacy long option '%s' is not supported; use -p / -hp / -ae / -op (refusing to continue without requested encryption)\n",
+                a);
+        return FREEARC_EXIT_ERROR;
+      } else if (strncasecmp(a, "--include=", 10) == 0) {
+        add_pattern_arg(a + 10, includes, diskpath);
+      } else if (strncasecmp(a, "--exclude=", 10) == 0) {
+        add_pattern_arg(a + 10, excludes, diskpath);
+      } else if (strncasecmp(a, "--method=", 9) == 0 && a[9] != '\0') {
+        method = a + 9;
+        method_specified = true;
+        explicit_codec_method = true;
+      } else if (strncasecmp(a, "--volume=", 9) == 0) {
+        if (!parse_vol_spec(a + 9, vol_size, vol_rest_size)) {
+          err_msg("ERROR: invalid volume size specification '%s' (expected "
+                  "e.g. -v10m or -v390m,400m)\n",
+                  a + 9);
+          return FREEARC_EXIT_ERROR;
+        }
+      } else if (strncasecmp(a, "--archive-comment=", 18) == 0 ||
+                 strncasecmp(a, "--arccmt=", 9) == 0) {
+        const char *cv = (strncasecmp(a, "--arccmt=", 9) == 0) ? a + 9 : a + 18;
+        comment = load_comment(cv);
       } else {
         err_msg("WARNING: unrecognized legacy option '%s' ignored\n", a);
       }
