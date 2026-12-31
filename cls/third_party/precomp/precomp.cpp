@@ -9576,10 +9576,13 @@ PrecompStatus precompress_memory(const uint8_t *in, size_t in_size,
 }
 
 PrecompStatus decompress_memory(const uint8_t *in, size_t in_size,
-                                std::vector<uint8_t> &out) {
+                                std::vector<uint8_t> &out,
+                                size_t max_output) {
   out.clear();
   try {
     precomp_reset_state();
+    if (max_output > 0)
+      vf_set_max_write((unsigned long long)max_output);
     compression_otf_method = OTF_NONE;
     precomp_bind_names(in, in_size);
     if (!fin || !fout) {
@@ -9590,6 +9593,11 @@ PrecompStatus decompress_memory(const uint8_t *in, size_t in_size,
     if (!precomp_take_output(out)) {
       precomp_reset_state();
       return PRECOMP_ERROR;
+    }
+    if (max_output > 0 && out.size() > max_output) {
+      out.clear();
+      precomp_reset_state();
+      return PRECOMP_BAD_DATA;
     }
     precomp_reset_state();
     return PRECOMP_OK;

@@ -1035,6 +1035,7 @@ static void bc7_unfold_pbits(Bc7Fields *f, const Bc7ModeInfo *m, int e, uint8_t 
 
 static void bc67_xor_idx(uint8_t *dst, const uint8_t *a, const uint8_t *b, int n) {
   int i;
+  if (n > 8) n = 8;
   for (i = 0; i < n; i++)
     dst[i] = (uint8_t)(a[i] ^ (b ? b[i] : 0));
 }

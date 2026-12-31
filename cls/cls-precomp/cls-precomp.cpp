@@ -538,7 +538,7 @@ int do_decompress(CLS_CALLBACK callback, void* instance) {
                 rc = write_all(callback, instance, payload.data(), payload.size());
                 if (rc != CLS_OK) return rc;
             } else {
-                const PrecompStatus st = decompress_memory(payload.data(), payload.size(), raw);
+                const PrecompStatus st = decompress_memory(payload.data(), payload.size(), raw, (size_t)raw_size);
                 if (st != PRECOMP_OK) return status_to_cls(st, true);
                 if (raw.size() != raw_size) return CLS_ERROR_BAD_COMPRESSED_DATA;
                 if (crc_bytes(raw.data(), raw.size()) != crc) return CLS_ERROR_BAD_COMPRESSED_DATA;

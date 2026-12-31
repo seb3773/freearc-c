@@ -22,10 +22,11 @@ RISCV64_AR ?= riscv64-linux-gnu-ar
 
 all: linux win64 arm64
 
+ELF_HARDEN_FLAGS = -C link-arg=-Wl,--version-script=$(abspath ../cls-exports.map) -C link-arg=-Wl,-z,relro,-z,now -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,-z,nodelete
+
 linux:
 	@mkdir -p "$(dir $(OUT_LIN))"
-	RUSTFLAGS="$${RUSTFLAGS} -C link-arg=-Wl,-z,nodelete" \
-	$(CARGO) build --release --locked
+	$(CARGO) rustc --release --locked --lib -- $(ELF_HARDEN_FLAGS)
 	cp "$(CARGO_TARGET_DIR)/release/libcls_precomp2.so" "$(OUT_LIN)"
 
 win64:
@@ -38,20 +39,18 @@ win64:
 
 arm64:
 	@mkdir -p "$(dir $(OUT_ARM))"
-	RUSTFLAGS="$${RUSTFLAGS} -C link-arg=-Wl,-z,nodelete" \
 	CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=$(ARM_LINKER) \
 	CC_aarch64_unknown_linux_gnu=$(ARM_CC) \
 	AR_aarch64_unknown_linux_gnu=$(ARM_AR) \
-	$(CARGO) build --release --locked --target aarch64-unknown-linux-gnu
+	$(CARGO) rustc --release --locked --lib --target aarch64-unknown-linux-gnu -- $(ELF_HARDEN_FLAGS)
 	cp "$(CARGO_TARGET_DIR)/aarch64-unknown-linux-gnu/release/libcls_precomp2.so" "$(OUT_ARM)"
 
 riscv64:
 	@mkdir -p "$(dir $(OUT_RISCV64))"
-	RUSTFLAGS="$${RUSTFLAGS} -C link-arg=-Wl,-z,nodelete" \
 	CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_GNU_LINKER=$(RISCV64_LINKER) \
 	CC_riscv64gc_unknown_linux_gnu=$(RISCV64_CC) \
 	AR_riscv64gc_unknown_linux_gnu=$(RISCV64_AR) \
-	$(CARGO) build --release --locked --target riscv64gc-unknown-linux-gnu
+	$(CARGO) rustc --release --locked --lib --target riscv64gc-unknown-linux-gnu -- $(ELF_HARDEN_FLAGS)
 	cp "$(CARGO_TARGET_DIR)/riscv64gc-unknown-linux-gnu/release/libcls_precomp2.so" "$(OUT_RISCV64)"
 
 test:

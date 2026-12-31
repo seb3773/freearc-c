@@ -758,7 +758,7 @@ int handle_decompress(CLS_CALLBACK* cb, void* inst) {
       int dr = -1;
       {
         MutexGuard lk;
-        dr = balrogg_decode_mem(in_buf.data(), payload_len, &dec_ptr, &dec_len);
+        dr = balrogg_decode_mem_capped(in_buf.data(), payload_len, (size_t)raw_len, &dec_ptr, &dec_len);
       }
       if (dr != 0 || !dec_ptr || dec_len != (size_t)raw_len ||
           crc32_ieee_update(0u, dec_ptr, dec_len) != expected_crc) {

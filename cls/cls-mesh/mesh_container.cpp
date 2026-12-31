@@ -340,6 +340,7 @@ static bool parse_payload(const uint8_t* pay, size_t pay_len,
                         pp.file_views, pp.file_view_len))
     return false;
 
+  if ((uint64_t)nb64 * kB64HdrSize > pay_len - pos) return false;
   pp.containers.resize(nb64);
   for (uint32_t ci = 0; ci < nb64; ci++) {
     if (pos + kB64HdrSize > pay_len) return false;

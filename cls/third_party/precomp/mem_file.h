@@ -31,5 +31,6 @@ void vf_store(const char* path, const unsigned char* data, size_t size);
 // Copy a virtual file out. Returns false when the name is absent.
 bool vf_load(const char* path, unsigned char** data, size_t* size);
 void vf_reset_storage();
+void vf_set_max_write(unsigned long long max_bytes);
 
 #endif

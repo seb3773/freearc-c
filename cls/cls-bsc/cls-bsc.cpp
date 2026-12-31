@@ -434,6 +434,37 @@ static int cls_bsc_compress(CLS_CALLBACK callback, void *instance,
   }
 }
 
+static int read_exact_incremental(CLS_CALLBACK callback, void *instance,
+                                  RawBuf &buf, size_t want) {
+  static const size_t kInitCap = 64u * 1024u;
+  size_t cur_cap = (want < kInitCap) ? want : kInitCap;
+  if (cur_cap > 0 && !buf.ensure(cur_cap))
+    return CLS_ERROR_NOT_ENOUGH_MEMORY;
+  size_t total = 0;
+  while (total < want) {
+    if (total == cur_cap) {
+      size_t next_cap = (cur_cap > want / 2u) ? want : cur_cap * 2u;
+      if (next_cap > want)
+        next_cap = want;
+      if (!buf.ensure(next_cap))
+        return CLS_ERROR_NOT_ENOUGH_MEMORY;
+      cur_cap = next_cap;
+    }
+    size_t req = cur_cap - total;
+    if (req > kIoChunk)
+      req = kIoChunk;
+    int r = callback(instance, CLS_PARTIAL_READ, buf.data() + total, (int)req);
+    if (r < 0)
+      return r;
+    if (r == 0)
+      return CLS_ERROR_BAD_COMPRESSED_DATA;
+    if ((size_t)r > req)
+      return CLS_ERROR_READ;
+    total += (size_t)r;
+  }
+  return CLS_OK;
+}
+
 static int cls_bsc_decompress(CLS_CALLBACK callback, void *instance) {
   if (ensure_bsc_init() != LIBBSC_NO_ERROR)
     return CLS_ERROR_GENERAL;
@@ -489,14 +520,9 @@ static int cls_bsc_decompress(CLS_CALLBACK callback, void *instance) {
           ctx_mode != LIBBSC_CONTEXTS_PRECEDING)
         return CLS_ERROR_BAD_COMPRESSED_DATA;
 
-      if (!in_buf.ensure(stored_size) || !out_buf.ensure(raw_size))
-        return CLS_ERROR_NOT_ENOUGH_MEMORY;
-
-      rc = read_up_to(callback, instance, in_buf.data(), stored_size, &got);
+      rc = read_exact_incremental(callback, instance, in_buf, stored_size);
       if (rc != CLS_OK)
         return rc;
-      if (got != stored_size)
-        return CLS_ERROR_BAD_COMPRESSED_DATA;
 
       int b_in = 0, b_out = 0;
       if (bsc_block_info(in_buf.data(), (int)stored_size, &b_in, &b_out,
@@ -504,6 +530,9 @@ static int cls_bsc_decompress(CLS_CALLBACK callback, void *instance) {
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       if (b_in != (int)stored_size || b_out != (int)raw_size)
         return CLS_ERROR_BAD_COMPRESSED_DATA;
+
+      if (!out_buf.ensure(raw_size))
+        return CLS_ERROR_NOT_ENOUGH_MEMORY;
 
       int drc = bsc_decompress(in_buf.data(), (int)stored_size, out_buf.data(),
                                (int)raw_size, features);

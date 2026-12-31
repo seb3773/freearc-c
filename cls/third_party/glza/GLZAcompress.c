@@ -2544,12 +2544,11 @@ uint8_t GLZAcompress(size_t in_size, size_t * outsize_ptr, uint8_t ** iobuf, str
     if (available_RAM > max_memory_usage)
       available_RAM = max_memory_usage;
     if (0 == (start_symbol_ptr = (uint32_t *)malloc(available_RAM))) {
-      fprintf(stderr, "ERROR - Insufficient RAM to compress - unable to allocate %zu bytes\n", (size_t)available_RAM);
       return(0);
     }
     if (available_RAM < (41 * (uint64_t)in_size) / 10) {
-      fprintf(stderr, "ERROR - Insufficient RAM to compress - program requires at least %.2lf MB\n",
-          (float)((41 * (uint64_t)in_size) / 10) / (float)0x100000 + 0.005);
+      free(start_symbol_ptr);
+      start_symbol_ptr = 0;
       return(0);
     }
   } else {
@@ -2565,8 +2564,8 @@ uint8_t GLZAcompress(size_t in_size, size_t * outsize_ptr, uint8_t ** iobuf, str
       available_RAM = (available_RAM / 10) * 9;
     } while (available_RAM > 1500000000);
     if ((start_symbol_ptr == 0) || (available_RAM < (uint64_t)in_size * 9 / 2)) {
-      fprintf(stderr, "ERROR - Insufficient RAM to compress - unable to allocate %zu bytes\n",
-          (size_t)((available_RAM * 10) / 9));
+      free(start_symbol_ptr);
+      start_symbol_ptr = 0;
       return(0);
     }
   }

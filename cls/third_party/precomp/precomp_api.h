@@ -48,7 +48,8 @@ PrecompStatus precompress_memory(const uint8_t* in, size_t in_size,
                                   bool& anything_compressed);
 
 PrecompStatus decompress_memory(const uint8_t* in, size_t in_size,
-                                 std::vector<uint8_t>& out);
+                                 std::vector<uint8_t>& out,
+                                 size_t max_output = 0);
 
 void precomp_reset_state();
 

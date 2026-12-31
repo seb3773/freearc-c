@@ -100,6 +100,52 @@ static int io_exact(CLS_CALLBACK cb, void *inst, void *buf, int n) {
     return CLS_OK;
 }
 
+static int io_read_exact_incremental(CLS_CALLBACK cb, void *inst, uint8_t **out,
+                                     uint32_t want) {
+    static const uint32_t kInitCap = 64u * 1024u;
+    static const uint32_t kSlice = 256u * 1024u;
+    uint32_t cap = (want < kInitCap) ? want : kInitCap;
+    uint8_t *buf = (uint8_t *)malloc(cap ? cap : 1u);
+    uint32_t total = 0;
+    if (!buf)
+        return CLS_ERROR_NOT_ENOUGH_MEMORY;
+    while (total < want) {
+        uint32_t req;
+        int r;
+        if (total == cap) {
+            uint32_t next_cap = (cap > want / 2u) ? want : (cap * 2u);
+            uint8_t *nb = (uint8_t *)realloc(buf, next_cap);
+            if (!nb) {
+                free(buf);
+                return CLS_ERROR_NOT_ENOUGH_MEMORY;
+            }
+            buf = nb;
+            cap = next_cap;
+        }
+        req = cap - total;
+        if (req > kSlice)
+            req = kSlice;
+        r = cb(inst, CLS_PARTIAL_READ, buf + total, (int)req);
+        if (r == CLS_ERROR_NOT_IMPLEMENTED)
+            r = cb(inst, CLS_FULL_READ, buf + total, (int)req);
+        if (r < 0) {
+            free(buf);
+            return r;
+        }
+        if (r == 0) {
+            free(buf);
+            return CLS_ERROR_BAD_COMPRESSED_DATA;
+        }
+        if ((uint32_t)r > req) {
+            free(buf);
+            return CLS_ERROR_READ;
+        }
+        total += (uint32_t)r;
+    }
+    *out = buf;
+    return CLS_OK;
+}
+
 static int io_write(CLS_CALLBACK cb, void *inst, const void *buf, int n) {
     int off = 0;
     const uint8_t *p = (const uint8_t *)buf;
@@ -411,20 +457,21 @@ static int decompress_stream(CLS_CALLBACK cb, void *inst) {
         }
         if ((uint64_t)raw_len > UINT64_MAX - total)
             return CLS_ERROR_BAD_COMPRESSED_DATA;
-        pay = (uint8_t *)malloc(pay_len ? pay_len : 1);
-        raw = (pre[5] == MP12_F_MODEL) ? (uint8_t *)malloc(raw_len) : NULL;
-        if (!pay || (pre[5] == MP12_F_MODEL && !raw)) {
-            free(pay);
-            free(raw);
-            return CLS_ERROR_NOT_ENOUGH_MEMORY;
-        }
-        rc = io_exact(cb, inst, pay, (int)pay_len);
+        pay = NULL;
+        raw = NULL;
+        rc = io_read_exact_incremental(cb, inst, &pay, pay_len);
         if (rc == CLS_OK)
             rc = io_exact(cb, inst, cbuf, 4);
         if (rc < 0) {
             free(pay);
-            free(raw);
             return rc;
+        }
+        if (pre[5] == MP12_F_MODEL) {
+            raw = (uint8_t *)malloc(raw_len);
+            if (!raw) {
+                free(pay);
+                return CLS_ERROR_NOT_ENOUGH_MEMORY;
+            }
         }
         want_crc = rd_u32(cbuf);
         if (pre[5] == MP12_F_RAW) {

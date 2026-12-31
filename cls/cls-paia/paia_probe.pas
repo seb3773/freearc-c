@@ -102,12 +102,15 @@ begin
     Exit;
   end;
 
-  { FLIC: magic at offset 4 and coherent size at offset 0. }
-  if avail >= 6 then
+  { FLIC: magic at offset 4, coherent header size/dims/depth/flags (avoid random FP). }
+  if avail >= 16 then
   begin
     magic := Le16At(d, 4);
     fsize := Int64(Le32At(d, 0));
-    if FlicMagic(magic) and (fsize >= 128) then
+    if FlicMagic(magic) and (fsize >= 128) and (fsize <= 64 * 1024 * 1024) and
+       (Le16At(d, 6) >= 1) and (Le16At(d, 6) <= 4096) and
+       (Le16At(d, 8) >= 1) and (Le16At(d, 8) <= 4096) and
+       (Le16At(d, 10) <= 8) and ((Le16At(d, 12) and not $0007) = 0) then
     begin
       Result := ikFlic;
       Exit;
@@ -128,7 +131,7 @@ function ImageKindScore(kind: TImageKind): cint;
 begin
   case kind of
     ikGif, ikWebp, ikFlif, ikAni, ikAnim: Result := 95;
-    ikFlic: Result := 90;
+    ikFlic: Result := 65;
   else
     Result := 0;
   end;

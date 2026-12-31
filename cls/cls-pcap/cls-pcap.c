@@ -2191,11 +2191,26 @@ static int cls_compress(CLS_CALLBACK callback, void *instance,
     d = br_data(&r);
     avail = br_avail(&r);
     k = 1;
-    while (k < avail && !is_cand_start(d[k]))
+    while (k < avail) {
+      if (is_cand_start(d[k])) {
+        if (k + 4u > avail) {
+          if (!r.eof) {
+            keep = avail - k;
+            break;
+          }
+        } else if ((opts->allow_pcap && d[k] != 0x0au &&
+                    pcap_magic_kind(d + k, NULL)) ||
+                   (opts->allow_pcapng && d[k] == 0x0au &&
+                    d[k + 1] == 0x0du && d[k + 2] == 0x0du &&
+                    d[k + 3] == 0x0au)) {
+          break;
+        }
+      }
       k++;
+    }
     if (k == avail && !r.eof)
       keep = (avail >= 3) ? 3 : avail;
-    take = (k < avail) ? k : (avail - keep);
+    take = (k < avail && keep == 0) ? k : (avail - keep);
     if (take == 0)
       take = 1;
     rc = emit_literal_chunks(&w, d, take);

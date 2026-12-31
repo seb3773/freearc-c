@@ -574,6 +574,44 @@ static int read_exact(CLS_CALLBACK callback, void *instance, uint8_t *buf,
   return (got == want) ? CLS_OK : CLS_ERROR_BAD_COMPRESSED_DATA;
 }
 
+static int read_exact_incremental(CLS_CALLBACK callback, void *instance,
+                                  uint8_t **buf, size_t *cap, size_t want) {
+  static const size_t kInitCap = 64u * 1024u;
+  size_t total = 0;
+  size_t target = (want < kInitCap) ? want : kInitCap;
+  if (target > 0 && *cap < target) {
+    uint8_t *nb = (uint8_t *)realloc(*buf, target);
+    if (!nb)
+      return CLS_ERROR_NOT_ENOUGH_MEMORY;
+    *buf = nb;
+    *cap = target;
+  }
+  while (total < want) {
+    if (total == *cap) {
+      size_t next_cap = (*cap > want / 2u) ? want : (*cap * 2u);
+      if (next_cap > want)
+        next_cap = want;
+      uint8_t *nb = (uint8_t *)realloc(*buf, next_cap);
+      if (!nb)
+        return CLS_ERROR_NOT_ENOUGH_MEMORY;
+      *buf = nb;
+      *cap = next_cap;
+    }
+    size_t req = *cap - total;
+    if (req > (size_t)LZO_CLS_INIT_CHUNK)
+      req = (size_t)LZO_CLS_INIT_CHUNK;
+    int r = callback(instance, CLS_PARTIAL_READ, *buf + total, (int)req);
+    if (r < 0)
+      return r;
+    if (r == 0)
+      return CLS_ERROR_BAD_COMPRESSED_DATA;
+    if ((size_t)r > req)
+      return CLS_ERROR_READ;
+    total += (size_t)r;
+  }
+  return CLS_OK;
+}
+
 static int write_exact(CLS_CALLBACK callback, void *instance, const uint8_t *buf,
                        size_t len) {
   size_t off = 0;
@@ -804,18 +842,18 @@ static int cls_lzo_decompress(CLS_CALLBACK callback, void *instance) {
         goto cleanup;
       }
 
-      if (!ensure_buf_cap(&in_buf, &in_cap, (size_t)comp_len) ||
-          !ensure_buf_cap(&out_buf, &out_cap, (size_t)raw_len)) {
-        rc = CLS_ERROR_NOT_ENOUGH_MEMORY;
-        goto cleanup;
-      }
-
-      rc = read_exact(callback, instance, in_buf, (size_t)comp_len, &got);
+      rc = read_exact_incremental(callback, instance, &in_buf, &in_cap,
+                                  (size_t)comp_len);
       if (rc != CLS_OK)
         goto cleanup;
 
       if (crc32_update(0u, in_buf, (size_t)comp_len) != expected_comp_crc) {
         rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+        goto cleanup;
+      }
+
+      if (!ensure_buf_cap(&out_buf, &out_cap, (size_t)raw_len)) {
+        rc = CLS_ERROR_NOT_ENOUGH_MEMORY;
         goto cleanup;
       }
 
@@ -849,11 +887,8 @@ static int cls_lzo_decompress(CLS_CALLBACK callback, void *instance) {
         rc = CLS_ERROR_BAD_COMPRESSED_DATA;
         goto cleanup;
       }
-      if (!ensure_buf_cap(&out_buf, &out_cap, (size_t)raw_len)) {
-        rc = CLS_ERROR_NOT_ENOUGH_MEMORY;
-        goto cleanup;
-      }
-      rc = read_exact(callback, instance, out_buf, (size_t)raw_len, &got);
+      rc = read_exact_incremental(callback, instance, &out_buf, &out_cap,
+                                  (size_t)raw_len);
       if (rc != CLS_OK)
         goto cleanup;
       if (crc32_update(0u, out_buf, (size_t)raw_len) != expected_raw_crc) {

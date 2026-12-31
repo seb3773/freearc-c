@@ -37,6 +37,8 @@
 #define BLR_VFS_MAX     8
 #define BLR_VFS_HANDLES 16
 
+static size_t g_vfs_max_output = 0;
+
 typedef struct BlrAllocHdr {
   struct BlrAllocHdr* prev;
   struct BlrAllocHdr* next;
@@ -317,6 +319,10 @@ size_t blr_vfs_fwrite(const void* ptr, size_t size, size_t nmemb, FILE* f) {
     return 0;
   }
   size_t need = vf->pos + bytes;
+  if (g_vfs_max_output > 0 && need > g_vfs_max_output) {
+    vf->err = 1;
+    return 0;
+  }
   if (need > s->cap) {
     size_t ncap = s->cap ? s->cap : 4096u;
     while (ncap < need) {
@@ -611,6 +617,12 @@ int balrogg_encode_mem(const uint8_t* in_data, size_t in_len, int level,
 
 int balrogg_decode_mem(const uint8_t* in_data, size_t in_len,
                        uint8_t** out_data, size_t* out_len) {
+  return balrogg_decode_mem_capped(in_data, in_len, 0, out_data, out_len);
+}
+
+int balrogg_decode_mem_capped(const uint8_t* in_data, size_t in_len,
+                              size_t max_out, uint8_t** out_data,
+                              size_t* out_len) {
   *out_data = NULL;
   *out_len = 0;
   if (!in_data || in_len < ARC_HDRLEN) return -1;
@@ -621,10 +633,12 @@ int balrogg_decode_mem(const uint8_t* in_data, size_t in_len,
 
   balrogg_inproc_warmup();
   vfs_clear();
+  g_vfs_max_output = max_out;
   bf_doom("@out");
   arc_sum_set(0);
 
   if (register_borrowed_input("@in", in_data, in_len) < 0) {
+    g_vfs_max_output = 0;
     vfs_clear();
     return -1;
   }
@@ -632,6 +646,7 @@ int balrogg_decode_mem(const uint8_t* in_data, size_t in_len,
   g_abort_active = 1;
   if (setjmp(g_abort_jmp) != 0) {
     g_abort_active = 0;
+    g_vfs_max_output = 0;
     abort_cleanup_all();
     return -1;
   }
@@ -657,6 +672,7 @@ int balrogg_decode_mem(const uint8_t* in_data, size_t in_len,
 #endif
 
   g_abort_active = 0;
+  g_vfs_max_output = 0;
   if (rc != BLR_EXIT_OK) {
     abort_cleanup_all();
     return -1;

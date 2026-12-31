@@ -335,12 +335,7 @@ procedure RunBands(var jobs: array of TBandJob; threads: Integer);
 var i, next, k, started: Integer; pool: array of TBandThread;
 begin
   if (threads <= 1) or (Length(jobs) <= 1) then begin
-    { PJA_BANDS_REVERSE=1 (the codec suite): the last band first, which shows
-      that no band reads what an earlier band decodes }
-    if GetEnvironmentVariable('PJA_BANDS_REVERSE') = '1' then
-      for i := High(jobs) downto 0 do RunBand(jobs[i])
-    else
-      for i := 0 to High(jobs) do RunBand(jobs[i]);
+    for i := 0 to High(jobs) do RunBand(jobs[i]);
     Exit;
   end;
   next := 0;

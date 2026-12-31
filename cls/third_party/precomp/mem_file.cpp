@@ -19,6 +19,7 @@ struct MemFile {
 namespace {
 
 std::map<std::string, std::vector<unsigned char> > g_files;
+unsigned long long g_vf_max_write = 0;
 
 std::vector<unsigned char>* lookup(const std::string& name) {
     std::map<std::string, std::vector<unsigned char> >::iterator it = g_files.find(name);
@@ -38,6 +39,11 @@ bool mode_has(const char* mode, char bit) {
 
 void vf_reset_storage() {
     g_files.clear();
+    g_vf_max_write = 0;
+}
+
+void vf_set_max_write(unsigned long long max_bytes) {
+    g_vf_max_write = max_bytes;
 }
 
 void vf_store(const char* path, const unsigned char* data, size_t size) {
@@ -155,6 +161,14 @@ size_t vf_write(const void* ptr, size_t size, size_t count, MemFile* file) {
     }
     unsigned long long n = (unsigned long long)size * (unsigned long long)count;
     unsigned long long end = file->pos + n;
+    if (size > 0 && count > (unsigned long long)-1 / size) {
+        file->err_flag = 1;
+        return 0;
+    }
+    if (end < file->pos || (g_vf_max_write > 0 && end > g_vf_max_write)) {
+        file->err_flag = 1;
+        return 0;
+    }
     if (end > dst->size()) dst->resize((size_t)end, 0);
     if (ptr && n) std::memcpy(dst->data() + file->pos, ptr, (size_t)n);
     file->pos = end;

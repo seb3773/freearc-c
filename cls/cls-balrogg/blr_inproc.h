@@ -29,6 +29,9 @@ int balrogg_encode_mem(const uint8_t* in_data, size_t in_len, int level,
                        unsigned fmt_mask, uint8_t** out_data, size_t* out_len);
 int balrogg_decode_mem(const uint8_t* in_data, size_t in_len,
                        uint8_t** out_data, size_t* out_len);
+int balrogg_decode_mem_capped(const uint8_t* in_data, size_t in_len,
+                              size_t max_out, uint8_t** out_data,
+                              size_t* out_len);
 
 /* Tracked allocator & in-memory VFS hooks used by vendored balrogg C sources. */
 void* blr_mem_alloc(size_t n);
