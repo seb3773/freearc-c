@@ -660,6 +660,7 @@ static int do_probe(CLS_CALLBACK callback, void* instance) {
 } // namespace
 
 CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
+  if (op != CLS_DONE && !callback) return CLS_ERROR_GENERAL;
   switch (op) {
     case CLS_INIT: {
       callback(instance, CLS_ID, (void*)"cls.brunsli.10", 0);

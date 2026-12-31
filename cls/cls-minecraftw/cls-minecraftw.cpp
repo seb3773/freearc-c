@@ -1087,7 +1087,7 @@ static int do_decompress(CLS_CALLBACK cb, void* inst, const McwOpts& opts) {
 
     if (kind == kRecEnd) {
       uint64_t exp_total = (uint64_t)rlen | ((uint64_t)plen << 32);
-      if (exp_total != total_raw || pcrc != 0u || (opts.verify && rcrc != total_crc))
+      if (exp_total != total_raw || pcrc != 0u || rcrc != total_crc)
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       uint8_t extra = 0;
       int tr = cb(inst, CLS_PARTIAL_READ, &extra, 1);
@@ -1100,7 +1100,7 @@ static int do_decompress(CLS_CALLBACK cb, void* inst, const McwOpts& opts) {
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       rc = cls_read_exact_vec(cb, inst, decoded, rlen);
       if (rc != CLS_OK) return rc;
-      if (opts.verify && crc32_ieee_update(0u, decoded.data(), rlen) != rcrc)
+      if (crc32_ieee_update(0u, decoded.data(), rlen) != rcrc)
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       if (rlen > 0u) {
         rc = cls_write_all(cb, inst, decoded.data(), rlen);
@@ -1118,7 +1118,7 @@ static int do_decompress(CLS_CALLBACK cb, void* inst, const McwOpts& opts) {
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       if (!decode_mca(payload.data(), plen, rlen, opts, decoded))
         return CLS_ERROR_BAD_COMPRESSED_DATA;
-      if (opts.verify && crc32_ieee_update(0u, decoded.data(), rlen) != rcrc)
+      if (crc32_ieee_update(0u, decoded.data(), rlen) != rcrc)
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       rc = cls_write_all(cb, inst, decoded.data(), rlen);
       if (rc != CLS_OK) return rc;

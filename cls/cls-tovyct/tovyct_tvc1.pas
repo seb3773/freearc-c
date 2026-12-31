@@ -306,9 +306,9 @@ begin
         Result := rc;
         Exit;
       end;
-      if raw_len > 0 then
+      if (raw_len > 0) then
       begin
-        if o.verify and (Crc32Ieee(0, @payload[0], SizeInt(raw_len)) <> raw_crc) then
+        if Crc32Ieee(0, @payload[0], SizeInt(raw_len)) <> raw_crc then
         begin
           Result := CLS_ERROR_BAD_COMPRESSED_DATA;
           Exit;
@@ -320,7 +320,7 @@ begin
           Exit;
         end;
       end
-      else if o.verify and (raw_crc <> 0) then
+      else if raw_crc <> 0 then
       begin
         Result := CLS_ERROR_BAD_COMPRESSED_DATA;
         Exit;
@@ -351,7 +351,7 @@ begin
         Result := CLS_ERROR_BAD_COMPRESSED_DATA;
         Exit;
       end;
-      if o.verify and (Crc32Ieee(0, @decoded[0], SizeInt(raw_len)) <> raw_crc) then
+      if Crc32Ieee(0, @decoded[0], SizeInt(raw_len)) <> raw_crc then
       begin
         Result := CLS_ERROR_BAD_COMPRESSED_DATA;
         Exit;

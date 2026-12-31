@@ -116,8 +116,8 @@ begin
           Exit;
         end;
         { Optional CLS v0.11 metadata hints; old hosts answer -2. }
-        callback(instance, 105, PChar('Lossless PNG/MNG/JNG preprocessor PPA (FPC)'), 0);
-        callback(instance, 106, PChar('Usage: -mppa[:l=1..5][:b=size][:maxout=size][:png=0|1][:mng=0|1][:jng=0|1][:verify=0|1]'), 0);
+        callback(instance, CLS_DESC, PChar('Lossless PNG/MNG/JNG preprocessor PPA (FPC)'), 0);
+        callback(instance, CLS_HELP, PChar('Usage: -mppa[:l=1..5][:b=size][:maxout=size][:png=0|1][:mng=0|1][:jng=0|1][:verify=0|1]'), 0);
         Result := CLS_OK;
       end;
 

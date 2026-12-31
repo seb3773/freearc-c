@@ -469,6 +469,7 @@ static int decompress_stream(CLS_CALLBACK cb, void *inst) {
 }
 
 CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
+  if (op != CLS_DONE && !callback) return CLS_ERROR_GENERAL;
     mp12_opts opts;
     int rc;
     switch (op) {

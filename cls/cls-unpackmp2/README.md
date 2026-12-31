@@ -8,7 +8,7 @@ Scans solid asset streams for valid MPEG Audio Layer II frames (including joint 
 - **Linux x86_64 / ARM64**: `cls-unpackmp2.so`
 - **Thread-safe**: `CLS_THREAD_SAFE = 1` (zero mutable global state; bounded-memory streaming I/O; safe with `4x4:unpackmp2`)
 
-> **Integrity / framing limitation:** The legacy `.um2` wire format has no container header, record length table, EOF marker, or checksum. The filter itself cannot detect truncation, trailing bytes, or bit flips (all return `rc=0`); rely on the FreeArc archive-level file CRC-32 and verify with `unarc t`.
+> **Integrity / framing limitation:** The legacy `.um2` wire format has no container header, record length table, EOF marker, or checksum. The filter itself cannot detect truncation, trailing bytes, or bit flips (all return `rc=0`); rely on the FreeArc archive-level file CRC-32 and verify with `unarc t`. Because literals are unframed, any input containing the literal 6-byte sequence `um2\x02` followed by a 16-bit LE count in `1..fpb` cannot be represented without breaking Shegorat wire compatibility and fails compression with `-1` (use `cls-mp12` for a modern framed MP1/MP2 filter).
 
 > **Credits:** Original `.um2` filter format, algorithm design, and Windows binary by [**Shegorat**](https://github.com/Shegorat) ([`Shegorat/cls-unpackmp2`](https://github.com/Shegorat/cls-unpackmp2), BSD-3-Clause).
 

@@ -139,7 +139,7 @@ static int do_decompress(CLS_CALLBACK cb, void* inst) {
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       }
       try {
-        decode_one_mcm(cb, inst, payload, raw_len, raw_crc, o.verify);
+        decode_one_mcm(cb, inst, payload, raw_len, raw_crc, 1);
       } catch (const CbAbort& e) {
         return e.code;
       } catch (const std::bad_alloc&) {

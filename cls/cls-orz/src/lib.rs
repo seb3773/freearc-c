@@ -372,7 +372,7 @@ fn read_exact_vec(host: &ClsHost, len: usize) -> Result<Vec<u8>, ClsError> {
         let want = (len - out.len()).min(scratch.len());
         let n = host.partial_read(&mut scratch[..want])?;
         if n == 0 {
-            return Err(ClsError::Read);
+            return Err(ClsError::BadCompressedData);
         }
         out.try_reserve(n).map_err(|_| ClsError::NotEnoughMemory)?;
         out.extend_from_slice(&scratch[..n]);
@@ -386,7 +386,7 @@ fn read_exact_arr<const N: usize>(host: &ClsHost) -> Result<[u8; N], ClsError> {
     while got < N {
         let n = host.partial_read(&mut buf[got..])?;
         if n == 0 {
-            return Err(ClsError::Read);
+            return Err(ClsError::BadCompressedData);
         }
         got += n;
     }
@@ -493,7 +493,7 @@ impl ClsPlugin for OrzPlugin {
                         return Err(ClsError::BadCompressedData);
                     }
                     let raw = read_exact_vec(host, rlen as usize)?;
-                    if opts.verify && crc32(&raw) != rcrc {
+                    if crc32(&raw) != rcrc {
                         return Err(ClsError::BadCompressedData);
                     }
                     if !raw.is_empty() {
@@ -518,7 +518,7 @@ impl ClsPlugin for OrzPlugin {
                             ClsError::BadCompressedData
                         }
                     })?;
-                    if opts.verify && crc32(&decoded) != rcrc {
+                    if crc32(&decoded) != rcrc {
                         return Err(ClsError::BadCompressedData);
                     }
                     if !decoded.is_empty() {

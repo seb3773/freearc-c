@@ -95,10 +95,12 @@ function ReadChunk(cb: TClsCallback; inst: Pointer; var chunk: TBytes;
 var
   got, cap, want, newCap: SizeInt;
   r: cint;
+  useFull: Boolean;
 begin
   chunk := nil;
   got := 0;
   cap := 0;
+  useFull := False;
   while got < maxLen do
   begin
     want := maxLen - got;
@@ -111,7 +113,17 @@ begin
       SetLength(chunk, newCap);
       cap := newCap;
     end;
-    r := cb(inst, CLS_PARTIAL_READ, @chunk[got], cint(want));
+    if useFull then
+      r := cb(inst, CLS_FULL_READ, @chunk[got], cint(want))
+    else
+    begin
+      r := cb(inst, CLS_PARTIAL_READ, @chunk[got], cint(want));
+      if r = CLS_ERROR_NOT_IMPLEMENTED then
+      begin
+        useFull := True;
+        r := cb(inst, CLS_FULL_READ, @chunk[got], cint(want));
+      end;
+    end;
     if r < 0 then
     begin
       chunk := nil;

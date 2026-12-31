@@ -570,6 +570,8 @@ static int parse_opts(const char *param_str, Lz6Opts *o)
 finalize:
     if (!level_ok_for_mode(o->mode, o->level))
         return 0;
+    if (o->block > o->maxout)
+        return 0;
     if (o->mode == MODE_HC2) {
         if (o->block > HC2_MAX_BLOCK)
             return 0;
@@ -945,16 +947,14 @@ static int decode_lz6_record(CLS_CALLBACK cb, void *inst, const Lz6Opts *o,
     LZ6F_freeDecompressionContext(dctx);
     free(pay);
 
-    if (dst_pos != (size_t)raw_len) {
+    if (dst_pos != (size_t)raw_len || src_pos != (size_t)pay_len) {
         free(raw);
         return CLS_ERROR_BAD_COMPRESSED_DATA;
     }
-    if (o->verify) {
-        crc = crc32_buf(raw, raw_len);
-        if (crc != raw_crc) {
-            free(raw);
-            return CLS_ERROR_BAD_COMPRESSED_DATA;
-        }
+    crc = crc32_buf(raw, raw_len);
+    if (crc != raw_crc) {
+        free(raw);
+        return CLS_ERROR_BAD_COMPRESSED_DATA;
     }
     rc = io_write_all(cb, inst, raw, raw_len);
     free(raw);

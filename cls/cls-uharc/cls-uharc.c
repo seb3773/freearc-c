@@ -706,6 +706,7 @@ static int cls_uharc_decompress(CLS_CALLBACK callback, void *instance) {
 }
 
 CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
+  if (op != CLS_DONE && !callback) return CLS_ERROR_GENERAL;
   switch (op) {
   case CLS_INIT:
     uha_simd_init();

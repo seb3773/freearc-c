@@ -275,6 +275,7 @@ cleanup:
 }
 
 CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
+  if (op != CLS_DONE && !callback) return CLS_ERROR_GENERAL;
   switch (op) {
   case CLS_INIT:
     callback(instance, CLS_ID, (void *)"lz4.lz4.org", 0);

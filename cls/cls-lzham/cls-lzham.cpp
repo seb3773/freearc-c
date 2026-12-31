@@ -688,6 +688,7 @@ static int clamp_mem_mb(uint64_t bytes) {
 } /* namespace */
 
 CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
+  if (op != CLS_DONE && !callback) return CLS_ERROR_GENERAL;
   try {
     LzhamOpts opts;
     switch (op) {

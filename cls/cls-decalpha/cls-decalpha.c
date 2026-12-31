@@ -249,6 +249,7 @@ static int do_decompress(CLS_CALLBACK cb, void* inst) {
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       uint8_t extra = 0;
       int er = cb(inst, CLS_PARTIAL_READ, &extra, 1);
+      if (er == CLS_ERROR_NOT_IMPLEMENTED) er = cb(inst, CLS_FULL_READ, &extra, 1);
       if (er < 0) return er;
       if (er != 0) return CLS_ERROR_BAD_COMPRESSED_DATA;
       return CLS_OK;

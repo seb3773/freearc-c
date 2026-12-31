@@ -748,7 +748,7 @@ fn read_exact_vec(host: &ClsHost, len: usize) -> Result<Vec<u8>, ClsError> {
         let want = (len - out.len()).min(scratch.len());
         let n = host.partial_read(&mut scratch[..want])?;
         if n == 0 {
-            return Err(ClsError::Read);
+            return Err(ClsError::BadCompressedData);
         }
         out.try_reserve(n).map_err(|_| ClsError::NotEnoughMemory)?;
         out.extend_from_slice(&scratch[..n]);
@@ -762,7 +762,7 @@ fn read_exact_arr<const N: usize>(host: &ClsHost) -> Result<[u8; N], ClsError> {
     while got < N {
         let n = host.partial_read(&mut buf[got..])?;
         if n == 0 {
-            return Err(ClsError::Read);
+            return Err(ClsError::BadCompressedData);
         }
         got += n;
     }
@@ -918,7 +918,7 @@ fn decompress_stream(host: &ClsHost, opts: &Options) -> Result<(), ClsError> {
                     return Err(ClsError::BadCompressedData);
                 }
                 let raw = read_exact_vec(host, raw_len as usize)?;
-                if opts.verify && crc32(&raw) != raw_crc {
+                if crc32(&raw) != raw_crc {
                     return Err(ClsError::BadCompressedData);
                 }
                 if !raw.is_empty() {
@@ -934,7 +934,7 @@ fn decompress_stream(host: &ClsHost, opts: &Options) -> Result<(), ClsError> {
                     return Err(ClsError::BadCompressedData);
                 }
                 let decoded = decode_chunk(&payload, raw_len as usize, opts.maxout)?;
-                if opts.verify && crc32(&decoded) != raw_crc {
+                if crc32(&decoded) != raw_crc {
                     return Err(ClsError::BadCompressedData);
                 }
                 if !decoded.is_empty() {

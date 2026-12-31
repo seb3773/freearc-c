@@ -770,7 +770,7 @@ static int decode_crx_record(CLS_CALLBACK cb, void *inst, const HtkOpts *o,
     }
 
     if (raw_got_len != (size_t)raw_len ||
-        (o->verify && crc32_buf(raw_got, raw_got_len) != raw_crc)) {
+        crc32_buf(raw_got, raw_got_len) != raw_crc) {
         free(raw_got);
         return CLS_ERROR_BAD_COMPRESSED_DATA;
     }

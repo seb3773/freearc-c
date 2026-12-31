@@ -1,4 +1,4 @@
-# Build 49 native C/C++ 64-bit CLS v0.10/v0.11 plugins (+ 3 optional Rust & 4 Free Pascal = 56 total) for Linux, Windows x64, and Linux ARM64
+# Build 50 native C/C++ 64-bit CLS v0.10/v0.11 plugins (+ 3 optional Rust & 4 Free Pascal = 57 total) for Linux, Windows x64, Linux ARM64, and Linux RISC-V 64
 #
 # Targets:
 #   make               - Build Linux x86_64 (.so) plugins into cls/build/linux/
@@ -24,7 +24,7 @@ LZ4_INC  = -Ithird_party/lz4
 ZSTD_INC   = -Ithird_party/zstd
 ZPAQ_INC   = -Ithird_party/zpaq
 BROTLI_INC = -Ithird_party/brotli/c/include -Icommon
-BROTLI_LZ0_DEF = -DBROTLI_STATIC_INIT=BROTLI_STATIC_INIT_LAZY -DBROTLI_LZ0_DICTIONARY_DATA -DBROTLI_C_LAZY_INIT
+BROTLI_LZ0_DEF = -DBROTLI_STATIC_INIT=BROTLI_STATIC_INIT_LAZY -DBROTLI_LZ0_DICTIONARY_DATA -DBROTLI_C_LAZY_INIT -DBROTLI_ENCODER_CLEANUP_ON_OOM
 BZIP3_INC  = -Ithird_party/bzip3/include
 LIZARD_INC = -Ithird_party/lizard/lib -Ithird_party/lizard/lib/entropy -Ithird_party/lizard/lib/xxhash
 LZAV_INC   = -Ithird_party/lzav
@@ -497,10 +497,10 @@ all-platforms: linux
 
 build/linux/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux/obj_lz4
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4.c -o build/linux/obj_lz4/lz4.o
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4hc.c -o build/linux/obj_lz4/lz4hc.o
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/lz4frame.c -o build/linux/obj_lz4/lz4frame.o
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LZ4_INC) third_party/lz4/xxhash.c -o build/linux/obj_lz4/xxhash.o
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(LZ4_INC) third_party/lz4/lz4.c -o build/linux/obj_lz4/lz4.o
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(LZ4_INC) third_party/lz4/lz4hc.c -o build/linux/obj_lz4/lz4hc.o
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(LZ4_INC) third_party/lz4/lz4frame.c -o build/linux/obj_lz4/lz4frame.o
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(LZ4_INC) third_party/lz4/xxhash.c -o build/linux/obj_lz4/xxhash.o
 	$(CC_LIN) -shared $(LIN_CFLAGS) $(CLS_INC) $(LZ4_INC) cls-lz4/cls-lz4.c \
 	  build/linux/obj_lz4/*.o -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
 
@@ -512,7 +512,7 @@ build/linux/cls-zstd.so: $(ZSTD_SRCS) ../src/Compression/_CLS/cls.h
 
 build/linux/cls-zpaq.so: $(ZPAQ_SRCS) third_party/zpaq/libzpaq.h ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux/obj_zpaq
-	$(CXX_LIN) -c $(LIB_FLAGS_O3_CPP) -fPIC -fvisibility=hidden -Dunix $(ZPAQ_LIN_ARCH_FLAGS) $(ZPAQ_INC) third_party/zpaq/libzpaq.cpp -o build/linux/obj_zpaq/libzpaq.o
+	$(CXX_LIN) -c $(LIB_FLAGS_O3_CPP) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -Dunix $(ZPAQ_LIN_ARCH_FLAGS) $(ZPAQ_INC) third_party/zpaq/libzpaq.cpp -o build/linux/obj_zpaq/libzpaq.o
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -Dunix $(ZPAQ_LIN_ARCH_FLAGS) $(CLS_INC) $(ZPAQ_INC) cls-zpaq/cls-zpaq.cpp \
 	  build/linux/obj_zpaq/libzpaq.o -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
 
@@ -526,13 +526,13 @@ build/linux/cls-brotli.so: cls-brotli/cls-brotli.c $(BROTLI_LIN_OBJS) ../src/Com
 
 build/linux/cls-bzip3.so: $(BZIP3_SRCS) third_party/bzip3/include/libbz3.h ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux/obj_bzip3
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DVERSION=\"1.5.5\" $(BZIP3_INC) third_party/bzip3/src/libbz3.c -o build/linux/obj_bzip3/libbz3.o
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DVERSION=\"1.5.5\" $(BZIP3_INC) third_party/bzip3/src/libbz3.c -o build/linux/obj_bzip3/libbz3.o
 	$(CC_LIN) -shared $(LIN_CFLAGS) $(CLS_INC) $(BZIP3_INC) cls-bzip3/cls-bzip3.c \
 	  build/linux/obj_bzip3/libbz3.o -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
 
 build/linux/obj_lizard/%.o: third_party/lizard/lib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(LIZARD_INC) $< -o $@
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(LIZARD_INC) $< -o $@
 
 build/linux/cls-lizard.so: cls-lizard/cls-lizard.c $(LIZARD_LIN_OBJS) ../src/Compression/_CLS/cls.h
 	$(CC_LIN) -shared $(LIN_CFLAGS) $(CLS_INC) $(LIZARD_INC) cls-lizard/cls-lizard.c \
@@ -545,24 +545,24 @@ build/linux/cls-lzav.so: cls-lzav/cls-lzav.c third_party/lzav/lzav.h ../src/Comp
 
 build/linux/cls-bcm.so: cls-bcm/cls-bcm.cpp third_party/bcm/libsais.c third_party/bcm/libsais.h ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux/obj_bcm
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(BCM_INC) third_party/bcm/libsais.c -o build/linux/obj_bcm/libsais.o
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(BCM_INC) third_party/bcm/libsais.c -o build/linux/obj_bcm/libsais.o
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) $(CLS_INC) $(BCM_INC) cls-bcm/cls-bcm.cpp \
 	  build/linux/obj_bcm/libsais.o -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
 
 build/linux/cls-bitshuffle.so: $(BSHUF_SRCS) third_party/bitshuffle/bitshuffle_core.h ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux/obj_bshuf
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(BSHUF_INC) third_party/bitshuffle/bitshuffle_core.c -o build/linux/obj_bshuf/bitshuffle_core.o
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(BSHUF_INC) third_party/bitshuffle/iochain.c -o build/linux/obj_bshuf/iochain.o
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(BSHUF_INC) third_party/bitshuffle/bitshuffle_core.c -o build/linux/obj_bshuf/bitshuffle_core.o
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(BSHUF_INC) third_party/bitshuffle/iochain.c -o build/linux/obj_bshuf/iochain.o
 	$(CC_LIN) -shared $(LIN_CFLAGS) $(CLS_INC) $(BSHUF_INC) cls-bitshuffle/cls-bitshuffle.c \
 	  build/linux/obj_bshuf/*.o -Wl,--gc-sections -Wl,--version-script=cls-exports.map -Wl,--exclude-libs,ALL -o $@
 
 build/linux/obj_reflate/zlib/%.o: third_party/zlib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DZ_SOLO $(ZLIB_SOLO_FLAGS) $(ZLIB_INC) $< -o $@
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DZ_SOLO $(ZLIB_SOLO_FLAGS) $(ZLIB_INC) $< -o $@
 
 build/linux/obj_reflate/ldef/%.o: third_party/libdeflate/lib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden '-DLIBDEFLATE_EXPORT_SYM=' '-DLIBDEFLATEAPI=' $(LDEF_INC) $< -o $@
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections '-DLIBDEFLATE_EXPORT_SYM=' '-DLIBDEFLATEAPI=' $(LDEF_INC) $< -o $@
 
 build/linux/cls-reflate.so: cls-reflate/cls-reflate.cpp $(ZLIB_LIN_OBJS) $(LDEF_LIN_OBJS) ../src/Compression/_CLS/cls.h
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -DZ_SOLO $(CLS_INC) $(ZLIB_INC) $(LDEF_INC) cls-reflate/cls-reflate.cpp \
@@ -578,31 +578,31 @@ build/linux/cls-uharc.so: cls-uharc/cls-uharc.c $(UHARC_LIN_OBJS) ../src/Compres
 
 build/linux/obj_base64/arch/ssse3/codec.o: third_party/base64/lib/arch/ssse3/codec.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DBASE64_STATIC_DEFINE $(BASE64_LIN_SSSE3_FLAGS) $(BASE64_INC) $< -o $@
+	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DBASE64_STATIC_DEFINE $(BASE64_LIN_SSSE3_FLAGS) $(BASE64_INC) $< -o $@
 
 build/linux/obj_base64/arch/sse41/codec.o: third_party/base64/lib/arch/sse41/codec.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DBASE64_STATIC_DEFINE $(BASE64_LIN_SSE41_FLAGS) $(BASE64_INC) $< -o $@
+	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DBASE64_STATIC_DEFINE $(BASE64_LIN_SSE41_FLAGS) $(BASE64_INC) $< -o $@
 
 build/linux/obj_base64/arch/sse42/codec.o: third_party/base64/lib/arch/sse42/codec.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DBASE64_STATIC_DEFINE $(BASE64_LIN_SSE42_FLAGS) $(BASE64_INC) $< -o $@
+	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DBASE64_STATIC_DEFINE $(BASE64_LIN_SSE42_FLAGS) $(BASE64_INC) $< -o $@
 
 build/linux/obj_base64/arch/avx/codec.o: third_party/base64/lib/arch/avx/codec.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DBASE64_STATIC_DEFINE $(BASE64_LIN_AVX_FLAGS) $(BASE64_INC) $< -o $@
+	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DBASE64_STATIC_DEFINE $(BASE64_LIN_AVX_FLAGS) $(BASE64_INC) $< -o $@
 
 build/linux/obj_base64/arch/avx2/codec.o: third_party/base64/lib/arch/avx2/codec.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DBASE64_STATIC_DEFINE $(BASE64_LIN_AVX2_FLAGS) $(BASE64_INC) $< -o $@
+	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DBASE64_STATIC_DEFINE $(BASE64_LIN_AVX2_FLAGS) $(BASE64_INC) $< -o $@
 
 build/linux/obj_base64/arch/avx512/codec.o: third_party/base64/lib/arch/avx512/codec.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DBASE64_STATIC_DEFINE $(BASE64_LIN_AVX512_FLAGS) $(BASE64_INC) $< -o $@
+	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DBASE64_STATIC_DEFINE $(BASE64_LIN_AVX512_FLAGS) $(BASE64_INC) $< -o $@
 
 build/linux/obj_base64/%.o: third_party/base64/lib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -DBASE64_STATIC_DEFINE $(BASE64_INC) $< -o $@
+	$(CC_LIN) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DBASE64_STATIC_DEFINE $(BASE64_INC) $< -o $@
 
 build/linux/cls-base64.so: cls-base64/cls-base64.cpp $(BASE64_LIN_OBJS) third_party/base64/include/libbase64.h ../src/Compression/_CLS/cls.h
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -DBASE64_STATIC_DEFINE $(CLS_INC) $(BASE64_INC) cls-base64/cls-base64.cpp \
@@ -610,7 +610,7 @@ build/linux/cls-base64.so: cls-base64/cls-base64.cpp $(BASE64_LIN_OBJS) third_pa
 
 build/linux/obj_wavpack/%.o: third_party/wavpack/src/%.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden $(WAVPACK_COMMON_DEF) $(WAVPACK_LIN_ASM_FLAGS) $(WAVPACK_INC) $< -o $@
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(WAVPACK_COMMON_DEF) $(WAVPACK_LIN_ASM_FLAGS) $(WAVPACK_INC) $< -o $@
 
 build/linux/obj_wavpack/%.o: third_party/wavpack/src/%.S
 	@mkdir -p $(dir $@)
@@ -938,11 +938,11 @@ KTX2_MINIZ_FLAGS = -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_STDIO -DMINIZ_USE_UNALIGNE
 
 build/linux/obj_ktx2/zlib/%.o: third_party/zlib/%.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -DNDEBUG -fPIC -fvisibility=hidden $(ZLIB_TURBO_OPT_OFF) -Icls-ktx2 $(ZLIB_INC) $< -o $@
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(ZLIB_TURBO_OPT_OFF) -Icls-ktx2 $(ZLIB_INC) $< -o $@
 
 build/linux/obj_ktx2/miniz/%.o: cls-ktx2/miniz/%.c
 	@mkdir -p $(dir $@)
-	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -DNDEBUG -fPIC -fvisibility=hidden $(KTX2_MINIZ_FLAGS) -Icls-ktx2/miniz $< -o $@
+	$(CC_LIN) -c $(LIB_FLAGS_O3_C) -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections $(KTX2_MINIZ_FLAGS) -Icls-ktx2/miniz $< -o $@
 
 build/linux/cls-ktx2.so: cls-ktx2/cls-ktx2.cpp cls-ktx2/ktx2.map $(KTX2_LIN_OBJS) ../src/Compression/_CLS/cls.h
 	$(CXX_LIN) -shared $(LIN_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(KTX2_INC) cls-ktx2/cls-ktx2.cpp \

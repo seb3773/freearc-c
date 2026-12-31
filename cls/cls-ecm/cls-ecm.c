@@ -604,6 +604,7 @@ static int do_probe(CLS_CALLBACK callback, void *instance) {
 }
 
 CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
+  if (op != CLS_DONE && !callback) return CLS_ERROR_GENERAL;
   int rc;
   switch (op) {
     case CLS_INIT:

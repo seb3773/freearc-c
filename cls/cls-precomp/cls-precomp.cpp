@@ -554,6 +554,7 @@ int do_decompress(CLS_CALLBACK callback, void* instance) {
 }  // namespace
 
 extern "C" CLS_PC_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
+  if (op != CLS_DONE && !callback) return CLS_ERROR_GENERAL;
     try {
         switch (op) {
             case CLS_INIT: {

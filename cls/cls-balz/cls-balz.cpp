@@ -751,7 +751,7 @@ static int do_decompress(CLS_CALLBACK cb, void* inst, const BalzOpts& opts) {
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       rc = cls_read_exact_vec(cb, inst, decoded, rlen);
       if (rc != CLS_OK) return rc;
-      if (opts.verify && crc32_ieee_update(0u, decoded.data(), rlen) != rcrc)
+      if (crc32_ieee_update(0u, decoded.data(), rlen) != rcrc)
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       if (rlen > 0u) {
         rc = cls_write_all(cb, inst, decoded.data(), rlen);
@@ -771,7 +771,7 @@ static int do_decompress(CLS_CALLBACK cb, void* inst, const BalzOpts& opts) {
       }
       if (!balz_decompress_chunk(pay.data(), plen, rlen, *st, decoded))
         return CLS_ERROR_BAD_COMPRESSED_DATA;
-      if (opts.verify && crc32_ieee_update(0u, decoded.data(), rlen) != rcrc)
+      if (crc32_ieee_update(0u, decoded.data(), rlen) != rcrc)
         return CLS_ERROR_BAD_COMPRESSED_DATA;
       rc = cls_write_all(cb, inst, decoded.data(), rlen);
       if (rc != CLS_OK) return rc;

@@ -61,16 +61,19 @@ impl<R: Read> ReadExt for R {
     fn read_len(&mut self) -> Result<usize> {
         let mut buf = [0u8];
         let mut len = 0usize;
-        let mut factor = 1;
+        let mut factor = 1usize;
+        let ov = || std::io::Error::new(std::io::ErrorKind::InvalidData, "varint overflow");
         loop {
             self.read_exact(&mut buf)?;
             let v = buf[0];
             if v < 128 {
-                len += (v as usize) * factor;
+                let add = (v as usize).checked_mul(factor).ok_or_else(ov)?;
+                len = len.checked_add(add).ok_or_else(ov)?;
                 break;
             }
-            len += (v - 128) as usize * factor;
-            factor *= 128;
+            let add = ((v - 128) as usize).checked_mul(factor).ok_or_else(ov)?;
+            len = len.checked_add(add).ok_or_else(ov)?;
+            factor = factor.checked_mul(128).ok_or_else(ov)?;
         }
         Ok(len)
     }
