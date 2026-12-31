@@ -910,6 +910,7 @@ COMMAND::COMMAND (int argc, char *argv[])
           }
           crc_poly = poly;
         }
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
         else if (strcasecmp(argv[0], "--checksum-stem") == 0 ||
                  strcasecmp(argv[0], "--checksum-stem+") == 0) {
           fpm_host_set_stem_naming(1);
@@ -922,10 +923,18 @@ COMMAND::COMMAND (int argc, char *argv[])
           fpm_host_clear();
         }
         else if (strncasecmp(argv[0], "--fpm=", 6) == 0) {
-          fpm_host_add_spec(argv[0] + 6);
+          if (fpm_host_add_spec(argv[0] + 6) != FPM_OK) {
+            fprintf(stderr, "ERROR: empty --fpm plugin spec\n");
+            ok = FALSE;
+            return;
+          }
         }
-        else if (strcasecmp(argv[0], "--fpm") == 0 && argv[1]) {
-          fpm_host_add_spec(*++argv);
+        else if (strcasecmp(argv[0], "--fpm") == 0) {
+          if (!argv[1] || fpm_host_add_spec(*++argv) != FPM_OK) {
+            fprintf(stderr, "ERROR: empty --fpm plugin spec\n");
+            ok = FALSE;
+            return;
+          }
         }
         else if (strncasecmp(argv[0], "--fpm-dir=", 10) == 0) {
           fpm_host_set_dir(argv[0] + 10);
@@ -933,6 +942,7 @@ COMMAND::COMMAND (int argc, char *argv[])
         else if (strcasecmp(argv[0], "--fpm-dir") == 0 && argv[1]) {
           fpm_host_set_dir(*++argv);
         }
+#endif
 #endif
 #if !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
         else if (strncasecmp(argv[0], "--cls-dir=", 10) == 0) {

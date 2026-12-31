@@ -519,7 +519,10 @@ public:
 
   static bool is_known_two_token_unsafe_cwd_opt(const std::string &tok) {
     static const char *const kTwoTok[] = {
-      "--cls-dir", "--fpm", "--fpm-dir", "--cls-info", "--fpm-info",
+      "--cls-dir", "--cls-info",
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+      "--fpm", "--fpm-dir", "--fpm-info",
+#endif
       "--groups", "--crc-poly", "-cfg", "--config", "-w", "--work-dir",
       "-dp", "-ap", "-sfx", "--sfx", "-log", "--logfile",
       "-kf", "--keyfile", "-okf", "--old-keyfile", "-p", "-hp", "-op",

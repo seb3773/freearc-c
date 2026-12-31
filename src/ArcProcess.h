@@ -703,6 +703,8 @@ public:
 #if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
   std::vector<uint8_t> fpm_status_vec;
   bool fpm_track_status;
+  bool fpm_begin_dispatched;
+  bool fpm_end_dispatched;
   uint64_t fpm_start_ms;
   uint64_t fpm_entries, fpm_files, fpm_dirs, fpm_skipped, fpm_orig_bytes;
 #endif
@@ -1683,6 +1685,10 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI, uint64 &total_files, uint64 &origs
 #ifdef FREEARC_LIBRARY
     active_dirblock(NULL), active_extractor(NULL),
 #endif
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+    fpm_track_status(false), fpm_begin_dispatched(false), fpm_end_dispatched(false),
+    fpm_start_ms(0), fpm_entries(0), fpm_files(0), fpm_dirs(0), fpm_skipped(0), fpm_orig_bytes(0),
+#endif
     dir(NULL), writtenBytes(0), totalReadBytes(0)
 {
   CurrentProcess = this;
@@ -1728,6 +1734,10 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI, bool defer)
 #ifdef FREEARC_LIBRARY
     active_dirblock(NULL), active_extractor(NULL),
 #endif
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+    fpm_track_status(false), fpm_begin_dispatched(false), fpm_end_dispatched(false),
+    fpm_start_ms(0), fpm_entries(0), fpm_files(0), fpm_dirs(0), fpm_skipped(0), fpm_orig_bytes(0),
+#endif
     dir(NULL), writtenBytes(0), totalReadBytes(0)
 {
   CurrentProcess = this;
@@ -1740,6 +1750,10 @@ PROCESS::PROCESS (COMMAND* _cmd, BASEUI* _UI)
     writer_pool(NULL),
 #ifdef FREEARC_LIBRARY
     active_dirblock(NULL), active_extractor(NULL),
+#endif
+#if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
+    fpm_track_status(false), fpm_begin_dispatched(false), fpm_end_dispatched(false),
+    fpm_start_ms(0), fpm_entries(0), fpm_files(0), fpm_dirs(0), fpm_skipped(0), fpm_orig_bytes(0),
 #endif
     dir(NULL), writtenBytes(0), totalReadBytes(0)
 {
@@ -1804,6 +1818,8 @@ void PROCESS::run ()
   fpm_start_ms = fpm_host_now_ms();
   fpm_entries = fpm_files = fpm_dirs = fpm_skipped = fpm_orig_bytes = 0;
   fpm_track_status = false;
+  fpm_begin_dispatched = false;
+  fpm_end_dispatched = false;
   bool fpm_active = (fpm_host_has_plugins() != 0);
   if (fpm_active) {
     fpm_host_set_quiet(cmd->silent ? 1 : 0);
@@ -1816,12 +1832,14 @@ void PROCESS::run ()
     ainfo.cmd = (int32_t)cmd->cmd;
     ainfo.flags = FPM_ARC_FLAG_SOLID;
     if (arcinfo.SFXSize > 0) ainfo.flags |= FPM_ARC_FLAG_SFX;
-    ainfo.volume_count = 1;
+    if (arcinfo.arcfile.num_vols > 1) ainfo.flags |= FPM_ARC_FLAG_MULTIVOL;
+    ainfo.volume_count = (arcinfo.arcfile.num_vols > 0) ? (uint32_t)arcinfo.arcfile.num_vols : 1U;
     ainfo.archive_size = (uint64_t)arcinfo.arcfile.size();
     ainfo.archive_path = cmd->arcname;
     ainfo.method = "";
     int brc = fpm_host_archive_begin(&ainfo);
     CHECK(brc == 0, (s, "ERROR: FPM archive-begin hook failed (%d)", brc));
+    fpm_begin_dispatched = true;
   }
 #endif
 
@@ -2031,7 +2049,7 @@ void PROCESS::run ()
     sum.struct_size = (uint32_t)sizeof(sum);
     sum.cmd = (int32_t)cmd->cmd;
     sum.exit_code = cmd->ok ? 0 : 1;
-    sum.volume_count = 1;
+    sum.volume_count = (arcinfo.arcfile.num_vols > 0) ? (uint32_t)arcinfo.arcfile.num_vols : 1U;
     sum.elapsed_ms = (now_ms >= fpm_start_ms) ? (now_ms - fpm_start_ms) : 0;
     sum.entry_count = fpm_entries;
     sum.file_count = fpm_files;
@@ -2040,7 +2058,10 @@ void PROCESS::run ()
     sum.total_orig_bytes = fpm_orig_bytes;
     sum.total_packed_bytes = (uint64_t)arcinfo.arcfile.size();
     sum.archive_path = cmd->arcname;
-    sum.first_volume_path = cmd->arcname;
+    sum.first_volume_path = (arcinfo.arcfile.num_vols > 0 && arcinfo.arcfile.vols && arcinfo.arcfile.vols[0].name)
+                              ? arcinfo.arcfile.vols[0].name
+                              : cmd->arcname;
+    fpm_end_dispatched = true;
     int endrc = fpm_host_archive_end(&sum);
     fpm_host_unload_all();
     CHECK(endrc == 0, (s, "ERROR: FPM archive-end hook failed (%d)", endrc));
@@ -2063,13 +2084,14 @@ void PROCESS::quit(int errcode)
   if (outfile.isopen())  outfile.close(), outfile.remove();
   arcinfo.arcfile.tryClose();
 #if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
-  if (fpm_host_has_plugins() && fpm_host_load_all() == 0) {
+  if (fpm_begin_dispatched && !fpm_end_dispatched && fpm_host_has_plugins() && fpm_host_load_all() == 0) {
     uint64_t now_ms = fpm_host_now_ms();
     FpmArchiveSummary sum;
     memset(&sum, 0, sizeof(sum));
     sum.struct_size = (uint32_t)sizeof(sum);
     sum.cmd = (int32_t)cmd->cmd;
     sum.exit_code = errcode ? errcode : -1;
+    sum.volume_count = (arcinfo.arcfile.num_vols > 0) ? (uint32_t)arcinfo.arcfile.num_vols : 1U;
     sum.elapsed_ms = (fpm_start_ms > 0 && now_ms >= fpm_start_ms) ? (now_ms - fpm_start_ms) : 0;
     sum.entry_count = fpm_entries;
     sum.file_count = fpm_files;
@@ -2079,7 +2101,10 @@ void PROCESS::quit(int errcode)
     sum.total_orig_bytes = fpm_orig_bytes;
     sum.total_packed_bytes = (uint64_t)arcinfo.arcfile.size();
     sum.archive_path = cmd->arcname;
-    sum.first_volume_path = cmd->arcname;
+    sum.first_volume_path = (arcinfo.arcfile.num_vols > 0 && arcinfo.arcfile.vols && arcinfo.arcfile.vols[0].name)
+                              ? arcinfo.arcfile.vols[0].name
+                              : cmd->arcname;
+    fpm_end_dispatched = true;
     (void)fpm_host_archive_end(&sum);
     fpm_host_unload_all();
   }

@@ -11951,13 +11951,17 @@ static void emit_fpm_after_write(
       total_entries += (uint64_t)(*verbatim_blocks)[vb].files.size();
   }
 
+  bool is_multivol =
+      (out_vols.size() > 1) ||
+      (!out_vols.empty() && out_vols[0].size() > 4 &&
+       out_vols[0].compare(out_vols[0].size() - 4, 4, ".001") == 0);
   FpmArchiveInfo ainfo;
   memset(&ainfo, 0, sizeof(ainfo));
   ainfo.struct_size = (uint32_t)sizeof(ainfo);
   ainfo.cmd = (int32_t)cmd;
   if (solid)
     ainfo.flags |= FPM_ARC_FLAG_SOLID;
-  if (out_vols.size() > 1)
+  if (is_multivol)
     ainfo.flags |= FPM_ARC_FLAG_MULTIVOL;
   if (encrypted)
     ainfo.flags |= FPM_ARC_FLAG_ENCRYPTED;
@@ -11990,6 +11994,14 @@ static void emit_fpm_after_write(
     }
   }
 
+  std::string final_first_vol = target_arc;
+  if (is_multivol) {
+    bool has_001 = (target_arc.size() > 4 &&
+                    target_arc.compare(target_arc.size() - 4, 4, ".001") == 0);
+    if (!has_001)
+      final_first_vol += ".001";
+  }
+
   uint64_t now_ms = fpm_host_now_ms();
   FpmArchiveSummary sum;
   memset(&sum, 0, sizeof(sum));
@@ -12004,8 +12016,7 @@ static void emit_fpm_after_write(
   sum.total_orig_bytes = orig_bytes;
   sum.total_packed_bytes = (uint64_t)total_w;
   sum.archive_path = target_arc.c_str();
-  sum.first_volume_path =
-      out_vols.empty() ? target_arc.c_str() : out_vols[0].c_str();
+  sum.first_volume_path = final_first_vol.c_str();
   int endrc = fpm_host_archive_end(&sum);
   g_fpm_armed = false;
   CHECK(endrc == 0, (s, "ERROR: FPM archive-end hook failed (%d)", endrc));
@@ -13696,8 +13707,6 @@ int main(int argc, char **argv) {
         preserve_archive_mtime(arcname, existing_info.orig_mtime,
                                existing_info.orig_atime, vol_size > 0);
     }
-    for (size_t td = 0; td < temp_dirs.size(); td++)
-      remove_dir_recursive(temp_dirs[td]);
     emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
                            checksum_stem);
     emit_fpm_after_write(cmd, arcname, combined_files, out_vols, total_w, solid,
@@ -13705,6 +13714,8 @@ int main(int argc, char **argv) {
                                   has_keyfile),
                          !active_sfx_stub.empty(), checksum_stem, fpm_start_ms,
                          verbatim_blocks.empty() ? NULL : &verbatim_blocks);
+    for (size_t td = 0; td < temp_dirs.size(); td++)
+      remove_dir_recursive(temp_dirs[td]);
     msg("Joined %d archive(s) -> %s (%d files)\nAll OK\n",
         (int)inputs.size(), arcname.c_str(), (int)total_join_files);
     return 0;
@@ -13798,8 +13809,6 @@ int main(int argc, char **argv) {
     if (g_opt_keeptime)
       preserve_archive_mtime(arcname, existing_info.orig_mtime,
                              existing_info.orig_atime, vol_size > 0);
-    if (!temp_dir.empty())
-      remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
       msg("Created %d volumes (%llu bytes total)\n", (int)out_vols.size(),
           (unsigned long long)total_w);
@@ -13811,6 +13820,8 @@ int main(int argc, char **argv) {
                                   has_keyfile),
                          !active_sfx_stub.empty(), checksum_stem, fpm_start_ms,
                          verbatim_blocks.empty() ? NULL : &verbatim_blocks);
+    if (!temp_dir.empty())
+      remove_dir_recursive(temp_dir);
     msg("Deleted %d file(s)\nAll OK\n", (int)to_delete.size());
     return 0;
   }
@@ -13828,6 +13839,32 @@ int main(int argc, char **argv) {
     collect_inputs(disk_files, seen, inputs, diskpath, skip_arc, recurse, ep,
                    excludes, includes, arcprefix, check_arc.c_str(),
                    include_dirs);
+    std::vector<std::string> container_temp_dirs;
+    bool containers_converted = false;
+    {
+      int crc = run_fpm_containers(
+          cmd, arcname, disk_files, seen, skip_arc, excludes, includes, arcprefix,
+          check_arc.c_str(), include_dirs, checksum_stem, fpm_start_ms,
+          container_temp_dirs, containers_converted);
+      if (crc == FPM_ACTION_ABORT || crc < 0)
+        return FREEARC_EXIT_ERROR;
+    }
+    {
+      int prc = run_fpm_pre_add(
+          cmd, arcname, disk_files, solid, method,
+          (password != NULL || hp_password != NULL || has_keyfile),
+          !active_sfx_stub.empty(), checksum_stem, fpm_start_ms);
+      if (prc == FPM_ACTION_STOP) {
+        for (size_t cti = 0; cti < container_temp_dirs.size(); cti++)
+          fpm_release_temp_dir(container_temp_dirs[cti]);
+        return 0;
+      }
+      if (prc == FPM_ACTION_ABORT || prc < 0) {
+        for (size_t cti = 0; cti < container_temp_dirs.size(); cti++)
+          fpm_release_temp_dir(container_temp_dirs[cti]);
+        return FREEARC_EXIT_ERROR;
+      }
+    }
     std::map<std::string, ExistingFile> arc_map;
     for (size_t i = 0; i < existing_info.files.size(); i++) {
       arc_map[existing_info.files[i].fullname] = existing_info.files[i];
@@ -13855,6 +13892,8 @@ int main(int argc, char **argv) {
       }
     }
     if (to_update_from_disk.empty() && !g_opt_recompress) {
+      for (size_t cti = 0; cti < container_temp_dirs.size(); cti++)
+        fpm_release_temp_dir(container_temp_dirs[cti]);
 #ifdef FREEARC_ENABLE_FPM
       g_fpm_armed = false;
       fpm_host_unload_all();
@@ -13917,8 +13956,6 @@ int main(int argc, char **argv) {
     if (g_opt_keeptime)
       preserve_archive_mtime(arcname, existing_info.orig_mtime,
                              existing_info.orig_atime, vol_size > 0);
-    if (!temp_dir.empty())
-      remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
       msg("Created %d volumes (%llu bytes total)\n", (int)out_vols.size(),
           (unsigned long long)total_w);
@@ -13930,6 +13967,10 @@ int main(int argc, char **argv) {
                                   has_keyfile),
                          !active_sfx_stub.empty(), checksum_stem, fpm_start_ms,
                          verbatim_blocks.empty() ? NULL : &verbatim_blocks);
+    for (size_t cti = 0; cti < container_temp_dirs.size(); cti++)
+      fpm_release_temp_dir(container_temp_dirs[cti]);
+    if (!temp_dir.empty())
+      remove_dir_recursive(temp_dir);
     msg("Freshened %d file(s)\nAll OK\n", (int)to_update_from_disk.size());
     return 0;
   }
@@ -13946,6 +13987,32 @@ int main(int argc, char **argv) {
     collect_inputs(disk_files, seen, inputs, diskpath, skip_arc, recurse, ep,
                    excludes, includes, arcprefix, check_arc.c_str(),
                    include_dirs);
+    std::vector<std::string> container_temp_dirs;
+    bool containers_converted = false;
+    {
+      int crc = run_fpm_containers(
+          cmd, arcname, disk_files, seen, skip_arc, excludes, includes, arcprefix,
+          check_arc.c_str(), include_dirs, checksum_stem, fpm_start_ms,
+          container_temp_dirs, containers_converted);
+      if (crc == FPM_ACTION_ABORT || crc < 0)
+        return FREEARC_EXIT_ERROR;
+    }
+    {
+      int prc = run_fpm_pre_add(
+          cmd, arcname, disk_files, solid, method,
+          (password != NULL || hp_password != NULL || has_keyfile),
+          !active_sfx_stub.empty(), checksum_stem, fpm_start_ms);
+      if (prc == FPM_ACTION_STOP) {
+        for (size_t cti = 0; cti < container_temp_dirs.size(); cti++)
+          fpm_release_temp_dir(container_temp_dirs[cti]);
+        return 0;
+      }
+      if (prc == FPM_ACTION_ABORT || prc < 0) {
+        for (size_t cti = 0; cti < container_temp_dirs.size(); cti++)
+          fpm_release_temp_dir(container_temp_dirs[cti]);
+        return FREEARC_EXIT_ERROR;
+      }
+    }
     std::map<std::string, ExistingFile> arc_map;
     for (size_t i = 0; i < existing_info.files.size(); i++) {
       arc_map[existing_info.files[i].fullname] = existing_info.files[i];
@@ -13978,6 +14045,8 @@ int main(int argc, char **argv) {
       }
     }
     if (to_update_from_disk.empty() && !g_opt_recompress) {
+      for (size_t cti = 0; cti < container_temp_dirs.size(); cti++)
+        fpm_release_temp_dir(container_temp_dirs[cti]);
 #ifdef FREEARC_ENABLE_FPM
       g_fpm_armed = false;
       fpm_host_unload_all();
@@ -14040,8 +14109,6 @@ int main(int argc, char **argv) {
     if (g_opt_keeptime)
       preserve_archive_mtime(arcname, existing_info.orig_mtime,
                              existing_info.orig_atime, vol_size > 0);
-    if (!temp_dir.empty())
-      remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
       msg("Created %d volumes (%llu bytes total)\n", (int)out_vols.size(),
           (unsigned long long)total_w);
@@ -14053,6 +14120,10 @@ int main(int argc, char **argv) {
                                   has_keyfile),
                          !active_sfx_stub.empty(), checksum_stem, fpm_start_ms,
                          verbatim_blocks.empty() ? NULL : &verbatim_blocks);
+    for (size_t cti = 0; cti < container_temp_dirs.size(); cti++)
+      fpm_release_temp_dir(container_temp_dirs[cti]);
+    if (!temp_dir.empty())
+      remove_dir_recursive(temp_dir);
     msg("Updated %d file(s), added %d new file(s)\nAll OK\n", updated_count,
         added_count);
     return 0;
@@ -14221,8 +14292,6 @@ int main(int argc, char **argv) {
     if (g_opt_keeptime)
       preserve_archive_mtime(arcname, existing_info.orig_mtime,
                              existing_info.orig_atime, vol_size > 0);
-    if (!temp_dir.empty())
-      remove_dir_recursive(temp_dir);
     if (vol_size > 0 && out_vols.size() > 1) {
       msg("Created %d volumes (%llu bytes total)\n", (int)out_vols.size(),
           (unsigned long long)total_w);
@@ -14232,6 +14301,8 @@ int main(int argc, char **argv) {
                                   has_keyfile),
                          !active_sfx_stub.empty(), checksum_stem, fpm_start_ms,
                          verbatim_blocks.empty() ? NULL : &verbatim_blocks);
+    if (!temp_dir.empty())
+      remove_dir_recursive(temp_dir);
     for (size_t cti = 0; cti < container_temp_dirs.size(); cti++)
       fpm_release_temp_dir(container_temp_dirs[cti]);
     if (cmd == 'm' || cmd == 'M') {

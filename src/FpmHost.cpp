@@ -392,10 +392,17 @@ int fpm_host_load_all(void) {
     split_spec(g_fpm_specs[i], target, params);
     std::string full_path = resolve_plugin_path(target);
     if (full_path.empty()) {
-      fprintf(stderr, "ERROR: FPM plugin '%s' not found (searched %s%s/fpm, exe dir; CWD is never searched)\n",
-              target.c_str(),
-              g_fpm_explicit_dir.empty() ? "" : (g_fpm_explicit_dir + ", ").c_str(),
-              g_fpm_exe_dir.empty() ? "<exe>" : g_fpm_exe_dir.c_str());
+      std::string searched;
+      if (!g_fpm_explicit_dir.empty())
+        searched += g_fpm_explicit_dir;
+      if (!g_fpm_exe_dir.empty()) {
+        if (!searched.empty()) searched += ", ";
+        searched += join_path(g_fpm_exe_dir, "fpm") + ", " + g_fpm_exe_dir;
+      }
+      if (searched.empty())
+        searched = "no search dirs resolved";
+      fprintf(stderr, "ERROR: FPM plugin '%s' not found (searched %s; CWD is never searched)\n",
+              target.c_str(), searched.c_str());
       fpm_host_unload_all();
       return FPM_ERROR_IO;
     }
@@ -759,7 +766,7 @@ static void probe_fpm_file_meta(const std::string &full_path,
   g_fpm_quiet = 1;
   int rc = fn(FPM_INIT, fpm_host_callback, &meta);
   g_fpm_quiet = saved_quiet;
-  init_ok = (rc == FPM_OK || rc == FPM_ERROR_NOT_IMPLEMENTED);
+  init_ok = (rc == FPM_OK);
   if (init_ok)
     (void)fn(FPM_DONE, fpm_host_callback, &meta);
 #ifdef FREEARC_WIN
