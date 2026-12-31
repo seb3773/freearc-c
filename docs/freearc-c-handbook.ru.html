@@ -14,7 +14,7 @@
     --code-fg: #e5e7eb;
     --fg: #1c1917;
     --fg-muted: #57534e;
-    --fg-subtle: #78716c;
+    --fg-subtle: #a8a29e;
     --border: #e5e7eb;
     --border-strong: #d1d5db;
     --accent: #2563eb;
@@ -56,7 +56,7 @@
     --code-fg: #e5e7eb;
     --fg: #e7e5e4;
     --fg-muted: #a8a29e;
-    --fg-subtle: #78716c;
+    --fg-subtle: #a8a29e;
     --border: #262b3b;
     --border-strong: #374151;
     --accent: #60a5fa;
@@ -745,7 +745,7 @@
     </div>
 
     <div class="search-wrap">
-      <input type="search" id="globalSearch" placeholder="Поиск: флаги, кодеки, CLS…">
+      <input type="search" id="globalSearch" aria-label="Поиск по руководству" placeholder="Поиск: флаги, кодеки, CLS…">
       <div class="search-meta" id="searchMeta"></div>
     </div>
 
@@ -1023,6 +1023,7 @@ arc a --fpm=dicom:hashuid=1,dry_run=1 study.arc dicom_dir/</code></pre>
 
       <figure class="diagram">
         <svg viewBox="0 0 880 140" width="100%" style="max-width:860px;height:auto;" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Схема конвейера сжатия FreeArc-c">
+          <title>Конвейер сжатия FreeArc-c</title>
           <defs>
             <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
               <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor"/>
@@ -1327,12 +1328,12 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
 
       <div class="callout tip">
         <strong class="ctitle">Ручные цепочки не затрагиваются</strong>
-        Флаги <code>--auto-cls</code>, <code>--auto-cls-copy</code> и <code>--copy-cls</code> строго <strong>опциональны</strong>. Без <code>--auto-cls</code> (или с <code>--auto-cls-</code>) явная цепочка вроде <code>-mktx2+dds+wwise+srep+lzma:max</code> выполняется без какого-либо зондирования. Учитывайте, что на совсем маленьких файлах прекомпрессор иногда даёт чуть больший размер из-за собственного заголовка (<code>cls-mesh</code> на <code>Box.glb</code>: 831 против 800 байт у <code>-mlzma</code>; тестовый 112-байтный <code>.wem</code> с <code>-mwwise+lzma</code>: 286 против 253).
+        Флаги <code>--auto-cls</code>, <code>--auto-cls-copy</code> и <code>--copy-cls</code> строго <strong>опциональны</strong>. Без <code>--auto-cls</code> (или с <code>--auto-cls-</code>) явная цепочка вроде <code>-mktx2+dds+wwise+srep+lzma:max</code> выполняется без какого-либо зондирования. Если <code>--auto-cls</code> всё же указан вместе с бэкендом вроде <code>-mlzma:max</code>, он зондирует установленные плагины v0.11 и передаёт их результаты в этот бэкенд. Учитывайте, что на совсем маленьких файлах прекомпрессор иногда даёт чуть больший размер из-за собственного заголовка (<code>cls-mesh</code> на <code>Box.glb</code>: 831 против 800 байт у <code>-mlzma</code>; тестовый 112-байтный <code>.wem</code> с <code>-mwwise+lzma</code>: 286 против 253).
       </div>
 
       <h3>Полный интерактивный каталог — все 57 CLS-плагинов</h3>
       <div class="cls-toolbar">
-        <input type="search" id="clsFilter" placeholder="Фильтр 57 плагинов по имени, формату, лицензии… (wwise, rust, ktx2, wlz4)">
+        <input type="search" id="clsFilter" aria-label="Фильтр CLS-плагинов" placeholder="Фильтр 57 плагинов по имени, формату, лицензии… (wwise, rust, ktx2, wlz4)">
         <button class="pill active" data-cat="all">Все (57)</button>
         <button class="pill" data-cat="general">Общие</button>
         <button class="pill" data-cat="fast">Быстр. расп.</button>
@@ -1362,7 +1363,7 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="general"><td><code>cls-uharc</code></td><td>Общие</td><td>Реализация UHARC 0.6b ALZ/PPM-II/LZP (<code>m1..m3</code>, <code>mx</code>, <code>mz</code>)</td><td>MIT (чистый C99) · TS=0</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-zlib</code></td><td>Общие</td><td>Классический <strong>компрессор</strong> RFC 1950 zlib (НЕ распаковщик! Для разжатия используйте <code>reflate</code>)</td><td>zlib · turbo v1.2.3 (zlib 1.4) · TS=1</td></tr>
 
-            <!-- Fast-Decode (8) -->
+            <!-- Fast-Decode (9) -->
             <tr class="cls-row" data-cat="fast"><td><code>cls-lz4</code></td><td>Быстр. расп.</td><td>Распаковка в реальном времени / несколько ГБ/с (<code>hc</code>, <code>l=1..12</code>)</td><td>BSD-2 · v1.11.1 · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lzav</code></td><td>Быстр. расп.</td><td>Компактный быстрый LZ с сырым fallback (<code>default</code>/<code>hi</code>)</td><td>MIT · v7.2 · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lizard</code></td><td>Быстр. расп.</td><td>Сильнее LZ4, быстрый LZ+Huffman (<code>10..49</code>)</td><td>BSD-2 · v2.2 · TS=1</td></tr>
@@ -1477,7 +1478,7 @@ arc --fpm-dir=./fpm/build/linux --fpm-info sign</code></pre></div>
 
       <div class="callout warn">
         <strong class="ctitle">Модель безопасности — никакой загрузки из CWD и только доверенный <code>arc.ini</code></strong>
-        Поскольку FPM-плагины выполняют произвольный ввод-вывод, уведомления и проверки вне песочницы потока, FreeArc-c <strong>никогда</strong> не загружает <code>fpm-*.so</code> / <code>fpm-*.dll</code> из текущей рабочей папки. Короткие имена ищутся только в <code>--fpm-dir=&lt;dir&gt;</code>, <code>&lt;exe_dir&gt;/fpm/</code> и <code>&lt;exe_dir&gt;/</code>. Строки <code>--fpm*</code> в <code>[Default options]</code> действуют только из доверенных конфигов (<code>-cfg=&lt;FILE&gt;</code>, <code>&lt;exe_dir&gt;/arc.ini</code>, <code>/etc/arc.ini</code>), а найденные в <code>./arc.ini</code> <strong>игнорируются с предупреждением</strong>.
+        Поскольку FPM-плагины выполняют произвольный ввод-вывод, уведомления и проверки вне песочницы потока, FreeArc-c <strong>никогда</strong> не загружает <code>fpm-*.so</code> / <code>fpm-*.dll</code> из текущей рабочей папки. Короткие имена ищутся только в <code>--fpm-dir=&lt;dir&gt;</code>, <code>&lt;exe_dir&gt;/fpm/</code> и <code>&lt;exe_dir&gt;/</code> (явные пути с <code>/</code> или <code>\</code> загружаются напрямую; буквы дисков Windows вроде <code>C:\...</code> сохраняются). Строки <code>--fpm</code> / <code>--fpm-dir</code> в <code>[Default options]</code> действуют только из доверенных конфигов (<code>-cfg=&lt;FILE&gt;</code>, <code>&lt;exe_dir&gt;/arc.ini</code>, <code>/etc/arc.ini</code>), а любой флаг <code>--fpm*</code> из автонайденного <code>./arc.ini</code> <strong>игнорируется с предупреждением</strong>.
       </div>
 
       <h3>Возможности ABI v1 и накладные расходы</h3>
@@ -1660,7 +1661,7 @@ arc s --sha256 backup.arc backup.sfx</code></pre></div>
               <option value="fast">Быстрый бэкап (-m3)</option>
               <option value="fastdec">Быстрая распаковка (lz6; cls-lz6 рядом с arc и unarc)</option>
               <option value="game">Игровой репак (srep+lzma:max)</option>
-              <option value="reflate">ZIP/PNG/DOCX (reflate+srep+lzma)</option>
+              <option value="reflate">ZIP/PNG/DOCX (reflate+srep+lzma; cls-reflate рядом с arc и unarc)</option>
               <option value="auto">Автоопределение CLS (--auto-cls)</option>
               <option value="legacy">Паритет 0.67 bit-exact (-m5)</option>
             </select>
@@ -1848,8 +1849,8 @@ arc a -mnest:swap16=1+delta+lzma:max be16.arc raw_be/</code></pre></div>
 
 <script>
 (() => {
-  // Keep EN/RU switcher aligned between .html, .lz0.html, and .min.html editions
-  const suf = location.pathname.endsWith('.lz0.html') ? '.lz0.html' : (location.pathname.endsWith('.min.html') ? '.min.html' : '.html');
+  // Keep EN/FR/RU switcher aligned between .html and .lz0.html editions
+  const suf = location.pathname.endsWith('.lz0.html') ? '.lz0.html' : '.html';
   document.querySelectorAll('.lang-link').forEach(a => {
     const base = a.dataset.base;
     if (base) a.setAttribute('href', base + suf);

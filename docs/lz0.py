@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Zero-dependency pure-Python reference encoder, decoder, and stream inspector for LZ0 v0.1."""
 
 from __future__ import annotations

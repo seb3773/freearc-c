@@ -18,7 +18,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential g++ gcc make mingw-w64 python3 python3-pil \
-            libx11-dev ffmpeg zstd
+            libx11-dev ffmpeg zstd nodejs
 
       - name: Build Linux binaries and libraries
         run: make -j"$(nproc)" all lib
@@ -37,6 +37,9 @@ jobs:
 
       - name: Run built-in SREP encoder/decoder test suites
         run: make test-srep
+
+      - name: Verify LZ0 handbooks are in sync
+        run: make handbook-check
 
       - name: Run archive checksum sidecar test suite
         run: make test-checksum

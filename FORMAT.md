@@ -95,7 +95,7 @@ Control and data blocks are described by a `BLOCK_DESCRIPTOR`:
 |---|---|---|
 | `type` | Variable Int | Block type identifier (see below) |
 | `compressor` | Null-terminated String | Compression method string (e.g. `lzma:max`, `storing`) |
-| `pos` | Variable Int | Byte position of the block in the archive |
+| `pos` | Variable Int | Backward offset from the descriptor that references the block (`footer_pos - block_pos` for control blocks; `dir_pos - block_pos` for data blocks) |
 | `origsize` | Variable Int | Uncompressed size in bytes |
 | `compsize` | Variable Int | Compressed size on disk |
 | `crc` | 32-bit uint | CRC32 of the uncompressed block data |
@@ -117,14 +117,13 @@ The `DIR_BLOCK` contains the complete catalog of files stored in the archive:
 1. **Data Blocks Definition**:
    - `num_of_blocks`: Total count of `DATA_BLOCK`s.
    - `num_of_files[]`: Array indicating how many files belong to each block (enabling solid compression grouping).
-   - `data_block[]`: Array of `BLOCK_DESCRIPTOR`s for each data block.
+   - Parallel arrays of length `num_of_blocks`: `compressor[]` (null-terminated method strings), relative backward offsets (`dir_pos - block_pos`), and `compsize[]`.
 2. **Directory Tree**:
    - `dirs_in_block`: Number of unique directories.
    - `dirs[]`: Array of directory path strings.
-   - `dir_numbers[]`: Map assigning each file to its parent directory.
-3. **File Attributes**:
-   - `total_files`: Total file entries.
+3. **File Attributes** (wire order; `total_files` is implicit from the name array length):
    - `name[]`: Relative filenames within their directory.
+   - `dir_numbers[]`: Map assigning each file to its parent directory.
    - `size[]`: Uncompressed file sizes.
    - `time[]`: 32-bit Unix timestamps (`uint32`, Y2038 limit).
    - `isdir[]`: Directory flags (boolean).
@@ -180,7 +179,7 @@ rep:512m+bcj+lzma:64m:max
 
 ## 8. Encryption Scheme
 
-* **Data Encryption (`-p`)**: Encrypts individual `DATA_BLOCK`s. The block compressor string is wrapped with a cipher descriptor (e.g. `aes-256/ctr+lzma`, or `aes-256-gcm+lzma` for AEAD).
+* **Data Encryption (`-p`)**: Encrypts individual `DATA_BLOCK`s. The block compressor string is wrapped with a cipher descriptor, e.g. `lzma+aes-256/ctr:a0:n1000:r0:i<iv>:s<salt>:c<code>` (legacy CTR/CFB, PBKDF2) or `lzma+aes-256/gcm:a1:m65536:t3:p1:i<nonce>:s<salt>:c<code>` (AEAD, Argon2id).
 * **Header Encryption (`-hp`)**: Encrypts **both** `DATA_BLOCK`s and metadata (`DIR_BLOCK` and `FOOTER_BLOCK`). The entire file inventory, filenames, directory structure, sizes, timestamps, and payloads are unreadable without the password (or `-kf` keyfile).
 * Key derivation utilizes **PKCS#5 PBKDF2** with HMAC-SHA-512 (`numIterations = 1000` by default) and random salts, or **Argon2id v1.3** (`m=64 MiB, t=3, p=1` default) for modern AEAD ciphers (`aes-128-gcm`, `aes-192-gcm`, `aes-256-gcm`).
 
@@ -204,4 +203,4 @@ Standard FreeArc archives compute every block, descriptor, and file checksum wit
 
 Some downstream archives compiled with custom FreeArc builds such as **FA_Protect** (by ProFrager — note that `ISDone.dll` itself is only the Inno Setup bridge, not the CRC modifier) keep the exact same `.arc` container layout (version `0x00000607`) and CRC-32 routine, changing only the reflected polynomial. For example, FitGirl `.bin` archives analyzed in [issue #14](https://github.com/seb3773/freearc-c/issues/14) (reported by `@fobsthedev`, `FA_Protect` origin clarified by `@Masquerade64`) use **`0x0895171b`**; other `FA_Protect` configurations may differ. Because the top nibble of `0x0895171b` is `0x0`, `((c >> 1) ^ 0x0895171b)` always leaves bits 28..31 zero before the final `^ 0xffffffff`, so every stored block, descriptor, and non-directory file CRC starts with `0xf`.
 
-`unarc` / `libunarc` / `unarc.dll` (and `arc` read commands delegated to `unarc`) accept opt-in `--crc-poly=<HEX>` (e.g. `--crc-poly=0x0895171b`) so integrity verification remains active instead of being bypassed. Default mode strictly enforces `0xEDB88320` and keeps hardware-accelerated PCLMUL/ARMv8 CRC-32 unchanged; `--crc-poly` is rejected on write/modify/repair commands (`a`/`u`/`f`/`d`/`m`/`r`/`rr`). Note that payload decompression still requires any external codecs referenced by `DIR_BLOCK` (such as `dispack070`, `rzs`, or `rzw`); on Windows, wrapping the installer's bundled `unarc.dll` (e.g. via `unarcapp`) is an alternative when additional `FA_Protect` modifications or external codecs apply.
+`unarc` / `libunarc` / `unarc.dll` (and `arc` read commands delegated to `unarc`) accept opt-in `--crc-poly=<HEX>` (e.g. `--crc-poly=0x0895171b`) so integrity verification remains active instead of being bypassed. Default mode strictly enforces `0xEDB88320` and keeps hardware-accelerated PCLMUL/ARMv8 CRC-32 unchanged; `--crc-poly` is accepted only by the read/listing/testing/extracting paths (`l`/`v`/`lt`/`lb`/`t`/`e`/`x`/`p`, `unarc`, `libunarc`, `unarc.dll`); `arc` rejects it on all management/write commands (`a`, `u`, `f`, `d`, `m`, `c`, `cw`, `ch`, `k`, `j`, `r`, `rr`, `s`). Note that payload decompression still requires any external codecs referenced by `DIR_BLOCK` (such as `dispack070`, `rzs`, or `rzw`); on Windows, wrapping the installer's bundled `unarc.dll` (e.g. via `unarcapp`) is an alternative when additional `FA_Protect` modifications or external codecs apply.

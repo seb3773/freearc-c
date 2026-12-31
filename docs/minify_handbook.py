@@ -252,6 +252,11 @@ def validate(html: str, repo_root: str) -> tuple:
     if len(rows) != len(dirs) or set(rows) != set(dirs):
         raise RuntimeError(f"CLS catalog mismatch: html={len(rows)} dirs={len(dirs)}")
 
+    fpm_rows = re.findall(r'<td><code>(fpm-[^<]+)</code>', html)
+    fpm_dirs = sorted(os.path.basename(d) for d in glob.glob(os.path.join(repo_root, "fpm/fpm-*")) if os.path.isdir(d))
+    if len(fpm_rows) != len(fpm_dirs) or set(fpm_rows) != set(fpm_dirs):
+        raise RuntimeError(f"FPM catalog mismatch: html={len(fpm_rows)} dirs={len(fpm_dirs)}")
+
     scripts = re.findall(r"<script[^>]*>(.*?)</script>", html, flags=re.S)
     js_checked = False
     for i, sc in enumerate(scripts):

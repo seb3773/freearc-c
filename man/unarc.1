@@ -3,7 +3,7 @@
 unarc \- FreeArc high-compression archive unpacker
 .SH SYNOPSIS
 .B unarc
-\fIcommand\fR [\fIoptions\fR] \fIarchive\fR [\fIfilenames...\fR]
+\fIcommand\fR [\fIoptions\fR] \fIarchive\fR[\fI.arc\fR] [\fIfilenames...\fR]
 .SH DESCRIPTION
 .B unarc
 is a lightweight, standalone decompression utility for FreeArc archives (.arc).
@@ -40,7 +40,7 @@ Extract files to standard output (pipe).
 Set destination directory for extracted files.
 .TP
 .BI \-ap PATH
-Set archive path prefix (accepted for compatibility; currently ignored by \fBunarc\fR — list/extract subfolders by passing paths on the command line).
+Filter entries matching the given archive path prefix.
 .TP
 .BI \-w PATH
 Set temporary files directory (attached form, no space: e.g. \fB-w/tmp\fR).
@@ -58,13 +58,13 @@ Do not overwrite existing files (on stdin EOF without \fB-o+\fR/\fB-o-\fR, extra
 Silent mode (suppress output except errors).
 .TP
 .BI \-x PATTERN\fR,\ \fB\-i\  PATTERN
-Exclude (\fB-xPATTERN\fR, attached form only in \fBunarc\fR) or include only (\fB-i PATTERN\fR or \fB-iPATTERN\fR) files matching pattern (\fB@listfile\fR supported).
+Exclude (\fB-x\fR) or include only (\fB-i\fR) files matching pattern (\fB@listfile\fR supported; both attached and space-separated forms accepted).
 .TP
 .B \-so
 Write extracted file contents to standard output.
 .TP
 .B \-\-noarcext
-Accepted for legacy compatibility; \fBunarc\fR never appends \fB.arc\fR (include the extension in the archive name).
+Do not automatically append \fB.arc\fR when the exact archive filename is missing.
 .TP
 .BI \-ld MEM\fR,\ \fB\-lc MEM
 Clamp decompression memory (\fB-ld\fR). \fB-lc MEM\fR / \fB-lc\fR\fIMEM\fR / \fB-lc=\fR\fIMEM\fR / \fB--LimitCompMem=\fR\fIMEM\fR accept a compression-memory budget for shared command lines (space-separated \fB-lc 256m\fR is accepted); in \fBunarc\fR this budget has no effect on decompression (use \fB-ld\fR to limit extraction memory).

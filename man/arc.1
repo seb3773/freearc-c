@@ -238,7 +238,7 @@ Load an FPM ABI v1 plugin (repeatable; trusted directories only, never CWD), set
 Maximize compression ratio while remaining format-compatible with legacy \fBunarc 0.67\fR.
 .TP
 .BI \-mc= N\fR,\ \fB\-fb= N
-Override LZMA match finder search cycles (\fB1..10000\fR; \fB16..1000\fR recommended) and fast bytes (\fB32..273\fR). \fB-mc\fR applies to Bit-Exact explicit chains (including \fB-m lzma:...\fR), \fB-nobitexact\fR auto presets, and the bare \fBlzma\fR alias; \fB-fb\fR applies to \fB-nobitexact\fR auto presets (\fB-m4\fR..\fB-m9\fR) and the bare \fBlzma\fR alias only. Under \fB-nobitexact\fR, both are ignored for explicit non-auto chains (e.g. \fB-nobitexact -m lzma:64m\fR); in Bit-Exact mode \fB-fb\fR is ignored.
+Override LZMA match finder search cycles (\fB1..10000\fR; \fB16..1000\fR recommended) and fast bytes (\fB32..273\fR). \fB-mc\fR applies to both Bit-Exact and \fB-nobitexact\fR explicit chains as well as \fB-nobitexact\fR auto presets; \fB-fb\fR applies to \fB-nobitexact\fR auto presets (\fB-m4\fR..\fB-m9\fR) and the bare \fBlzma\fR alias only (ignored in Bit-Exact mode).
 .TP
 .B \-y\fR,\ \fB\-o+\fR,\ \fB\-o-\fR,\ \fB\-n
 Overwrite/skip policy (active in \fBunarc\fR and delegated \fBarc l/t/e/x/p\fR; compatibility no-ops in \fBarc\fR creation commands). Note: \fB-n\fR\fIMASK\fR is an include filter in \fBarc\fR (same as \fB-i\fR\fIMASK\fR), matching FreeArc 0.67; bare \fB-n\fR is a no-op in \fBarc\fR creation commands and never-overwrite in \fBunarc\fR.

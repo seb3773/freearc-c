@@ -55,10 +55,15 @@ arc = -nobitexact
 ; dna  = ppmd:16:256m
 
 ; --- External compressors (e.g. for installers / unarc.dll wrappers) ---
+; Security: [External compressor:*] sections from an auto-discovered CWD ./arc.ini
+; are IGNORED with a warning. Pass -cfg ./arc.ini to trust a local config file
+; explicitly, or place arc.ini beside arc / in /etc.
+;
 ; FreeArc-c resolves relative tool names in this order:
 ;   1. Directory of the active arc.ini (-cfg or auto-discovered)
 ;   2. Directory of arc / unarc / unarc.dll (e.g. Inno Setup {tmp})
-;   3. PATH / current working directory
+;   3. Temporary working directory (temp workdir)
+;   4. PATH (no forced ./ prefix on Unix)
 ; Note: SREP is already built into arc / unarc / unarc.dll and does not need
 ; an [External compressor:srep] section unless --external-srep is passed.
 ;

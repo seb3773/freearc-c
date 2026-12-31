@@ -6,12 +6,12 @@ Every **FreeArc-c** SFX stub is compiled directly from the modern C/C++ decoder 
 
 ## 1. Available SFX Variants
 
-Four variants are built per platform into `build/<platform>/` *(RISC-V 64 stubs are not prebuilt in `build/linux-riscv64/`; run `make riscv64` with `g++-riscv64-linux-gnu` to produce them)*:
+Four variants are produced per platform by `make` into `build/<platform>/` (`build/` is generated and not tracked in Git; `arc-gui.sfx` on Linux requires X11 dev headers `libx11-dev` to compile while runtime loads `libX11.so.6` via `dlopen`; RISC-V 64 stubs require `make riscv64`):
 
 | Variant | Alias | Linux x64 / ARM64 / RV64 | Windows x64 | Included Capabilities |
 |---|---|---|---|---|
 | **Standard CLI** | `default` (`-sfx`) | `arc.sfx` | `arc.sfx.exe` | Full built-in codecs (`lzma`, `ppmd`, `grzip`, `tornado`, `tta`, `srep`, `rep`, `delta`, `dict`, `lzp`, `mm`, `bcj`, `4x4`), `AES`/`Serpent`/`Blowfish`/`Twofish`, external `arc.ini`, CLS v0.10/v0.11 (external & `--embed-cls`), `--verify-checksum` |
-| **Lightweight Mini** | `mini` | `arc-mini.sfx` | `arc-mini.sfx.exe` | Compact core decoders (`storing`, `lzma`, `bcj`, `rep`, `delta`, `srep`, `4x4`, CLS v0.10/v0.11 external & `--embed-cls`). Omits encryption, legacy extras (`ppmd`/`grzip`/`tornado`/`tta`/`mm`/`lzp`/`dict`), `External` CLI, and checksums for ~41–58% smaller footprint |
+| **Lightweight Mini** | `mini` | `arc-mini.sfx` | `arc-mini.sfx.exe` | Compact core decoders (`storing`, `lzma`, `bcj`, `rep`, `delta`, `srep`, `4x4`, CLS v0.10/v0.11 external & `--embed-cls`). Omits encryption, legacy extras (`ppmd`/`grzip`/`tornado`/`tta`/`mm`/`lzp`/`dict`), `External` CLI, and checksums for ~43–60% smaller footprint (snapshot values vary by platform/toolchain) |
 | **Minimalist GUI** | `gui` | `arc-gui.sfx` | `arc-gui.sfx.exe` | Zip-SFX style extraction dialog (destination input, `Browse...`, overwrite toggle, password & overwrite prompts, progress bar). **Win64**: native Win32 (`-mwindows`, zero external DLLs). **Linux**: runtime `dlopen("libX11.so.6")` with zero link deps (`zenity`/`kdialog` browse if present); automatically falls back to CLI console when `$DISPLAY` is unset or `-s`/`-l`/`-v`/`-lt`/`-t`/`-p` is given |
 | **Installer** | `inst` | `arc-inst.sfx` | `arc-inst.sfx.exe` | Extracts payload into a unique temporary directory, runs the configured setup script/binary (`Run=` comment directive or auto-detected installer), forwards child exit status, and recursively wipes the temp directory |
 
@@ -19,7 +19,7 @@ Four variants are built per platform into `build/<platform>/` *(RISC-V 64 stubs 
 
 ## 2. Creating & Cross-Creating SFX Packages
 
-Both `arc a -sfx[=ALIAS|PATH]` (direct creation) and `arc s` (converting an existing `.arc`) work on any host OS, including generating Windows `.exe` or ARM64/RISC-V ELF executables from Linux x86_64. Pass a basename **without** `.arc` (e.g. `Setup`, not `Setup.arc`) so the output receives `.sfx`/`.exe`; an explicit `.arc` suffix is kept and produces an executable file named `.arc`:
+Both `arc a -sfx[=ALIAS|PATH]` (direct creation) and `arc s` (converting an existing `.arc`) work on any host OS, including generating Windows `.exe` or ARM64/RISC-V ELF executables from Linux x86_64 *(cross-OS aliases such as `-sfx=win64*`, `-sfx=arm64*`, and `-sfx=riscv64*` require the target stubs built first via `make win64` / `make arm64` / `make riscv64`, or a custom `-sfx=/path/to/stub`)*. Pass a basename **without** `.arc` (e.g. `Setup`, not `Setup.arc`) so the output receives `.sfx`/`.exe`; an explicit `.arc` suffix is kept and produces an executable file named `.arc`:
 
 ```bash
 # 1. Native standard SFX (outputs app.sfx on Linux, app.exe on Windows)
@@ -74,12 +74,13 @@ Running an SFX executable with no arguments defaults to `-x` (extract with paths
 Usage: <sfx_binary> [options] [filenames...]
   -l / -v / -lt / -lb      list / verbose / technical / bare archive listing
   -x / -e                  extract with / without pathnames (default: -x)
-  -t / -p / -so            test integrity / extract to stdout
+  -t / -p / -so            test integrity / extract to stdout (bare -p only; use -so unambiguously)
   -dp{Path} / -d{Path}     set destination directory
   -w{Path}                 set temporary working directory
-  -p{Pass}                 archive password
+  -p{Pass} / -p {Pass}     archive password (space form requires Pass not starting with '-')
+  -hp{Pass} / -kf{File}    header password / keyfile (--keyfile=, -okf, --oldkeyfile=)
   -y / -n                  overwrite All / skip All existing files
-  -s / -s1 / -s2           silent / suppress interactive GUI & stdout
+  -s / -s0 / -s1 / -s2 / -q  verbosity / silent (suppress interactive GUI & stdout)
   -mt{N} / -ld{Size}       thread count / max decompression memory
   -x{Pat} / -i{Pat}        exclude / include pattern (@listfile supported)
   --logfile={File}         write extraction log to file

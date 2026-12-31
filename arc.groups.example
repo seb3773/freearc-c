@@ -31,8 +31,8 @@
 ; maintaining group lists), you can also use the opt-in `--auto-cls` flag
 ; (queries CLS_PROBE on installed v0.11 plugins).
 ;
-; Note: formats without a dedicated FreeArc-c CLS plugin yet (e.g. .flac)
-; are intentionally omitted here. Note also that $pnm below includes *.bmp,
+; Note: some formats with a dedicated CLS plugin (e.g. .flac via cls-flac) are
+; intentionally not routed in this example. Note also that $pnm below includes *.bmp,
 ; which can override the built-in $bmp (mm+grzip) routing if combined with defaults.
 ; =============================================================================
 

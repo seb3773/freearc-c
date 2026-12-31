@@ -14,7 +14,7 @@
     --code-fg: #e5e7eb;
     --fg: #1c1917;
     --fg-muted: #57534e;
-    --fg-subtle: #78716c;
+    --fg-subtle: #a8a29e;
     --border: #e5e7eb;
     --border-strong: #d1d5db;
     --accent: #2563eb;
@@ -56,7 +56,7 @@
     --code-fg: #e5e7eb;
     --fg: #e7e5e4;
     --fg-muted: #a8a29e;
-    --fg-subtle: #78716c;
+    --fg-subtle: #a8a29e;
     --border: #262b3b;
     --border-strong: #374151;
     --accent: #60a5fa;
@@ -744,7 +744,7 @@
     </div>
 
     <div class="search-wrap">
-      <input type="search" id="globalSearch" placeholder="Rechercher options, codecs, CLS…">
+      <input type="search" id="globalSearch" aria-label="Rechercher dans le guide" placeholder="Rechercher options, codecs, CLS…">
       <div class="search-meta" id="searchMeta"></div>
     </div>
 
@@ -1022,6 +1022,7 @@ arc a --fpm=dicom:hashuid=1,dry_run=1 study.arc dicom_dir/</code></pre>
 
       <figure class="diagram">
         <svg viewBox="0 0 880 140" width="100%" style="max-width:860px;height:auto;" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Schéma du pipeline de compression FreeArc-c">
+          <title>Pipeline de compression FreeArc-c</title>
           <defs>
             <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
               <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor"/>
@@ -1331,7 +1332,7 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
 
       <h3>Catalogue interactif complet — Les 57 plugins CLS</h3>
       <div class="cls-toolbar">
-        <input type="search" id="clsFilter" placeholder="Filtrer les 57 plugins par nom, format, licence… (ex. wwise, rust, ktx2, wlz4)">
+        <input type="search" id="clsFilter" aria-label="Filtrer les plugins CLS" placeholder="Filtrer les 57 plugins par nom, format, licence… (ex. wwise, rust, ktx2, wlz4)">
         <button class="pill active" data-cat="all">Tous (57)</button>
         <button class="pill" data-cat="general">Général</button>
         <button class="pill" data-cat="fast">Décodage rapide</button>
@@ -1554,7 +1555,7 @@ packcmd   = lolz_x64 {options} $$arcdatafile$$.tmp $$arcpackedfile$$.tmp
 unpackcmd = cls-lolz_x64 $$arcpackedfile$$.tmp $$arcdatafile$$.tmp</code></pre></div>
 
       <h3>Routage personnalisé par extension avec <code>arc.groups</code></h3>
-      <p>Copiez <code>arc.groups.example</code> vers <code>arc.groups</code> (ou passez <code>--groups=my.groups</code>) pour router explicitement des extensions comme <code>*.dds</code>, <code>*.ktx2</code>, <code>*.mca</code>, <code>*.cso</code>, <code>*.wem</code>/<code>*.bnk</code>/<code>*.pck</code> et <code>*.npy</code> — fonctionne parfaitement même avec <code>-nobitexact</code>. Chaque règle utilise <strong>un jeton par ligne</strong> (l’en-tête <code>$groupe</code> seul sur sa ligne, suivi d’un motif glob par ligne) :</p>
+      <p>Copiez <code>arc.groups.example</code> vers <code>arc.groups</code> (ou passez <code>--groups=my.groups</code>) pour router explicitement des extensions comme <code>*.dds</code>, <code>*.ktx2</code>, <code>*.mca</code>, <code>*.cso</code>, <code>*.wem</code>/<code>*.bnk</code>/<code>*.pck</code> et <code>*.npy</code> — fonctionne parfaitement même avec <code>-nobitexact</code>. Chaque règle utilise <strong>un jeton par ligne</strong> (l’en-tête <code>$group</code> seul sur sa ligne, suivi d’un motif glob par ligne) :</p>
       <div class="code-wrap"><pre><code>$dds
 *.dds
 
@@ -1659,7 +1660,7 @@ arc s --sha256 backup.arc backup.sfx</code></pre></div>
               <option value="fast">Sauvegarde rapide (-m3)</option>
               <option value="fastdec">Extraction rapide (lz6 ; cls-lz6 requis)</option>
               <option value="game">Repack de jeu (srep+lzma:max)</option>
-              <option value="reflate">ZIP/PNG/DOCX (reflate+srep+lzma)</option>
+              <option value="reflate">ZIP/PNG/DOCX (reflate+srep+lzma ; cls-reflate à côté d’arc et d’unarc)</option>
               <option value="auto">Détection auto CLS (--auto-cls)</option>
               <option value="legacy">Historique 0.67 bit-exact (-m5)</option>
             </select>
@@ -1716,7 +1717,7 @@ arc s --sha256 backup.arc backup.sfx</code></pre></div>
           <label><input type="checkbox" id="bCopyCls"> <code>--copy-cls</code></label>
         </div>
         <div class="code-wrap" style="margin:0"><pre><code id="bOut"></code></pre></div>
-        <p>Les chemins contenant des espaces sont entourés de guillemets. <code>backup.arc</code> et <code>my_folder/</code> restent nus ; <code>My Folder/</code> devient <code>"My Folder/"</code>. L’objectif extraction rapide génère <code>-mlz6:mode=seq:l=15</code> et nécessite <code>cls-lz6.so</code> / <code>cls-lz6.dll</code> à côté d’<code>arc</code> et d’<code>unarc</code>. Si vous activez le chiffrement, remplacez <code>YourPassword</code> : l’argument <code>-p</code> / <code>-hp</code> reste visible dans l’historique du shell.</p>
+        <p>Les chemins contenant des espaces sont entourés de guillemets. <code>backup.arc</code> et <code>my_folder/</code> restent nus ; <code>My Folder/</code> devient <code>"My Folder/"</code>. L’objectif extraction rapide génère <code>-mlz6:mode=seq:l=15</code> et nécessite <code>cls-lz6.so</code> / <code>cls-lz6.dll</code> à côté d’<code>arc</code> et d’<code>unarc</code>. Si vous activez le chiffrement, remplacez <code>VotreMotDePasse</code> : l’argument <code>-p</code> / <code>-hp</code> reste visible dans l’historique du shell.</p>
       </div>
 
       <h3>Recettes éprouvées</h3>
@@ -1768,7 +1769,7 @@ arc a -mnest:swap16=1+delta+lzma:max be16.arc raw_be/</code></pre></div>
             <tr><td>Anciens <code>cls-*.dll</code> 32 bits ignorés sous Win64</td><td>Un processus 64 bits ne peut pas charger une DLL 32 bits. Utilisez les plugins 64 bits de <code>cls/</code> ou appelez <code>*_x64.exe</code> via <code>arc.ini</code>.</td></tr>
             <tr><td><code>-mdds+lzma</code> cassé après fusion d’<code>arc.ini</code></td><td>Ne redéfinissez jamais un nom nu de plugin (<code>dds = dds+lzma</code>). Nommez les alias distinctement (<code>dds_lzma = dds+lzma</code>).</td></tr>
             <tr><td><code>unarc t</code> échoue sur une archive CLS</td><td><code>unarc l</code> peut encore lister les fichiers. Le test et l’extraction nécessitent le <code>cls-*.so</code> ou <code>cls-*.dll</code> correspondant à côté d’<code>unarc</code> (ou un SFX avec <code>--embed-cls</code>).</td></tr>
-            <tr><td><code>-mlz6:seq:l=15</code> échoue</td><td><code>cls-lz6</code> attend <code>clé=valeur</code>. Utilisez <code>-mlz6:mode=seq:l=15</code>, avec <code>cls-lz6.so</code> / <code>cls-lz6.dll</code> à côté d’<code>arc</code> et d’<code>unarc</code>.</td></tr>
+            <tr><td><code>-mlz6:seq:l=15</code> échoue</td><td><code>cls-lz6</code> attend des paires <code>key=value</code>. Utilisez <code>-mlz6:mode=seq:l=15</code>, avec <code>cls-lz6.so</code> / <code>cls-lz6.dll</code> à côté d’<code>arc</code> et d’<code>unarc</code>.</td></tr>
             <tr><td>Le mot de passe apparaît dans l’historique du shell</td><td><code>-p</code> et <code>-hp</code> prennent le secret en ligne de commande. Les exemples et le générateur montrent cette forme ; l’historique la conserve.</td></tr>
             <tr><td>Codes de sortie en script (<code>0</code> vs <code>2</code>)</td><td><code>0</code> = succès (y compris <code>--help</code>, <code>--version</code> et l’aide affichée par <code>arc</code>/<code>unarc</code> sans argument). <code>2</code> = erreur (commande/option inconnue, erreur E/S ou CRC/test, mot de passe absent/erroné, refus mémoire <code>-ld</code>, invite d’écrasement interrompue sur EOF, fichier annexe absent ou invalide sous <code>--verify-*</code>).</td></tr>
             <tr><td><code>-hp</code> consomme le drapeau suivant comme mot de passe</td><td><code>-hp</code> nu prend toujours le jeton suivant comme mot de passe (ex. <code>-hp -rr3%</code> définit le mot de passe à <code>-rr3%</code> et n’ajoute aucune récupération). Placez toujours le mot de passe juste après <code>-hp</code>.</td></tr>
@@ -1845,7 +1846,7 @@ arc a -mnest:swap16=1+delta+lzma:max be16.arc raw_be/</code></pre></div>
 <script>
 (() => {
   // Keep EN/FR/RU switcher aligned between .html, .lz0.html, and .min.html editions
-  const suf = location.pathname.endsWith('.lz0.html') ? '.lz0.html' : (location.pathname.endsWith('.min.html') ? '.min.html' : '.html');
+  const suf = location.pathname.endsWith('.lz0.html') ? '.lz0.html' : '.html';
   document.querySelectorAll('.lang-link').forEach(a => {
     const base = a.dataset.base;
     if (base) a.setAttribute('href', base + suf);

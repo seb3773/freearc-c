@@ -41,10 +41,12 @@ both:
 
 handbook:
 	python3 docs/minify_handbook.py docs/freearc-c-handbook.html docs/freearc-c-handbook.lz0.html
+	python3 docs/minify_handbook.py docs/freearc-c-handbook.fr.html docs/freearc-c-handbook.fr.lz0.html
 	python3 docs/minify_handbook.py docs/freearc-c-handbook.ru.html docs/freearc-c-handbook.ru.lz0.html
 
 handbook-check:
 	python3 docs/minify_handbook.py --check docs/freearc-c-handbook.html docs/freearc-c-handbook.lz0.html
+	python3 docs/minify_handbook.py --check docs/freearc-c-handbook.fr.html docs/freearc-c-handbook.fr.lz0.html
 	python3 docs/minify_handbook.py --check docs/freearc-c-handbook.ru.html docs/freearc-c-handbook.ru.lz0.html
 
 all-platforms:
