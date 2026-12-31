@@ -87,21 +87,23 @@ arc a --no-fpm --fpm=manifest backup.arc ./data
 ```
 
 ### Влияние на размер бинарников (измерено, stripped)
-Переключатель времени компиляции: `make ENABLE_FPM=0` полностью удаляет весь код хоста FPM.
+Переключатель времени компиляции: `make ENABLE_FPM=0` полностью удаляет весь код хоста FPM (заглушки SFX и `libunarc` всегда собираются без FPM).
 
-| Платформа | Бинарник | Без FPM (`ENABLE_FPM=0`) | С FPM (`ENABLE_FPM=1`) | Дельта |
-|---|---|---:|---:|---:|
-| **Win64** | `arc.exe` | `2 023 936 B` | `2 036 736 B` | **`+12 800 B` (+12.5 KiB, +0.63%)** |
-| **Win64** | `unarc.exe` | `764 928 B` | `773 120 B` | **`+8 192 B` (+8.0 KiB, +1.07%)** |
-| **Win64** | `arc.sfx.exe` | `769 536 B` | `769 536 B` | **`+0 B` (0%)** |
-| **Win64** | `arc-mini.sfx.exe` | `431 616 B` | `431 616 B` | **`+0 B` (0%)** |
-| **Win64** | `fpm-manifest.dll` | — | `166 400 B` | Статический libgcc/libstdc++, экспортирует только `FpmMain` |
-| **Linux** | `arc` | `1 719 232 B` | `1 731 520 B` | **`+12 288 B` (+12.0 KiB, +0.71%)** |
-| **Linux** | `unarc` | `475 840 B` | `479 936 B` | **`+4 096 B` (+4.0 KiB, +0.86%)** |
-| **Linux** | `arc.sfx` / `arc-mini.sfx` | `467 640 B`* / `188 436 B` | `479 936 B`* / `188 436 B` | **`+0 B` FPM (0 строк FPM)** |
-| **Linux** | `fpm-manifest.so` | — | `18 168 B` | Экспортирует только `FpmMain`, 0 лишних `.so`-зависимостей |
+| Платформа | Бинарник | Текущий размер (stripped) | Примечание |
+|---|---|---:|---|
+| **Win64** | `arc.exe` | `2 296 320 B` | FPM включён (`+12 800 B` на базовом измерении ABI v1) |
+| **Win64** | `unarc.exe` | `892 416 B` | FPM включён (`+8 192 B` на базовом измерении ABI v1) |
+| **Win64** | `arc.sfx.exe` | `812 544 B` | Без FPM (`+0 B`, 0 строк FPM) |
+| **Win64** | `arc-mini.sfx.exe` | `456 192 B` | Без FPM (`+0 B`, 0 строк FPM) |
+| **Win64** | `unarc.dll` | `799 232 B` | Без FPM (`+0 B`, 0 строк FPM) |
+| **Win64** | `fpm-manifest.dll` | `205 824 B` | Статический libgcc/libstdc++, экспортирует только `FpmMain` |
+| **Linux** | `arc` | `1 821 696 B` | FPM включён (`+12 288 B` на базовом измерении ABI v1) |
+| **Linux** | `unarc` | `578 272 B` | FPM включён (`+4 096 B` на базовом измерении ABI v1) |
+| **Linux** | `arc.sfx` / `arc-mini.sfx` | `508 608 B` / `204 820 B` | Без FPM (`+0 B`, проверено: `0 строк FPM`) |
+| **Linux** | `libunarc.so` | `535 136 B` | Без FPM (`+0 B`, проверено: `0 строк FPM`) |
+| **Linux** | `fpm-manifest.so` | `30 456 B` | Экспортирует только `FpmMain`, 0 лишних `.so`-зависимостей |
 
-*\*Дельта `arc.sfx` соответствует коммиту `d4047c8` (оптимизации декодеров TTA/Delta); сам FPM добавляет 0 байт и 0 строк во все бинарники SFX и `libunarc`.*
+*Размеры всех 22 встроенных плагинов (Linux / Win64 / RISC-V 64) приведены в справочнике (`docs/freearc-c-handbook.ru.html` §7b). `tests/test_fpm_abi.py` проверяет отсутствие строк FPM в `arc.sfx`, `arc-mini.sfx` и `libunarc.so`.*
 
 **Накладные расходы во время выполнения, когда FPM не используется:** ноль вызовов `dlopen`, ноль сканирований каталогов, ноль лишних аллокаций и ноль инструкций внутри циклов сжатия/распаковки.
 
@@ -138,7 +140,7 @@ FPM_EXPORT FPM_MAIN FpmMain;
      - Первый проход с `flags = FPM_CONTAINER_FLAG_PROBE`, `dest_dir = NULL` — быстро возвращайте `FPM_ACTION_SKIP` для не-контейнеров (временные каталоги не создаются).
      - Второй проход с `flags = 0`, `dest_dir = <host temp dir>` — распакуйте содержимое, заполните `out_file_count`, `out_total_bytes` и при необходимости `out_flags |= FPM_CONTAINER_FLAG_KEEP_ROOT`.
   3. `FPM_ARCHIVE_BEGIN` + `FPM_ENTRY` (`stage = FPM_STAGE_PRE_ADD`) (только `FPM_CAP_PRE_ADD`) — возвращайте `FPM_ACTION_ALLOW` (`0`), `FPM_ACTION_SKIP` (`1`), `FPM_ACTION_ABORT` (`2`, код выхода ≠ 0) или `FPM_ACTION_STOP` (`3`, чистое завершение dry-run с кодом `0`).
-  4. `write_archive`: **`FPM_ARC_BYTES` (только `FPM_CAP_ARC_TAP`) передаёт байты потоково *во время* записи архива — *до* пост-записывающего `FPM_ARCHIVE_BEGIN`!**
+  4. `write_archive`: **`FPM_ARC_BYTES` (только `FPM_CAP_ARC_TAP`) передаёт байты потоково *во время* записи архива — *до* пост-записывающего `FPM_ARCHIVE_BEGIN`!** Возврат `FPM_ACTION_ABORT` (`2`) или фатальной отрицательной ошибки корректно прерывает запись (код выхода ≠ 0).
      - **Правило:** никогда не сбрасывайте буферы потокового хеша/подписи внутри `FPM_ARCHIVE_BEGIN`! Сбрасывайте состояние запуска внутри `FPM_ARCHIVE_END` (и лениво инициализируйте в `FPM_INIT`).
   5. `FPM_ARCHIVE_BEGIN` (только `FPM_CAP_HOOK`) — пропускается, если `begin_sent` уже был доставлен этому экземпляру плагина.
   6. `FPM_ENTRY` (`stage = FPM_STAGE_ADD`, только `FPM_CAP_HOOK`) — передаёт все обычные файлы и verbatim-блоки с точными `block_index` и `compressor`.
@@ -243,8 +245,9 @@ typedef struct FpmContainerRequest {
 | `common/blake2b.h` | Хешер BLAKE2b-512 / с переменной длиной выхода (используется в `fpm-sign`). |
 | `common/cls_detect.h` | Сканирует установленные плагины `cls-*` и сопоставляет семейства файлов со всеми 57 кодеками CLS. |
 | `common/crc32.h` | Быстрый CRC-32 (SFV/IEEE). |
-| `common/ed25519.h` | Портативная подпись/проверка Ed25519 (совместимая с Minisign). |
-| `common/gzip_stream.h` | Потоковый читатель gzip/BGZF (использует встроенное подмножество zlib `Z_SOLO`). |
+| `common/ed25519.h` | Портативная подпись/проверка Ed25519 (совместимая с Minisign, отклоняет ключи малого порядка). |
+| `common/fpm_util.h` | Общие безопасные утилиты: `AtomicFile` / `write_all_atomic`, UTF-8 Win32 I/O, строгий разбор параметров, экранирование JSON (RFC-8259), `secure_zero`. |
+| `common/gzip_stream.h` | Потоковый читатель gzip/BGZF (использует встроенное подмножество zlib `Z_SOLO`; обнаруживает усечённые потоки). |
 | `common/lang_detect.h` | Контекстно-защищённые эвристики определения языка/региона для игровых деревьев каталогов. |
 | `common/md5.h` | Потоковый хешер MD5. |
 | `common/sha256.h` | Потоковый хешер SHA-256. |

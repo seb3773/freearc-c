@@ -87,21 +87,23 @@ arc a --no-fpm --fpm=manifest backup.arc ./data
 ```
 
 ### Binary Size Footprint (Measured, Stripped)
-Compile-time toggle: `make ENABLE_FPM=0` removes all FPM host code completely.
+Compile-time toggle: `make ENABLE_FPM=0` removes all FPM host code completely (SFX stubs and `libunarc` always exclude FPM).
 
-| Platform | Binary | Without FPM (`ENABLE_FPM=0`) | With FPM (`ENABLE_FPM=1`) | Delta |
-|---|---|---:|---:|---:|
-| **Win64** | `arc.exe` | `2 023 936 B` | `2 036 736 B` | **`+12 800 B` (+12.5 KiB, +0.63%)** |
-| **Win64** | `unarc.exe` | `764 928 B` | `773 120 B` | **`+8 192 B` (+8.0 KiB, +1.07%)** |
-| **Win64** | `arc.sfx.exe` | `769 536 B` | `769 536 B` | **`+0 B` (0%)** |
-| **Win64** | `arc-mini.sfx.exe` | `431 616 B` | `431 616 B` | **`+0 B` (0%)** |
-| **Win64** | `fpm-manifest.dll` | — | `166 400 B` | Static libgcc/libstdc++, exports `FpmMain` only |
-| **Linux** | `arc` | `1 719 232 B` | `1 731 520 B` | **`+12 288 B` (+12.0 KiB, +0.71%)** |
-| **Linux** | `unarc` | `475 840 B` | `479 936 B` | **`+4 096 B` (+4.0 KiB, +0.86%)** |
-| **Linux** | `arc.sfx` / `arc-mini.sfx` | `467 640 B`* / `188 436 B` | `479 936 B`* / `188 436 B` | **`+0 B` FPM (0 FPM strings)** |
-| **Linux** | `fpm-manifest.so` | — | `18 168 B` | Exports `FpmMain` only, 0 extra `.so` deps |
+| Platform | Binary | Current size (stripped) | Notes |
+|---|---|---:|---|
+| **Win64** | `arc.exe` | `2 296 320 B` | FPM enabled (`+12 800 B` measured at initial ABI v1 baseline) |
+| **Win64** | `unarc.exe` | `892 416 B` | FPM enabled (`+8 192 B` measured at initial ABI v1 baseline) |
+| **Win64** | `arc.sfx.exe` | `812 544 B` | FPM excluded (`+0 B`, 0 FPM strings) |
+| **Win64** | `arc-mini.sfx.exe` | `456 192 B` | FPM excluded (`+0 B`, 0 FPM strings) |
+| **Win64** | `unarc.dll` | `799 232 B` | FPM excluded (`+0 B`, 0 FPM strings) |
+| **Win64** | `fpm-manifest.dll` | `205 824 B` | Static libgcc/libstdc++, exports `FpmMain` only |
+| **Linux** | `arc` | `1 821 696 B` | FPM enabled (`+12 288 B` measured at initial ABI v1 baseline) |
+| **Linux** | `unarc` | `578 272 B` | FPM enabled (`+4 096 B` measured at initial ABI v1 baseline) |
+| **Linux** | `arc.sfx` / `arc-mini.sfx` | `508 608 B` / `204 820 B` | FPM excluded (`+0 B`, verified `0 FPM strings`) |
+| **Linux** | `libunarc.so` | `535 136 B` | FPM excluded (`+0 B`, verified `0 FPM strings`) |
+| **Linux** | `fpm-manifest.so` | `30 456 B` | Exports `FpmMain` only, 0 extra `.so` deps |
 
-*\*`arc.sfx` delta matches commit `d4047c8` (TTA/Delta decoder optimizations); FPM itself contributes 0 bytes and 0 strings to all SFX binaries and `libunarc`.*
+*All 22 bundled plugin sizes (Linux / Win64 / RISC-V 64) are listed in the handbook (`docs/freearc-c-handbook.html` §7b). `tests/test_fpm_abi.py` verifies `0 FPM strings` on `arc.sfx`, `arc-mini.sfx`, and `libunarc.so`.*
 
 **Runtime overhead when unused:** zero `dlopen`, zero directory scans, zero extra allocations, and zero instructions inside compression/decompression loops.
 
@@ -138,7 +140,7 @@ Understanding exact call order prevents subtle state-reset bugs:
      - First pass with `flags = FPM_CONTAINER_FLAG_PROBE`, `dest_dir = NULL` — return `FPM_ACTION_SKIP` fast for non-containers (zero temp dirs created).
      - Second pass with `flags = 0`, `dest_dir = <host temp dir>` — extract, set `out_file_count`, `out_total_bytes`, and optional `out_flags |= FPM_CONTAINER_FLAG_KEEP_ROOT`.
   3. `FPM_ARCHIVE_BEGIN` + `FPM_ENTRY` (`stage = FPM_STAGE_PRE_ADD`) (`FPM_CAP_PRE_ADD` only) — return `FPM_ACTION_ALLOW` (`0`), `FPM_ACTION_SKIP` (`1`), `FPM_ACTION_ABORT` (`2`, exit ≠ 0), or `FPM_ACTION_STOP` (`3`, clean dry-run exit `0`).
-  4. `write_archive`: **`FPM_ARC_BYTES` (`FPM_CAP_ARC_TAP` only) streams bytes *during* archive write — *before* the post-write `FPM_ARCHIVE_BEGIN`!**
+  4. `write_archive`: **`FPM_ARC_BYTES` (`FPM_CAP_ARC_TAP` only) streams bytes *during* archive write — *before* the post-write `FPM_ARCHIVE_BEGIN`!** Returning `FPM_ACTION_ABORT` (`2`) or a hard negative error aborts the write cleanly (exit ≠ 0).
      - **Rule:** Never reset streaming hash/signature buffers inside `FPM_ARCHIVE_BEGIN`! Reset per-run state inside `FPM_ARCHIVE_END` (and initialize lazily on `FPM_INIT`).
   5. `FPM_ARCHIVE_BEGIN` (`FPM_CAP_HOOK` only) — skipped if `begin_sent` was already delivered for this plugin instance.
   6. `FPM_ENTRY` (`stage = FPM_STAGE_ADD`, `FPM_CAP_HOOK` only) — emits all regular files and verbatim blocks with exact `block_index` and `compressor`.
@@ -243,8 +245,9 @@ Reuse these audited, zero-dependency headers instead of reimplementing crypto or
 | `common/blake2b.h` | BLAKE2b-512 / variable-output hasher (used by `fpm-sign`). |
 | `common/cls_detect.h` | Scans installed `cls-*` plugins and maps file families to all 57 CLS codecs. |
 | `common/crc32.h` | Fast CRC-32 (SFV/IEEE). |
-| `common/ed25519.h` | Portable Ed25519 sign/verify (Minisign-compatible). |
-| `common/gzip_stream.h` | Streaming gzip/BGZF reader (uses vendored `Z_SOLO` zlib subset). |
+| `common/ed25519.h` | Portable Ed25519 sign/verify (Minisign-compatible, rejects small-order keys). |
+| `common/fpm_util.h` | Shared safe helpers: `AtomicFile` / `write_all_atomic`, UTF-8 Win32 I/O, strict param parsers, RFC-8259 JSON escaping, `secure_zero`. |
+| `common/gzip_stream.h` | Streaming gzip/BGZF reader (uses vendored `Z_SOLO` zlib subset; detects truncated streams). |
 | `common/lang_detect.h` | Context-guarded language/region heuristics for game trees. |
 | `common/md5.h` | MD5 streaming hasher. |
 | `common/sha256.h` | SHA-256 streaming hasher. |

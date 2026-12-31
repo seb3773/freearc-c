@@ -14,7 +14,7 @@ fpm/
 ├── fpm-exports.map      # Linker version script exporting only FpmMain
 ├── Makefile             # Build targets for bundled FPM plugins (Linux & Win64)
 ├── README.md            # This overview
-└── common/              # Shared header-only helpers (b3.h, blake2b.h, cls_detect.h, crc32.h, ed25519.h, gzip_stream.h, lang_detect.h, md5.h, sha256.h, sha512.h, utf8.h)
+└── common/              # Shared header-only helpers (b3.h, blake2b.h, cls_detect.h, crc32.h, ed25519.h, fpm_util.h, gzip_stream.h, lang_detect.h, md5.h, sha256.h, sha512.h, utf8.h)
 └── fpm-manifest/        # Pilot plugin: JSONL / CSV archive manifest sidecar
     ├── fpm-manifest.cpp
     └── README.md

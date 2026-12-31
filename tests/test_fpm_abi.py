@@ -12,6 +12,7 @@ import base64
 import ctypes
 import glob
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -122,22 +123,27 @@ def env_c():
     return e
 
 
-def elf_check_so(path):
+def elf_check_so(path, nm_bin="nm", readelf_bin="readelf", expected_machine=None):
     """Validate single FpmMain export, stripped, Full RELRO, NX stack, no RPATH, allowed NEEDED."""
     out = subprocess.check_output(
-        ["nm", "-D", "--defined-only", path], env=env_c(), text=True
+        [nm_bin, "-D", "--defined-only", path], env=env_c(), text=True
     )
     syms = [l.split()[-1] for l in out.strip().splitlines() if l.strip()]
     if syms != ["FpmMain"]:
         raise AssertionError(f"{path}: exported extra symbols: {syms[:8]}")
 
+    if expected_machine:
+        eh = subprocess.check_output([readelf_bin, "-hW", path], env=env_c(), text=True)
+        if expected_machine not in eh:
+            raise AssertionError(f"{path}: expected Machine containing {expected_machine!r}")
+
     # Check stripped (no .symtab section)
-    sh = subprocess.check_output(["readelf", "-SW", path], env=env_c(), text=True)
+    sh = subprocess.check_output([readelf_bin, "-SW", path], env=env_c(), text=True)
     if " .symtab " in sh:
         raise AssertionError(f"{path}: binary is not stripped (.symtab present)")
 
     # Check NX GNU_STACK and GNU_RELRO
-    ph = subprocess.check_output(["readelf", "-lW", path], env=env_c(), text=True)
+    ph = subprocess.check_output([readelf_bin, "-lW", path], env=env_c(), text=True)
     has_relro = False
     for line in ph.splitlines():
         if "GNU_RELRO" in line:
@@ -149,7 +155,7 @@ def elf_check_so(path):
         raise AssertionError(f"{path}: missing GNU_RELRO")
 
     # Check BIND_NOW, no RPATH/RUNPATH, allowed NEEDED
-    dyn = subprocess.check_output(["readelf", "-dW", path], env=env_c(), text=True)
+    dyn = subprocess.check_output([readelf_bin, "-dW", path], env=env_c(), text=True)
     has_now = False
     needed = []
     for line in dyn.splitlines():
@@ -236,7 +242,7 @@ class FpmHandle:
                 b = (params + b"\x00")[: max(0, n)]
                 if b and ptr:
                     ctypes.memmove(ptr, b, len(b))
-                return min(len(params), max(0, n - 1)) if n > 0 else 0
+                return len(params)
             if op == FPM_CB_LOG:
                 if ptr:
                     state["logs"].append((n, ctypes.string_at(ptr).decode("utf-8", "replace")))
@@ -245,7 +251,7 @@ class FpmHandle:
                 b = (arc_path + b"\x00")[: max(0, n)]
                 if b and ptr:
                     ctypes.memmove(ptr, b, len(b))
-                return min(len(arc_path), max(0, n - 1)) if n > 0 else 0
+                return len(arc_path)
             if op == FPM_CB_GET_EXE_DIR:
                 d = b"/tmp"
                 b = (d + b"\x00")[: max(0, n)]
@@ -270,7 +276,7 @@ class FpmHandle:
                 full = arc_path + suf
                 b = (full + b"\x00")[: max(0, n)]
                 ctypes.memmove(ptr, b, len(b))
-                return min(len(full), n - 1)
+                return len(full)
             if op == FPM_CB_SET_CAPS:
                 state["caps"] = int(n)
                 return FPM_OK
@@ -302,6 +308,26 @@ class FpmHandle:
         return rc, st
 
 
+class SmallStruct(ctypes.Structure):
+    _pack_ = 1
+    _fields_ = [("struct_size", ctypes.c_uint32)]
+
+
+def check_no_fpm_strings(path):
+    """HOST-09: SFX and libunarc binaries must exclude FpmHost / --fpm strings."""
+    with open(path, "rb") as f:
+        data = f.read()
+    hits = []
+    for m in re.finditer(rb"[ -~]{4,}", data):
+        s = m.group(0)
+        if b"fpm" in s.lower():
+            hits.append(s.decode("ascii", "replace"))
+            if len(hits) >= 5:
+                break
+    if hits:
+        raise AssertionError(f"{path}: leaked FPM strings: {hits}")
+
+
 def dummy_minisig_pub():
     raw = b"Ed" + b"\x01\x02\x03\x04\x05\x06\x07\x08" + b"\x42" * 32
     return base64.b64encode(raw)
@@ -314,6 +340,7 @@ def main():
     )
     fpm_lin = os.path.join(root, "fpm", "build", "linux")
     fpm_win = os.path.join(root, "fpm", "build", "win64")
+    fpm_rv = os.path.join(root, "fpm", "build", "linux-riscv64")
 
     so_paths = sorted(glob.glob(os.path.join(fpm_lin, "fpm-*.so")))
     if not so_paths:
@@ -322,10 +349,36 @@ def main():
     names = [os.path.basename(p)[4:-3] for p in so_paths]
     print(f"[test_fpm_abi] Testing {len(names)} Linux FPM plugins in {fpm_lin}")
 
-    # 1. Static ELF hardening checks
+    # 1. Static ELF hardening checks (Linux x86_64 + RISC-V 64 + HOST-09)
     for p in so_paths:
         elf_check_so(p)
-    print(f"  [1/4] Linux ELF hardening OK ({len(so_paths)} .so: FpmMain only, stripped, Full RELRO, NX stack, no RPATH, clean NEEDED)")
+    rv_count = 0
+    if os.path.isdir(fpm_rv):
+        rv_paths = sorted(glob.glob(os.path.join(fpm_rv, "fpm-*.so")))
+        rv_names = [os.path.basename(p)[4:-3] for p in rv_paths]
+        if rv_names:
+            assert rv_names == names, f"Linux/RISC-V parity mismatch: {names} vs {rv_names}"
+            nm_rv = shutil.which("riscv64-linux-gnu-nm") or "nm"
+            re_rv = shutil.which("riscv64-linux-gnu-readelf") or "readelf"
+            for p in rv_paths:
+                elf_check_so(p, nm_bin=nm_rv, readelf_bin=re_rv, expected_machine="RISC-V")
+            rv_count = len(rv_paths)
+    sfx_checked = []
+    for rel in (
+        os.path.join("build", "linux", "arc.sfx"),
+        os.path.join("build", "linux", "arc-mini.sfx"),
+        os.path.join("build", "linux", "libunarc.so"),
+    ):
+        ap = os.path.join(root, rel)
+        if os.path.isfile(ap):
+            check_no_fpm_strings(ap)
+            sfx_checked.append(os.path.basename(rel))
+    print(
+        f"  [1/4] Linux ELF hardening OK ({len(so_paths)} x86_64 .so"
+        + (f", {rv_count} riscv64 .so" if rv_count else "")
+        + (f", HOST-09 clean {sfx_checked}" if sfx_checked else "")
+        + ": FpmMain only, stripped, Full RELRO, NX stack, no RPATH, clean NEEDED)"
+    )
 
     # 2. Static Win64 PE32+ checks & parity
     if os.path.isdir(fpm_win):
@@ -385,22 +438,92 @@ def main():
         assert h.call(FPM_DONE, 0x2002)[0] == FPM_OK
         assert h.call(FPM_DONE, 0x2001)[0] == FPM_OK
 
-    # Negative option checks for fpm-sign
-    if "sign" in handles:
-        hs = handles["sign"]
-        for bad in (
+    # Overlong parameter string (>4096 B) must be rejected cleanly by every plugin
+    overlong = b"out=" + b"a" * 4500
+    for name in names:
+        rc_ol, _ = handles[name].call(FPM_INIT, 0x3100, params=overlong)
+        assert rc_ol == FPM_ERROR_INVALID_PARAM, (
+            f"{name}: overlong paramstr returned {rc_ol}, expected {FPM_ERROR_INVALID_PARAM}"
+        )
+
+    # Negative option checks across all plugins
+    bad_opts = {
+        "1c": [b"bogus=1", b"hash=1", b"live=bogus", b"soft=banana"],
+        "charset": [b"bogus=1", b"fail=bogus", b"soft=maybe"],
+        "convert": [b"bogus=1", b"max_files=0", b"max_ratio=abc"],
+        "dicom": [b"bogus=1", b"pii=banana", b"soft=banana"],
+        "exif": [b"bogus=1", b"thumb=1", b"fail=bogus", b"gps=banana"],
+        "fastq": [b"bogus=1", b"sample=abc", b"soft=no_bool"],
+        "filehash": [b"bogus=1", b"eol=bogus", b"mode=bogus"],
+        "fits": [b"bogus=1", b"dry_run=banana", b"soft=2"],
+        "geo": [b"bogus=1", b"dry_run=2", b"soft=abc"],
+        "hash": [b"bogus=1", b"mode=bogus", b"stem=2"],
+        "hdf5": [b"bogus=1", b"max_nodes=0", b"soft=banana"],
+        "ignore": [b"bogus=1", b"min_size=abc", b"preset=unknown"],
+        "manifest": [b"bogus=1", b"fmt=xml", b"stem=2"],
+        "metrics": [b"bogus=1", b"fmt=yaml", b"soft=2"],
+        "notify": [b"desktop=0,bogus=1", b"desktop=0,on=bogus"],
+        "pathcheck": [b"bogus=1", b"strict=banana", b"max_len=99999"],
+        "probe": [b"bogus=1", b"dry_run=banana", b"sample_kb=0", b"exact=2"],
+        "repack": [b"bogus=1", b"dry_run=2", b"soft=abc"],
+        "rinex": [b"bogus=1", b"fmt=xml", b"body=2"],
+        "selective": [b"bogus=1", b"minconf=nan", b"soft=2"],
+        "sign": [
             b"mode=sign",
             b"mode=verify",
             b"mode=bogus",
             b"foo=bar",
             b"comment=line1\nline2",
             b"pub=not_valid_base64!",
-        ):
-            rc, _ = hs.call(FPM_INIT, 0x3001, params=bad)
+        ],
+        "xattr": [b"bogus=1", b"security=maybe", b"dry_run=2"],
+    }
+    for name in names:
+        h = handles[name]
+        for bad in bad_opts.get(name, []):
+            rc, _ = h.call(FPM_INIT, 0x3001, params=bad)
             assert rc == FPM_ERROR_INVALID_PARAM, (
-                f"sign: bad params {bad!r} returned {rc}, expected -3"
+                f"{name}: bad params {bad!r} returned {rc}, expected {FPM_ERROR_INVALID_PARAM}"
             )
-    print(f"  [3/4] Runtime ABI v1 contract OK ({len(names)} plugins: NULL cb, ID/ver/desc/caps, op 999=-2, 3x cycle, dual inst, sign neg opts)")
+
+    # Undersized event structs must never crash or read OOB; plugins that require
+    # event payloads must reject them with FPM_ERROR_INVALID_PARAM.
+    small_ev = SmallStruct(struct_size=ctypes.sizeof(SmallStruct))
+    require_small_begin = {"filehash", "manifest", "sign", "xattr"}
+    require_small_end = {"hash", "metrics", "sign"}
+    for name in names:
+        h = handles[name]
+        params = init_params.get(name, b"")
+        if name == "notify":
+            params = b"desktop=0,on=never"
+        inst = 0x3200
+        rc_i, _ = h.call(FPM_INIT, inst, params=params)
+        assert rc_i == FPM_OK, f"{name}: init before small_ev failed ({rc_i})"
+        rc_sb, _ = h.call(FPM_ARCHIVE_BEGIN, inst, params=params, event=small_ev)
+        if name in require_small_begin:
+            assert rc_sb == FPM_ERROR_INVALID_PARAM, (
+                f"{name}: small FPM_ARCHIVE_BEGIN returned {rc_sb}, expected -3"
+            )
+        else:
+            assert rc_sb in (FPM_OK, FPM_ERROR_INVALID_PARAM, FPM_ERROR_NOT_IMPLEMENTED), (
+                f"{name}: small FPM_ARCHIVE_BEGIN returned unexpected {rc_sb}"
+            )
+        rc_ent, _ = h.call(FPM_ENTRY, inst, params=params, event=small_ev)
+        assert rc_ent in (FPM_OK, FPM_ERROR_INVALID_PARAM, FPM_ERROR_NOT_IMPLEMENTED), (
+            f"{name}: small FPM_ENTRY returned unexpected {rc_ent}"
+        )
+        rc_se, _ = h.call(FPM_ARCHIVE_END, inst, params=params, event=small_ev)
+        if name in require_small_end:
+            assert rc_se == FPM_ERROR_INVALID_PARAM, (
+                f"{name}: small FPM_ARCHIVE_END returned {rc_se}, expected -3"
+            )
+        else:
+            assert rc_se in (FPM_OK, FPM_ERROR_INVALID_PARAM, FPM_ERROR_NOT_IMPLEMENTED), (
+                f"{name}: small FPM_ARCHIVE_END returned unexpected {rc_se}"
+            )
+        assert h.call(FPM_DONE, inst)[0] == FPM_OK
+
+    print(f"  [3/4] Runtime ABI v1 contract OK ({len(names)} plugins: NULL cb, ID/ver/desc/caps, op 999=-2, 3x cycle, dual inst, overlong+neg opts, small struct)")
 
     # 4. Minimal archive lifecycle (BEGIN -> END ok & END err) in isolated temp dir
     with tempfile.TemporaryDirectory() as td:
