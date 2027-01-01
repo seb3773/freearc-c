@@ -409,7 +409,8 @@ void combine_float (long frame_len, long num_chan, int32 **buffer)
     for (j = 0; j < num_chan; j++) {
         uint32 negative = buffer[j+num_chan][i] & 0x80000000;
         uint32 data_hi = buffer[j][i];
-        uint32 data_lo = abs(buffer[j+num_chan][i]) - 1;
+        int32 raw_v = buffer[j+num_chan][i];
+        uint32 data_lo = (raw_v < 0 ? (uint32)(0u - (uint32)raw_v) : (uint32)raw_v) - 1u;
 
         data_hi += 0x3F80;
         buffer[j][i] = (data_hi << 16) | SWAP16(data_lo) | negative;

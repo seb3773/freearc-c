@@ -163,6 +163,7 @@ void strncopy( char *to, char *from, int len ) {
 // Возвращает число найденных подстрок
 int split (char *str, char splitter, char **result_base, int result_size)
 {
+  if (!result_base || result_size <= 0) return 0;
   char **result      = result_base;
   char **result_last = result_base+result_size-1;
   *result++ = str;
@@ -182,6 +183,7 @@ int split (char *str, char splitter, char **result_base, int result_size)
 // возвращая вновь выделенную new строку и освобождая оригинал, если была хоть одна замена
 char *subst (char *original, char *from, char *to)
 {
+  if (!original || !from || !*from) return original;
   bool owned = false;
   while(1) {
     char *p = strstr (original, from);

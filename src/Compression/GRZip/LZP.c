@@ -75,7 +75,8 @@ sint32 GRZip_LZP_Encode(uint8 * Input,uint32 Size,uint8 * Output,uint32 LZP_MinM
      {
        uint32  CommonLength=0;
        uint8 * Ptr=Input;
-       if (value32(Ptr+LZP_MinMatchLen-4) == value32(Pointer+LZP_MinMatchLen-4))  // а ­­пп Їа®ўҐаЄ 
+       if (Ptr + LZP_MinMatchLen <= InputEnd && Pointer + LZP_MinMatchLen <= InputEnd &&
+           value32(Ptr+LZP_MinMatchLen-4) == value32(Pointer+LZP_MinMatchLen-4))  // а ­­пп Їа®ўҐаЄ 
          while (Ptr<InputEnd)
          {
            if (*Ptr++!=*Pointer++) break;

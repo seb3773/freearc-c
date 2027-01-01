@@ -735,6 +735,8 @@ COMMAND::COMMAND(int argc, char *argv[]) {
 #ifdef FREEARC_INSTALLER
         while (*++argv)
           installer_extra_args.push_back(argv[0]);
+#else
+        argv++;
 #endif
         break;
       }
@@ -776,11 +778,15 @@ COMMAND::COMMAND(int argc, char *argv[]) {
           password = *++argv;
         else if (start_with(argv[0], "-hp") && argv[0][3])
           password = argv[0] + 3;
-        else if ((strcasecmp(argv[0], "-kf") == 0 ||
-                  strcasecmp(argv[0], "--keyfile") == 0 ||
-                  strcasecmp(argv[0], "-okf") == 0 ||
-                  strcasecmp(argv[0], "--oldkeyfile") == 0) &&
-                 argv[1]) {
+        else if (strcasecmp(argv[0], "-kf") == 0 ||
+                 strcasecmp(argv[0], "--keyfile") == 0 ||
+                 strcasecmp(argv[0], "-okf") == 0 ||
+                 strcasecmp(argv[0], "--oldkeyfile") == 0) {
+          if (!argv[1]) {
+            fprintf(stderr, "ERROR: missing keyfile path after '%s'\n", argv[0]);
+            ok = FALSE;
+            return;
+          }
           keyfile_path = clean_option_path(*++argv);
           has_keyfile = true;
         } else if (strncasecmp(argv[0], "--keyfile=", 10) == 0) {
@@ -1003,22 +1009,22 @@ COMMAND::COMMAND(int argc, char *argv[]) {
           no = TRUE, yes = FALSE;
         else if (strequ(argv[0], "-so"))
           to_stdout = TRUE;
-        else if (strequ(argv[0], "-p") && argv[1])
+        else if (strequ(argv[0], "-p") && argv[1] && argv[1][0] != '-')
           password = *++argv;
         else if (start_with(argv[0], "-p") && argv[0][2])
           password = argv[0] + 2;
         else if (strncasecmp(argv[0], "--password=", 11) == 0 && argv[0][11])
           password = argv[0] + 11;
-        else if (strcasecmp(argv[0], "--password") == 0 && argv[1])
+        else if (strcasecmp(argv[0], "--password") == 0 && argv[1] && argv[1][0] != '-')
           password = *++argv;
-        else if (strequ(argv[0], "-hp") && argv[1])
+        else if (strequ(argv[0], "-hp") && argv[1] && argv[1][0] != '-')
           password = *++argv;
         else if (start_with(argv[0], "-hp") && argv[0][3])
           password = argv[0] + 3;
         else if (strncasecmp(argv[0], "--headerspassword=", 18) == 0 &&
                  argv[0][18])
           password = argv[0] + 18;
-        else if (strcasecmp(argv[0], "--headerspassword") == 0 && argv[1])
+        else if (strcasecmp(argv[0], "--headerspassword") == 0 && argv[1] && argv[1][0] != '-')
           password = *++argv;
         else if (strcasecmp(argv[0], "-kf") == 0 ||
                  strcasecmp(argv[0], "--keyfile") == 0) {

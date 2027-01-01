@@ -657,17 +657,17 @@ int AddExternalCompressor (char *params)
         char *s = *param;
         if (last_char(s)=='\r')  last_char(s) = '\0';  // На случай обработки файла с '\r\n' разделителями
         if (*s=='\0' || *s==';')  continue;  // Пропустим целиком пустую строку / строку комментариев
-        while (*s && isspace(*s))  s++;   // Пропустим начальные пробелы в строке
+        while (*s && isspace((unsigned char)*s))  s++;   // Пропустим начальные пробелы в строке
         char *left = s;                   // Заякорим начало левой части (имени) параметра
-        while (*s && !isspace(*s) && *s!='=')  s++;   // Найдём конец имени
+        while (*s && !isspace((unsigned char)*s) && *s!='=')  s++;   // Найдём конец имени
         if (*s=='\0')  { cleanup_ext_local(); return 0; }
         if (*s!='=') {                         // Пропустим пробелы после имени, если нужно
             *s++ = '\0';
-            while (*s && isspace(*s))  s++;
+            while (*s && isspace((unsigned char)*s))  s++;
             if (*s!='=')  { cleanup_ext_local(); return 0; }
         }
         *s++ = '\0';                           // Поставим '\0' после имени
-        while (*s && isspace(*s))  s++;        // Пропустим пробелы в начале правой части (значении)
+        while (*s && isspace((unsigned char)*s))  s++;        // Пропустим пробелы в начале правой части (значении)
         if (*s=='\0')  { cleanup_ext_local(); return 0; }
         char *right = s;                       // Заякорим начало значения
 

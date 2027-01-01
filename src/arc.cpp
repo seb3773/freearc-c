@@ -662,8 +662,71 @@ static std::string apply_dict_to_stage(const std::string &stage,
       res += ":" + parts[i];
     return res;
   }
+  if (head == "tor") {
+    std::string rest = (stage.size() > head.size()) ? stage.substr(head.size() + 1) : std::string();
+    std::vector<std::string> parts;
+    if (!rest.empty()) {
+      size_t p = 0;
+      while (p < rest.size()) {
+        size_t col = rest.find(':', p);
+        parts.push_back(col == std::string::npos ? rest.substr(p) : rest.substr(p, col - p));
+        if (col == std::string::npos)
+          break;
+        p = col + 1;
+      }
+    }
+    bool replaced = false;
+    bool skipped_preset = false;
+    for (size_t i = 0; i < parts.size(); i++) {
+      if (parts[i].empty())
+        continue;
+      char c0 = parts[i][0];
+      if (c0 == 'b' && parts[i].size() >= 2 && isdigit((unsigned char)parts[i][1])) {
+        parts[i] = "b" + dstr;
+        replaced = true;
+        break;
+      }
+      bool all_digits = true;
+      for (size_t k = 0; k < parts[i].size(); k++) {
+        if (!isdigit((unsigned char)parts[i][k])) { all_digits = false; break; }
+      }
+      if (all_digits && !skipped_preset) {
+        skipped_preset = true;
+        continue;
+      }
+      if (isdigit((unsigned char)c0) && !all_digits) {
+        parts[i] = dstr;
+        replaced = true;
+        break;
+      }
+    }
+    if (!replaced)
+      parts.push_back(dstr);
+    std::string res = head;
+    for (size_t i = 0; i < parts.size(); i++)
+      res += ":" + parts[i];
+    return res;
+  }
   if (head == "4x4" && stage.size() > 4) {
-    return "4x4:" + apply_dict_to_stage(stage.substr(4), dict_bytes);
+    size_t pos = 4;
+    while (pos < stage.size()) {
+      size_t col = stage.find(':', pos);
+      std::string tok = (col == std::string::npos) ? stage.substr(pos) : stage.substr(pos, col - pos);
+      if (tok.empty())
+        break;
+      char c0 = tok[0];
+      bool is_4x4_opt = ((c0 == 't' || c0 == 'i' || c0 == 'b') && tok.size() >= 2 && isdigit((unsigned char)tok[1]));
+      if (!is_4x4_opt) {
+        bool all_digits = true;
+        for (size_t k = 0; k < tok.size(); k++)
+          if (!isdigit((unsigned char)tok[k])) { all_digits = false; break; }
+        is_4x4_opt = all_digits;
+      }
+      if (!is_4x4_opt || col == std::string::npos)
+        break;
+      pos = col + 1;
+    }
+    return stage.substr(0, pos) + apply_dict_to_stage(stage.substr(pos), dict_bytes);
   }
   return stage;
 }
@@ -906,10 +969,25 @@ static bool parse_strict_solid_arg(const char *sp, int &solid,
     solid_block_files = (int)nf;
     solid_block_size = 0;
   } else if (isdigit((unsigned char)dat[0])) {
-    uint64 val = parse_vol_size(dat);
-    solid = 2;
-    solid_block_size = val;
-    solid_block_files = 0;
+    char *endn = NULL;
+    errno = 0;
+    unsigned long long nf = strtoull(dat, &endn, 10);
+    if (errno == 0 && endn != dat && *endn == '\0') {
+      if (nf <= 1) {
+        solid = 0;
+        solid_block_files = 0;
+        solid_block_size = 0;
+      } else {
+        solid = 2;
+        solid_block_files = (nf > (unsigned long long)INT_MAX) ? INT_MAX : (int)nf;
+        solid_block_size = 0;
+      }
+    } else {
+      uint64 val = parse_vol_size(dat);
+      solid = 2;
+      solid_block_size = val;
+      solid_block_files = 0;
+    }
   } else {
     solid = 1;
     solid_block_size = 0;
@@ -1161,7 +1239,7 @@ static bool parse_vol_spec(const char *s, uint64 &first_sz, uint64 &rest_sz) {
   const char *comma = strchr(s, ',');
   if (!comma) {
     uint64 val = 0;
-    if (!parse_single_vol_size(s, strlen(s), val))
+    if (!parse_single_vol_size(s, strlen(s), val) || val == 0)
       return false;
     first_sz = val;
     rest_sz = val;
@@ -5838,11 +5916,13 @@ legacy_parse_solid_crits(bool has_solid_raw, const std::string &solid_raw,
       crits.push_back(LegacyGroupCrit(LG_ALL, 0));
     return crits;
   }
-  if (solid_raw.empty() || solid_raw == "7z" || solid_raw == "cab") {
+  if (solid_raw.empty() || strcasecmp(solid_raw.c_str(), "7z") == 0 ||
+      strcasecmp(solid_raw.c_str(), "cab") == 0) {
     crits.push_back(LegacyGroupCrit(LG_ALL, 0));
     return crits;
   }
-  if (solid_raw == "-" || solid_raw == "zip" || solid_raw == "arj") {
+  if (solid_raw == "-" || strcasecmp(solid_raw.c_str(), "zip") == 0 ||
+      strcasecmp(solid_raw.c_str(), "arj") == 0) {
     crits.push_back(LegacyGroupCrit(LG_NONE, 0));
     return crits;
   }
@@ -10200,29 +10280,33 @@ static bool write_archive(
         }
         FILE *fp = fopen(f.path.c_str(), "rb");
         if (fp) {
-          uint64 off = targets[wi] > cum ? (targets[wi] - cum) : 0;
-          if (off > 0)
-            fseeko(fp, (off_t)off, SEEK_SET);
-          while (cur_rem > 0 && off < fsz) {
-            size_t want = (size_t)std::min<uint64>(cur_rem, fsz - off);
-            size_t old_n = out.size();
-            out.resize(old_n + want);
-            size_t got = fread(&out[old_n], 1, want, fp);
-            out.resize(old_n + got);
-            if (got == 0)
+          while (wi < 4 && cum + fsz > targets[wi]) {
+            uint64 off = targets[wi] > cum ? (targets[wi] - cum) : 0;
+            if (off > 0)
+              fseeko(fp, (off_t)off, SEEK_SET);
+            while (cur_rem > 0 && off < fsz) {
+              size_t want = (size_t)std::min<uint64>(cur_rem, fsz - off);
+              size_t old_n = out.size();
+              out.resize(old_n + want);
+              size_t got = fread(&out[old_n], 1, want, fp);
+              out.resize(old_n + got);
+              if (got == 0)
+                break;
+              off += got;
+              cur_rem -= got;
+            }
+            if (cur_rem == 0) {
+              wi++;
+              cur_rem = WIN;
+            } else {
               break;
-            off += got;
-            cur_rem -= got;
+            }
           }
           fclose(fp);
         }
         cum += fsz;
-        if (cur_rem == 0) {
+        while (wi < 4 && cum > targets[wi] && cur_rem == WIN)
           wi++;
-          while (wi < 4 && cum > targets[wi])
-            wi++;
-          cur_rem = WIN;
-        }
       }
     }
     static void make_sub2m(const std::vector<BYTE> &in,
@@ -11012,6 +11096,10 @@ static void replace_archive_files(const std::string &arcname,
                                   uint64 vol_size, bool is_sfx = false) {
   if (vol_size == 0) {
     // Atomic single-volume swap with backup rollback (never unlink original first)
+#ifndef _WIN32
+    struct stat orig_st;
+    bool have_mode = (stat(arcname.c_str(), &orig_st) == 0);
+#endif
     std::string bak = arcname + ".bak_replace";
     unlink(bak.c_str());
     bool had_orig = (arc_rename(arcname.c_str(), bak.c_str()) == 0);
@@ -11026,6 +11114,10 @@ static void replace_archive_files(const std::string &arcname,
       unlink(bak.c_str());
     if (is_sfx)
       chmod(arcname.c_str(), 0755);
+#ifndef _WIN32
+    else if (have_mode)
+      chmod(arcname.c_str(), orig_st.st_mode & 07777);
+#endif
     return;
   }
 
@@ -11178,6 +11270,12 @@ static std::string strip_encryption_stages(const std::string &chain) {
 }
 
 static std::string pick_preserved_archive_method(const ExistingArchiveInfo &info) {
+  std::vector<uint64> block_bytes(info.block_compressors.size(), 0);
+  for (size_t k = 0; k < info.files.size(); k++) {
+    int bi = info.files[k].block_idx;
+    if (bi >= 0 && (size_t)bi < block_bytes.size())
+      block_bytes[(size_t)bi] += info.files[k].size;
+  }
   std::string best;
   uint64 best_size = 0;
   std::string fallback;
@@ -11192,7 +11290,7 @@ static std::string pick_preserved_archive_method(const ExistingArchiveInfo &info
       continue;
     uint64 sz = (i < info.data_blocks.size() && info.data_blocks[i].origsize > 0)
                     ? (uint64)info.data_blocks[i].origsize
-                    : 0;
+                    : block_bytes[i];
     if (best.empty() || sz > best_size) {
       best = m;
       best_size = sz;
@@ -12018,7 +12116,20 @@ static int run_fpm_pre_add(int cmd, const std::string &target_arc,
   ainfo.method = (method && *method) ? method : "";
 
   int brc = fpm_host_pre_add_begin(&ainfo);
-  if (brc == FPM_ACTION_STOP || brc == FPM_ACTION_ABORT || brc < 0)
+  if (brc == FPM_ACTION_STOP) {
+    FpmArchiveSummary sum;
+    memset(&sum, 0, sizeof(sum));
+    sum.struct_size = sizeof(sum);
+    sum.cmd = (int32_t)cmd;
+    sum.exit_code = 0;
+    sum.archive_path = target_arc.c_str();
+    sum.first_volume_path = target_arc.c_str();
+    (void)fpm_host_archive_end(&sum);
+    g_fpm_armed = false;
+    fpm_host_unload_all();
+    return FPM_ACTION_STOP;
+  }
+  if (brc == FPM_ACTION_ABORT || brc < 0)
     return brc;
 
   std::vector<FileRec> kept;
@@ -12174,8 +12285,10 @@ static void emit_fpm_after_write(
   sum.archive_path = target_arc.c_str();
   sum.first_volume_path = final_first_vol.c_str();
   int endrc = fpm_host_archive_end(&sum);
-  g_fpm_armed = false;
+  if (endrc == 0)
+    g_fpm_armed = false;
   CHECK(endrc == 0, (s, "ERROR: FPM archive-end hook failed (%d)", endrc));
+  g_fpm_armed = false;
   fpm_host_unload_all();
 }
 #else
@@ -12207,6 +12320,28 @@ static inline void emit_fpm_after_write(
     const std::vector<std::string> &, uint64, int, const char *, bool, bool,
     bool, uint64_t, const std::vector<VerbatimBlockSource> * = NULL) {}
 #endif
+
+static bool is_value_taking_arc_opt(const char *a) {
+  if (!a || a[0] != '-')
+    return false;
+  static const char *const kExactOpts[] = {
+      "-p", "-hp", "-op", "-kf", "-okf", "-ae", "-m", "-md", "-dm",
+      "-z", "-x", "-i", "-n", "-ap", "-v", "-sl", "-sm", "-w", "-dp",
+      "-mc", "-fb", "-cfg", "-ld", "-lc", "-log",
+      "--password", "--headerspassword", "--oldpassword",
+      "--keyfile", "--oldkeyfile", "--encryption", "--method",
+      "--dictionary", "--dirmethod", "--comment", "--exclude", "--include",
+      "--arcpath", "--volume", "--sizeless", "--sizemore", "--workdir",
+      "--outpath", "--config",
+      "--limit-decomp-mem", "--limit-comp-mem", "--logfile",
+      "--fpm", "--fpm-dir", "--cls-dir", "--cls-info", "--fpm-info",
+      "--groups", "--groups-file", NULL};
+  for (int i = 0; kExactOpts[i]; i++) {
+    if (strcasecmp(a, kExactOpts[i]) == 0)
+      return true;
+  }
+  return false;
+}
 
 int main(int argc, char **argv) {
 #ifdef _WIN32
@@ -12293,6 +12428,10 @@ int main(int argc, char **argv) {
         fputs(g_usage, stdout);
         return 0;
       }
+      if (is_value_taking_arc_opt(argv[i]) && i + 1 < argc) {
+        i++;
+        continue;
+      }
       if (argv[i][0] != '-')
         seen_positional = true;
     }
@@ -12361,6 +12500,8 @@ int main(int argc, char **argv) {
           return FREEARC_EXIT_ERROR;
         }
         fpm_info_name = argv[++i];
+      } else if (is_value_taking_arc_opt(a) && i + 1 < argc) {
+        i++;
       }
     }
     if (do_list_cls || cls_info_name) {
@@ -12432,6 +12573,8 @@ int main(int argc, char **argv) {
       }
       break;
     }
+    if (is_value_taking_arc_opt(argv[i]) && i + 1 < argc)
+      i++;
   }
 
   char detected_cmd = 'a';
@@ -12447,6 +12590,8 @@ int main(int argc, char **argv) {
       }
       break;
     }
+    if (is_value_taking_arc_opt(argv[i]) && i + 1 < argc)
+      i++;
   }
 
   std::vector<std::string> def_opts =
@@ -13144,8 +13289,7 @@ int main(int argc, char **argv) {
     fputs(g_usage, stdout);
     return FREEARC_EXIT_ERROR;
   }
-  arcname = ensure_arc_ext(arcname.c_str(), noarcext,
-                           create_sfx || cmd == 's',
+  arcname = ensure_arc_ext(arcname.c_str(), noarcext, create_sfx,
                            sfx_spec_prefers_exe(sfx_stub_path));
 #ifdef FREEARC_ENABLE_FPM
   if (fpm_host_has_plugins() && strchr("amMufdj", cmd) != NULL) {
