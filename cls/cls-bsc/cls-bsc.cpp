@@ -195,14 +195,14 @@ static bool parse_bsc_opts(const char *param_str, BscOpts *opts) {
     } else if (strncmp(tok, "st", 2) == 0 && isdigit((unsigned char)tok[2]) &&
                tok[3] == '\0') {
       int n = tok[2] - '0';
-      if (n < 3 || n > 8)
+      if (n < 3 || n > 6)
         return false;
       opts->sorter = n;
     } else if (strncmp(tok, "m=", 2) == 0 ||
                (tok[0] == 'm' && isdigit((unsigned char)tok[1]))) {
       const char *val = (tok[1] == '=') ? (tok + 2) : (tok + 1);
       int n = -1;
-      if (!parse_int_range(val, 0, 8, &n) || n == 1 || n == 2)
+      if (!parse_int_range(val, 0, 6, &n) || n == 1 || n == 2)
         return false;
       opts->sorter = (n == 0) ? LIBBSC_BLOCKSORTER_BWT : n;
     } else if (strncmp(tok, "e=", 2) == 0 ||
@@ -573,7 +573,7 @@ extern "C" CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback,
     callback(instance, CLS_ID, (void *)"bsc.libbsc.com", 0);
     callback(instance, CLS_VERSION, (void *)LIBBSC_VERSION_STRING, 0);
     (void)callback(instance, CLS_DESC, (void *)"libbsc BWT + QLFC block-sorting compressor", 0);
-    (void)callback(instance, CLS_HELP, (void *)"Usage: -mbsc[:b=64k..64m][:m=0|3..8][:e=1|2][:lzp=0|1]  (default m=0, e=1)", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mbsc[:b=64k..128m][:m=0|3..6][:e=1|2][:lzp=0|1]  (default m=0, e=1)", 0);
     callback(instance, CLS_THREAD_SAFE, nullptr, 1);
     return CLS_OK;
   case CLS_DONE:

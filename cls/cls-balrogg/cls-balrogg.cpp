@@ -781,6 +781,7 @@ int handle_decompress(CLS_CALLBACK* cb, void* inst) {
 
 CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
   if (op != CLS_DONE && !callback) return CLS_ERROR_GENERAL;
+  try {
   switch (op) {
     case CLS_INIT:
       callback(instance, CLS_ID, (void*)"cls.balrogg.10", 0);
@@ -828,6 +829,11 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void* instance) {
       }
     default:
       return CLS_ERROR_NOT_IMPLEMENTED;
+  }
+  } catch (const std::bad_alloc&) {
+    return CLS_ERROR_NOT_ENOUGH_MEMORY;
+  } catch (...) {
+    return CLS_ERROR_GENERAL;
   }
 }
 

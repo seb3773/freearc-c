@@ -788,6 +788,43 @@ def main():
         rc_s, _, s_info, _, _, _, _ = handles["bsc"].call(CLS_PREPARE_METHOD)
         assert rc_s == CLS_OK and 0 < s_info.get(CLS_DECOMPRESSION_MEMORY, 0) < s_info.get(CLS_MEMORY, 0), f"bsc mem info={s_info}"
 
+    # Lot CLS-A regression gates
+    if "lzo" in handles:
+        hl = handles["lzo"]
+        for lbl, sample in (("comp_mb", b"A" * 150000), ("raw_mb", os.urandom(200000))):
+            rc_c, comp, _, _, _, _, _ = hl.call(CLS_COMPRESS, sample, params=b"b=64k")
+            assert rc_c == CLS_OK, f"lzo {lbl} compress rc={rc_c}"
+            rc_d, dec, _, _, _, _, _ = hl.call(CLS_DECOMPRESS, comp, params=b"b=64k")
+            assert rc_d == CLS_OK and dec == sample, f"lzo {lbl} decompress rc={rc_d}"
+    if "uharc" in handles:
+        for bad in (b"m=mw", b"m=lz78", b"lz78"):
+            rc_u, _, _, _, _, _, _ = handles["uharc"].call(CLS_PREPARE_METHOD, params=bad)
+            assert rc_u == CLS_ERROR_INVALID_COMPRESSOR, f"uharc {bad!r} returned {rc_u}, expected -7"
+    if "minecraftw" in handles:
+        rc_m, _, _, _, _, _, _ = handles["minecraftw"].call(CLS_PREPARE_METHOD, params=b"b=4m:maxout=1m")
+        assert rc_m == CLS_ERROR_INVALID_COMPRESSOR, f"minecraftw b>maxout returned {rc_m}, expected -7"
+    if "bsc" in handles:
+        for bad in (b"m=7", b"m=8", b"st7", b"st8"):
+            rc_b, _, _, _, _, _, _ = handles["bsc"].call(CLS_PREPARE_METHOD, params=bad)
+            assert rc_b == CLS_ERROR_INVALID_COMPRESSOR, f"bsc {bad!r} returned {rc_b}, expected -7"
+    if "zpaq" in handles:
+        hz = handles["zpaq"]
+        for bad in (b"x=x1.13", b"x=x4.13"):
+            rc_z, _, _, _, _, _, _ = hz.call(CLS_PREPARE_METHOD, params=bad)
+            assert rc_z == CLS_ERROR_INVALID_COMPRESSOR, f"zpaq {bad!r} returned {rc_z}, expected -7"
+        z_sample = b"hello zpaq custom method test 0123456789\n" * 40
+        for okp in (b"x=1.13", b"x=x4.3ci1"):
+            rc_c, comp, _, _, _, _, _ = hz.call(CLS_COMPRESS, z_sample, params=okp)
+            assert rc_c == CLS_OK, f"zpaq {okp!r} compress rc={rc_c}"
+            rc_d, dec, _, _, _, _, _ = hz.call(CLS_DECOMPRESS, comp, params=okp)
+            assert rc_d == CLS_OK and dec == z_sample, f"zpaq {okp!r} decompress rc={rc_d}"
+    if "balz" in handles:
+        rc_bz, _, _, _, _, _, _ = handles["balz"].call(CLS_PREPARE_METHOD, params=b"b=4m:maxout=1m")
+        assert rc_bz == CLS_ERROR_INVALID_COMPRESSOR, f"balz b>maxout returned {rc_bz}, expected -7"
+    if "lz4" in handles:
+        rc_l4, _, l4_info, _, _, _, _ = handles["lz4"].call(CLS_PREPARE_METHOD)
+        assert rc_l4 == CLS_OK and l4_info.get(CLS_BLOCK) == 4 * 1024 * 1024, f"lz4 CLS_BLOCK={l4_info.get(CLS_BLOCK)}"
+
     if os.environ.get("RUN_VALGRIND") == "1":
         run_valgrind_optional(cls_lin)
     elapsed = time.monotonic() - t0

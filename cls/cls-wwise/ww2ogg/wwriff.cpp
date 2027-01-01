@@ -1120,6 +1120,8 @@ void Wwise_RIFF_Vorbis::generate_ogg(ostream& of)
                     ss >> *remainder_p;
                 }
 
+                if ((unsigned)*mode_number_p >= (unsigned)_mode_count)
+                    throw Parse_error_str("bad Vorbis mode number");
                 if (mode_blockflag[*mode_number_p])
                 {
                     // long window, peek at next frame
@@ -1140,7 +1142,8 @@ void Wwise_RIFF_Vorbis::generate_ogg(ostream& of)
                             Bit_uintv next_mode_number(mode_bits);
 
                             ss >> next_mode_number;
-
+                            if ((unsigned)next_mode_number >= (unsigned)_mode_count)
+                                throw Parse_error_str("bad next Vorbis mode number");
                             next_blockflag = mode_blockflag[next_mode_number];
                         }
                     }

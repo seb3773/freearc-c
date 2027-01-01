@@ -323,6 +323,8 @@ static int parse_opts(const char* param, McwOpts* opts) {
       return CLS_ERROR_INVALID_COMPRESSOR;
     }
   }
+  if (opts->chunk_size > opts->maxout)
+    return CLS_ERROR_INVALID_COMPRESSOR;
   return CLS_OK;
 }
 

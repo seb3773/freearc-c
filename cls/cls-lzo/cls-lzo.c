@@ -597,7 +597,10 @@ static int read_exact_incremental(CLS_CALLBACK callback, void *instance,
       *buf = nb;
       *cap = next_cap;
     }
+    size_t rem = want - total;
     size_t req = *cap - total;
+    if (req > rem)
+      req = rem;
     if (req > (size_t)LZO_CLS_INIT_CHUNK)
       req = (size_t)LZO_CLS_INIT_CHUNK;
     int r = callback(instance, CLS_PARTIAL_READ, *buf + total, (int)req);

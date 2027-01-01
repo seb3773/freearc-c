@@ -527,7 +527,9 @@ static int encode_chunk(const uint8_t *chunk, size_t n, const HtkOpts *o,
     /* Cap output at raw size: a CRX record must be strictly smaller anyway. */
     rc = rnx2crx_mem(src, src_len, &crx_buf, &crx_len, n, o->ep, o->skip);
     if (rc == RNX_OK && crx_buf && crx_len > 0 && crx_len + 1 < n) {
-        if (o->verify) {
+        /* Always round-trip verify before emitting REC_CRX so padded/CRLF inputs
+         * never produce undecodable archives when decode checks raw_crc (CLS-P1-02). */
+        if (1) {
             unsigned char *back = NULL;
             size_t back_len = 0;
             int drc = crx2rnx_mem(crx_buf, crx_len, &back, &back_len, src_len, 0);

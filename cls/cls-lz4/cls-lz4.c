@@ -70,7 +70,7 @@ static int parse_lz4_opts(const char *param_str, Lz4Opts *opts) {
   opts->is_hc = 0;
   opts->level = 9;
   opts->bsid = LZ4F_max4MB;
-  opts->block_bytes = 2 * 1024 * 1024;
+  opts->block_bytes = 4 * 1024 * 1024;
 
   if (!param_str || !*param_str)
     return 1;

@@ -232,6 +232,25 @@ bool valid_zpaq_custom_method(const char *m) {
     if (!(isalnum(ch) || ch == '.' || ch == ','))
       return false;
   }
+  /* CLS-P1-10: libzpaq compressBlock('x'...) expects args[0] in 0..8 and optional args[1] in 0..7 */
+  if (m[0] == 'x') {
+    const char *p = m + 1;
+    if (*p && isdigit((unsigned char)*p)) {
+      char *endp = NULL;
+      long a0 = strtol(p, &endp, 10);
+      if (a0 < 0 || a0 > 8)
+        return false;
+      p = endp;
+      if (*p == '.') {
+        ++p;
+        if (!isdigit((unsigned char)*p))
+          return false;
+        long a1 = strtol(p, &endp, 10);
+        if (a1 < 0 || a1 > 7)
+          return false;
+      }
+    }
+  }
   return true;
 }
 

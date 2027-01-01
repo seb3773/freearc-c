@@ -1136,7 +1136,7 @@ static bool akpk_span(const uint8_t* p, size_t n, size_t* need, bool* complete) 
   size_t end = (size_t)abs_header;
   auto walk = [&](size_t off, uint32_t table, int wide) -> bool {
     if (!table) return true;
-    if (off > n || (uint64_t)table > n - off) return false;
+    if (table < 4u || off > n || (uint64_t)table > n - off) return false;
     uint32_t count = ld32(p + off);
     uint64_t es = wide ? 24u : 20u;
     if ((uint64_t)count * es + 4u > table) return false;

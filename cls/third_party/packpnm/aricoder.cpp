@@ -1,8 +1,9 @@
+#include <new>
 #include <stdlib.h>
 #include "bitops.h"
 #include "aricoder.h"
 
-#define ERROR_EXIT { error = true; exit( 0 ); }
+#define ERROR_EXIT { error = true; throw std::bad_alloc(); }
 
 
 /* -----------------------------------------------
