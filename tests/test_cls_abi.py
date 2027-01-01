@@ -487,13 +487,13 @@ def main():
     canon_rs = os.path.join(root, "src", "Compression", "_CLS", "freearc_cls.rs")
     with open(canon_rs, "rb") as f:
         canon_bytes = f.read()
-    for rust_plug in ("orz", "pco", "precomp2"):
+    for rust_plug in ("orz", "paqi", "pco", "precomp2"):
         copy_rs = os.path.join(root, "cls", f"cls-{rust_plug}", "src", "freearc_cls.rs")
         with open(copy_rs, "rb") as f:
             assert f.read() == canon_bytes, f"freearc_cls.rs drifted in {copy_rs}"
     print(
         f"  [1/6] Hardening & exports OK (linux={len(sos)}, arm64={arm_count}, "
-        f"win64 PE 0x0160={win_count}, freearc_cls.rs=3/3 identical)"
+        f"win64 PE 0x0160={win_count}, freearc_cls.rs=4/4 identical)"
     )
 
     # 2. ABI lifecycle, determinism, empty/text roundtrip, and alloc balance
@@ -730,7 +730,7 @@ def main():
 
     # P1-03/P1-04 + CLS-P1-13: PARTIAL_READ=-2 fallback round-trip
     pr_sample = b"The quick brown fox jumps over the lazy dog. " * 200
-    for name in ("decalpha", "tovyct", "wlz4", "misa77", "dispack", "zxc", "orz", "pco"):
+    for name in ("decalpha", "tovyct", "wlz4", "misa77", "dispack", "zxc", "orz", "paqi", "pco"):
         if name not in handles:
             continue
         h = handles[name]
@@ -739,8 +739,8 @@ def main():
         rc_d, dec, _, _, _, _, _ = h.call(CLS_DECOMPRESS, comp, partial_not_impl=True)
         assert rc_d == CLS_OK and dec == pr_sample, f"{name}: decompress with PARTIAL_READ=-2 failed ({rc_d})"
 
-    # P1-05: Rust orz/pco truncated input must return -8 (BadCompressedData), not -4
-    for name in ("orz", "pco"):
+    # P1-05: Rust orz/paqi/pco truncated input must return -8 (BadCompressedData), not -4
+    for name in ("orz", "paqi", "pco"):
         if name not in handles:
             continue
         h = handles[name]
@@ -752,7 +752,7 @@ def main():
 
     # P1-09: verify=0 must still reject tampered RAW payload with -8
     raw_incomp = os.urandom(4096)
-    for name in ("balz", "minecraftw", "mcm", "lz6", "hatanaka", "tovyct", "orz", "pco", "rz"):
+    for name in ("balz", "minecraftw", "mcm", "lz6", "hatanaka", "tovyct", "orz", "paqi", "pco", "rz"):
         if name not in handles:
             continue
         h = handles[name]

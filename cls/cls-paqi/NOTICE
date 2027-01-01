@@ -1,0 +1,9 @@
+cls-paqi wraps a pinned, stripped core of baiango/paqi (MIT-0):
+  https://github.com/baiango/paqi
+  commit cc92e36216d67e7f84a2c48d8c4965aff37002a6
+
+See ../third_party/paqi/LICENSE and ../third_party/paqi/UPSTREAM.md.
+Only strictly bit-exact image formats are encoded (baseline JPEG DCT transcode,
+uncompressed 24/32-bit BMP/TGA, binary P6 PPM). All other inputs (PNG, TIFF,
+WebP, progressive/CMYK JPEG, etc.) fall back verbatim to RAW storage.
+

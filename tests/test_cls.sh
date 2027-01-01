@@ -8224,6 +8224,49 @@ PY
   pass_case "Bundled cls-rz.so (Razor RZ 1.03.7, b=64k:d=1m, stored fallback, empty, Win64 cross-decode, invalid opt check)"
 fi
 
+if [ -f "$ROOT_DIR/cls/build/linux/cls-paqi.so" ] && [ -f "$ROOT_DIR/cls/build/win64/cls-paqi.dll" ]; then
+  echo ""
+  echo "=== Bundled cls-paqi (baiango/paqi MIT-0, bit-exact JPEG/BMP/PPM/TGA) ==="
+  mkdir -p "$TMP/paqi_in" "$TMP/paqi_out" "$TMP/paqi_out_win" "$TMP/paqi_lin_bin" "$TMP/paqi_win_bin"
+  cp "$ARC_LIN" "$UNARC_LIN" "$ROOT_DIR/cls/build/linux/cls-paqi.so" "$TMP/paqi_lin_bin/"
+  python3 - "$TMP/paqi_in" <<'PY'
+import os, struct, sys
+d = sys.argv[1]
+w, h = 96, 64
+ppm = f"P6\n{w} {h}\n255\n".encode() + bytes(
+    c for y in range(h) for x in range(w) for c in ((x * 3) & 255, (y * 5) & 255, ((x ^ y) * 2) & 255)
+)
+open(os.path.join(d, "grad.ppm"), "wb").write(ppm)
+bw, bh = 65, 48
+row = bw * 3
+stride = (row + 3) & ~3
+bmp = bytearray(54 + stride * bh)
+bmp[0:2] = b"BM"
+struct.pack_into("<I", bmp, 2, len(bmp))
+struct.pack_into("<I", bmp, 10, 54)
+struct.pack_into("<IiiHH", bmp, 14, 40, bw, bh, 1, 24)
+for y in range(bh):
+    for x in range(bw):
+        off = 54 + y * stride + x * 3
+        bmp[off:off+3] = bytes(((x * 2) & 255, (y * 4) & 255, ((x + y) * 3) & 255))
+open(os.path.join(d, "pad.bmp"), "wb").write(bmp)
+open(os.path.join(d, "fake.png"), "wb").write(b"\x89PNG\r\n\x1a\n" + b"RAW_FALLBACK_" * 64)
+PY
+  "$TMP/paqi_lin_bin/arc" a -cfg- -y -mpaqi "$TMP/paqi_lin.arc" -dp"$TMP/paqi_in" -r . >/dev/null
+  "$TMP/paqi_lin_bin/unarc" x -cfg- -y -dp"$TMP/paqi_out" "$TMP/paqi_lin.arc" >/dev/null
+  diff -ru "$TMP/paqi_in" "$TMP/paqi_out"
+  if command -v wine >/dev/null 2>&1 && [ -f "$UNARC_WIN" ]; then
+    cp "$UNARC_WIN" "$ROOT_DIR/cls/build/win64/cls-paqi.dll" "$TMP/paqi_win_bin/"
+    WINEDEBUG=-all wine "$TMP/paqi_win_bin/unarc.exe" x -cfg- -y -dp"$TMP/paqi_out_win" "$TMP/paqi_lin.arc" >/dev/null 2>&1
+    diff -ru "$TMP/paqi_in" "$TMP/paqi_out_win"
+  fi
+  if "$TMP/paqi_lin_bin/arc" a -cfg- -y -mpaqi:mode=png "$TMP/paqi_bad.arc" "$TMP/paqi_in/grad.ppm" >/dev/null 2>&1; then
+    echo "FAIL: cls-paqi accepted invalid option paqi:mode=png" >&2
+    exit 1
+  fi
+  pass_case "Bundled cls-paqi.so (baiango/paqi MIT-0, PPM/BMP-padded/PNG-raw, Win64 cross-decode, invalid opt check)"
+fi
+
 if [ "${SKIP_CLS_ABI:-0}" != "1" ] && [ -f "$ROOT_DIR/tests/test_cls_abi.py" ]; then
   CLS_ROOT="$ROOT_DIR" python3 "$ROOT_DIR/tests/test_cls_abi.py"
   pass_case "CLS ABI/hardening suite (tests/test_cls_abi.py across all built plugins)"

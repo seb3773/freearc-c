@@ -1,0 +1,21 @@
+[package]
+name = "paqi"
+version = "0.1.0"
+edition = "2021"
+description = "Pinned core of baiango/paqi (MIT-0) for FreeArc-c cls-paqi (no image crate, no av2/dav2d)"
+license = "MIT-0"
+publish = false
+
+[features]
+default = ["encoder", "decoder"]
+encoder = []
+decoder = []
+
+[lib]
+name = "paqi"
+crate-type = ["rlib"]
+
+[dependencies]
+# Pure Rust exp/log keep the probability tables bit-identical on every platform.
+libm = "0.2"
+

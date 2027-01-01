@@ -478,10 +478,10 @@ ARM64_CXXFLAGS = -O3 -std=c++11 -fno-rtti -fPIC -fvisibility=hidden -fvisibility
 LIB_FLAGS_O3_C   = -O3 -w
 LIB_FLAGS_O3_CPP = -O3 -std=c++11 -fno-rtti -w
 
-RUST_CLS_PLUGINS   ?= precomp2 pco orz
+RUST_CLS_PLUGINS   ?= precomp2 pco orz paqi
 PASCAL_CLS_PLUGINS ?= paia ppa tovyct pja
 
-.PHONY: all linux win64 arm64 all-platforms rust rust-linux rust-win64 rust-arm64 pascal pascal-linux pascal-win64 pascal-arm64 optional precomp2 precomp2-linux precomp2-win64 precomp2-arm64 pco pco-linux pco-win64 pco-arm64 orz orz-linux orz-win64 orz-arm64 paia paia-linux paia-win64 paia-arm64 ppa ppa-linux ppa-win64 ppa-arm64 tovyct tovyct-linux tovyct-win64 tovyct-arm64 pja pja-linux pja-win64 pja-arm64 clean
+.PHONY: all linux win64 arm64 all-platforms rust rust-linux rust-win64 rust-arm64 pascal pascal-linux pascal-win64 pascal-arm64 optional precomp2 precomp2-linux precomp2-win64 precomp2-arm64 pco pco-linux pco-win64 pco-arm64 orz orz-linux orz-win64 orz-arm64 paqi paqi-linux paqi-win64 paqi-arm64 paia paia-linux paia-win64 paia-arm64 ppa ppa-linux ppa-win64 ppa-arm64 tovyct tovyct-linux tovyct-win64 tovyct-arm64 pja pja-linux pja-win64 pja-arm64 clean
 
 all: linux
 
@@ -2179,6 +2179,20 @@ orz: orz-linux
 	@if command -v $(CC_WIN64) >/dev/null 2>&1; then $(MAKE) orz-win64; else echo "Note: $(CC_WIN64) not found; skipping Win64 cls-orz"; fi
 	@if command -v $(CC_ARM64) >/dev/null 2>&1; then $(MAKE) orz-arm64; else echo "Note: $(CC_ARM64) not found; skipping ARM64 cls-orz"; fi
 
+# Optional Rust CLS plugin (pinned baiango/paqi MIT-0 core, bit-exact JPEG/BMP/PPM/TGA only)
+paqi-linux:
+	$(MAKE) -C cls-paqi linux
+
+paqi-win64:
+	$(MAKE) -C cls-paqi win64
+
+paqi-arm64:
+	$(MAKE) -C cls-paqi arm64
+
+paqi: paqi-linux
+	@if command -v $(CC_WIN64) >/dev/null 2>&1; then $(MAKE) paqi-win64; else echo "Note: $(CC_WIN64) not found; skipping Win64 cls-paqi"; fi
+	@if command -v $(CC_ARM64) >/dev/null 2>&1; then $(MAKE) paqi-arm64; else echo "Note: $(CC_ARM64) not found; skipping ARM64 cls-paqi"; fi
+
 # Optional Free Pascal CLS plugin (requires fpc 3.2.2; cross-RTL expected under ~/.local/fpc; kept outside all-platforms)
 paia-linux:
 	$(MAKE) -C cls-paia linux
@@ -2241,6 +2255,9 @@ pco-riscv64:
 
 orz-riscv64:
 	$(MAKE) -C cls-orz riscv64
+
+paqi-riscv64:
+	$(MAKE) -C cls-paqi riscv64
 
 paia-riscv64:
 	$(MAKE) -C cls-paia riscv64
