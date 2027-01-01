@@ -23,8 +23,13 @@ jobs:
       - name: Build Linux binaries and libraries
         run: make -j"$(nproc)" all lib
 
-      - name: Run Linux CLI and security test suite
-        run: SKIP_CLS=1 make test
+      - name: Run Linux CLI, regression, legacy, bit-exact, fuzz and security suites
+        run: |
+          ./tests/test_core_regressions.sh
+          ./tests/test_legacy_compat.sh
+          ./tests/test_bitexact.sh --verify
+          python3 ./tests/test_fuzz_release.py --mode fast
+          SKIP_CLS=1 make test
 
       - name: Run Linux decoder library tests
         run: make test-lib
@@ -44,11 +49,16 @@ jobs:
       - name: Run archive checksum sidecar test suite
         run: make test-checksum
 
-      - name: Run 64-bit CLS plugin test suite
-        run: make test-cls
+      - name: Run SFX stub test suite
+        run: ./tests/test_sfx.sh
+
+      - name: Run 64-bit CLS and FPM plugin test suites
+        run: |
+          python3 ./tests/test_fpm_abi.py
+          make test-cls
 
       - name: Run ASan + UBSan build and test suite
-        run: make -j"$(nproc)" test-asan
+        run: make test-asan
 
   gui:
     runs-on: ubuntu-24.04

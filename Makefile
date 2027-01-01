@@ -4,7 +4,7 @@
 PREFIX ?= /usr/local
 DESTDIR ?=
 
-.PHONY: all win64 arm64 riscv64 both all-platforms cls cls-rust cls-pascal cls-all handbook handbook-check debug clean test test-win64 test-arm64 test-riscv64 test-sfx test-security test-checksum test-srep test-cls test-asan test-all lib dll lib-win64 lib-arm64 lib-riscv64 lib-all test-lib test-lib-win64 test-lib-arm64 test-lib-riscv64 win-bench-kit linux-bench-kit install uninstall deb help
+.PHONY: all win64 arm64 riscv64 both all-platforms cls cls-rust cls-pascal cls-all handbook handbook-check debug clean test test-fast test-ci test-release test-win64 test-arm64 test-riscv64 test-sfx test-security test-checksum test-srep test-cls test-asan test-all lib dll lib-win64 lib-arm64 lib-riscv64 lib-all test-lib test-lib-win64 test-lib-arm64 test-lib-riscv64 win-bench-kit linux-bench-kit install uninstall deb help
 
 all:
 	$(MAKE) -C src all
@@ -126,14 +126,43 @@ test-security: all lib
 	@chmod +x tests/test_security.sh
 	./tests/test_security.sh
 
+test-fast: all lib
+	@chmod +x tests/test_core_regressions.sh tests/test_legacy_compat.sh tests/test_bitexact.sh tests/test_security.sh tests/test_fuzz_release.py
+	./tests/test_core_regressions.sh
+	./tests/test_legacy_compat.sh
+	./tests/test_bitexact.sh --verify
+	./tests/test_security.sh
+	python3 ./tests/test_fuzz_release.py --mode fast
+
+test-ci: test-fast test-lib test-srep test-checksum test-sfx handbook-check
+	@chmod +x tests/run_tests.sh
+	SKIP_CLS=1 ./tests/run_tests.sh
+	python3 ./tests/test_fpm_abi.py
+	python3 ./tests/test_cls_abi.py
+
+test-release: all lib win64 lib-win64 arm64 lib-arm64 riscv64 lib-riscv64 test-ci test-cls
+	@chmod +x tests/test_matrix_release.sh tests/test_fuzz_release.py tests/test_parity_067.sh
+	./tests/test_matrix_release.sh
+	python3 ./tests/test_fuzz_release.py --mode release
+	./tests/run_tests_win64.sh
+	./tests/run_tests_arm64.sh
+	./tests/run_tests_riscv64.sh
+	./tests/run_tests_lib.sh win64
+	./tests/run_tests_lib.sh arm64
+	./tests/run_tests_lib.sh riscv64
+	$(MAKE) test-asan
+
 test-asan:
 	$(MAKE) -C src clean
-	$(MAKE) -C src ASAN=1 all lib
+	$(MAKE) -C src -j$$(nproc) ASAN=1 all lib
 	@rc=0; \
 	ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1 ./tests/test_security.sh || rc=$$?; \
-	if [ $$rc -eq 0 ]; then ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1 ./tests/run_tests.sh || rc=$$?; fi; \
+	if [ $$rc -eq 0 ]; then ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1 ./tests/test_core_regressions.sh || rc=$$?; fi; \
+	if [ $$rc -eq 0 ]; then ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1 ./tests/test_legacy_compat.sh || rc=$$?; fi; \
+	if [ $$rc -eq 0 ]; then ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1 python3 ./tests/test_fuzz_release.py --mode fast || rc=$$?; fi; \
+	if [ $$rc -eq 0 ]; then ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1 SKIP_CLS=1 ./tests/run_tests.sh || rc=$$?; fi; \
 	$(MAKE) -C src clean; \
-	$(MAKE) -C src all lib; \
+	$(MAKE) -C src -j$$(nproc) all lib; \
 	exit $$rc
 
 test-all: test test-win64 test-arm64
@@ -177,6 +206,9 @@ help:
 	@echo "  make all-platforms - Build all targets (Linux x86_64, Windows Win64, Linux ARM64)"
 	@echo "  make debug       - Build Linux debug binaries with symbols enabled"
 	@echo "  make test        - Run Linux automated test suite"
+	@echo "  make test-fast   - Run fast per-fix safety net (~20-30s)"
+	@echo "  make test-ci     - Run full CI verification suite (incl. legacy, bitexact, SFX, FPM/CLS ABI)"
+	@echo "  make test-release - Run exhaustive pre-release suite (4-arch, matrix, stress, fuzz, smoke-bench, ASan)"
 	@echo "  make test-cls    - Run 64-bit CLS v0.10 plugin integration test suite"
 	@echo "  make test-srep   - Run built-in SREP encoder/decoder test suites"
 	@echo "  make test-checksum - Run MD5/SHA-256 archive sidecar test suite"

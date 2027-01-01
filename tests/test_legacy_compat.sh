@@ -321,8 +321,10 @@ ap_list=$("$UNARC" lb -apsub1 "$T/aptest.arc" 2>/dev/null | sort | tr '\n' ' ')
 nbx_lt=$("$ARC" a -nobitexact -m lzma:64m -md64k -mc77 "$T/nbx_exp.arc" "$T/src/big.bin" >/dev/null 2>&1 && "$UNARC" lt "$T/nbx_exp.arc")
 echo "$nbx_lt" | grep -q 'lzma:50kb' && echo "$nbx_lt" | grep -q 'mc77' || { echo "    nbx explicit override failed: $nbx_lt"; p_ok=0; }
 # 19g. Help text & --print-config CWD trust wording
-"$ARC" --help | grep -q -- '-mda..-mdp' || { echo "    arc --help still shows wrong -md range"; p_ok=0; }
-"$UNARC" --help | grep -q -- '--cls-dir' && "$UNARC" --help | grep -q -- '--fpm' || { echo "    unarc --help missing --cls-dir/--fpm"; p_ok=0; }
+arc_help="$("$ARC" --help)"
+unarc_help="$("$UNARC" --help)"
+grep -q -- '-mda..-mdp' <<< "$arc_help" || { echo "    arc --help still shows wrong -md range"; p_ok=0; }
+grep -q -- '--cls-dir' <<< "$unarc_help" && grep -q -- '--fpm' <<< "$unarc_help" || { echo "    unarc --help missing --cls-dir/--fpm"; p_ok=0; }
 mkdir -p "$T/cwdini"
 printf '[External compressor:fakeext]\npackcmd = fake\nunpackcmd = fake\n' > "$T/cwdini/arc.ini"
 pc_out=$(cd "$T/cwdini" && "$ARC" --print-config)
