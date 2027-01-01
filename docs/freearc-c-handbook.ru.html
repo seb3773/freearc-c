@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Руководство FreeArc-c — от первого архива до экспертной перепаковки</title>
-<meta name="description" content="Полное автономное одностраничное руководство по FreeArc-c (arc, unarc, arc.sfx, встроенные кодеки, SREP, восстановление Рида–Соломона, шифрование и все 57 нативных 64-битных CLS-плагинов).">
+<meta name="description" content="Полное автономное одностраничное руководство по FreeArc-c (arc, unarc, arc.sfx, встроенные кодеки, SREP, восстановление Рида–Соломона, шифрование и все 58 нативных 64-битных CLS-плагинов).">
 <style>
   :root {
     --bg: #fafaf9;
@@ -13,7 +13,7 @@
     --surface-code: #181a20;
     --code-fg: #e5e7eb;
     --fg: #1c1917;
-    --fg-muted: #57534e;
+    --fg-muted: #58534e;
     --fg-subtle: #a8a29e;
     --border: #e5e7eb;
     --border-strong: #d1d5db;
@@ -768,7 +768,7 @@
       <a href="#pipelines">6. Цепочки, кодеки и группы</a>
 
       <span class="toc-group">Расширения и упаковка</span>
-      <a href="#cls">7. Экосистема из 57 CLS-плагинов</a>
+      <a href="#cls">7. Экосистема из 58 CLS-плагинов</a>
       <a href="#fpm">7b. Плагины расширений FPM (22)</a>
       <a href="#config">8. arc.ini, группы и внешние утилиты</a>
       <a href="#security">9. Шифрование, восстановление и тома</a>
@@ -785,12 +785,12 @@
       <span class="hero-eyebrow">Новичок → Продвинутый → Репакер</span>
       <h1>Руководство FreeArc-c</h1>
       <p class="lead">
-        Полное практическое автономное руководство по <strong>FreeArc-c</strong> — современному 64-битному порту легендарного архиватора FreeArc на C/C++. Научитесь создавать первый архив за 30 секунд, разберитесь с непрерывным (solid) сжатием и <code>-nobitexact</code>, собирайте цепочки фильтров и ориентируйтесь во всех <strong>57 нативных 64-битных CLS-плагинах</strong>.
+        Полное практическое автономное руководство по <strong>FreeArc-c</strong> — современному 64-битному порту легендарного архиватора FreeArc на C/C++. Научитесь создавать первый архив за 30 секунд, разберитесь с непрерывным (solid) сжатием и <code>-nobitexact</code>, собирайте цепочки фильтров и ориентируйтесь во всех <strong>58 нативных 64-битных CLS-плагинах</strong>.
       </p>
       <div class="stat-strip">
         <div class="stat"><strong>64-bit</strong><span>Linux x64 / ARM64 / RV64 и Win64</span></div>
         <div class="stat"><strong>13 встроенных</strong><span>Кодеки и фильтры (вкл. SREP v1–v4)</span></div>
-        <div class="stat"><strong>57 CLS</strong><span>50 штатных C/C++ + 7 Rust / FPC</span></div>
+        <div class="stat"><strong>58 CLS</strong><span>50 штатных C/C++ + 7 Rust / FPC</span></div>
         <div class="stat"><strong>Паритет 0.67</strong><span>Побитно по умолч., ускорение <code>-nobitexact</code></span></div>
       </div>
     </header>
@@ -816,7 +816,7 @@
           <ul>
             <li>Произвольные <strong>цепочки фильтров и кодеков</strong> (<code>+</code>) и <strong>маршрутизация по группам файлов</strong> (<code>/</code>).</li>
             <li>Встроенная <strong>дедупликация SREP с огромным словарём</strong> (<code>v1</code>–<code>v4</code>) — без внешних утилит.</li>
-            <li><strong>57 нативных 64-битных CLS-плагинов</strong> (медиа, текстуры, меши, Wwise, KTX2, Minecraft, веса ИИ, научные данные, современные кодеки).</li>
+            <li><strong>58 нативных 64-битных CLS-плагинов</strong> (медиа, текстуры, меши, Wwise, KTX2, Minecraft, веса ИИ, научные данные, современные кодеки).</li>
             <li><strong>Восстановление Рида–Соломона</strong>, <strong>AES-256-GCM + Argon2id</strong>, нативная <strong>разбивка на тома</strong> и <strong>кроссплатформенные SFX</strong>.</li>
           </ul>
         </div>
@@ -922,7 +922,7 @@ unarc p backup.arc path/inside/archive.txt &gt; extracted.txt</code></pre></div>
         <h2>Выбор профиля — быстрые гиды <span class="badge badge-beg">Новичок</span> <span class="badge badge-int">Про</span> <span class="badge badge-exp">Ниша</span></h2>
       </header>
 
-      <p>Из <strong>57 CLS</strong> и <strong>22 FPM</strong> плагинов в конкретной задаче обычно нужны лишь несколько. Выберите свою карточку, скопируйте стартовую команду, а за деталями переходите к <a href="#cls">гл. 7</a>, <a href="#fpm">гл. 7b</a> или <a href="#recipes">конструктору команд (гл. 11)</a>.</p>
+      <p>Из <strong>58 CLS</strong> и <strong>22 FPM</strong> плагинов в конкретной задаче обычно нужны лишь несколько. Выберите свою карточку, скопируйте стартовую команду, а за деталями переходите к <a href="#cls">гл. 7</a>, <a href="#fpm">гл. 7b</a> или <a href="#recipes">конструктору команд (гл. 11)</a>.</p>
 
       <div class="callout tip" style="margin-top:1rem;">
         <strong class="ctitle">1. Обычные бэкапы и личный архив</strong>
@@ -946,7 +946,7 @@ arc a -hp "YourPassword" -rr3% --fpm=hash:algo=sha256 -m5 vault.arc docs/</code>
         <strong class="ctitle">2. Максимальное сжатие (полупро / про)</strong>
         Выжимаем каждый процент для долгого хранения или медленных каналов ценой времени CPU и памяти.
         <ul style="margin:.5rem 0 .6rem 1.2rem;">
-          <li><strong>Плотные методы и CLS:</strong> <code>-mx</code>, <code>srep+lzma:max</code>, <code>cls-bsc</code>, <code>cls-bzip3</code>, <code>cls-lzma2</code>, <code>cls-bcm</code>, <code>cls-mcm</code>, <code>cls-kanzi</code>, <code>cls-glza</code>, <code>cls-zpaq</code>, <code>cls-nanozip</code>, <code>cls-uharc</code>.</li>
+          <li><strong>Плотные методы и CLS:</strong> <code>-mx</code>, <code>srep+lzma:max</code>, <code>cls-bsc</code>, <code>cls-bzip3</code>, <code>cls-lzma2</code>, <code>cls-bcm</code>, <code>cls-mcm</code>, <code>cls-kanzi</code>, <code>cls-glza</code>, <code>cls-zpaq</code>, <code>cls-nanozip</code>, <code>cls-uharc</code>, <code>cls-rz</code>.</li>
           <li><strong>Предраспаковка контейнеров:</strong> <code>cls-reflate</code>, <code>cls-precomp</code>, <code>cls-precomp2</code>, <code>cls-nest</code> (ZIP / DOCX / PNG).</li>
           <li><strong>Полезные FPM:</strong> <code>fpm-probe</code> (энтропия, точные дубликаты BLAKE3 и подсказки CLS), <code>fpm-ignore</code>, <code>fpm-pathcheck</code>, <code>fpm-manifest</code>, <code>fpm-filehash</code> / <code>fpm-hash</code>, <code>fpm-sign</code> (Ed25519), <code>fpm-metrics</code>, <code>fpm-notify</code>.</li>
         </ul>
@@ -1290,7 +1290,7 @@ arc a -bcj -delta -mlzma:32m bin.arc bin_dir/   # раскрывается в de
     <section class="chapter" id="cls">
       <header>
         <span class="ch-num">Глава 7</span>
-        <h2>Экосистема из 57 CLS-плагинов <span class="badge badge-int">Средний</span> <span class="badge badge-exp">Эксперт</span></h2>
+        <h2>Экосистема из 58 CLS-плагинов <span class="badge badge-int">Средний</span> <span class="badge badge-exp">Эксперт</span></h2>
       </header>
 
       <p><strong>CLS (Compression Library Standard)</strong> позволяет FreeArc-c загружать нативные потоковые плагины кодеков и прекомпрессоров прямо в памяти (<code>cls-&lt;name&gt;.dll</code> на Windows x64, <code>cls-&lt;name&gt;.so</code> на Linux x64, ARM64 и RISC-V 64) без необходимости в <code>arc.ini</code> (и без временных файлов для всех нативных кодеков; лишь опциональная ветка <code>.ini</code>/PrecompEXE внутри <code>cls-xtool</code> использует приватную временную папку и удаляет её до возврата). Для упаковки плагин должен лежать рядом с <code>arc</code>, для распаковки — рядом с <code>unarc</code> (или быть встроенным в SFX через <code>--embed-cls</code>). Команда <code>unarc l</code> показывает содержимое и без плагина, а <code>unarc t</code> завершится ошибкой, пока библиотека не будет найдена.</p>
@@ -1331,10 +1331,10 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
         Флаги <code>--auto-cls</code>, <code>--auto-cls-copy</code> и <code>--copy-cls</code> строго <strong>опциональны</strong>. Без <code>--auto-cls</code> (или с <code>--auto-cls-</code>) явная цепочка вроде <code>-mktx2+dds+wwise+srep+lzma:max</code> выполняется без какого-либо зондирования. Если <code>--auto-cls</code> всё же указан вместе с бэкендом вроде <code>-mlzma:max</code>, он зондирует установленные плагины v0.11 и передаёт их результаты в этот бэкенд. Учитывайте, что на совсем маленьких файлах прекомпрессор иногда даёт чуть больший размер из-за собственного заголовка (<code>cls-mesh</code> на <code>Box.glb</code>: 831 против 800 байт у <code>-mlzma</code>; тестовый 112-байтный <code>.wem</code> с <code>-mwwise+lzma</code>: 286 против 253).
       </div>
 
-      <h3>Полный интерактивный каталог — все 57 CLS-плагинов</h3>
+      <h3>Полный интерактивный каталог — все 58 CLS-плагинов</h3>
       <div class="cls-toolbar">
-        <input type="search" id="clsFilter" aria-label="Фильтр CLS-плагинов" placeholder="Фильтр 57 плагинов по имени, формату, лицензии… (wwise, rust, ktx2, wlz4)">
-        <button class="pill active" data-cat="all">Все (57)</button>
+        <input type="search" id="clsFilter" aria-label="Фильтр CLS-плагинов" placeholder="Фильтр 58 плагинов по имени, формату, лицензии… (wwise, rust, ktx2, wlz4)">
+        <button class="pill active" data-cat="all">Все (58)</button>
         <button class="pill" data-cat="general">Общие</button>
         <button class="pill" data-cat="fast">Быстр. расп.</button>
         <button class="pill" data-cat="precomp">Контейнеры / Precomp</button>
@@ -1361,6 +1361,7 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="general"><td><code>cls-balz</code></td><td>Общие</td><td>Миниатюрный ROLZ + CM + E8/E9 (классический FreeArc ROLZ; <code>l=0|1</code>)</td><td>Public Domain · v1.20 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-nanozip</code></td><td>Общие</td><td>Профили в духе NanoZip (<code>f/F/d/D/o/O/c</code>, <code>mem=</code>)</td><td>MIT · TS=0</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-uharc</code></td><td>Общие</td><td>Реализация UHARC 0.6b ALZ/PPM-II/LZP (<code>m1..m3</code>, <code>mx</code>, <code>mz</code>)</td><td>MIT (чистый C99) · TS=0</td></tr>
+            <tr class="cls-row" data-cat="general"><td><code>cls-rz</code></td><td>Общие</td><td>Razor RZ 1.03.7 ROLZ/DP/LMS/x86 (<code>d=1m..1023m</code>, <code>b=64k..64m</code>, <code>verify=0|1</code>)</td><td>MIT (чистый C11) · TS=0</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-zlib</code></td><td>Общие</td><td>Классический <strong>компрессор</strong> RFC 1950 zlib (НЕ распаковщик! Для разжатия используйте <code>reflate</code>)</td><td>zlib · turbo v1.2.3 (zlib 1.4) · TS=1</td></tr>
 
             <!-- Fast-Decode (9) -->
@@ -1498,7 +1499,7 @@ arc --fpm-dir=./fpm/build/linux --fpm-info sign</code></pre></div>
             <tr><td><code>fpm-pathcheck</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Кроссплатформенная проверка путей: битый UTF-8, зарезервированные имена Windows, точки/пробелы в конце, коллизии регистра, длинные пути, опасные симлинки (<code>warn</code> / <code>skip</code> / <code>abort</code> + аудит <code>unarc</code>)</td><td>29.7 KB / 178.0 KB</td></tr>
             <tr><td><code>fpm-hash</code></td><td><code>HOOK</code>, <code>ARC_TAP</code></td><td>Потоковый подсчёт томов «на лету» без повторного чтения диска: BLAKE3 (<code>.b3</code>), SHA-256 (<code>.sha256</code>), MD5 (<code>.md5</code>), SFV/CRC-32 (<code>.sfv</code>), XXH3-64 (<code>.xxh3</code>) и XXH3-128 (<code>.xxh128</code>) (<code>repack</code>/<code>all</code>, <code>eol=</code>, <code>mode=</code>)</td><td>57.8 KB / 227.5 KB</td></tr>
             <tr><td><code>fpm-metrics</code></td><td><code>HOOK</code></td><td>Метрики команды при <code>FPM_ARCHIVE_END</code> (вкл. ошибки): атомарный JSON / Prometheus (<code>.prom</code>) и дозаписываемый JSONL; по умолч. <code>soft=1</code></td><td>41.7 KB / 211.5 KB</td></tr>
-            <tr><td><code>fpm-probe</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Быстрый выборочный анализ корпуса (энтропия Шеннона, категории, дубликаты <code>XXH3-64</code> или точные <code>exact=1</code> по полному BLAKE3 + <code>dup_out=</code>, сканер установленных CLS через <code>cls_dir=</code> по всем 57 плагинам, <code>dry_run=1</code>)</td><td>77.8 KB / 245.0 KB</td></tr>
+            <tr><td><code>fpm-probe</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Быстрый выборочный анализ корпуса (энтропия Шеннона, категории, дубликаты <code>XXH3-64</code> или точные <code>exact=1</code> по полному BLAKE3 + <code>dup_out=</code>, сканер установленных CLS через <code>cls_dir=</code> по всем 58 плагинам, <code>dry_run=1</code>)</td><td>77.8 KB / 245.0 KB</td></tr>
             <tr><td><code>fpm-repack</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td><strong>WIP</strong> — инвентарь игрового каталога (21 семейство, вкл. <code>dispack</code>, <code>wwise</code>/<code>.wem</code>/<code>FSB5</code>, <code>flac</code>, <code>balrogg</code>/<code>mp12</code>, <code>zipnn</code>, <code>mesh</code>, <code>pja</code>/<code>ppa</code>/<code>paia</code>/<code>raw16</code>, <code>cso</code>/<code>ecm</code>, научные форматы), сканер установленных CLS (<code>cls_dir=</code>), вложенные контейнеры (ZIP CD/bit-3, UE <code>.pak</code>, <code>.Z</code>), redist/PE <code>VERSIONINFO</code>, языки, экспорт JSON/JSONL/<code>.lst</code> и <code>arc.groups</code></td><td>129.8 KB / 291.5 KB</td></tr>
             <tr><td><code>fpm-filehash</code></td><td><code>HOOK</code></td><td>Пофайловые списки BLAKE3 (<code>.files.b3</code>), SHA-256 (<code>.files.sha256</code>), MD5 (<code>.files.md5</code>), SFV/CRC-32 (<code>.files.sfv</code>), XXH3-64 (<code>.files.xxh3</code>) и XXH3-128 (<code>.files.xxh128</code>), совместимые с <code>b3sum</code>/<code>sha256sum</code>/<code>md5sum</code>/<code>xxhsum</code>/RSFV/RapidCRC/NewCrc (<code>eol=</code>, <code>sep=</code>, <code>mode=</code>, <code>check=&lt;path&gt;</code>), с учётом <code>-n</code></td><td>77.8 KB / 244.0 KB</td></tr>
             <tr><td><code>fpm-xattr</code></td><td><code>HOOK</code></td><td>Сохранение и восстановление POSIX xattrs (по умолч. <code>user.*</code>, без перехода по симлинкам) и переносимых атрибутов Win32 в <code>.xattr</code> с учётом <code>-n</code></td><td>65.7 KB / 224.5 KB</td></tr>

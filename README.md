@@ -333,7 +333,7 @@ Both `arc` / `unarc` on Linux and `arc.exe` / `unarc.exe` on Windows 64-bit are 
   * `[Compression methods]`: Custom compression method aliases, multi-group pipelines with `/` (e.g. `$text=ppmd / $wav=tta / lzma`), and numeric wildcard `#` (e.g. `lzma# = lzma:#m`).
   * `[External compressor:NAME]`: Registration and piping rules for external tools (`lolz`, `xtool`, etc.) across `arc`, `unarc`, and `unarc.dll` (including Inno Setup wrappers: `unarc.dll` auto-discovers `arc.ini` in its own directory and resolves relative tool binaries next to `arc.ini` or `unarc.dll` before falling back to `PATH`). For `srep`, both compression (`arc`) and decompression (`unarc` / `unarc.dll`) use the built-in engine automatically by default; pass `--external-srep` to force `[External compressor:srep]` explicitly.
   * **Native 64-Bit CLS Plugins (`cls-*.dll` / `cls-*.so`)**: FreeArc-c includes a modernized cross-platform CLS v0.10/v0.11 host (`C_CLS.cpp`) supporting **64-bit `cls-*.dll`** on Windows x64 (`LoadLibraryW`, searched alongside `unarc.dll`, the executable, and `arc.ini`) and **`cls-*.so`** on Linux x86_64/ARM64 (`dlopen`).
-    * *Why dedicated 64-bit CLS builds?* Legacy FreeArc `0.67` binaries were 32-bit, so older community `cls-*.dll` files (including 32-bit bridge DLLs like `cls-lolz.dll`) are 32-bit (`i386`) and cannot be loaded in-process by 64-bit `arc.exe` / `unarc.dll`. FreeArc-c ships open-source portable **64-bit Win64 + Linux** plugins in [`cls/`](cls/) (57 plugins in total: 50 default C/C++ plus 3 optional Rust and 4 optional Free Pascal — see [`CLS_64BITS.md`](CLS_64BITS.md) for the full table, plus [`cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp)) that build natively for both OSes and stream in-memory without temporary files:
+    * *Why dedicated 64-bit CLS builds?* Legacy FreeArc `0.67` binaries were 32-bit, so older community `cls-*.dll` files (including 32-bit bridge DLLs like `cls-lolz.dll`) are 32-bit (`i386`) and cannot be loaded in-process by 64-bit `arc.exe` / `unarc.dll`. FreeArc-c ships open-source portable **64-bit Win64 + Linux** plugins in [`cls/`](cls/) (58 plugins in total: 51 default C/C++ plus 3 optional Rust and 4 optional Free Pascal — see [`CLS_64BITS.md`](CLS_64BITS.md) for the full table, plus [`cls_stdio_bridge.hpp`](cls/common/cls_stdio_bridge.hpp)) that build natively for both OSes and stream in-memory without temporary files:
       ```bash
       make -C cls all-platforms
       # Drop cls-zstd.dll (Win64) or cls-zstd.so (Linux) beside arc / unarc / unarc.dll:
@@ -561,7 +561,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── WinCompat.h      # Windows 64-bit POSIX compatibility shims
 │   ├── FpmHost.h/.cpp   # Lazy FPM plugin loader (excluded from SFX & libunarc)
 │   └── Compression/     # Codecs (4x4, LZMA, LZMA2/sdk25, PPMD, GRZip, Tornado, TTA, SREP enc/dec, CLS, Filters, asm/)
-├── cls/                 # Native 64-bit CLS v0.10/v0.11 plugins (50 default C/C++ + 3 optional Rust + 4 optional Free Pascal = 57 — see CLS_64BITS.md), common/cls_stdio_bridge.hpp, templates/ & presets/ (lolz, pja)
+├── cls/                 # Native 64-bit CLS v0.10/v0.11 plugins (51 default C/C++ + 3 optional Rust + 4 optional Free Pascal = 58 — see CLS_64BITS.md), common/cls_stdio_bridge.hpp, templates/ & presets/ (lolz, pja)
 ├── fpm/                 # FreeArc Plugin Modules (ABI v1 fpm.h, Makefile, 22 plugins — see FPM.md)
 ├── gui/                 # Optional lightweight Rust (eframe) CLI wrapper GUI for quick testing
 ├── bench/               # Decoder & encoder A/B benchmark harnesses and fuzzers
@@ -576,7 +576,7 @@ x86_64-w64-mingw32-gcc app.c -Ibuild/win64 build/win64/libunarc.dll.a -o app.exe
 │   ├── test_parity_067.sh  # Direct 0.67 Wine parity across -m1..-m9x, multi-chunk dict, MT 4x4:lzma & sort orders
 │   ├── test_arc_ini.sh     # arc.ini configuration parity & external compressor safety suite
 │   ├── test_checksum.sh    # MD5 / SHA-256 sidecar generation & pre-extraction verification suite
-│   ├── test_cls.sh         # CLS v0.10/v0.11 cross-platform host & default C/C++ plugins test suite (57 plugins exist in cls/: 50 + 3 Rust + 4 FPC)
+│   ├── test_cls.sh         # CLS v0.10/v0.11 cross-platform host & default C/C++ plugins test suite (58 plugins exist in cls/: 51 + 3 Rust + 4 FPC)
 │   ├── test_cls_abi.py     # CLS ABI/hardening suite across all built plugins
 │   ├── test_fpm_abi.py     # FPM ABI v1 conformance suite
 │   ├── reference/          # Legacy reference archives/fixtures
@@ -630,6 +630,7 @@ sudo dpkg -i freearc_1.5.1_amd64.deb
   * `cls-reflate`: [icodywu/zlib-turbo](https://github.com/icodywu/zlib-turbo) (v1.2.3, based on [madler/zlib](https://github.com/madler/zlib) v1.4, zlib License) & [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) (v1.24, MIT)
   * `cls-base64`: [aklomp/base64](https://github.com/aklomp/base64) (BSD-2-Clause)
   * `cls-uharc`: [seb3773/uharc](https://github.com/seb3773/uharc) (pure C99 UHARC 0.6b ALZ/PPM/LZP reimplementation, MIT)
+  * `cls-rz`: [seb3773/RZ-c](https://github.com/seb3773/RZ-c) (pure C11 Razor RZ 1.03.7 ROLZ/DP/LMS/x86 reimplementation, MIT)
   * `cls-wavpack`: [dbry/WavPack](https://github.com/dbry/WavPack) (`libwavpack`, BSD-3-Clause)
   * `cls-kanzi`: [flanglet/kanzi-cpp](https://github.com/flanglet/kanzi-cpp) (v2.6.0, Apache-2.0)
   * `cls-nanozip`: [YadeWira/nanozip-re](https://github.com/YadeWira/nanozip-re) (NanoZip `lzpf`/`lzhd`/`optimum`/`CM` engines, MIT)

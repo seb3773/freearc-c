@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Le Manuel FreeArc-c — De la première archive au repacking avancé</title>
-<meta name="description" content="Manuel HTML complet, didactique et autonome pour FreeArc-c (arc, unarc, arc.sfx, codecs intégrés, SREP, récupération Reed-Solomon, chiffrement et les 57 plugins CLS 64 bits natifs).">
+<meta name="description" content="Manuel HTML complet, didactique et autonome pour FreeArc-c (arc, unarc, arc.sfx, codecs intégrés, SREP, récupération Reed-Solomon, chiffrement et les 58 plugins CLS 64 bits natifs).">
 <style>
   :root {
     --bg: #fafaf9;
@@ -13,7 +13,7 @@
     --surface-code: #181a20;
     --code-fg: #e5e7eb;
     --fg: #1c1917;
-    --fg-muted: #57534e;
+    --fg-muted: #58534e;
     --fg-subtle: #a8a29e;
     --border: #e5e7eb;
     --border-strong: #d1d5db;
@@ -767,7 +767,7 @@
       <a href="#pipelines">6. Pipelines, codecs &amp; groupes</a>
 
       <span class="toc-group">Extensions &amp; empaquetage</span>
-      <a href="#cls">7. L’écosystème de 57 plugins CLS</a>
+      <a href="#cls">7. L’écosystème de 58 plugins CLS</a>
       <a href="#fpm">7b. Plugins d’extension FPM (22 plugins)</a>
       <a href="#config">8. arc.ini, groupes &amp; outils externes</a>
       <a href="#security">9. Chiffrement, récupération &amp; volumes</a>
@@ -784,12 +784,12 @@
       <span class="hero-eyebrow">Débutant → Utilisateur avancé → Repacker</span>
       <h1>Le Manuel FreeArc-c</h1>
       <p class="lead">
-        Un guide complet, pratique et hors ligne pour <strong>FreeArc-c</strong> — le portage C/C++ 64 bits moderne du légendaire archiveur FreeArc. Apprenez à créer votre première archive en 30 secondes, à comprendre la compression solide et <code>-nobitexact</code>, à enchaîner les filtres comme un pro et à maîtriser les <strong>57 plugins CLS 64 bits natifs</strong>.
+        Un guide complet, pratique et hors ligne pour <strong>FreeArc-c</strong> — le portage C/C++ 64 bits moderne du légendaire archiveur FreeArc. Apprenez à créer votre première archive en 30 secondes, à comprendre la compression solide et <code>-nobitexact</code>, à enchaîner les filtres comme un pro et à maîtriser les <strong>58 plugins CLS 64 bits natifs</strong>.
       </p>
       <div class="stat-strip">
         <div class="stat"><strong>64 bits</strong><span>Linux x64 / ARM64 / RV64 &amp; Win64</span></div>
         <div class="stat"><strong>13 intégrés</strong><span>Codecs &amp; filtres (dont SREP v1–v4)</span></div>
-        <div class="stat"><strong>57 CLS</strong><span>50 C/C++ par défaut + 7 Rust / FPC</span></div>
+        <div class="stat"><strong>58 CLS</strong><span>51 C/C++ par défaut + 7 Rust / FPC</span></div>
         <div class="stat"><strong>Parité 0.67</strong><span>Bit-exact par défaut, gain <code>-nobitexact</code></span></div>
       </div>
     </header>
@@ -815,7 +815,7 @@
           <ul>
             <li>Chaînes arbitraires <strong>filtres + codecs</strong> (<code>+</code>) et <strong>routage par groupes de fichiers</strong> (<code>/</code>).</li>
             <li><strong>Déduplication SREP à très grand dictionnaire intégrée</strong> (<code>v1</code>–<code>v4</code>) — aucun binaire externe requis.</li>
-            <li><strong>57 plugins CLS 64 bits natifs</strong> (médias, textures, maillages 3D, Wwise, KTX2, Minecraft, poids IA, données scientifiques, codecs modernes).</li>
+            <li><strong>58 plugins CLS 64 bits natifs</strong> (médias, textures, maillages 3D, Wwise, KTX2, Minecraft, poids IA, données scientifiques, codecs modernes).</li>
             <li><strong>Récupération Reed–Solomon</strong>, <strong>AES-256-GCM + Argon2id</strong>, <strong>découpage multi-volumes</strong> natif et <strong>SFX multiplateformes</strong>.</li>
           </ul>
         </div>
@@ -921,7 +921,7 @@ unarc p backup.arc path/inside/archive.txt &gt; extracted.txt</code></pre></div>
         <h2>Choisir son profil — Guides rapides <span class="badge badge-beg">Débutant</span> <span class="badge badge-int">Pro</span> <span class="badge badge-exp">Spécialisé</span></h2>
       </header>
 
-      <p>Avec <strong>57 plugins CLS</strong> et <strong>22 plugins FPM</strong>, vous n’en utiliserez généralement qu’une poignée à la fois. Choisissez l’encadré qui correspond à votre besoin, copiez une commande de départ et passez au <a href="#cls">ch. 7</a>, au <a href="#fpm">ch. 7b</a> ou au <a href="#recipes">générateur de commandes (ch. 11)</a> pour affiner les réglages.</p>
+      <p>Avec <strong>58 plugins CLS</strong> et <strong>22 plugins FPM</strong>, vous n’en utiliserez généralement qu’une poignée à la fois. Choisissez l’encadré qui correspond à votre besoin, copiez une commande de départ et passez au <a href="#cls">ch. 7</a>, au <a href="#fpm">ch. 7b</a> ou au <a href="#recipes">générateur de commandes (ch. 11)</a> pour affiner les réglages.</p>
 
       <div class="callout tip" style="margin-top:1rem;">
         <strong class="ctitle">1. Sauvegardes quotidiennes &amp; archivage personnel</strong>
@@ -945,7 +945,7 @@ arc a -hp "VotreMotDePasse" -rr3% --fpm=hash:algo=sha256 -m5 vault.arc docs/</co
         <strong class="ctitle">2. Compression maximale &amp; archivage à froid</strong>
         Grattez chaque pourcent pour le stockage longue durée ou les transferts limités en bande passante, en échange de plus de temps CPU et de RAM.
         <ul style="margin:.5rem 0 .6rem 1.2rem;">
-          <li><strong>Intégré &amp; CLS haute densité :</strong> <code>-mx</code>, <code>srep+lzma:max</code>, <code>cls-bsc</code>, <code>cls-bzip3</code>, <code>cls-lzma2</code>, <code>cls-bcm</code>, <code>cls-mcm</code>, <code>cls-kanzi</code>, <code>cls-glza</code>, <code>cls-zpaq</code>, <code>cls-nanozip</code>, <code>cls-uharc</code>.</li>
+          <li><strong>Intégré &amp; CLS haute densité :</strong> <code>-mx</code>, <code>srep+lzma:max</code>, <code>cls-bsc</code>, <code>cls-bzip3</code>, <code>cls-lzma2</code>, <code>cls-bcm</code>, <code>cls-mcm</code>, <code>cls-kanzi</code>, <code>cls-glza</code>, <code>cls-zpaq</code>, <code>cls-nanozip</code>, <code>cls-uharc</code>, <code>cls-rz</code>.</li>
           <li><strong>Conteneurs pré-décompressés :</strong> <code>cls-reflate</code>, <code>cls-precomp</code>, <code>cls-precomp2</code>, <code>cls-nest</code> (ZIP / DOCX / PNG).</li>
           <li><strong>FPM utiles :</strong> <code>fpm-probe</code> (entropie, déduplication exacte BLAKE3 &amp; suggestions CLS), <code>fpm-ignore</code>, <code>fpm-pathcheck</code>, <code>fpm-manifest</code>, <code>fpm-filehash</code> / <code>fpm-hash</code>, <code>fpm-sign</code> (Ed25519), <code>fpm-metrics</code>, <code>fpm-notify</code>.</li>
         </ul>
@@ -1289,7 +1289,7 @@ arc a -bcj -delta -mlzma:32m bin.arc bin_dir/   # devient delta+exe+lzma:32m</co
     <section class="chapter" id="cls">
       <header>
         <span class="ch-num">Chapitre 7</span>
-        <h2>L’écosystème de 57 plugins CLS <span class="badge badge-int">Intermédiaire</span> <span class="badge badge-exp">Expert</span></h2>
+        <h2>L’écosystème de 58 plugins CLS <span class="badge badge-int">Intermédiaire</span> <span class="badge badge-exp">Expert</span></h2>
       </header>
 
       <p><strong>CLS (Compression Library Standard)</strong> permet à FreeArc-c de charger des codecs et précompresseurs natifs en streaming en mémoire (<code>cls-&lt;nom&gt;.dll</code> sous Windows x64, <code>cls-&lt;nom&gt;.so</code> sous Linux x64, ARM64 et RISC-V 64) sans <code>arc.ini</code> requis (et sans aucun fichier temporaire pour tous les codecs natifs ; seul le sous-chemin CLI optionnel <code>.ini</code>/PrecompEXE de <code>cls-xtool</code> utilise un répertoire temporaire privé supprimé avant retour). La compression nécessite le plugin à côté d’<code>arc</code>. L’extraction nécessite le même plugin à côté d’<code>unarc</code>, ou embarqué dans un SFX via <code>--embed-cls</code>. <code>unarc l</code> peut lister l’archive sans ce plugin ; <code>unarc t</code> échoue tant que le plugin est introuvable. L’ordre de recherche est donné ci-dessous, incluant <code>/usr/local/lib/freearc</code> et <code>/usr/lib/freearc</code>.</p>
@@ -1330,10 +1330,10 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
         <code>--auto-cls</code>, <code>--auto-cls-copy</code> et <code>--copy-cls</code> sont strictement <strong>optionnels</strong>. Omettez <code>--auto-cls</code> (ou passez <code>--auto-cls-</code>) lorsque vous exécutez une chaîne explicite comme <code>-mktx2+dds+wwise+srep+lzma:max</code> pour qu’aucun sondage n’ait lieu ; lorsque <code>--auto-cls</code> <em>est</em> passé avec un backend comme <code>-mlzma:max</code>, il sonde les plugins v0.11 installés puis transmet les résultats à ce backend. Un précompresseur peut aussi laisser un petit fichier légèrement plus gros que <code>lzma</code> seul à cause de son en-tête de trame (<code>cls-mesh</code> sur <code>Box.glb</code> : 831 octets contre 800 pour <code>-mlzma</code> ; un faux <code>.wem</code> de 112 octets avec <code>-mwwise+lzma</code> : 286 contre 253).
       </div>
 
-      <h3>Catalogue interactif complet — Les 57 plugins CLS</h3>
+      <h3>Catalogue interactif complet — Les 58 plugins CLS</h3>
       <div class="cls-toolbar">
-        <input type="search" id="clsFilter" aria-label="Filtrer les plugins CLS" placeholder="Filtrer les 57 plugins par nom, format, licence… (ex. wwise, rust, ktx2, wlz4)">
-        <button class="pill active" data-cat="all">Tous (57)</button>
+        <input type="search" id="clsFilter" aria-label="Filtrer les plugins CLS" placeholder="Filtrer les 58 plugins par nom, format, licence… (ex. wwise, rust, ktx2, wlz4)">
+        <button class="pill active" data-cat="all">Tous (58)</button>
         <button class="pill" data-cat="general">Général</button>
         <button class="pill" data-cat="fast">Décodage rapide</button>
         <button class="pill" data-cat="precomp">Conteneurs / Précomp</button>
@@ -1360,6 +1360,7 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="general"><td><code>cls-balz</code></td><td>Général</td><td>Mini ROLZ + CM + E8/E9 (ROLZ classique FreeArc ; <code>l=0|1</code>)</td><td>Public Domain · v1.20 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-nanozip</code></td><td>Général</td><td>Profils NanoZip historiques (<code>f/F/d/D/o/O/c</code>, <code>mem=</code>)</td><td>MIT · TS=0</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-uharc</code></td><td>Général</td><td>UHARC 0.6b ALZ/PPM-II/LZP (<code>m1..m3</code>, <code>mx</code>, <code>mz</code>)</td><td>MIT (réimplémentation C99 pure) · TS=0</td></tr>
+            <tr class="cls-row" data-cat="general"><td><code>cls-rz</code></td><td>Général</td><td>Razor RZ 1.03.7 ROLZ/DP/LMS/x86 (<code>d=1m..1023m</code>, <code>b=64k..64m</code>, <code>verify=0|1</code>)</td><td>MIT (réimplémentation C11 pure) · TS=0</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-zlib</code></td><td>Général</td><td><strong>Compresseur</strong> zlib RFC 1950 (PAS un décompresseur ! Utilisez <code>reflate</code>)</td><td>zlib · turbo v1.2.3 (zlib 1.4) · TS=1</td></tr>
 
             <!-- Fast-Decode (9) -->
@@ -1497,7 +1498,7 @@ arc --fpm-dir=./fpm/build/linux --fpm-info sign</code></pre></div>
             <tr><td><code>fpm-pathcheck</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Validateur de chemins multiplateforme : UTF-8 invalide, noms réservés/interdits Windows, point/espace final, collisions de casse, chemins longs, liens symboliques sortants (<code>warn</code> / <code>skip</code> / <code>abort</code> + audit <code>unarc</code>)</td><td>29.7 KB / 178.0 KB</td></tr>
             <tr><td><code>fpm-hash</code></td><td><code>HOOK</code>, <code>ARC_TAP</code></td><td>Fichiers d’empreintes de volumes à la volée BLAKE3 (<code>.b3</code>), SHA-256 (<code>.sha256</code>), MD5 (<code>.md5</code>), SFV/CRC-32 (<code>.sfv</code>), XXH3-64 (<code>.xxh3</code>) et XXH3-128 (<code>.xxh128</code>) sans seconde lecture disque (<code>repack</code>/<code>all</code>, <code>eol=</code>, <code>mode=</code>, multi-volumes)</td><td>57.8 KB / 227.5 KB</td></tr>
             <tr><td><code>fpm-metrics</code></td><td><code>HOOK</code></td><td>Métriques de commande sur <code>FPM_ARCHIVE_END</code> (erreurs incluses) : JSON atomique / texte Prometheus (<code>.prom</code>) et JSONL en ajout ; <code>soft=1</code> par défaut</td><td>41.7 KB / 211.5 KB</td></tr>
-            <tr><td><code>fpm-probe</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Analyseur préalable par échantillonnage (entropie de Shannon, catégories, doublons <code>XXH3-64</code> échantillonnés ou <code>exact=1</code> BLAKE3 complet + <code>dup_out=</code>, scan CLS via <code>cls_dir=</code> aligné sur les 57 CLS, conseils <code>--auto-cls</code> vs <code>-m</code>, arrêt propre <code>dry_run=1</code>)</td><td>77.8 KB / 245.0 KB</td></tr>
+            <tr><td><code>fpm-probe</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td>Analyseur préalable par échantillonnage (entropie de Shannon, catégories, doublons <code>XXH3-64</code> échantillonnés ou <code>exact=1</code> BLAKE3 complet + <code>dup_out=</code>, scan CLS via <code>cls_dir=</code> aligné sur les 58 CLS, conseils <code>--auto-cls</code> vs <code>-m</code>, arrêt propre <code>dry_run=1</code>)</td><td>77.8 KB / 245.0 KB</td></tr>
             <tr><td><code>fpm-repack</code></td><td><code>HOOK</code>, <code>PRE_ADD</code></td><td><strong>WIP</strong> — Inventaire d’arborescence de jeu (21 familles incl. <code>dispack</code>, <code>wwise</code>/<code>.wem</code>/<code>FSB5</code>, <code>flac</code>, <code>balrogg</code>/<code>mp12</code>, <code>zipnn</code>, <code>mesh</code>, <code>pja</code>/<code>ppa</code>/<code>paia</code>/<code>raw16</code>, <code>cso</code>/<code>ecm</code>, scientifique), scan CLS (<code>cls_dir=</code>), conteneurs imbriqués (ZIP CD/bit-3, UE <code>.pak</code>, <code>.Z</code>), audit redist/PE <code>VERSIONINFO</code>, langues, export JSON/JSONL/<code>.lst</code> &amp; <code>arc.groups</code>. En cours ; contributions bienvenues.</td><td>129.8 KB / 291.5 KB</td></tr>
             <tr><td><code>fpm-filehash</code></td><td><code>HOOK</code></td><td>Listes par fichier BLAKE3 (<code>.files.b3</code>), SHA-256 (<code>.files.sha256</code>), MD5 (<code>.files.md5</code>), SFV/CRC-32 (<code>.files.sfv</code>), XXH3-64 (<code>.files.xxh3</code>) et XXH3-128 (<code>.files.xxh128</code>) compatibles <code>b3sum</code>/<code>sha256sum</code>/<code>md5sum</code>/<code>xxhsum</code>/RSFV/RapidCRC/NewCrc (<code>eol=</code>, <code>sep=</code>, <code>mode=</code>, <code>check=&lt;path&gt;</code>), respectant <code>-n</code></td><td>77.8 KB / 244.0 KB</td></tr>
             <tr><td><code>fpm-xattr</code></td><td><code>HOOK</code></td><td>Sauvegarde &amp; restaure les xattrs POSIX (<code>user.*</code> sûr par défaut, ne suit pas les liens symboliques) ou attributs Win32 portables dans <code>&lt;archive&gt;.xattr</code> / <code>&lt;stem&gt;.xattr</code>, respectant <code>-n</code></td><td>65.7 KB / 224.5 KB</td></tr>

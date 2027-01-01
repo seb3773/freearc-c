@@ -61,6 +61,7 @@ The [`cls/`](cls/) directory provides portable, self-contained native CLS v0.10/
 | [`cls-reflate`](cls/cls-reflate/) | [`madler/zlib`](https://github.com/madler/zlib) + [`ebiggers/libdeflate`](https://github.com/ebiggers/libdeflate) | `.zip`, `.docx`, `.apk`, `.png`, `.gz` pre-filter | Streaming lossless ZIP/GZIP/ZLIB/PNG-`IDAT` pre-expander |
 | [`cls-base64`](cls/cls-base64/) | [`aklomp/base64`](https://github.com/aklomp/base64) | XML/JSON/MIME/SQL with embedded Base64 | Structural XML/JSON/MIME Base64 lossless pre-decoder (SIMD + `base64+reflate` synergy) |
 | [`cls-uharc`](cls/cls-uharc/) | [`seb3773/uharc`](https://github.com/seb3773/uharc) 0.6b | Legacy UHARC archives, small mixed packs | Chunked UHARC ALZ (`m1`–`m3`), PPM-II (`mx`), LZP (`mz`), EXE/MM filters |
+| [`cls-rz`](cls/cls-rz/) | [`seb3773/RZ-c`](https://github.com/seb3773/RZ-c) 1.03.7 | High-ratio general archives, mixed/multimedia/x86 | Chunked Razor RZ 1.03.7 (`RZC1`, `d=`/`w=1m..1023m`, `b=64k..64m`, `verify=0\|1`, stored fallback, pure C11) |
 | [`cls-wavpack`](cls/cls-wavpack/) | [`dbry/WavPack`](https://github.com/dbry/WavPack) (`libwavpack`) | Float32 `.wav`, `.aiff`, RF64/BW64, raw PCM | Streaming bit-exact PCM/float32 WAV (RIFF/RF64/BW64), AIFF/AIFF-C, & `raw=` audio (`f`/`d`/`h`/`hh`, `x=0..6`) |
 | [`cls-kanzi`](cls/cls-kanzi/) | [`flanglet/kanzi-cpp`](https://github.com/flanglet/kanzi-cpp) v2.6.0 | Logs, text, structured binary, DNA | Multi-stage transforms + BWT/FPAQ/CM/TPAQ entropy (`l=0..9`, `t=`, `e=`, `b=`, `check=`) |
 | [`cls-nanozip`](cls/cls-nanozip/) | [`YadeWira/nanozip-re`](https://github.com/YadeWira/nanozip-re) (MIT) | Legacy NanoZip profiles on mixed data | In-process NanoZip engines (`f`/`F`/`d`/`D`/`o`/`O`/`c`: `lzpf`/`lzhd`/`optimum`/`CM`, `mem=`, `b=`, serialized `CLS_THREAD_SAFE = 0`) |
@@ -499,6 +500,7 @@ The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed un
 | `cls-reflate` | [madler/zlib](https://github.com/madler/zlib) & [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) (Eric Biggers) | zlib 1.4, libdeflate 1.24 | zlib / MIT |
 | `cls-base64` | [aklomp/base64](https://github.com/aklomp/base64) (Alfred Klomp) | — | BSD-2-Clause |
 | `cls-uharc` | [seb3773/uharc](https://github.com/seb3773/uharc) (pure C99 reimplementation inspired by Uwe Herklotz & `roytam1`) | 0.6b | MIT |
+| `cls-rz` | [seb3773/RZ-c](https://github.com/seb3773/RZ-c) (pure C11 Razor RZ 1.03.7 reimplementation, zero deps) | 1.03.7 | MIT |
 | `cls-wavpack` | [dbry/WavPack](https://github.com/dbry/WavPack) (David Bryant) | `libwavpack` | BSD-3-Clause |
 | `cls-kanzi` | [flanglet/kanzi-cpp](https://github.com/flanglet/kanzi-cpp) (Frédéric Langlet) | v2.6.0 | Apache-2.0 |
 | `cls-nanozip` | [YadeWira/nanozip-re](https://github.com/YadeWira/nanozip-re) (Yade Bravo / YadeWira) | — | MIT |
