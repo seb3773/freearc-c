@@ -1285,6 +1285,10 @@ static int choose_surface_mode(const DdsInfo *info, int requested, const uint8_t
     size_t off = 0, tout = 0;
     int ok = 1;
     int delta_bytes = (info->bc == BC_BC6 || info->bc == BC_BC7) && cand[i] == MODE_DELTA;
+    if (delta_bytes &&
+        (uint64_t)info->num_blocks * (uint64_t)BC67_BYTE_CAP_PER_BLOCK > (uint64_t)DDSP_MAX_PAYLOAD * 2u) {
+      continue;
+    }
     size_t tcap = delta_bytes ? (size_t)info->num_blocks * (size_t)BC67_BYTE_CAP_PER_BLOCK
                               : info->payload;
     uint8_t *out = delta_bytes ? (uint8_t *)malloc(tcap) : tmp;

@@ -1201,7 +1201,8 @@ int engine_prepare(const std::string& param_str, Prepared& p, bool for_decompres
     if (!p.ini.finalize(p.opt)) return CLS_ERROR_GENERAL;
     if (!p.xtl.finalize(p.opt, p.ini)) return CLS_ERROR_GENERAL;
   } else {
-    Options decomp_opt = p.opt;
+    p.decomp_opt = p.opt;
+    Options& decomp_opt = p.decomp_opt;
     decomp_opt.db_paths.clear();
     decomp_opt.ini_paths.erase(
         std::remove_if(decomp_opt.ini_paths.begin(), decomp_opt.ini_paths.end(),

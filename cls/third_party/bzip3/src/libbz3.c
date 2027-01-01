@@ -554,8 +554,6 @@ BZIP3_API struct bz3_state * bz3_new(s32 block_size) {
 
     bz3_state->swap_buffer = malloc(bz3_bound(block_size));
     bz3_state->sais_array = malloc(BWT_BOUND(block_size) * sizeof(s32));
-    memset(bz3_state->sais_array, 0, sizeof(s32) * BWT_BOUND(block_size));
-
     bz3_state->lzp_lut = calloc(1 << LZP_DICTIONARY, sizeof(s32));
 
     if (!bz3_state->cm_state || !bz3_state->swap_buffer || !bz3_state->sais_array || !bz3_state->lzp_lut) {
@@ -566,6 +564,8 @@ BZIP3_API struct bz3_state * bz3_new(s32 block_size) {
         free(bz3_state);
         return NULL;
     }
+
+    memset(bz3_state->sais_array, 0, sizeof(s32) * BWT_BOUND(block_size));
 
     bz3_state->block_size = block_size;
 

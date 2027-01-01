@@ -117,7 +117,7 @@ uint8_t GLZAformat(size_t insize, uint8_t * inbuf, size_t * outsize_ptr, uint8_t
       if ((this_char >= 'A') && (this_char <= 'Z')) {
         num_AZ++;
         prev_char = *(in_char_ptr - 2) & 0xDF;
-        next_char = *in_char_ptr & 0xDF;
+        next_char = (in_char_ptr < end_char_ptr) ? (*in_char_ptr & 0xDF) : 0;
         if ((next_char >= 'A') && (next_char <= 'Z'))
           num_az_post_AZ++;
         if ((prev_char >= 'A') && (prev_char <= 'Z'))

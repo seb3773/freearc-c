@@ -71,6 +71,7 @@ static bool eval_node(DecCtx& c, int depth, uint64_t out_cap, Bytes& out) {
         Bytes child;
         if (!eval_node(c, depth + 1, rem, child)) return false;
         if ((uint64_t)child.size() > rem) return false;
+        if (!dec_add_exp(c, (uint64_t)child.size())) return false;
         out.insert(out.end(), child.begin(), child.end());
       }
       return true;

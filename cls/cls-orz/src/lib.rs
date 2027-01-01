@@ -302,6 +302,9 @@ fn parse_options(params: &str) -> Result<Options, ClsError> {
             _ => return Err(ClsError::InvalidCompressor),
         }
     }
+    if opts.block_size > opts.maxout {
+        return Err(ClsError::InvalidCompressor);
+    }
     Ok(opts)
 }
 

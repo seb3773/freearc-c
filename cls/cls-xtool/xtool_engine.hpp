@@ -12,6 +12,7 @@ namespace xtool {
 
 struct Prepared {
   Options opt;
+  Options decomp_opt;
   OodleLib oodle;
   IniDB ini;
   XtlDB xtl;

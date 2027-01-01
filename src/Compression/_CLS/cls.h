@@ -168,7 +168,14 @@ protected:
     // Full write generates exception if it can't flush entire buffer. Useful for most cases.
     // Partial write may flush only part of buffer. It may be faster if you are ready to deal with it.
     virtual int  full_read    (void *ptr, int n)  {return checked_callback(CLS_FULL_READ,     ptr, n);}
-    virtual int  partial_read (void *ptr, int n)  {return checked_callback(CLS_PARTIAL_READ,  ptr, n);}
+    virtual int  partial_read (void *ptr, int n)  {
+        int r = callback(instance, CLS_PARTIAL_READ, ptr, n);
+        if (r == CLS_ERROR_NOT_IMPLEMENTED)
+            return checked_callback(CLS_FULL_READ, ptr, n);
+        if (r < 0)
+            throw ClsException(r);
+        return r;
+    }
     virtual void full_write   (void *ptr, int n)  {       checked_callback(CLS_FULL_WRITE,    ptr, n);}
     virtual int  partial_write(void *ptr, int n)  {return checked_callback(CLS_PARTIAL_WRITE, ptr, n);}
 

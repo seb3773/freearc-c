@@ -351,7 +351,7 @@ begin
         Result := CLS_ERROR_BAD_COMPRESSED_DATA;
         Exit;
       end;
-      if Crc32Ieee(0, @decoded[0], SizeInt(raw_len)) <> raw_crc then
+      if o.verify and (Crc32Ieee(0, @decoded[0], SizeInt(raw_len)) <> raw_crc) then
       begin
         Result := CLS_ERROR_BAD_COMPRESSED_DATA;
         Exit;

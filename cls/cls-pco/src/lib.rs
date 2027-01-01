@@ -267,6 +267,9 @@ fn parse_options(params: &str) -> Result<Options, ClsError> {
             _ => return Err(ClsError::InvalidCompressor),
         }
     }
+    if opts.block_size > opts.maxout {
+        return Err(ClsError::InvalidCompressor);
+    }
     if let Some(ty) = opts.elem_type {
         if ty.byte_size() == 1 && opts.big_endian {
             return Err(ClsError::InvalidCompressor);

@@ -314,6 +314,23 @@ static int cls_lzma2_decompress(CLS_CALLBACK callback, void *instance) {
         rc = CLS_ERROR_BAD_COMPRESSED_DATA;
       break;
     }
+    if (!saw_input) {
+      unsigned char raw_prop = (unsigned char)in_buf[0];
+      if ((raw_prop & 0x40u) != 0) { /* FL2_PROP_RESERVED_MASK */
+        rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+        goto cleanup;
+      }
+      unsigned char prop = raw_prop & 0x3Fu; /* FL2_LZMA_PROP_MASK */
+      if (prop >= 40u) {
+        rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+        goto cleanup;
+      }
+      size_t prop_dict = ((size_t)2u | (prop & 1u)) << ((prop / 2u) + 11u);
+      if (prop_dict > (size_t)FL2_DICTSIZE_MAX) {
+        rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+        goto cleanup;
+      }
+    }
     saw_input = 1;
     if (stream_ended) {
       rc = CLS_ERROR_BAD_COMPRESSED_DATA;
