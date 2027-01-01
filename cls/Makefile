@@ -1588,8 +1588,8 @@ build/win64/cls-balz.dll: cls-balz/cls-balz.cpp ../src/Compression/_CLS/cls.h
 
 build/win64/cls-hatanaka.dll: $(HATANAKA_SRCS) cls-hatanaka/rnx_ctx.h ../src/Compression/_CLS/cls.h
 	@mkdir -p build/win64
-	$(CC_WIN64) -shared $(HATANAKA_FLAGS) -fno-stack-protector $(CLS_INC) -Icls-hatanaka $(HATANAKA_SRCS) \
-	  -static-libgcc -s -o $@
+	$(CC_WIN64) -shared $(HATANAKA_FLAGS) $(CLS_INC) -Icls-hatanaka $(HATANAKA_SRCS) \
+	  -static-libgcc -lssp -s -o $@
 
 build/win64/cls-mcm.dll: $(MCM_SRCS) $(MCM_HDRS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/win64
@@ -2023,7 +2023,7 @@ build/linux-arm64/cls-balz.so: cls-balz/cls-balz.cpp cls-balz/balz.map ../src/Co
 
 build/linux-arm64/cls-hatanaka.so: $(HATANAKA_SRCS) cls-hatanaka/rnx_ctx.h cls-hatanaka/hatanaka.map ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-arm64
-	$(CC_ARM64) -shared -fPIC $(HATANAKA_FLAGS) -fno-stack-protector $(CLS_INC) -Icls-hatanaka $(HATANAKA_SRCS) \
+	$(CC_ARM64) -shared -fPIC $(HATANAKA_FLAGS) $(CLS_INC) -Icls-hatanaka $(HATANAKA_SRCS) \
 	  -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--build-id=none -Wl,--version-script=cls-hatanaka/hatanaka.map -s -o $@
 
 build/linux-arm64/cls-mcm.so: $(MCM_SRCS) $(MCM_HDRS) cls-mcm/mcm.map ../src/Compression/_CLS/cls.h

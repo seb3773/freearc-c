@@ -409,6 +409,9 @@ impl ClsHost {
         }
         let n = min(buf.len(), c_int::MAX as usize) as c_int;
         let rc = self.raw_call(CLS_PARTIAL_READ + stream, buf.as_mut_ptr() as *mut c_void, n);
+        if rc == CLS_ERROR_NOT_IMPLEMENTED {
+            return self.full_read_stream(stream, buf);
+        }
         Ok(self.check_status(rc)? as usize)
     }
 

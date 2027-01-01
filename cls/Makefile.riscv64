@@ -437,7 +437,7 @@ build/linux-riscv64/cls-balz.so: cls-balz/cls-balz.cpp cls-balz/balz.map ../src/
 
 build/linux-riscv64/cls-hatanaka.so: $(HATANAKA_SRCS) cls-hatanaka/rnx_ctx.h cls-hatanaka/hatanaka.map ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-riscv64
-	$(CC_RISCV64) -shared -fPIC $(HATANAKA_FLAGS) -fno-stack-protector $(CLS_INC) -Icls-hatanaka $(HATANAKA_SRCS) \
+	$(CC_RISCV64) -shared -fPIC $(HATANAKA_FLAGS) $(CLS_INC) -Icls-hatanaka $(HATANAKA_SRCS) \
 	  -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--build-id=none -Wl,--version-script=cls-hatanaka/hatanaka.map -s -o $@
 
 build/linux-riscv64/cls-mcm.so: $(MCM_SRCS) $(MCM_HDRS) cls-mcm/mcm.map ../src/Compression/_CLS/cls.h

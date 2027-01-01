@@ -300,11 +300,14 @@ fn read_exact_strict(io: &mut dyn HostIo, buf: &mut [u8]) -> Result<(), ClsError
 /// Reads exactly `total_len` bytes in bounded quanta so a forged or truncated
 /// record header cannot force an upfront allocation of up to `maxout` bytes.
 fn read_exact_vec(io: &mut dyn HostIo, total_len: usize) -> Result<Vec<u8>, ClsError> {
-    let mut out = Vec::with_capacity(total_len.min(IO_QUANTUM));
+    let mut out = Vec::new();
+    out.try_reserve_exact(total_len.min(IO_QUANTUM))
+        .map_err(|_| ClsError::NotEnoughMemory)?;
     let mut remaining = total_len;
     while remaining > 0 {
         let take = remaining.min(IO_QUANTUM);
         let start = out.len();
+        out.try_reserve(take).map_err(|_| ClsError::NotEnoughMemory)?;
         out.resize(start + take, 0);
         read_exact_strict(io, &mut out[start..])?;
         remaining -= take;

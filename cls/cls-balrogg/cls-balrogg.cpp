@@ -642,6 +642,35 @@ int handle_compress(CLS_CALLBACK* cb, void* inst) {
     }
 
     /* Whole-window fallback for MP3 / MOD / IT / S3M / XM single files. */
+    if (!any_compressed && total_raw == 0 && !eof && lit_start == 0 &&
+        keep_tail == 0 && win.size() >= 16u && win.size() < kMaxSingleAudio &&
+        (opt.fmt_mask & (BLR_FMT_MP3 | BLR_FMT_MOD | BLR_FMT_IT))) {
+      const uint8_t* h = win.data();
+      bool maybe_audio = false;
+      if ((opt.fmt_mask & BLR_FMT_MP3) &&
+          ((h[0] == 'I' && h[1] == 'D' && h[2] == '3') ||
+           (h[0] == 0xFFu && (h[1] & 0xE0u) == 0xE0u)))
+        maybe_audio = true;
+      if ((opt.fmt_mask & BLR_FMT_IT) &&
+          ((memcmp(h, "IMPM", 4) == 0) ||
+           (win.size() >= 48u && memcmp(h + 44, "SCRM", 4) == 0)))
+        maybe_audio = true;
+      if ((opt.fmt_mask & BLR_FMT_MOD) &&
+          ((win.size() >= 17u && memcmp(h, "Extended Module:", 16) == 0) ||
+           (win.size() >= 1084u &&
+            (memcmp(h + 1080, "M.K.", 4) == 0 ||
+             memcmp(h + 1080, "M!K!", 4) == 0 ||
+             memcmp(h + 1080, "FLT4", 4) == 0 ||
+             memcmp(h + 1080, "FLT8", 4) == 0 ||
+             memcmp(h + 1080, "4CHN", 4) == 0 ||
+             memcmp(h + 1080, "6CHN", 4) == 0 ||
+             memcmp(h + 1080, "8CHN", 4) == 0))))
+        maybe_audio = true;
+      if (maybe_audio) {
+        keep_tail = win.size();
+        continue;
+      }
+    }
     size_t flush_end = win.size() - keep_tail;
     if (!any_compressed && total_raw == 0 && eof && lit_start == 0 &&
         flush_end >= 28u && flush_end <= kMaxSingleAudio &&

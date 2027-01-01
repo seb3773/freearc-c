@@ -118,16 +118,19 @@ static void guard_register(char *lo, char *hi)
     pthread_mutex_unlock(&g_lock);
 }
 
-static void guard_unregister(char *lo)
+static int guard_unregister_checked(char *lo)
 {
+    int found = 0;
     pthread_mutex_lock(&g_lock);
     for (int i = g_guard_n - 1; i >= 0; i--)
         if (g_guard[i].lo == lo)
         {
             g_guard[i] = g_guard[--g_guard_n];
+            found = 1;
             break;
         }
     pthread_mutex_unlock(&g_lock);
+    return found;
 }
 
 static int guard_owns(void *addr)
@@ -173,6 +176,7 @@ void *tvct_guard_alloc(size_t n)
     size_t pg = page_size(), body, total;
     char *base;
     if (n == 0) n = 1;
+    if (!g_enabled) return malloc(n);
     body = (n + pg - 1) / pg * pg;
     total = body + pg;
     base = (char *)mmap(NULL, total, PROT_READ | PROT_WRITE,
@@ -193,10 +197,13 @@ void tvct_guard_free(void *p, size_t n)
     char *base;
     if (!p) return;
     if (n == 0) n = 1;
+    if (!g_enabled && g_guard_n == 0) { free(p); return; }
     body = (n + pg - 1) / pg * pg;
     base = (char *)p - (body - n);
-    guard_unregister(base + body);
-    munmap(base, body + pg);
+    if (guard_unregister_checked(base + body))
+        munmap(base, body + pg);
+    else
+        free(p);
 }
 
 static void ensure_altstack(void)

@@ -102,7 +102,9 @@ impl OrzDecScratch {
 
 fn orz_encode_slice(input: &[u8], cfg: &LZCfg, scratch: &mut OrzEncScratch) -> io::Result<Vec<u8>> {
     let mut source = CountRead::new(Cursor::new(input));
-    let mut out = Vec::with_capacity(input.len() / 2 + 64);
+    let mut out = Vec::new();
+    out.try_reserve_exact(input.len() / 2 + 64)
+        .map_err(|_| io::Error::new(io::ErrorKind::OutOfMemory, "orz out buffer"))?;
     {
         let mut target = CountWrite::new(&mut out);
         let mut logger: Box<dyn ProgressLogger> = Box::new(SilentProgressLogger);

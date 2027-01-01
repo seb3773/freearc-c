@@ -728,9 +728,9 @@ def main():
         r_nc = subprocess.run([sys.executable, "-c", null_cb_code, os.path.join(cls_lin, f"cls-{name}.so")])
         assert r_nc.returncode == 0, f"{name}: CLS_INIT(NULL, NULL) crashed or returned >= 0 (rc={r_nc.returncode})"
 
-    # P1-03/P1-04: PARTIAL_READ=-2 fallback round-trip
+    # P1-03/P1-04 + CLS-P1-13: PARTIAL_READ=-2 fallback round-trip
     pr_sample = b"The quick brown fox jumps over the lazy dog. " * 200
-    for name in ("decalpha", "tovyct", "wlz4", "misa77", "dispack", "zxc"):
+    for name in ("decalpha", "tovyct", "wlz4", "misa77", "dispack", "zxc", "orz", "pco"):
         if name not in handles:
             continue
         h = handles[name]
