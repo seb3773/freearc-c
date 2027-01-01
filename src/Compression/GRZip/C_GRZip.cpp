@@ -176,13 +176,13 @@ const sint32 RESERVED = 0;  // неиспользуемые байты в заг
 sint32 GRZip_StoreBlock(uint8 * Input ,sint32 Size,
                         uint8 * Output,sint32 Mode)
 {
-  *(sint32 *)(Output+4)=-1;
-  *(sint32 *)(Output+8)=DisableAllButLZP(Mode);
-  *(sint32 *)(Output+12)=0;
-  *(sint32 *)(Output+16)=Size;
+  setvalue32(Output+4, (uint32)(sint32)-1);
+  setvalue32(Output+8, (uint32)DisableAllButLZP(Mode));
+  setvalue32(Output+12, 0);
+  setvalue32(Output+16, (uint32)Size);
   memcpy(Output+28,Input,Size);
-  *(sint32 *)(Output+20)=RESERVED;
-  *(sint32 *)(Output+24)=RESERVED;
+  setvalue32(Output+20, (uint32)RESERVED);
+  setvalue32(Output+24, (uint32)RESERVED);
   return (Size+28);
 }
 
@@ -191,7 +191,7 @@ sint32 GRZip_CompressBlock(uint8 * Input ,sint32 Size,
 {
   sint32 SSize=Size;
 
-  *(sint32 *)Output=Size;
+  setvalue32(Output, (uint32)Size);
 
   if ((Size<32)||(Size>GRZ_MaxBlockSize))
     return(GRZip_StoreBlock(Input,Size,Output,0));
@@ -237,11 +237,11 @@ sint32 GRZip_CompressBlock(uint8 * Input ,sint32 Size,
 
       if (NewSize>=Size) return(GRZip_StoreBlock(Input,Size,Output,0));
 
-      *(sint32 *)(Output+4)=-2;
-      *(sint32 *)(Output+8)=RecMode;
-      *(sint32 *)(Output+16)=NewSize;
-      *(sint32 *)(Output+20)=RESERVED;
-      *(sint32 *)(Output+24)=RESERVED;
+      setvalue32(Output+4, (uint32)(sint32)-2);
+      setvalue32(Output+8, (uint32)RecMode);
+      setvalue32(Output+16, (uint32)NewSize);
+      setvalue32(Output+20, (uint32)RESERVED);
+      setvalue32(Output+24, (uint32)RESERVED);
 
       return (NewSize+28);
     }
@@ -262,15 +262,15 @@ sint32 GRZip_CompressBlock(uint8 * Input ,sint32 Size,
     {
       Mode=Disable_LZP(Mode);
       memcpy(LZPBuffer,Input,Size);
-      *(sint32 *)(Output+8)=Size;
+      setvalue32(Output+8, (uint32)Size);
     }
     else
-     { *(sint32 *)(Output+8)=Result,Size=Result;}
+     { setvalue32(Output+8, (uint32)Result); Size=Result;}
   }
   else
   {
     memcpy(LZPBuffer,Input,Size);
-    *(sint32 *)(Output+8)=Size;
+    setvalue32(Output+8, (uint32)Size);
   }
   sint32 Result;
 
@@ -283,14 +283,15 @@ sint32 GRZip_CompressBlock(uint8 * Input ,sint32 Size,
     // In -nobitexact mode, skip FastBWT and go straight to StrongBWT (libsais_bwt
     // when GRZ_USE_LIBSAIS is defined): still 100% wire-compatible with FreeArc 0.67
     // decoders (StrongBWT_Flag is already handled there), O(n) worst-case, ~5*n RAM.
-    Result=GRZip_BWT_Encode(LZPBuffer,Size,LZPBuffer,nobitexact_speed_mode ? 0 : (Mode&GRZ_BWTSorting_Fast));
+    // FastBWT_SimpleCmp requires Size >= 32 (8-word unrolled loop).
+    Result=GRZip_BWT_Encode(LZPBuffer,Size,LZPBuffer,(nobitexact_speed_mode || Size<32) ? 0 : (Mode&GRZ_BWTSorting_Fast));
 
   if (Result==GRZ_NOT_ENOUGH_MEMORY)
   {
     if (LZP_Enabled(Mode))
     {
       sint32 Result=GRZip_LZP_Encode(Input,SSize,LZPBuffer,Get_LZP_MinMatchLen(Mode),Get_LZP_HT_Size(Mode));
-      if (Result==GRZ_NOT_ENOUGH_MEMORY)
+      if (Result<0)
       {
         BigFree(LZPBuffer);
         return(GRZip_StoreBlock(Input,SSize,Output,0));
@@ -303,7 +304,7 @@ sint32 GRZip_CompressBlock(uint8 * Input ,sint32 Size,
     return(GRZip_StoreBlock(Input,SSize,Output,0));
   };
 
-  *(sint32 *)(Output+12)=Result;
+  setvalue32(Output+12, (uint32)Result);
 
   if (Mode&GRZ_Compression_MTF)
     Result=GRZip_MTF_Ari_Encode(LZPBuffer,Size,Output+28);
@@ -315,7 +316,7 @@ sint32 GRZip_CompressBlock(uint8 * Input ,sint32 Size,
     if (LZP_Enabled(Mode))
     {
       sint32 Result=GRZip_LZP_Encode(Input,SSize,LZPBuffer,Get_LZP_MinMatchLen(Mode),Get_LZP_HT_Size(Mode));
-      if (Result==GRZ_NOT_ENOUGH_MEMORY)
+      if (Result<0)
       {
         BigFree(LZPBuffer);
         return(GRZip_StoreBlock(Input,SSize,Output,0));
@@ -328,10 +329,10 @@ sint32 GRZip_CompressBlock(uint8 * Input ,sint32 Size,
     return(GRZip_StoreBlock(Input,SSize,Output,0));
   };
 
-  *(sint32 *)(Output+4)=Mode;
-  *(sint32 *)(Output+16)=Result;
-  *(sint32 *)(Output+20)=RESERVED;
-  *(sint32 *)(Output+24)=RESERVED;
+  setvalue32(Output+4, (uint32)Mode);
+  setvalue32(Output+16, (uint32)Result);
+  setvalue32(Output+20, (uint32)RESERVED);
+  setvalue32(Output+24, (uint32)RESERVED);
 
   BigFree(LZPBuffer);
   return (Result+28);
@@ -342,7 +343,7 @@ sint32 GRZip_CompressBlock(uint8 * Input ,sint32 Size,
 sint32 GRZip_CheckBlockSign(uint8 * Input,sint32 Size)
 {
   if (Size<28) return (GRZ_UNEXPECTED_EOF);
-  if ((*(sint32 *)(Input+24))!=RESERVED)
+  if ((sint32)value32(Input+24)!=RESERVED)
     return (GRZ_CRC_ERROR);
   return (GRZ_NO_ERROR);
 }
@@ -364,19 +365,19 @@ static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Outp
 {
   if (depth > 8) return (GRZ_CRC_ERROR);
   if (Size<28) return (GRZ_UNEXPECTED_EOF);
-  if ((*(sint32 *)(Input+24))!=RESERVED)
+  if ((sint32)value32(Input+24)!=RESERVED)
     return (GRZ_CRC_ERROR);
-  sint32 Result=*(sint32 *)(Input+16);
+  sint32 Result=(sint32)value32(Input+16);
   if (Result < 0 || Result > Size - 28) return (GRZ_UNEXPECTED_EOF);
-  if ((*(sint32 *)(Input+20))!=RESERVED)
+  if ((sint32)value32(Input+20)!=RESERVED)
     return (GRZ_CRC_ERROR);
-  sint32 OrigSize=*(sint32 *)(Input);
-  sint32 Mode=*(sint32 *)(Input+4);
+  sint32 OrigSize=(sint32)value32(Input);
+  sint32 Mode=(sint32)value32(Input+4);
   if (OrigSize < 0 || OrigSize > GRZ_MaxBlockSize)
     return (GRZ_CRC_ERROR);
   if (Mode==-1)
   {
-    Mode=*(sint32 *)(Input+8);
+    Mode=(sint32)value32(Input+8);
     if (Mode==0)
     {
       if (Result > OrigSize) return (GRZ_CRC_ERROR);
@@ -390,8 +391,8 @@ static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Outp
 
   if (Mode==-2)
   {
-    sint32 RecMode=*(sint32 *)(Input+8);
-              Size=*(sint32 *)(Input);
+    sint32 RecMode=(sint32)value32(Input+8);
+              Size=(sint32)value32(Input);
     if (RecMode < 1 || RecMode > 4) return (GRZ_CRC_ERROR);
     if (Size <= 0 || Size > GRZ_MaxBlockSize) return (GRZ_CRC_ERROR);
 
@@ -407,8 +408,8 @@ static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Outp
     for (int part = 0; part < nparts; part++)
     {
       if (RemIn < 28) {grz_slot_release(rec_slot, Buffer, RecBufSize, false); return GRZ_UNEXPECTED_EOF;}
-      sint32 SubComp = *(sint32 *)(Tmp+16);
-      sint32 SubOrig = *(sint32 *)(Tmp);
+      sint32 SubComp = (sint32)value32(Tmp+16);
+      sint32 SubOrig = (sint32)value32(Tmp);
       if (SubComp < 0 || SubComp > RemIn - 28 || SubOrig < 0 || SubOrig > Size - OutputPos)
         {grz_slot_release(rec_slot, Buffer, RecBufSize, false); return GRZ_CRC_ERROR;}
       sint32 SubRes = GRZip_DecompressBlock_Depth(Tmp, SubComp+28, Buffer+OutputPos, depth+1, max_ht_bits);
@@ -430,7 +431,7 @@ static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Outp
 
   if (Mode < 0) return (GRZ_CRC_ERROR);
   if (LZP_Enabled(Mode) && !GRZ_Valid_LZP_Mode(Mode, max_ht_bits)) return (GRZ_CRC_ERROR);
-  sint32 LZPOrig = *(sint32 *)(Input+8);
+  sint32 LZPOrig = (sint32)value32(Input+8);
   if (LZPOrig < 0 || LZPOrig > GRZ_MaxBlockSize) return (GRZ_CRC_ERROR);
   if (!LZP_Enabled(Mode) && LZPOrig != OrigSize) return (GRZ_CRC_ERROR);
   sint32 LZPAligned = (LZPOrig + 7) & ~7;
@@ -452,7 +453,7 @@ static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Outp
     return (TSize < 0 ? TSize : GRZ_CRC_ERROR);
   }
 
-  Result=*(sint32 *)(Input+12);
+  Result=(sint32)value32(Input+12);
 
   if (Mode&GRZ_Compression_ST4)
     Result=GRZip_ST4_Decode(LZPBuffer,TSize,Result);
@@ -480,7 +481,7 @@ static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Outp
     memcpy(Output,LZPBuffer,TSize);
 
   grz_slot_release(lzp_slot, LZPBuffer, LZPBufferSize, false);
-  return (*(sint32 *)Input);
+  return ((sint32)value32(Input));
 }
 
 sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
@@ -800,8 +801,8 @@ struct GRZipMTDecompressor : MTCompressor<GRZipDecompressionThread>
             if (NumRead!=28)                                         return NumRead<0? NumRead:FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
             if (GRZip_CheckBlockSign(BlockSign,28)!=GRZ_NO_ERROR)    return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
 
-            sint32 blk_orig = *(sint32*)BlockSign;
-            sint32 blk_comp = *(sint32*)(BlockSign+16);
+            sint32 blk_orig = (sint32)value32(BlockSign);
+            sint32 blk_comp = (sint32)value32(BlockSign+16);
             if (blk_orig <= 0 || blk_orig > GRZ_MaxBlockSize ||
                 blk_comp < 0 || blk_comp > GRZ_MaxBlockSize + 65536)
                 return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
@@ -951,9 +952,12 @@ COMPRESSION_METHOD* parse_GRZIP (char** parameters)
       else        error=0, p->BlockSize = parseMem (param, &error);
     }
     if (error || p->BlockSize == 0 || p->Method < 1 || p->Method > 4 ||
-        p->MinMatchLen < 4 || p->MinMatchLen >= LZP_MaxMatchLen ||
+        p->MinMatchLen < 4 || p->MinMatchLen >= LZP_MaxMatchLen - 1 ||
         p->HashSizeLog < 1 || p->HashSizeLog > 24)
       {delete p; return NULL;}  // Ошибка при парсинге параметров метода
+    int max_ht_bits = (p->BlockSize > 1) ? mymin(24, 1 + lb(p->BlockSize - 1)) : 1;
+    if (p->HashSizeLog > max_ht_bits)
+      p->HashSizeLog = max_ht_bits;
     return p;
   } else
     return NULL;   // Это не метод grzip

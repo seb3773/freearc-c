@@ -131,7 +131,7 @@ COMPRESSION_METHOD* parse_REP (char** parameters)
       if (!error) p->MinMatchLen = n;
       else        error=0, p->BlockSize = parseMem (param, &error);
     }
-    if (error || p->BlockSize == 0 || p->MinMatchLen < 8 || p->SmallestLen < 8 ||
+    if (error || p->BlockSize == 0 || p->BlockSize > 1024u*mb || p->MinMatchLen < 8 || p->SmallestLen < 8 ||
         (p->ChunkSize != 0 && p->ChunkSize < 8) ||
         p->HashSizeLog < 0 || p->HashSizeLog > 26 ||
         p->MinCompression <= 0 || p->MinCompression > 1000)

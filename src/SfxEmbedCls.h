@@ -333,8 +333,8 @@ static inline bool sfx_ec_write_file(const std::string &dir,
   size_t off = 0;
   while (off < size) {
     ssize_t w = write(fd, data + off, size - off);
-    if (w < 0) {
-      if (errno == EINTR)
+    if (w <= 0) {
+      if (w < 0 && errno == EINTR)
         continue;
       close(fd);
       err_msg = "write failure for embedded CLS file " + name;

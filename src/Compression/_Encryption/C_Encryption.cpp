@@ -917,7 +917,7 @@ void ENCRYPTION_METHOD::ShowCompressionMethod (char *buf)
     if (kdf == ENC_KDF_ARGON2ID)
     {
         if (rounds != 0)
-            sprintf (buf, "%s-%d/%s:a1:m%d:t%d:p%d:r%d%s%s%s%s%s%s%s%s"
+            snprintf (buf, MAX_METHOD_STRLEN, "%s-%d/%s:a1:m%d:t%d:p%d:r%d%s%s%s%s%s%s%s%s"
                         , cipher_descriptor[cipher].name, keySize*8
                         , EncryptionMode(mode).name()
                         , argon2_mem_kib, argon2_time, argon2_lanes, rounds
@@ -926,7 +926,7 @@ void ENCRYPTION_METHOD::ShowCompressionMethod (char *buf)
                         , *salt?":s":"", salt
                         , *code?":c":"", code);
         else
-            sprintf (buf, "%s-%d/%s:a1:m%d:t%d:p%d%s%s%s%s%s%s%s%s"
+            snprintf (buf, MAX_METHOD_STRLEN, "%s-%d/%s:a1:m%d:t%d:p%d%s%s%s%s%s%s%s%s"
                         , cipher_descriptor[cipher].name, keySize*8
                         , EncryptionMode(mode).name()
                         , argon2_mem_kib, argon2_time, argon2_lanes
@@ -938,7 +938,7 @@ void ENCRYPTION_METHOD::ShowCompressionMethod (char *buf)
     else
     {
         if (mode == ENC_MODE_GCM)
-            sprintf (buf, "%s-%d/%s:a0:n%d:r%d%s%s%s%s%s%s%s%s"
+            snprintf (buf, MAX_METHOD_STRLEN, "%s-%d/%s:a0:n%d:r%d%s%s%s%s%s%s%s%s"
                         , cipher_descriptor[cipher].name, keySize*8
                         , EncryptionMode(mode).name()
                         , numIterations
@@ -948,7 +948,7 @@ void ENCRYPTION_METHOD::ShowCompressionMethod (char *buf)
                         , *salt?":s":"", salt
                         , *code?":c":"", code);
         else
-            sprintf (buf, "%s-%d/%s:n%d:r%d%s%s%s%s%s%s%s%s"
+            snprintf (buf, MAX_METHOD_STRLEN, "%s-%d/%s:n%d:r%d%s%s%s%s%s%s%s%s"
                         , cipher_descriptor[cipher].name, keySize*8
                         , EncryptionMode(mode).name()
                         , numIterations
@@ -962,6 +962,16 @@ void ENCRYPTION_METHOD::ShowCompressionMethod (char *buf)
 
 #endif  // !defined (FREEARC_DECOMPRESS_ONLY)
 
+static int parse_int_checked (char *s, int *error, int minv, int maxv)
+{
+    MemSize v = parseInt(s, error);
+    if (*error || (uint64)v < (uint64)minv || (uint64)v > (uint64)maxv) {
+        *error = 1;
+        return 0;
+    }
+    return (int)v;
+}
+
 static int parse_argon2_mem_kib (char *s, int *error)
 {
     if (!s || !*s) { *error = 1; return 0; }
@@ -974,7 +984,7 @@ static int parse_argon2_mem_kib (char *s, int *error)
         if (kib > (uint64)ENC_ARGON2_MAX_MEM_KIB) { *error = 1; return 0; }
         return (int)kib;
     }
-    return parseInt(s, error);
+    return parse_int_checked(s, error, 8, ENC_ARGON2_MAX_MEM_KIB);
 }
 
 COMPRESSION_METHOD* parse_ENCRYPTION (char** parameters)
@@ -1029,15 +1039,15 @@ COMPRESSION_METHOD* parse_ENCRYPTION (char** parameters)
         case 'i':  strncopy (p->iv,   param+1, sizeof (p->iv));          continue;
         case 's':  strncopy (p->salt, param+1, sizeof (p->salt));        continue;
         case 'c':  strncopy (p->code, param+1, sizeof (p->code));        continue;
-        case 'n':  p->numIterations  = parseInt (param+1, &error);
+        case 'n':  p->numIterations  = parse_int_checked (param+1, &error, 1, 10000000);
                    p->kdf = ENC_KDF_PBKDF2;                              continue;
-        case 'r':  p->rounds         = parseInt (param+1, &error);       continue;
-        case 'a':  p->kdf            = parseInt (param+1, &error);       continue;
+        case 'r':  p->rounds         = parse_int_checked (param+1, &error, 0, 100); continue;
+        case 'a':  p->kdf            = parse_int_checked (param+1, &error, 0, 1);   continue;
         case 'm':  p->argon2_mem_kib = parse_argon2_mem_kib (param+1, &error);
                    p->kdf = ENC_KDF_ARGON2ID;                            continue;
-        case 't':  p->argon2_time    = parseInt (param+1, &error);
+        case 't':  p->argon2_time    = parse_int_checked (param+1, &error, 1, ENC_ARGON2_MAX_TIME);
                    p->kdf = ENC_KDF_ARGON2ID;                            continue;
-        case 'p':  p->argon2_lanes   = parseInt (param+1, &error);
+        case 'p':  p->argon2_lanes   = parse_int_checked (param+1, &error, 1, ENC_ARGON2_MAX_LANES);
                    p->kdf = ENC_KDF_ARGON2ID;                            continue;
         default :  error=1;                                              continue;
       }
@@ -1078,7 +1088,7 @@ extern "C" void ClearEncryptionKdfCache(void)
 
 extern "C" int InjectDecryptionKeyEx (char *method, const char *password, size_t pwd_len, char *out_method)
 {
-    if (!method || !out_method)
+    if (!method || !out_method || strlen(method) >= MAX_METHOD_STRLEN)
         return FREEARC_ERRCODE_INVALID_COMPRESSOR;
 
     COMPRESSION_METHOD *cm = ParseCompressionMethod (method);

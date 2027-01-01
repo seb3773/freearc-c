@@ -497,7 +497,11 @@ public:
         freearc_dll_set_errcode (result < 0 ? result : FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
       }
 #endif
-      CHECK (result!=FREEARC_ERRCODE_INVALID_COMPRESSOR, (s,"ERROR: unsupported compression method \"%s\"", resolved));
+      if (result==FREEARC_ERRCODE_INVALID_COMPRESSOR) {
+        char safe_m[MAX_METHOD_STRLEN];
+        HideEncryptionKeys (resolved, safe_m);
+        CHECK (false, (s,"ERROR: unsupported compression method \"%s\"", safe_m));
+      }
       CHECK (result==origsize, (s,"ERROR: archive structure corrupted (decompression of control block failed)"));
       free(buf), p=buf=origbuf, origbuf=NULL, bufend=buf+origsize;
       CRC crc = CalcCRC (buf, origsize);

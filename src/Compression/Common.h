@@ -543,16 +543,29 @@ extern FA_THREAD_LOCAL jmp_buf jumper;
 // ��������� ��������� � ����������� ��������� ���������
 extern FILE *g_logfile;
 
+#include <stdarg.h>
 #ifndef CHECK
+static inline void fa_check_format(char *buf, const char *fmt, ...)
+#ifdef __GNUC__
+    __attribute__((format(printf, 2, 3)))
+#endif
+    ;
+static inline void fa_check_format(char *buf, const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(buf, (size_t)MY_FILENAME_MAX * 4, fmt, ap);
+  va_end(ap);
+  buf[(size_t)MY_FILENAME_MAX * 4 - 1] = '\0';
+}
 #  ifdef FREEARC_DLL
-#    define CHECK(a,b)           {if (!(a))  {char *s=(char*)malloc(MY_FILENAME_MAX*4);  if (s) {sprintf b; freearc_dll_report_error(s); free(s);} else {freearc_dll_report_error("ERROR: out of memory");}  freearc_dll_on_check_fail();  if (jmpready) longjmp(jumper,1);  abort();}}
+#    define CHECK(a,b)           {if (!(a))  {char *s=(char*)malloc(MY_FILENAME_MAX*4);  if (s) {fa_check_format b; freearc_dll_report_error(s); free(s);} else {freearc_dll_report_error("ERROR: out of memory");}  freearc_dll_on_check_fail();  if (jmpready) longjmp(jumper,1);  abort();}}
 #  elif defined(FREEARC_GUI)
      void freearc_gui_check_fail(const char *msg);
-#    define CHECK(a,b)           {if (!(a))  {if (jmpready) longjmp(jumper,1);  char *s=(char*)malloc(MY_FILENAME_MAX*4);  if (s) {sprintf b; freearc_gui_check_fail(s); free(s);} else {freearc_gui_check_fail("ERROR: out of memory");}  ON_CHECK_FAIL();  exit(FREEARC_EXIT_ERROR);}}
+#    define CHECK(a,b)           {if (!(a))  {if (jmpready) longjmp(jumper,1);  char *s=(char*)malloc(MY_FILENAME_MAX*4);  if (s) {fa_check_format b; freearc_gui_check_fail(s); free(s);} else {freearc_gui_check_fail("ERROR: out of memory");}  ON_CHECK_FAIL();  exit(FREEARC_EXIT_ERROR);}}
 #  elif defined(FREEARC_WIN)
-#    define CHECK(a,b)           {if (!(a))  {if (jmpready) longjmp(jumper,1);  char *s=(char*)malloc(MY_FILENAME_MAX*4);  if (s) {sprintf b; UINT cp=GetConsoleOutputCP(); if (cp==CP_UTF8 || cp==0) {printf("\n%s",s);} else {char *oem=(char*)malloc(MY_FILENAME_MAX*4); if (oem) {utf8_to_oem(s,oem); printf("\n%s",oem); free(oem);} else printf("\n%s",s);} if (g_logfile) {fprintf(g_logfile, "\n%s\n", s); fflush(g_logfile);} free(s);} ON_CHECK_FAIL();  exit(FREEARC_EXIT_ERROR);}}
+#    define CHECK(a,b)           {if (!(a))  {if (jmpready) longjmp(jumper,1);  char *s=(char*)malloc(MY_FILENAME_MAX*4);  if (s) {fa_check_format b; UINT cp=GetConsoleOutputCP(); if (cp==CP_UTF8 || cp==0) {printf("\n%s",s);} else {char *oem=(char*)malloc(MY_FILENAME_MAX*4); if (oem) {utf8_to_oem(s,oem); printf("\n%s",oem); free(oem);} else printf("\n%s",s);} if (g_logfile) {fprintf(g_logfile, "\n%s\n", s); fflush(g_logfile);} free(s);} ON_CHECK_FAIL();  exit(FREEARC_EXIT_ERROR);}}
 #  else
-#    define CHECK(a,b)           {if (!(a))  {if (jmpready) longjmp(jumper,1);  char *s=(char*)malloc(MY_FILENAME_MAX*4);  if (s) {sprintf b;  printf("\n%s",s);  if (g_logfile) {fprintf(g_logfile, "\n%s\n", s); fflush(g_logfile);}  free(s);} else {printf("\nERROR: out of memory");}  ON_CHECK_FAIL();  exit(FREEARC_EXIT_ERROR);}}
+#    define CHECK(a,b)           {if (!(a))  {if (jmpready) longjmp(jumper,1);  char *s=(char*)malloc(MY_FILENAME_MAX*4);  if (s) {fa_check_format b;  printf("\n%s",s);  if (g_logfile) {fprintf(g_logfile, "\n%s\n", s); fflush(g_logfile);}  free(s);} else {printf("\nERROR: out of memory");}  ON_CHECK_FAIL();  exit(FREEARC_EXIT_ERROR);}}
 #  endif
 #endif
 
@@ -1297,7 +1310,7 @@ struct Array
     Array(int _n)             {n=_n; p=(ELEM*)malloc_msg(sizeof(ELEM)*n);}
     ~Array()                  {free(p);}
     ELEM& operator [](int i)  {CHECK( 0<=i && i<n, (s,"INDEXING ERROR: %d instead of [0,%d)", i, n));
-                               return p[n];}
+                               return p[i];}
     operator void*()          {return p;}
 };
 #else

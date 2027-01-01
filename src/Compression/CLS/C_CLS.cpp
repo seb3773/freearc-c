@@ -920,7 +920,10 @@ CLS_METHOD::~CLS_METHOD() {
   plugin = NULL;
 }
 
-static int invoke_plugin(const ClsPluginInfo *plug, int op, ClsCallContext *ctx) {
+static int invoke_plugin(const ClsPluginInfo *plug, int op, ClsCallContext *ctx,
+                         int *out_abort_err = NULL) {
+  if (out_abort_err)
+    *out_abort_err = 0;
   if (!plug || !plug->main_fn) {
     release_tls_cls_ctx(ctx);
     return CLS_ERROR_GENERAL;
@@ -953,6 +956,8 @@ static int invoke_plugin(const ClsPluginInfo *plug, int op, ClsCallContext *ctx)
   tl_active_cls_ctx = prev_ctx;
   tl_inflight_cls = NULL;
   __atomic_sub_fetch(&mut->in_flight, 1, __ATOMIC_ACQ_REL);
+  if (out_abort_err)
+    *out_abort_err = __atomic_load_n(&ctx->host_abort_err, __ATOMIC_ACQUIRE);
   release_tls_cls_ctx(ctx);
   return rc;
 }
@@ -986,8 +991,8 @@ int CLS_METHOD::decompress(CALLBACK_FUNC *cb, void *data) {
   ClsCallContext *ctx = acquire_tls_cls_ctx(this, params, cb, data, false);
   if (!ctx)
     return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
-  int rc = invoke_plugin(plugin, CLS_DECOMPRESS, ctx);
-  int abort_err = __atomic_load_n(&ctx->host_abort_err, __ATOMIC_ACQUIRE);
+  int abort_err = 0;
+  int rc = invoke_plugin(plugin, CLS_DECOMPRESS, ctx, &abort_err);
   if (abort_err != 0)
     return abort_err;
   if (rc < 0)
@@ -1004,8 +1009,8 @@ int CLS_METHOD::compress(CALLBACK_FUNC *cb, void *data) {
   ClsCallContext *ctx = acquire_tls_cls_ctx(this, params, cb, data, false);
   if (!ctx)
     return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
-  int rc = invoke_plugin(plugin, CLS_COMPRESS, ctx);
-  int abort_err = __atomic_load_n(&ctx->host_abort_err, __ATOMIC_ACQUIRE);
+  int abort_err = 0;
+  int rc = invoke_plugin(plugin, CLS_COMPRESS, ctx, &abort_err);
   if (abort_err != 0)
     return abort_err;
   if (rc < 0)

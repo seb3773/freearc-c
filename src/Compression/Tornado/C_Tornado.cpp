@@ -108,8 +108,9 @@ COMPRESSION_METHOD* parse_TORNADO (char** parameters)
     }
 
     if (error || p->m.buffer == 0 ||
+        (uint64)p->m.buffer > (uint64)(INT_MAX - 2 * PAD_FOR_TABLES) ||
         p->m.encoding_method < 0 || p->m.encoding_method > ARICODER ||
-        p->m.update_step < 0)
+        p->m.update_step <= 0)
     { delete p; return NULL; }
     if (p->m.encoding_method > STORING) {
       if (p->m.match_parser < 1 || p->m.match_parser > 2 ||

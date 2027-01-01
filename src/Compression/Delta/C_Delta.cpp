@@ -76,7 +76,7 @@ COMPRESSION_METHOD* parse_DELTA (char** parameters)
       // то присвоим его значение полю BlockSize
       p->BlockSize = parseMem (param, &error);
     }
-    if (error)  {delete p; return NULL;}  // Ошибка при парсинге параметров метода
+    if (error || p->BlockSize == 0 || p->BlockSize > 1024u*mb)  {delete p; return NULL;}  // Ошибка при парсинге параметров метода
     return p;
   } else
     return NULL;   // Это не метод DELTA

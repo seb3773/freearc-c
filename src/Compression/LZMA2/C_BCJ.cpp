@@ -17,7 +17,7 @@ int bcj_x86_de_compress (int encoding, CALLBACK_FUNC *callback, void *auxdata)
     if ((InSize+=RemainderSize)==0)    goto Ok;  // Данных больше нет
     int OutSize = InSize<=5? InSize : x86_Convert(Buf, InSize, ip, &state, encoding);  // Меньше 5 байт этот фильтр не воспринимает :)
     ip += OutSize;
-    if( (x=callback("write",Buf,OutSize,auxdata)) != OutSize )      goto Error;
+    if( (x=callback("write",Buf,OutSize,auxdata)) < 0 )      goto Error;
     RemainderSize = InSize-OutSize;
     // Перенесём необработанный остаток данных в начало буфера
     if (RemainderSize>0)                memmove(Buf,Buf+OutSize,RemainderSize);

@@ -99,7 +99,12 @@ COMPRESSION_METHOD* parse_TTA (char** parameters)
           p->is_float = 0, p->num_chan=a, p->word_size=b;
       else error=1;
     }
-    if (p->raw_data < 0 || p->raw_data > 1)  error=1;
+    if (p->raw_data < 0 || p->raw_data > 1 ||
+        p->level < 0 || p->level > 3 ||
+        p->num_chan < 0 || p->num_chan > 255 ||
+        p->word_size < 0 || p->word_size > 32 ||
+        p->offset < 0)
+      error=1;
     if (error)  {delete p; return NULL;}  // Îøèáêà ïðè ïàðñèíãå ïàðàìåòðîâ ìåòîäà
     return p;
   } else

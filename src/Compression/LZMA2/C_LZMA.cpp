@@ -326,6 +326,10 @@ int lzma_compress2  (unsigned dictionarySize,
       st->enc = LzmaEnc_Create(&g_Alloc);
       if (st->enc == 0)   return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
       res = LzmaEnc_SetProps(st->enc, &props);
+      if (res != SZ_OK) {
+        LzmaEnc_Destroy(st->enc, &g_Alloc, &g_Alloc);
+        st->enc = NULL;
+      }
     }
   }
 

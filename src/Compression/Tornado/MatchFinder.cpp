@@ -362,9 +362,10 @@ struct MatchFinderN : BaseMatchFinder
     }
     void update_hash (BYTE *p, UINT len, UINT step)
     {
-        if (len>1)                         update_hash1 (p+1);
-        for (int i=2; i<len-1; i+=step)    update_hash1 (p+i);
-        if (len>3)                         update_hash1 (p+len-1);
+        if (step == 0) step = 1;
+        if (len>1)                          update_hash1 (p+1);
+        for (UINT i=2; i+1<len; i+=step)    update_hash1 (p+i);
+        if (len>3)                          update_hash1 (p+len-1);
     }
 };
 
@@ -408,9 +409,10 @@ struct ExactMatchFinder : BaseMatchFinder
     }
     void update_hash (BYTE *p, UINT len, UINT step)
     {
-        if (len>1)                         update_hash1 (p+1);
-        for (int i=2; i<len-1; i+=step)    update_hash1 (p+i);
-        if (len>3)                         update_hash1 (p+len-1);
+        if (step == 0) step = 1;
+        if (len>1)                          update_hash1 (p+1);
+        for (UINT i=2; i+1<len; i+=step)    update_hash1 (p+i);
+        if (len>3)                          update_hash1 (p+len-1);
     }
 };
 
@@ -686,8 +688,9 @@ len7:   q = toPtr(x1);
     void update_hash (BYTE *p, UINT len, UINT step)
     {
         // Update hash with strings at the start and end of match plus part of strings inside match
+        if (step == 0) step = 1;
         if (len>1)                         update_hash1 (p+1);
-        for (int i=2; i<len-1; i+=step)    update_hash1 (p+i);
+        for (UINT i=2; i+1<len; i+=step)   update_hash1 (p+i);
         if (len>3)                         update_hash1 (p+len-1);
     }
 };

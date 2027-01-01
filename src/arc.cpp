@@ -703,7 +703,7 @@ static std::string apply_mc_and_dict_to_chain(const std::string &chain,
         std::vector<std::string> kept;
         for (size_t si = 0; si < stages.size(); si++) {
           std::string sh = stage_head_lower(stages[si]);
-          if (sh == mc.algo1 && !(grp.empty() && si + 1 == stages.size() && kept.empty()))
+          if (sh == mc.algo1)
             continue;
           kept.push_back(stages[si]);
         }
@@ -1888,13 +1888,17 @@ public:
     return done == len;
   }
 
-  void close() {
+  bool close() {
     if (cur_f) {
       if (g_cleanup_open_fp == cur_f)
         g_cleanup_open_fp = NULL;
-      fclose(cur_f);
+      int fl = fflush(cur_f);
+      int cl = fclose(cur_f);
       cur_f = NULL;
+      if (fl != 0 || cl != 0)
+        return false;
     }
+    return true;
   }
 };
 
@@ -6286,7 +6290,8 @@ static void legacy_split_file_types_and_merge(
     if (mi < 0 || mi >= (int)auto_groups.size())
       mi = 0;
     raw[ci].method_idx = mi;
-    raw[ci].method = auto_groups[(size_t)mi].second;
+    raw[ci].method = auto_groups.empty() ? std::string("storing")
+                                         : auto_groups[(size_t)mi].second;
     raw[ci].stages = legacy_split_plus(raw[ci].method);
     raw[ci].files.assign(normal_files.begin() + chunks[ci].start,
                          normal_files.begin() + chunks[ci].start +
@@ -9634,9 +9639,10 @@ static bool write_archive(
     }
 
     if (use_auto) {
-      if (strchr(method, '/'))
+      if (strchr(method, '/')) {
         auto_groups = parse_slash_auto_groups(method);
-      else
+        CHECK(!auto_groups.empty(), (s, "ERROR: empty compression method specification '%s'", method));
+      } else
         auto_groups =
             expand_auto_groups(method, GetCompressionThreads(),
                                default_parallel_mem_budget(limit_comp_mem));
@@ -9937,6 +9943,7 @@ static bool write_archive(
     if (use_auto) {
       if (strchr(method, '/')) {
         auto_groups = parse_slash_auto_groups(method);
+        CHECK(!auto_groups.empty(), (s, "ERROR: empty compression method specification '%s'", method));
         for (size_t gi = 0; gi < auto_groups.size(); gi++) {
           if (auto_groups[gi].first.empty() && gi > 0) {
             std::pair<std::string, std::string> def = auto_groups[gi];
@@ -10787,7 +10794,7 @@ static bool write_archive(
 
   out_vol_names = out.volume_names;
   out_total_written = out.total_written;
-  out.close();
+  CHECK(out.close(), (s, "ERROR: failed to flush/close archive '%s'", arcname.c_str()));
   if (!sfx_stub.empty()) {
 #ifndef _WIN32
     chmod(arcname.c_str(), 0755);
@@ -13104,11 +13111,23 @@ int main(int argc, char **argv) {
     return FREEARC_EXIT_ERROR;
   }
 
-  if (password && (!*password || strequ(password, "-")))
+  if (password && !*password) {
+    err_msg("ERROR: empty password specified with -p (use -p- for no password)\n");
+    return FREEARC_EXIT_ERROR;
+  }
+  if (hp_password && !*hp_password) {
+    err_msg("ERROR: empty password specified with -hp (use -hp- for no password)\n");
+    return FREEARC_EXIT_ERROR;
+  }
+  if (old_password && !*old_password) {
+    err_msg("ERROR: empty password specified with -op\n");
+    return FREEARC_EXIT_ERROR;
+  }
+  if (password && strequ(password, "-"))
     password = NULL;
-  if (hp_password && (!*hp_password || strequ(hp_password, "-")))
+  if (hp_password && strequ(hp_password, "-"))
     hp_password = NULL;
-  if (old_password && (!*old_password || strequ(old_password, "-")))
+  if (old_password && strequ(old_password, "-"))
     old_password = NULL;
 
   std::string keyfile_bytes;
@@ -13389,7 +13408,7 @@ int main(int argc, char **argv) {
                               comment.empty() ? orig_comment : comment,
                               eff_spec);
     size_t nvols = out.volume_names.size();
-    out.close();
+    CHECK(out.close(), (s, "ERROR: failed to flush/close archive '%s'", tmp_arc.c_str()));
 
     replace_archive_files(arcname, tmp_arc, is_mv ? mv_first : 0, is_sfx_arc);
     g_cleanup_new_arc.clear();
@@ -13694,13 +13713,13 @@ int main(int argc, char **argv) {
   };
   const bool allow_verbatim_copy =
       !g_opt_recompress && !method_specified && !solid_specified &&
-      !enc_specified && !g_has_decrypt_secret && filters.empty() &&
-      limit_decomp_mem == 0 && limit_comp_mem == 0;
+      g_opt_mc == 0 && !enc_specified && !g_has_decrypt_secret &&
+      filters.empty() && limit_decomp_mem == 0 && limit_comp_mem == 0;
   const bool can_try_enc_verbatim_copy =
       archive_exists && cmd != 'j' && !g_opt_recompress && !method_specified &&
-      !solid_specified && !old_password && !has_old_keyfile && !ae_specified &&
-      g_has_data_secret && filters.empty() && limit_decomp_mem == 0 &&
-      limit_comp_mem == 0;
+      !solid_specified && g_opt_mc == 0 && !old_password && !has_old_keyfile &&
+      !ae_specified && g_has_data_secret && filters.empty() &&
+      limit_decomp_mem == 0 && limit_comp_mem == 0;
   auto should_verbatim_copy = [&]() -> bool {
     return allow_verbatim_copy ||
            (can_try_enc_verbatim_copy && can_reuse_encrypted_blocks_verbatim());

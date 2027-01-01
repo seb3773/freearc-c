@@ -226,8 +226,10 @@ static long write_wave (int32 **data, long byte_size, long num_chan, unsigned lo
     case 3: {
                 unsigned char *sbuffer = (unsigned char *)buffer;
                 for (i = 0; i < (long)len; i++)
-                for (n = 0; n < num_chan; n++, sbuffer += byte_size)
-                    *((int32 *)sbuffer) = data[n][i];
+                for (n = 0; n < num_chan; n++, sbuffer += byte_size) {
+                    uint32 v = (uint32)data[n][i];
+                    memcpy(sbuffer, &v, 3);
+                }
                 break;
             }
     case 4: {
@@ -310,8 +312,10 @@ static long write_wave_int (int32 **data, long byte_size, long num_chan, unsigne
                     unsigned char *sbuffer = (unsigned char *)buffer;
                     for (i = 0; i < (long)len; i++) {
                         combine_sample (data, i, last, mix);
-                        for (n = 0; n <= last; n++, sbuffer += 3)
-                            *((int32 *)sbuffer) = mix[n];
+                        for (n = 0; n <= last; n++, sbuffer += 3) {
+                            uint32 v = (uint32)mix[n];
+                            memcpy(sbuffer, &v, 3);
+                        }
                     }
                     break;
                 }

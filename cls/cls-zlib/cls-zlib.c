@@ -328,9 +328,10 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     ZlibOpts opts;
     if (!parse_zlib_opts(params, &opts))
       return CLS_ERROR_INVALID_COMPRESSOR;
-    int comp_mem = (1 << (opts.window_bits + 2)) + (1 << (opts.mem_level + 9)) +
-                   512 * 1024;
-    int dec_mem = (1 << opts.window_bits) + 512 * 1024;
+    int eff_comp_wb = opts.window_bits < 9 ? 9 : opts.window_bits;
+    int comp_mem = (1 << (eff_comp_wb + 2)) + (1 << (opts.mem_level + 9)) +
+                   512 * 1024 + 8192;
+    int dec_mem = (1 << 15) + 512 * 1024 + 8192;
     callback(instance, CLS_MEMORY, NULL, comp_mem);
     callback(instance, CLS_DECOMPRESSION_MEMORY, NULL, dec_mem);
     callback(instance, CLS_BLOCK, NULL, 256 * 1024);

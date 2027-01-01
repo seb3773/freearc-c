@@ -189,6 +189,7 @@
 
 sint32 GRZip_MTF_Ari_Encode(uint8* Input,sint32 Size,uint8* Output)
 {
+  if (Size < 24) return GRZ_NOT_COMPRESSIBLE;
   uint8 * InputEnd=Input+Size;
   uint8 * OutputEnd=Output+Size-24;
 

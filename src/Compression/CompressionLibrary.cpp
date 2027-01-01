@@ -44,7 +44,9 @@ int DecompressWithHeader (CALLBACK_FUNC *callback, void *auxdata)
   for (int i=0; i<MAX_METHOD_STRLEN; i++)
   {
     // ����������� ������ ������� ������, ���� �� ������ ������ ����� ������
-    callback ("read", &method[i], 1, auxdata);
+    int r = callback ("read", &method[i], 1, auxdata);
+    if (r <= 0)
+      return r < 0 ? r : FREEARC_ERRCODE_READ;
     if (method[i]=='\0')
       return Decompress (method, callback, auxdata);
   }
@@ -762,8 +764,10 @@ static int multi_compress_callback (const char *what, void *_buf, int size, void
       int ret = multi_compress_flush (param, cb);
       if (ret<0)  return ret;
     }
-    memcpy (cb->buf + cb->fill, _buf, size);
-    cb->fill += size;
+    if (size > 0) {
+      memcpy (cb->buf + cb->fill, _buf, size);
+      cb->fill += size;
+    }
     return size;
   }
   return multi_decompress_callback (what, _buf, size, param);
@@ -1215,12 +1219,6 @@ static COMPRESSION_METHOD *ParseCompressionMethodEx (char* method, bool allow_in
      if (m)  return m;
   }
 
-  if (COMPRESSION_METHOD *m = parse_CLS_dispatch (parameters)) {
-     if (!(GetSrepExternalMode() && parameters[0] && strcasecmp (parameters[0], "srep") == 0))
-       return m;
-     delete m;
-  }
-
   {
     CmTableLock lock;
     iterate_var (i, cmExternalCount)  {
@@ -1234,6 +1232,10 @@ static COMPRESSION_METHOD *ParseCompressionMethodEx (char* method, bool allow_in
        COMPRESSION_METHOD *m = (*cmTable[i].parser) (parameters);
        if (m)  return m;
     }
+  }
+
+  if (COMPRESSION_METHOD *m = parse_CLS_dispatch (parameters)) {
+     return m;
   }
   return NULL;
 }
