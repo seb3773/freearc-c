@@ -738,21 +738,22 @@ static inline void reorder_table (int N, BYTE *table_start, int table_len, bool 
 }
 
 // Undo effect of reorder_table()
-static void unreorder_table (int N, BYTE *table_start, int table_len, bool immutable[], Buffer &tempbuf)
+static bool unreorder_table (int N, BYTE *table_start, int table_len, bool immutable[], Buffer &tempbuf)
 {
     // Count number of immutable columns. Exit if reordering isn't required
     int imm_columns=0; iterate_var(i,N) imm_columns+=immutable[i];
-    if (imm_columns==0 || imm_columns==N)  return;
+    if (imm_columns==0 || imm_columns==N)  return true;
 
     // First, copy all data into temporary area
-    tempbuf.reserve (N*table_len);
-    memcpy (tempbuf.buf, table_start, N*table_len);
+    if (!tempbuf.try_reserve ((size_t)N*(size_t)table_len))  return false;
+    memcpy (tempbuf.buf, table_start, (size_t)N*(size_t)table_len);
 
     // Gather immutable and mutable columns together
     BYTE *p=table_start, *q=tempbuf.buf, *q1 = tempbuf.buf+imm_columns*table_len;
     for (int i=0; i<table_len; i++)
         for (int k=0; k<N; k++)
             *p++ = immutable[k]? *q++ : *q1++;
+    return true;
 }
 
 
@@ -1179,7 +1180,10 @@ int delta_decompress (MemSize BlockSize, int ExtendedTables, CALLBACK_FUNC *call
             }
             p += skip;
             stat_only (verbose>0 && printf("%08x-%08x %d*%d\n", int(p-Data.buf+offset), int(p-Data.buf+N*rows+offset), N, rows));
-            unreorder_table (N, p, rows, immutable, ReorderingBuffer);
+            if (!unreorder_table (N, p, rows, immutable, ReorderingBuffer)) {
+                errcode = FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
+                goto finished;
+            }
             undiff_table    (N, p, rows, doDiff);
             p += (size_t)N*(size_t)rows;
         }

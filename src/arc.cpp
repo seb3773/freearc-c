@@ -6368,20 +6368,32 @@ static void legacy_split_one_type(
 
 static std::string normalize_stored(const char *path) {
   std::string cleaned = clean_option_path(path);
-  const char *p = cleaned.c_str();
-  while (*p == '/' || *p == '\\')
-    p++;
-  while (p[0] == '.' && (p[1] == '/' || p[1] == '\\'))
-    p += 2;
-  std::string s;
-  for (; *p; p++) {
-    if (*p == '\\')
-      s += '/';
-    else
-      s += *p;
+  std::vector<std::string> parts;
+  size_t i = 0, n = cleaned.size();
+  while (i < n) {
+    while (i < n && (cleaned[i] == '/' || cleaned[i] == '\\'))
+      i++;
+    size_t start = i;
+    while (i < n && cleaned[i] != '/' && cleaned[i] != '\\')
+      i++;
+    if (i == start)
+      break;
+    std::string seg = cleaned.substr(start, i - start);
+    if (seg == ".")
+      continue;
+    if (seg == "..") {
+      if (!parts.empty())
+        parts.pop_back();
+      continue;
+    }
+    parts.push_back(seg);
   }
-  while (!s.empty() && s[s.size() - 1] == '/')
-    s.resize(s.size() - 1);
+  std::string s;
+  for (size_t k = 0; k < parts.size(); k++) {
+    if (k > 0)
+      s += '/';
+    s += parts[k];
+  }
   return s;
 }
 
@@ -6392,30 +6404,7 @@ static std::string join_stored(const std::string &dir, const char *name) {
 }
 
 static bool glob_match(const char *pat, const char *s) {
-  for (;;) {
-    if (*pat == '*') {
-      pat++;
-      if (!*pat)
-        return true;
-      for (; *s; s++)
-        if (glob_match(pat, s))
-          return true;
-      return glob_match(pat, s);
-    }
-    if (*pat == '?') {
-      if (!*s)
-        return false;
-      pat++;
-      s++;
-      continue;
-    }
-    if (*pat != *s)
-      return false;
-    if (!*pat)
-      return true;
-    pat++;
-    s++;
-  }
+  return arc_match_simple(pat, s);
 }
 
 static bool excluded(const std::string &stored,
@@ -9853,12 +9842,56 @@ static bool write_archive(
             same_dt = false;
           j++;
         }
-        BlockTask t;
-        t.start = i;
-        t.count = j - i;
-        t.method = mth;
-        t.dtype = same_dt ? files[i].datatype : std::string();
-        tasks.push_back(t);
+        if (solid == 0 || solid_block_files == 1) {
+          for (int k = i; k < j; k++) {
+            BlockTask t;
+            t.start = k;
+            t.count = 1;
+            t.method = mth;
+            t.dtype = files[k].datatype;
+            tasks.push_back(t);
+          }
+        } else if (solid_block_files > 1) {
+          for (int k = i; k < j; k += solid_block_files) {
+            BlockTask t;
+            t.start = k;
+            t.count = std::min(solid_block_files, j - k);
+            t.method = mth;
+            t.dtype = same_dt ? files[k].datatype : std::string();
+            tasks.push_back(t);
+          }
+        } else if (solid_block_size > 0) {
+          int cur_start = i;
+          uint64 cur_size = 0;
+          for (int k = i; k < j; k++) {
+            cur_size += files[k].size;
+            if (cur_size >= solid_block_size && k > cur_start) {
+              BlockTask t;
+              t.start = cur_start;
+              t.count = k - cur_start + 1;
+              t.method = mth;
+              t.dtype = same_dt ? files[cur_start].datatype : std::string();
+              tasks.push_back(t);
+              cur_start = k + 1;
+              cur_size = 0;
+            }
+          }
+          if (cur_start < j) {
+            BlockTask t;
+            t.start = cur_start;
+            t.count = j - cur_start;
+            t.method = mth;
+            t.dtype = same_dt ? files[cur_start].datatype : std::string();
+            tasks.push_back(t);
+          }
+        } else {
+          BlockTask t;
+          t.start = i;
+          t.count = j - i;
+          t.method = mth;
+          t.dtype = same_dt ? files[i].datatype : std::string();
+          tasks.push_back(t);
+        }
         i = j;
       }
     } else if (solid == 1 && solid_block_size == 0 && solid_block_files == 0) {
@@ -11814,6 +11847,7 @@ static int run_fpm_containers(
 
   std::vector<FileRec> out_files;
   std::set<std::string> out_seen;
+  std::set<std::string> used_roots;
   out_files.reserve(files.size());
 
   for (size_t i = 0; i < files.size(); i++) {
@@ -11896,6 +11930,21 @@ static int run_fpm_containers(
         (req.out_flags & FPM_CONTAINER_FLAG_KEEP_ROOT)
             ? fpm_container_stem(f.name.empty() ? f.path : f.name)
             : std::string();
+    if (!root_stored.empty()) {
+      std::string cand = root_stored;
+      std::string low_cand = arc_ascii_tolower_str(cand);
+      if (used_roots.count(low_cand)) {
+        int suffix = 2;
+        do {
+          cand = root_stored + "~" + std::to_string(suffix++);
+          low_cand = arc_ascii_tolower_str(cand);
+        } while (used_roots.count(low_cand));
+        msg("WARNING: container root '%s' collides; extracting as '%s'\n",
+            root_stored.c_str(), cand.c_str());
+        root_stored = cand;
+      }
+      used_roots.insert(low_cand);
+    }
     if (!root_stored.empty()) {
       walk_path(out_files, out_seen, tdir.c_str(), root_stored, skip_arc, 1, 0,
                 ex, inc, ap, skip_arc_path, include_dirs);

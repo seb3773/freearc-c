@@ -196,7 +196,7 @@ struct BaseTask
 {
     CALLBACK_FUNC*   callback;        // I/O callback
     void*            auxdata;         // and its additional parameter
-    volatile int     errcode;         // Error code to return or 0
+    int              errcode;         // Error code to return or 0
     int              NumThreads;      // Total amount of threads, including extra threads for I/O buffering
     Semaphore        LimitThreads;    // Limits number of threads doing compression
     Event            Finished;        // Signals that all compressed data was written
@@ -207,12 +207,20 @@ struct BaseTask
 #if defined(__GNUC__) || defined(__clang__)
         if (e < 0) {
             int expected = 0;
-            __atomic_compare_exchange_n (&errcode, &expected, e, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+            __atomic_compare_exchange_n (&errcode, &expected, e, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
         }
 #else
         if (e<0 && errcode==0)  errcode = e;
 #endif
         return e;
+    }
+    int GetErrCode () const
+    {
+#if defined(__GNUC__) || defined(__clang__)
+        return __atomic_load_n (&errcode, __ATOMIC_ACQUIRE);
+#else
+        return errcode;
+#endif
     }
 
     virtual ~BaseTask() {};
@@ -280,9 +288,13 @@ static DWORD WINAPI RunWriterThread (void *param)  {((MTCompressor<WorkerThread>
 template <class Job>
 int MTCompressor<Job>::run()
 {
+#if defined(__GNUC__) || defined(__clang__)
+    __atomic_store_n (&errcode, 0, __ATOMIC_RELEASE);
+#else
     errcode = 0;
+#endif
     CreateJobs();
-    if (errcode == 0)
+    if (GetErrCode() == 0)
     {
         CThread t;
         if (!t.Create(RunWriterThread, this)) {
@@ -300,7 +312,7 @@ int MTCompressor<Job>::run()
     LimitThreads.Close();
     delete [] jobs;
     jobs = NULL;
-    return errcode;  // return error code or 0
+    return GetErrCode();  // return error code or 0
 }
 
 template <class Job>

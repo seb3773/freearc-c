@@ -54,7 +54,11 @@ static int bitvalues[] = {8,16,0};
 
 void tta_error (long error, const char *name)
 {
-#ifdef FREEARC_DLL
+#if defined(FREEARC_DLL) || defined(FREEARC_LIBRARY)
+#ifdef FREEARC_LIBRARY
+    if (error == MEMORY_ERROR)
+        freearc_dll_set_errcode (FREEARC_ERRCODE_NOT_ENOUGH_MEMORY);
+#endif
     CHECK (FALSE, (s, "ERROR: TTA error %ld (%s)", error, name ? name : ""));
 #endif
     switch (error) {
@@ -81,6 +85,7 @@ void tta_error (long error, const char *name)
 
 void *malloc1d (size_t num, size_t size)
 {
+    if (size != 0 && num > ((size_t)-1) / size)  tta_error (MEMORY_ERROR, NULL);
     size_t bytes = num * size;
     void *array = BigAlloc (bytes);
     if (array == NULL)   tta_error (MEMORY_ERROR, NULL);
@@ -92,7 +97,12 @@ int32 **malloc2d (long num, unsigned long len)
 {
     long    i;
     int32   **array, *tmp;
-    size_t bytes = num * sizeof(int32 *) + num * (size_t)len * sizeof(int32);
+    if (num < 0 || (size_t)len > (((size_t)-1) / sizeof(int32)) / (size_t)(num ? num : 1))
+        tta_error (MEMORY_ERROR, NULL);
+    size_t hdr = (size_t)num * sizeof(int32 *);
+    size_t dat = (size_t)num * (size_t)len * sizeof(int32);
+    if (hdr > ((size_t)-1) - dat)  tta_error (MEMORY_ERROR, NULL);
+    size_t bytes = hdr + dat;
 
     array = (int32 **) BigAlloc (bytes);
     if (array == NULL)   tta_error (MEMORY_ERROR, NULL);

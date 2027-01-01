@@ -1137,6 +1137,11 @@ extern "C" int InjectDecryptionKeyEx (char *method, const char *password, size_t
     }
     int pwdSize = (int)pwd_len;
 
+    if (e->code[0] && decode16_bounded (e->code, code, sizeof(code)) != sizeof(code))
+    {
+        delete cm;
+        return FREEARC_ERRCODE_INVALID_COMPRESSOR;
+    }
     if (e->kdf == ENC_KDF_ARGON2ID)
     {
         if (saltSize < 8)

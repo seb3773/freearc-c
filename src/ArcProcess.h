@@ -482,13 +482,18 @@ static inline std::string normalize_arc_path (const char *s)
   return out;
 }
 
-static inline bool HasUnsafeOrDupAsyncPaths (DIRECTORY_BLOCK *dirblock, COMMAND *cmd)
+static inline bool HasUnsafeOrDupAsyncPaths (DIRECTORY_BLOCK *dirblock, COMMAND *cmd,
+                                             std::unordered_set<std::string> *global_seen = NULL)
 {
   if (dirblock->total_files < 0) return true;
-  std::unordered_set<std::string> seen;
-  size_t hint = (size_t)dirblock->total_files + 1u;
-  if (hint > 65536u) hint = 65536u;
-  seen.reserve(hint);
+  std::unordered_set<std::string> local_seen;
+  std::unordered_set<std::string> &seen = global_seen ? *global_seen : local_seen;
+  if (global_seen && seen.size() > 2000000u) return true;
+  if (!global_seen) {
+    size_t hint = (size_t)dirblock->total_files + 1u;
+    if (hint > 65536u) hint = 65536u;
+    seen.reserve(hint);
+  }
   char tmpbuf[MY_FILENAME_MAX * 4];
   iterate_var(i, dirblock->total_files) {
     if (!cmd->accept_file(dirblock, i)) continue;
@@ -1884,6 +1889,7 @@ void PROCESS::run ()
 #ifndef _WIN32
   std::vector<std::pair<std::string, std::string> > created_symlinks;
 #endif
+  std::unordered_set<std::string> async_seen_paths;
   iterate_array (i, arcinfo.control_blocks_descriptors) {
     BLOCK& block_descriptor = arcinfo.control_blocks_descriptors[i];
     if (block_descriptor.type == DIR_BLOCK) {
@@ -1907,7 +1913,7 @@ void PROCESS::run ()
         UI->ListFiles (&dirblock, *cmd);
       else {
         bool can_overwrite_non_interactive = (cmd->yes || cmd->no);
-        bool has_dups = (cmd->cmd != 't' && !cmd->to_stdout) ? HasUnsafeOrDupAsyncPaths(&dirblock, cmd) : false;
+        bool has_dups = (cmd->cmd != 't' && !cmd->to_stdout) ? HasUnsafeOrDupAsyncPaths(&dirblock, cmd, &async_seen_paths) : false;
         bool use_async_writer = (!cmd->to_stdout && cmd->cmd != 't' && can_overwrite_non_interactive && !has_dups);
         if (has_dups && writer_pool) {
           std::string werr;

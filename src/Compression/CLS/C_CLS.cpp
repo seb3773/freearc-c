@@ -751,12 +751,19 @@ static int refresh_cls_locked(void) {
   return (int)g_cls_plugins.size();
 }
 
+static void evict_idle_plugins_locked(void);
+
 extern "C" void SetClsSearchDirs(const char *ini_dir, const char *exe_dir) {
   ClsLock lock;
-  if (ini_dir)
-    g_cls_ini_dir = ini_dir;
-  if (exe_dir && *exe_dir)
-    g_cls_exe_dir = exe_dir;
+  std::string next_ini = ini_dir ? ini_dir : "";
+  std::string next_exe = (exe_dir && *exe_dir) ? exe_dir : g_cls_exe_dir;
+  if (next_ini != g_cls_ini_dir || next_exe != g_cls_exe_dir) {
+    g_cls_ini_dir = next_ini;
+    g_cls_exe_dir = next_exe;
+    g_cls_scanned_dirs.clear();
+    evict_idle_plugins_locked();
+    g_cls_initialized = false;
+  }
   refresh_cls_locked();
 }
 
