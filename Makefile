@@ -130,8 +130,8 @@ test-asan:
 	$(MAKE) -C src clean
 	$(MAKE) -C src ASAN=1 all lib
 	@rc=0; \
-	ASAN_OPTIONS=detect_leaks=0 ./tests/test_security.sh || rc=$$?; \
-	if [ $$rc -eq 0 ]; then ASAN_OPTIONS=detect_leaks=0 ./tests/run_tests.sh || rc=$$?; fi; \
+	ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1 ./tests/test_security.sh || rc=$$?; \
+	if [ $$rc -eq 0 ]; then ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1 ./tests/run_tests.sh || rc=$$?; fi; \
 	$(MAKE) -C src clean; \
 	$(MAKE) -C src all lib; \
 	exit $$rc

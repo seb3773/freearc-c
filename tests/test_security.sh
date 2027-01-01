@@ -697,7 +697,11 @@ for lbl_arc in "P1-02:grz_ht.arc" "P1-01a:grz_ari1.arc" "P1-01b:grz_ari2.arc" "P
   lbl="${lbl_arc%%:*}"
   f="${lbl_arc#*:}"
   set +e
-  (ulimit -v 1048576 2>/dev/null || true; "$UNARC" t -cfg- "$T/$f" >/dev/null 2>&1)
+  if [ -n "${ASAN_OPTIONS:-}" ] || (command -v ldd >/dev/null 2>&1 && ldd "$UNARC" 2>/dev/null | grep -q 'libasan'); then
+    "$UNARC" t -cfg- "$T/$f" >/dev/null 2>&1
+  else
+    (ulimit -v 1048576 2>/dev/null || true; "$UNARC" t -cfg- "$T/$f" >/dev/null 2>&1)
+  fi
   rc=$?
   set -e
   run_case "$lbl: crafted stream rejected cleanly without crash/OOM (rc=$rc)" \
