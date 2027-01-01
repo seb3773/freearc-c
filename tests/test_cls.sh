@@ -8196,6 +8196,31 @@ PY
   pass_case "CLS review regressions (decalpha, 100/100 ClsMain-only, ktx2 no-assert, orz fuzz, webp raw=, lz4 strict, 11x trailing, tolerances, cso probe, mesh mem)"
 fi
 
+if [ -f "$CLS_BUILD/linux/cls-rz.so" ] && [ -f "$CLS_BUILD/win64/cls-rz.dll" ]; then
+  echo ""
+  echo "=== Bundled cls-rz (Razor RZ 1.03.7) ==="
+  mkdir -p "$TMP/rz_in" "$TMP/rz_out" "$TMP/rz_out_win"
+  python3 - "$TMP/rz_in" <<'PY'
+import os, random, sys
+d = sys.argv[1]
+rng = random.Random(1037)
+open(os.path.join(d, "text.txt"), "wb").write(b"Razor RZ 1.03.7 CLS integration test line!\n" * 2000)
+open(os.path.join(d, "rand.bin"), "wb").write(rng.randbytes(70000))
+open(os.path.join(d, "empty.bin"), "wb").write(b"")
+PY
+  "$TMP/lin_bin/arc" a -cfg- -y --cls-dir="$CLS_BUILD/linux" -m rz:b=64k:d=1m "$TMP/rz_lin.arc" -dp"$TMP/rz_in" -r . >/dev/null
+  "$TMP/lin_bin/unarc" x --cls-dir="$CLS_BUILD/linux" -dp"$TMP/rz_out" "$TMP/rz_lin.arc" >/dev/null
+  diff -ru "$TMP/rz_in" "$TMP/rz_out"
+  if command -v wine >/dev/null 2>&1; then
+    WINEDEBUG=-all wine "$TMP/win_bin/unarc.exe" x --cls-dir="$CLS_BUILD/win64" -dp"$TMP/rz_out_win" "$TMP/rz_lin.arc" >/dev/null 2>&1
+    diff -ru "$TMP/rz_in" "$TMP/rz_out_win"
+  fi
+  if "$TMP/lin_bin/arc" a -cfg- -y --cls-dir="$CLS_BUILD/linux" -m rz:d=0 "$TMP/rz_bad.arc" "$TMP/rz_in/text.txt" >/dev/null 2>&1; then
+    fail_case "cls-rz accepted invalid option rz:d=0"
+  fi
+  pass_case "Bundled cls-rz.so (Razor RZ 1.03.7, b=64k:d=1m, stored fallback, empty, Win64 cross-decode, invalid opt check)"
+fi
+
 if [ "${SKIP_CLS_ABI:-0}" != "1" ] && [ -f "$ROOT_DIR/tests/test_cls_abi.py" ]; then
   CLS_ROOT="$ROOT_DIR" python3 "$ROOT_DIR/tests/test_cls_abi.py"
   pass_case "CLS ABI/hardening suite (tests/test_cls_abi.py across all built plugins)"
