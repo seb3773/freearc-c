@@ -1464,7 +1464,7 @@ build/win64/cls-ecm.dll: cls-ecm/cls-ecm.c ../src/Compression/_CLS/cls.h
 
 build/win64/obj_brunsli/%.o: third_party/precomp/contrib/brunsli/c/%.cc
 	@mkdir -p $(dir $@)
-	$(CXX_WIN64) -c $(BRUNSLI_LIB_FLAGS) $(BRUNSLI_INC) $< -o $@
+	$(CXX_WIN64) -c $(filter-out -fdata-sections,$(BRUNSLI_LIB_FLAGS)) $(BRUNSLI_INC) $< -o $@
 
 build/win64/cls-brunsli.dll: cls-brunsli/cls-brunsli.cpp $(BRUNSLI_WIN64_OBJS) $(BROTLI_WIN64_OBJS) ../src/Compression/_CLS/cls.h
 	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -Wno-sign-compare -fsigned-char -DBRUNSLI_DISABLE_LOG -DNDEBUG -ffunction-sections $(CLS_INC) $(BRUNSLI_INC) cls-brunsli/cls-brunsli.cpp \
@@ -1524,16 +1524,16 @@ build/win64/cls-balrogg.dll: cls-balrogg/cls-balrogg.cpp $(BALROGG_WIN64_OBJS) c
 
 build/win64/obj_wwise/%.o: cls-wwise/ww2ogg/%.cpp $(wildcard cls-wwise/ww2ogg/*.h)
 	@mkdir -p $(dir $@)
-	$(CXX_WIN64) -c $(filter-out -s -Wl%,$(patsubst -O3,-Os,$(WIN64_CXXFLAGS))) -std=c++17 -frtti -fexceptions -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $< -o $@
+	$(CXX_WIN64) -c $(filter-out -s -Wl%,$(patsubst -O3,-Os,$(WIN64_CXXFLAGS))) -std=c++17 -frtti -fexceptions -DNDEBUG -ffunction-sections -Wno-unused-function $(WWISE_INC) $< -o $@
 
 build/win64/cls-wwise.dll: $(WWISE_SRC) $(WWISE_COLD_WIN64_OBJS) $(WAVPACK_WIN64_OBJS) $(BALROGG_WWISE_WIN64_OBJS) ../src/Compression/_CLS/cls.h
-	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -frtti -fexceptions -DNDEBUG -ffunction-sections -fdata-sections -Wno-unused-function $(WWISE_INC) $(WWISE_HOT_SRC) \
+	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -frtti -fexceptions -DNDEBUG -ffunction-sections -Wno-unused-function $(WWISE_INC) $(WWISE_HOT_SRC) \
 	  $(WWISE_COLD_WIN64_OBJS) $(WAVPACK_WIN64_OBJS) $(BALROGG_WWISE_WIN64_OBJS) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
 
 build/win64/obj_lzo/%.o: third_party/lzo/src/%.c
 	@mkdir -p $(dir $@)
-	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) -fno-strict-aliasing -DNDEBUG -ffunction-sections -fdata-sections $(LZO_INC) $< -o $@
+	$(CC_WIN64) -c $(LIB_FLAGS_O3_C) -fno-strict-aliasing -DNDEBUG -ffunction-sections $(LZO_INC) $< -o $@
 
 build/win64/cls-lzo.dll: cls-lzo/cls-lzo.c $(LZO_WIN64_OBJS) ../src/Compression/_CLS/cls.h
 	$(CC_WIN64) -shared $(WIN64_CFLAGS) -std=c99 -fno-strict-aliasing -DNDEBUG -ffunction-sections $(CLS_INC) $(LZO_INC) cls-lzo/cls-lzo.c \
@@ -1545,9 +1545,9 @@ build/win64/cls-mp12.dll: $(MP12_DEPS)
 
 build/win64/cls-packpnm.dll: $(PACKPNM_DEPS)
 	@mkdir -p build/win64/obj_packpnm
-	$(CXX_WIN64) -c $(LIB_FLAGS_O3_CPP) -ffunction-sections -fdata-sections -DBUILD_LIB -DNDEBUG $(PACKPNM_INC) third_party/packpnm/packpnm.cpp -o build/win64/obj_packpnm/packpnm.o
-	$(CXX_WIN64) -c $(LIB_FLAGS_O3_CPP) -ffunction-sections -fdata-sections -DBUILD_LIB -DNDEBUG $(PACKPNM_INC) third_party/packpnm/aricoder.cpp -o build/win64/obj_packpnm/aricoder.o
-	$(CXX_WIN64) -c $(LIB_FLAGS_O3_CPP) -ffunction-sections -fdata-sections -DBUILD_LIB -DNDEBUG $(PACKPNM_INC) third_party/packpnm/bitops.cpp -o build/win64/obj_packpnm/bitops.o
+	$(CXX_WIN64) -c $(LIB_FLAGS_O3_CPP) -ffunction-sections -DBUILD_LIB -DNDEBUG $(PACKPNM_INC) third_party/packpnm/packpnm.cpp -o build/win64/obj_packpnm/packpnm.o
+	$(CXX_WIN64) -c $(LIB_FLAGS_O3_CPP) -ffunction-sections -DBUILD_LIB -DNDEBUG $(PACKPNM_INC) third_party/packpnm/aricoder.cpp -o build/win64/obj_packpnm/aricoder.o
+	$(CXX_WIN64) -c $(LIB_FLAGS_O3_CPP) -ffunction-sections -DBUILD_LIB -DNDEBUG $(PACKPNM_INC) third_party/packpnm/bitops.cpp -o build/win64/obj_packpnm/bitops.o
 	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -DNDEBUG -ffunction-sections $(CLS_INC) $(PACKPNM_INC) cls-packpnm/cls-packpnm.cpp \
 	  build/win64/obj_packpnm/*.o -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
@@ -1585,23 +1585,23 @@ build/win64/cls-ktx2.dll: cls-ktx2/cls-ktx2.cpp $(KTX2_WIN_OBJS) ../src/Compress
 
 build/win64/obj_mesh/%.o: cls-mesh/%.cpp $(MESH_HEADERS)
 	@mkdir -p $(dir $@)
-	$(CXX_WIN64) -c -O3 -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(MESH_INC) $< -o $@
+	$(CXX_WIN64) -c -O3 -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections $(MESH_INC) $< -o $@
 
 build/win64/obj_mesh/lzma_fastenc.o: $(MESH_FASTENC_SRC) $(MESH_FASTENC_HDRS)
 	@mkdir -p $(dir $@)
-	$(CC_WIN64) -c -O3 -std=gnu11 -DNDEBUG -fvisibility=hidden -ffunction-sections -fdata-sections -I../src/Compression/LZMA2/sdk25 $< -o $@
+	$(CC_WIN64) -c -O3 -std=gnu11 -DNDEBUG -fvisibility=hidden -ffunction-sections -I../src/Compression/LZMA2/sdk25 $< -o $@
 
 build/win64/cls-mesh.dll: cls-mesh/mesh.map $(MESH_WIN_OBJS) $(MESH_WIN_FASTENC) ../src/Compression/_CLS/cls.h
-	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections \
+	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections \
 	  $(MESH_WIN_OBJS) $(MESH_WIN_FASTENC) -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
 build/win64/cls-minecraftw.dll: cls-minecraftw/cls-minecraftw.cpp $(CSO_PF_WIN_OBJS) build/win64/cls-lz4.dll ../src/Compression/_CLS/cls.h
-	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(XTOOL_PCH) $(CLS_INC) $(CSO_INC) cls-minecraftw/cls-minecraftw.cpp \
+	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections $(XTOOL_PCH) $(CLS_INC) $(CSO_INC) cls-minecraftw/cls-minecraftw.cpp \
 	  $(CSO_PF_WIN_OBJS) build/win64/obj_lz4/lz4.o -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
 build/win64/cls-balz.dll: cls-balz/cls-balz.cpp ../src/Compression/_CLS/cls.h
 	@mkdir -p build/win64
-	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-balz/cls-balz.cpp \
+	$(CXX_WIN64) -shared $(WIN64_CXXFLAGS) -std=c++17 -fno-rtti -DNDEBUG -ffunction-sections $(CLS_INC) cls-balz/cls-balz.cpp \
 	  -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
 build/win64/cls-hatanaka.dll: $(HATANAKA_SRCS) cls-hatanaka/rnx_ctx.h ../src/Compression/_CLS/cls.h
@@ -1644,17 +1644,17 @@ build/win64/cls-nest.dll: $(NEST_DEPS) $(CSO_PF_WIN_OBJS) $(BRUNSLI_WIN64_OBJS) 
 	  $(CSO_PF_WIN_OBJS) $(BRUNSLI_WIN64_OBJS) $(BROTLI_WIN64_OBJS) build/win64/obj_xtool/zstd/zstd.o -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
 build/win64/cls-decalpha.dll: cls-decalpha/cls-decalpha.c ../src/Compression/_CLS/cls.h
-	$(CC_WIN64) -shared $(WIN64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-decalpha/cls-decalpha.c \
+	$(CC_WIN64) -shared $(WIN64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections $(CLS_INC) cls-decalpha/cls-decalpha.c \
 	  -static-libgcc -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
 build/win64/cls-dispack.dll: cls-dispack/cls-dispack.c cls_crc32.h ../src/Compression/_CLS/cls.h
 	@mkdir -p $(dir $@)
-	$(CC_WIN64) -shared $(WIN64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) cls-dispack/cls-dispack.c \
+	$(CC_WIN64) -shared $(WIN64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections $(CLS_INC) cls-dispack/cls-dispack.c \
 	  -static-libgcc -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
 build/win64/obj_rz/%.o: $(RZ_DIR)/%.c $(RZ_HEADERS)
 	@mkdir -p $(dir $@)
-	$(CC_WIN64) -c -std=c11 $(LIB_FLAGS_O3_C) -fvisibility=hidden -ffunction-sections -fdata-sections -DNDEBUG $(RZ_INC) $< -o $@
+	$(CC_WIN64) -c -std=c11 $(LIB_FLAGS_O3_C) -fvisibility=hidden -ffunction-sections -DNDEBUG $(RZ_INC) $< -o $@
 
 build/win64/cls-rz.dll: cls-rz/cls-rz.c $(RZ_WIN64_OBJS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/win64
@@ -1671,13 +1671,13 @@ build/win64/cls-wlz4.dll: $(WLZ4_DEPS)
 build/win64/cls-misa77.dll: $(MISA77_DEPS)
 	@mkdir -p build/win64 build/win64/obj_misa77
 	@rm -f build/win64/obj_misa77/*.o
-	$(CXX_WIN64) $(MISA77_CXXFLAGS) -march=x86-64 -Wa,-muse-unaligned-vector-move $(MISA77_INC) -c $(MISA77_DIR)/src/isa/target_sse2.cpp -o build/win64/obj_misa77/target_sse2.o
-	$(CXX_WIN64) $(MISA77_CXXFLAGS) -march=x86-64 -Wa,-muse-unaligned-vector-move $(MISA77_INC) -c $(MISA77_DIR)/src/isa/target_portable.cpp -o build/win64/obj_misa77/target_portable.o
-	$(CXX_WIN64) $(MISA77_CXXFLAGS) -march=x86-64 -mavx2 -Wa,-muse-unaligned-vector-move $(MISA77_INC) -c $(MISA77_DIR)/src/isa/target_avx2.cpp -o build/win64/obj_misa77/target_avx2.o
-	$(CXX_WIN64) $(MISA77_CXXFLAGS) -march=x86-64 -Wa,-muse-unaligned-vector-move $(MISA77_INC) -c $(MISA77_DIR)/src/compress.cpp -o build/win64/obj_misa77/compress.o
-	$(CXX_WIN64) $(MISA77_CXXFLAGS) -march=x86-64 -Wa,-muse-unaligned-vector-move $(MISA77_INC) -c $(MISA77_DIR)/src/decompress.cpp -o build/win64/obj_misa77/decompress.o
-	$(CXX_WIN64) $(MISA77_CXXFLAGS) -march=x86-64 -Wa,-muse-unaligned-vector-move $(MISA77_INC) -c $(MISA77_DIR)/src/misa77_c.cpp -o build/win64/obj_misa77/misa77_c.o
-	$(CC_WIN64) $(WIN64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) -I$(MISA77_DIR)/include -c cls-misa77/cls-misa77.c -o build/win64/obj_misa77/cls_misa77.o
+	$(CXX_WIN64) $(filter-out -fdata-sections,$(MISA77_CXXFLAGS)) -march=x86-64 -Wa,-muse-unaligned-vector-move $(MISA77_INC) -c $(MISA77_DIR)/src/isa/target_sse2.cpp -o build/win64/obj_misa77/target_sse2.o
+	$(CXX_WIN64) $(filter-out -fdata-sections,$(MISA77_CXXFLAGS)) -march=x86-64 -Wa,-muse-unaligned-vector-move $(MISA77_INC) -c $(MISA77_DIR)/src/isa/target_portable.cpp -o build/win64/obj_misa77/target_portable.o
+	$(CXX_WIN64) $(filter-out -fdata-sections,$(MISA77_CXXFLAGS)) -march=x86-64 -mavx2 -Wa,-muse-unaligned-vector-move $(MISA77_INC) -c $(MISA77_DIR)/src/isa/target_avx2.cpp -o build/win64/obj_misa77/target_avx2.o
+	$(CXX_WIN64) $(filter-out -fdata-sections,$(MISA77_CXXFLAGS)) -march=x86-64 -Wa,-muse-unaligned-vector-move $(MISA77_INC) -c $(MISA77_DIR)/src/compress.cpp -o build/win64/obj_misa77/compress.o
+	$(CXX_WIN64) $(filter-out -fdata-sections,$(MISA77_CXXFLAGS)) -march=x86-64 -Wa,-muse-unaligned-vector-move $(MISA77_INC) -c $(MISA77_DIR)/src/decompress.cpp -o build/win64/obj_misa77/decompress.o
+	$(CXX_WIN64) $(filter-out -fdata-sections,$(MISA77_CXXFLAGS)) -march=x86-64 -Wa,-muse-unaligned-vector-move $(MISA77_INC) -c $(MISA77_DIR)/src/misa77_c.cpp -o build/win64/obj_misa77/misa77_c.o
+	$(CC_WIN64) $(WIN64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections $(CLS_INC) -I$(MISA77_DIR)/include -c cls-misa77/cls-misa77.c -o build/win64/obj_misa77/cls_misa77.o
 	$(CXX_WIN64) -shared build/win64/obj_misa77/target_sse2.o build/win64/obj_misa77/target_portable.o build/win64/obj_misa77/target_avx2.o \
 	  build/win64/obj_misa77/compress.o build/win64/obj_misa77/decompress.o build/win64/obj_misa77/misa77_c.o \
 	  build/win64/obj_misa77/cls_misa77.o \
@@ -1685,12 +1685,12 @@ build/win64/cls-misa77.dll: $(MISA77_DEPS)
 
 build/win64/cls-flac.dll: cls-flac/cls-flac.c cls_crc32.h ../src/Compression/_CLS/cls.h
 	@mkdir -p build/win64
-	$(CC_WIN64) -shared $(WIN64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) -I. cls-flac/cls-flac.c \
+	$(CC_WIN64) -shared $(WIN64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections $(CLS_INC) -I. cls-flac/cls-flac.c \
 	  -static-libgcc -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
 build/win64/cls-zipnn.dll: cls-zipnn/cls-zipnn.c cls_crc32.h ../src/Compression/_CLS/cls.h
 	@mkdir -p build/win64
-	$(CC_WIN64) -shared $(WIN64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) -I. cls-zipnn/cls-zipnn.c \
+	$(CC_WIN64) -shared $(WIN64_CFLAGS) -std=c99 -DNDEBUG -ffunction-sections $(CLS_INC) -I. cls-zipnn/cls-zipnn.c \
 	  -static-libgcc -Wl,--gc-sections -Wl,--exclude-libs,ALL -o $@
 
 build/linux-arm64/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h

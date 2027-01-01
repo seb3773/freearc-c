@@ -2,6 +2,7 @@
 # Package 64-bit CLS v0.10 plugins into release archives:
 #   - freearc-c-cls-<VERSION>-linux-x86_64.tar.gz
 #   - freearc-c-cls-<VERSION>-linux-arm64.tar.gz
+#   - freearc-c-cls-<VERSION>-linux-riscv64.tar.gz
 #   - freearc-c-cls-<VERSION>-win64.zip
 #   + SHA256SUMS.cls
 set -euo pipefail
@@ -27,6 +28,7 @@ check_count() {
 
 check_count "$CLS_DIR/build/linux" "cls-*.so" "linux x86_64"
 check_count "$CLS_DIR/build/linux-arm64" "cls-*.so" "linux-arm64"
+check_count "$CLS_DIR/build/linux-riscv64" "cls-*.so" "linux-riscv64"
 check_count "$CLS_DIR/build/win64" "cls-*.dll" "win64"
 
 merge_arc_ini() {
@@ -190,6 +192,7 @@ pack_win64() {
 
 pack_linux "linux" "linux-x86_64"
 pack_linux "linux-arm64" "linux-arm64"
+pack_linux "linux-riscv64" "linux-riscv64"
 pack_win64
 
 (cd "$OUT_DIR" && sha256sum freearc-c-cls-${VERSION}-*.tar.gz freearc-c-cls-${VERSION}-*.zip > SHA256SUMS.cls)
