@@ -600,11 +600,11 @@ Build a standard `.deb` package with a single command:
 ```bash
 ./build_deb.sh
 ```
-This automatically compiles the Linux x86_64 suite, runs the test suite, and packages stripped binaries, manpages, and documentation into a standalone Debian package (`freearc_1.5.1_amd64.deb`).
+This automatically compiles the Linux x86_64 suite, runs the test suite, and packages stripped binaries, manpages, and documentation into a standalone Debian package (`freearc_1.5.2_amd64.deb`).
 
 To install the generated package:
 ```bash
-sudo dpkg -i freearc_1.5.1_amd64.deb
+sudo dpkg -i freearc_1.5.2_amd64.deb
 ```
 
 ---

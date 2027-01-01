@@ -259,7 +259,7 @@ class FpmHandle:
                     ctypes.memmove(ptr, b, len(b))
                 return len(d)
             if op == FPM_CB_GET_VERSION:
-                v = b"1.5.1"
+                v = b"1.5.2"
                 b = (v + b"\x00")[: max(0, n)]
                 if b and ptr:
                     ctypes.memmove(ptr, b, len(b))

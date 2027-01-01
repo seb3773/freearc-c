@@ -7,8 +7,8 @@
 #ifndef FREEARC_C_VERSION_H
 #define FREEARC_C_VERSION_H
 
-#define FREEARC_C_VERSION  "1.5.1"
-#define FREEARC_C_CODENAME "2k27"
+#define FREEARC_C_VERSION  "1.5.2"
+#define FREEARC_C_CODENAME "chucky"
 
 #if defined(__cplusplus) && __cplusplus >= 201103L
 static_assert(sizeof(FREEARC_C_CODENAME) <= 32,

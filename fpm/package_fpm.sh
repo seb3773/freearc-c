@@ -9,7 +9,7 @@ set -euo pipefail
 
 FPM_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$FPM_DIR/.." && pwd)"
-VERSION="${1:-1.5.1}"
+VERSION="${1:-1.5.2}"
 OUT_DIR="${2:-$FPM_DIR/dist}"
 
 mkdir -p "$OUT_DIR"

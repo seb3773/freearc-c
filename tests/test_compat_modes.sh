@@ -64,10 +64,10 @@ test_max_ratio_alias_banner() {
 # 3. CLI attribution banners on help / about / empty args
 test_cli_banners() {
   echo "Testing CLI attribution banners..."
-  local expected_line1="*** FreeArc-c  1.5.1  -  (c) Bulat Ziganshin"
+  local expected_line1="*** FreeArc-c  1.5.2  -  (c) Bulat Ziganshin"
   local expected_line2="c-reimplementation and enhancements by seb3773"
   local expected_line3="https://github.com/seb3773/freearc-c ***"
-  local expected_ver='version: 1.5.1 - codename: "2k27"'
+  local expected_ver='version: 1.5.2 - codename: "chucky"'
 
   # arc no args
   local out_arc_noargs
