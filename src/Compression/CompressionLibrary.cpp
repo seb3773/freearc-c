@@ -949,23 +949,28 @@ int ApplyPasswordToCompressor (char *compressor, char *password, char *out_compr
 // ���������, ��� ������ ���������� �������� �������� ����������
 int compressorIsEncrypted (COMPRESSOR c)
 {
-  // �������� ���������� �� ��������� ��������� � ������ ����� ��� �������� ����������
+  if (!c || !*c) return FALSE;
+  char *copy = strdup_msg (c);
   CMETHOD arr[MAX_METHODS_IN_COMPRESSOR];
-  split (c, COMPRESSION_METHODS_DELIMITER, arr, MAX_METHODS_IN_COMPRESSOR);
+  split (copy, COMPRESSION_METHODS_DELIMITER, arr, MAX_METHODS_IN_COMPRESSOR);
+  int enc = FALSE;
   for (CMETHOD *cm=arr; *cm; cm++)
-    if (CompressionService (*cm, "encryption?") == 1)  return TRUE;
-  return FALSE;
+    if (CompressionService (*cm, "encryption?") == 1)  { enc = TRUE; break; }
+  free (copy);
+  return enc;
 }
 
 // ���������, ������� ������ ����� ��� ���������� ������, ������ ���� ������������
 MemSize compressorGetDecompressionMem (COMPRESSOR c)
 {
-  // �������� ���������� �� ��������� ��������� � ������������ �� ���������� � ������
+  if (!c || !*c) return 0;
+  char *copy = strdup_msg (c);
   CMETHOD arr[MAX_METHODS_IN_COMPRESSOR];
-  split (c, COMPRESSION_METHODS_DELIMITER, arr, MAX_METHODS_IN_COMPRESSOR);
+  split (copy, COMPRESSION_METHODS_DELIMITER, arr, MAX_METHODS_IN_COMPRESSOR);
   MemSize sum=0;
   for (CMETHOD *cm=arr; *cm; cm++)
     sum += CompressionService (*cm, "GetDecompressionMem");
+  free (copy);
   return sum;
 }
 

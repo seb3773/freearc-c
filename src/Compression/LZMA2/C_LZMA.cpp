@@ -732,6 +732,7 @@ unnamed:// ���� �� ��������, ���� � ��
         if (error || p->matchFinder<0)  {delete p; return NULL;}  // ������ ��� �������� ���������� ������
     }
     if (p->dictionarySize == 0)  {delete p; return NULL;}
+    if (p->numFastBytes < 5 || p->numFastBytes > 273)  {delete p; return NULL;}
     if (p->matchFinderCycles < 0 || p->matchFinderCycles > (1 << 26))  {delete p; return NULL;}
     if (p->litContextBits < 0 || p->litContextBits > 8 ||
         p->litPosBits < 0 || p->litPosBits > 4 ||

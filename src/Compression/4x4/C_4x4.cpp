@@ -668,7 +668,7 @@ COMPRESSION_METHOD* parse_4x4 (char** parameters)
       if (!error) p->NumThreads = n;
       else        error = 0, p->BlockSize = parseMem (param, &error);
     }
-    if (error || p->BlockSize > (MemSize)(INT_MAX - _4x4_HEADER_SIZE - 16*kb)) { delete p; return NULL; }
+    if (error || (p->BlockSize != 0 && p->BlockSize < 1024u) || p->BlockSize > (MemSize)(INT_MAX - _4x4_HEADER_SIZE - 16*kb)) { delete p; return NULL; }
     return p;
   }
   return NULL;
