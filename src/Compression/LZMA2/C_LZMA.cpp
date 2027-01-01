@@ -87,9 +87,9 @@ int SRes_to_FreeArc (SRes res)
 }
 
 
-// Input buffer size for decompressor
+// Input buffer size for decompressor (fixed 256 KiB avoids 2x dict RSS in 4x4 mode)
 uint RangeDecoderBufferSize (uint dict)
-{return compress_all_at_once? dict : LARGE_BUFFER_SIZE;}     //// dict*1.1?
+{(void)dict; return LARGE_BUFFER_SIZE;}
 
 
 

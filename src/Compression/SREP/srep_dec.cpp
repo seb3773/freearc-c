@@ -326,12 +326,17 @@ struct Hist {
   Tmp file;
   int spilled;
   uint64_t committed;
+  uint8_t *rcache;
+  uint64_t rcache_off;
+  size_t rcache_len;
+  size_t rcache_cap;
   const char *temp_dir;
   uint64_t *ram;
   uint32_t *temp_count;
   Hist()
       : chunks(0), nchunks(0), capchunks(0), chunks_bytes(0), uniform_sz(0), spilled(0),
-        committed(0), temp_dir(0), ram(0), temp_count(0) {}
+        committed(0), rcache(0), rcache_off(0), rcache_len(0), rcache_cap(0),
+        temp_dir(0), ram(0), temp_count(0) {}
   Hist(const Hist &) = delete;
   Hist &operator=(const Hist &) = delete;
   void free_chunks() {
@@ -353,7 +358,13 @@ struct Hist {
     chunks_bytes = 0;
     uniform_sz = 0;
   }
-  ~Hist() { free_chunks(); }
+  ~Hist() {
+    free_chunks();
+    free(rcache);
+    rcache = 0;
+    rcache_len = 0;
+    rcache_cap = 0;
+  }
 };
 
 static int hist_spill(Hist *h) {
@@ -383,6 +394,8 @@ static int hist_spill(Hist *h) {
   if (fflush(h->file.fp) != 0)
     return DEC_IO;
   h->free_chunks();
+  h->rcache_off = 0;
+  h->rcache_len = 0;
   h->spilled = 1;
   return DEC_OK;
 }
@@ -464,6 +477,36 @@ static int hist_read(Hist *h, uint64_t off, uint8_t *dst, uint64_t n) {
       idx++;
     }
     return DEC_OK;
+  }
+  static const size_t kHistReadCacheCap = 262144u;
+  if (h->rcache && off >= h->rcache_off &&
+      off - h->rcache_off <= h->rcache_len &&
+      n <= h->rcache_len - (size_t)(off - h->rcache_off)) {
+    memcpy(dst, h->rcache + (size_t)(off - h->rcache_off), (size_t)n);
+    return DEC_OK;
+  }
+  if (n <= kHistReadCacheCap) {
+    if (!h->rcache) {
+      h->rcache = (uint8_t *)malloc(kHistReadCacheCap);
+      if (h->rcache)
+        h->rcache_cap = kHistReadCacheCap;
+    }
+    if (h->rcache) {
+      uint64_t avail = h->committed - off;
+      size_t fill = (avail > (uint64_t)h->rcache_cap) ? h->rcache_cap : (size_t)avail;
+      int rc = seek64(h->file.fp, off);
+      if (rc)
+        return rc;
+      rc = read_all(h->file.fp, h->rcache, fill);
+      if (rc) {
+        h->rcache_len = 0;
+        return rc;
+      }
+      h->rcache_off = off;
+      h->rcache_len = fill;
+      memcpy(dst, h->rcache, (size_t)n);
+      return DEC_OK;
+    }
   }
   int rc = seek64(h->file.fp, off);
   if (rc)

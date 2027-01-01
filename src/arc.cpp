@@ -6369,6 +6369,8 @@ static void legacy_split_one_type(
 static std::string normalize_stored(const char *path) {
   std::string cleaned = clean_option_path(path);
   std::vector<std::string> parts;
+  bool saw_dot = false;
+  bool popped = false;
   size_t i = 0, n = cleaned.size();
   while (i < n) {
     while (i < n && (cleaned[i] == '/' || cleaned[i] == '\\'))
@@ -6379,15 +6381,20 @@ static std::string normalize_stored(const char *path) {
     if (i == start)
       break;
     std::string seg = cleaned.substr(start, i - start);
-    if (seg == ".")
+    if (seg == ".") {
+      saw_dot = true;
       continue;
+    }
     if (seg == "..") {
       if (!parts.empty())
         parts.pop_back();
+      popped = true;
       continue;
     }
     parts.push_back(seg);
   }
+  if (parts.empty())
+    return (saw_dot && !popped) ? std::string(".") : std::string();
   std::string s;
   for (size_t k = 0; k < parts.size(); k++) {
     if (k > 0)
@@ -13426,7 +13433,7 @@ int main(int argc, char **argv) {
 
     // Copy [0 .. cut_pos) verbatim (no recompression of data blocks!)
     arc.arcfile.seek(0);
-    std::vector<char> copybuf(256u << 10);
+    std::vector<char> copybuf(1u << 20);
     FILESIZE rem = cut_pos;
     while (rem > 0) {
       int chunk = (int)std::min<FILESIZE>((FILESIZE)copybuf.size(), rem);

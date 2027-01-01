@@ -1149,6 +1149,81 @@ bool recovery_make_plan(uint64_t prot_head_len, uint64_t prot_tail_len,
   return true;
 }
 
+static uint32_t rec_gf2_matrix_times(const uint32_t *mat, uint32_t vec) {
+  uint32_t sum = 0;
+  while (vec) {
+    if (vec & 1u)
+      sum ^= *mat;
+    vec >>= 1;
+    mat++;
+  }
+  return sum;
+}
+
+static void rec_gf2_matrix_square(uint32_t *square, const uint32_t *mat) {
+  for (int n = 0; n < 32; n++)
+    square[n] = rec_gf2_matrix_times(mat, mat[n]);
+}
+
+static void rec_crc32_combine_matrix(uint64_t len2, uint32_t out[32]) {
+  uint32_t odd[32], even[32];
+  odd[0] = 0xedb88320u;
+  uint32_t row = 1u;
+  for (int n = 1; n < 32; n++) {
+    odd[n] = row;
+    row <<= 1;
+  }
+  rec_gf2_matrix_square(even, odd);
+  rec_gf2_matrix_square(odd, even);
+  uint32_t mat[32];
+  for (int n = 0; n < 32; n++)
+    mat[n] = (1u << n);
+  const uint32_t *cur = odd;
+  uint32_t *nxt = even;
+  while (len2 != 0) {
+    rec_gf2_matrix_square(nxt, cur);
+    if (len2 & 1ULL) {
+      uint32_t tmp[32];
+      for (int n = 0; n < 32; n++)
+        tmp[n] = rec_gf2_matrix_times(nxt, mat[n]);
+      memcpy(mat, tmp, sizeof(mat));
+    }
+    len2 >>= 1;
+    const uint32_t *swap_c = cur;
+    cur = nxt;
+    nxt = const_cast<uint32_t *>(swap_c);
+  }
+  memcpy(out, mat, sizeof(mat));
+}
+
+static uint32_t rec_crc32_combine_fn(uint32_t crc1, uint32_t crc2,
+                                     uint64_t len2) {
+  if (len2 == 0)
+    return crc1;
+  uint32_t odd[32], even[32];
+  odd[0] = 0xedb88320u;
+  uint32_t row = 1u;
+  for (int n = 1; n < 32; n++) {
+    odd[n] = row;
+    row <<= 1;
+  }
+  rec_gf2_matrix_square(even, odd);
+  rec_gf2_matrix_square(odd, even);
+  do {
+    rec_gf2_matrix_square(even, odd);
+    if (len2 & 1ULL)
+      crc1 = rec_gf2_matrix_times(even, crc1);
+    len2 >>= 1;
+    if (len2 == 0)
+      break;
+    rec_gf2_matrix_square(odd, even);
+    if (len2 & 1ULL)
+      crc1 = rec_gf2_matrix_times(odd, crc1);
+    len2 >>= 1;
+  } while (len2 != 0);
+  return crc1 ^ crc2;
+}
+
 bool recovery_build_payload(const RecoveryPlan &plan,
                             RecoveryReadHeadFn read_head, void *read_ctx,
                             const uint8_t *tail_bytes, RecoveryEmitFn emit_fn,
@@ -1217,7 +1292,22 @@ bool recovery_build_payload(const RecoveryPlan &plan,
     return true;
   };
 
-  std::vector<uint32_t> stripe_crc((size_t)S, INIT_CRC);
+  std::vector<uint32_t> stripe_crc((size_t)S, 0);
+  uint32_t mat_ss_lut[4][256];
+  if (m > 0) {
+    uint32_t mat_ss[32];
+    rec_crc32_combine_matrix((uint64_t)SS, mat_ss);
+    for (int b = 0; b < 4; b++) {
+      for (int v = 0; v < 256; v++) {
+        uint32_t acc = 0;
+        for (int bit = 0; bit < 8; bit++) {
+          if (v & (1 << bit))
+            acc ^= mat_ss[b * 8 + bit];
+        }
+        mat_ss_lut[b][v] = acc;
+      }
+    }
+  }
   std::vector<uint8_t> data_checks((size_t)(N * W), 0);
   std::vector<uint8_t> par_checks((size_t)(P * W), 0);
 
@@ -1252,15 +1342,29 @@ bool recovery_build_payload(const RecoveryPlan &plan,
         return false;
       for (size_t x = 0; x < got;) {
         size_t j = std::min<size_t>(SS, got - x);
+        uint32_t scrc = 0;
         if (first_pass) {
-          uint32_t scrc = (uint32_t)CalcCRC(&buf[x], (uint)j);
+          scrc = (uint32_t)CalcCRC(&buf[x], (uint)j);
           put_check(data_checks, W, sector, scrc);
         }
         if (m > 0) {
           uint64_t si = sector % S;
           int pi = (int)(sector / S);
-          if (first_pass)
-            stripe_crc[(size_t)si] = UpdateCRC(&buf[x], (uint)j, stripe_crc[(size_t)si]);
+          if (first_pass) {
+            if (sector < S) {
+              stripe_crc[(size_t)si] = scrc;
+            } else if (j == SS) {
+              uint32_t prev = stripe_crc[(size_t)si];
+              stripe_crc[(size_t)si] =
+                  mat_ss_lut[0][prev & 0xffu] ^
+                  mat_ss_lut[1][(prev >> 8) & 0xffu] ^
+                  mat_ss_lut[2][(prev >> 16) & 0xffu] ^
+                  mat_ss_lut[3][(prev >> 24) & 0xffu] ^ scrc;
+            } else {
+              stripe_crc[(size_t)si] =
+                  rec_crc32_combine_fn(stripe_crc[(size_t)si], scrc, (uint64_t)j);
+            }
+          }
           const uint8_t *src = &buf[x];
           if (j < SS) {
             memcpy(&pad[0], &buf[x], j);
@@ -1283,8 +1387,6 @@ bool recovery_build_payload(const RecoveryPlan &plan,
     }
 
     if (first_pass) {
-      for (uint64_t i = 0; i < S; i++)
-        stripe_crc[(size_t)i] ^= INIT_CRC;
       build_stripe_table(stripe_crc, stripe_tab);
       if (!emit_checked(desc_start_bytes, kRecDescSize))
         return false;
