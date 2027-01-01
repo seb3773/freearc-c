@@ -6485,7 +6485,7 @@ static std::string normalize_stored(const char *path) {
 }
 
 static std::string join_stored(const std::string &dir, const char *name) {
-  if (dir.empty())
+  if (dir.empty() || dir == ".")
     return name;
   return dir + "/" + name;
 }
