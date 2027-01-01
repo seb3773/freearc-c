@@ -446,7 +446,7 @@ static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Outp
   else
     TSize=GRZip_WFC_Ari_Decode(Input+28,(uint32)Result,(uint32)LZPAligned,LZPBuffer);
 
-  if (TSize < 0 || TSize > LZPAligned)
+  if (TSize < LZPOrig || TSize > LZPAligned)
   {
     grz_slot_release(lzp_slot, LZPBuffer, LZPBufferSize, false);
     return (TSize < 0 ? TSize : GRZ_CRC_ERROR);

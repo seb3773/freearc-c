@@ -155,7 +155,7 @@ int dict_decompress (MemSize BlockSize, int MinCompression, int MinWeakChars, in
     int InSize; unsigned OutSize;
     checked_eof_read (&InSize, sizeof(InSize));
     if (InSize<0) {
-        if (InSize == INT_MIN) { x = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished; }
+        if (InSize == INT_MIN || (unsigned)(-InSize) > 1024u*mb) { x = FREEARC_ERRCODE_BAD_COMPRESSED_DATA; goto finished; }
         BYTE *In = dict_tls.in.acquire((size_t)(-InSize));
         if ((-InSize) && !In) { x = FREEARC_ERRCODE_NOT_ENOUGH_MEMORY; goto finished; }
         checked_read  (In, -InSize);

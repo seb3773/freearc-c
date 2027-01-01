@@ -394,16 +394,16 @@ $(DEC_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(DEC_OB
 	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(CFLAGS))) $(FPM_DEFS) -o $@ $<
 
 $(DEC_OBJDIR)/unarc_sfx.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_OBJDIR)
-	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(CFLAGS))) -DFREEARC_SFX -o $@ $<
+	$(CXX) -c $(call AS_OWNED,$(CFLAGS)) -DFREEARC_SFX -o $@ $<
 
 $(DEC_OBJDIR)/unarc_sfx_mini.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_OBJDIR)
-	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(CFLAGS))) -DFREEARC_SFX -DFREEARC_SFX_MINI -o $@ $<
+	$(CXX) -c $(call AS_OWNED,$(CFLAGS)) -DFREEARC_SFX -DFREEARC_SFX_MINI -o $@ $<
 
 $(DEC_OBJDIR)/unarc_sfx_gui.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_OBJDIR)
-	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(CFLAGS))) -DFREEARC_SFX -DFREEARC_GUI -o $@ $<
+	$(CXX) -c $(call AS_OWNED,$(CFLAGS)) -DFREEARC_SFX -DFREEARC_GUI -o $@ $<
 
 $(DEC_OBJDIR)/unarc_sfx_inst.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_OBJDIR)
-	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(CFLAGS))) -DFREEARC_SFX -DFREEARC_INSTALLER -o $@ $<
+	$(CXX) -c $(call AS_OWNED,$(CFLAGS)) -DFREEARC_SFX -DFREEARC_INSTALLER -o $@ $<
 
 $(DEC_OBJDIR)/Environment.o: Environment.cpp Environment.h $(HEADERS) | $(DEC_OBJDIR)
 	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(CFLAGS))) -o $@ $<
@@ -415,7 +415,7 @@ $(DEC_OBJDIR)/Common.o: Compression/Common.cpp $(HEADERS) | $(DEC_OBJDIR)
 	$(CXX) -c $(CFLAGS) -o $@ $<
 
 $(DEC_OBJDIR)/Checksum.o: Checksum.cpp Checksum.h WinCompat.h | $(DEC_OBJDIR)
-	$(CXX) -c $(call AS_COLD,$(CFLAGS)) -o $@ $<
+	$(CXX) -c $(CFLAGS) -o $@ $<
 
 $(DEC_OBJDIR)/C_External.o: Compression/External/C_External.cpp Compression/External/C_External.h $(HEADERS) | $(DEC_OBJDIR)
 	$(CXX) -c $(call AS_COLD,$(CFLAGS)) -o $@ $<
@@ -587,16 +587,16 @@ $(DEC_WIN64_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(
 	$(CXX_WIN64) -c $(call AS_OWNED,$(call AS_COLD,$(WIN64_CFLAGS))) $(FPM_DEFS) -o $@ $<
 
 $(DEC_WIN64_OBJDIR)/unarc_sfx.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(call AS_OWNED,$(call AS_COLD,$(WIN64_CFLAGS))) -DFREEARC_SFX -o $@ $<
+	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_CFLAGS)) -DFREEARC_SFX -o $@ $<
 
 $(DEC_WIN64_OBJDIR)/unarc_sfx_mini.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(call AS_OWNED,$(call AS_COLD,$(WIN64_CFLAGS))) -DFREEARC_SFX -DFREEARC_SFX_MINI -o $@ $<
+	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_CFLAGS)) -DFREEARC_SFX -DFREEARC_SFX_MINI -o $@ $<
 
 $(DEC_WIN64_OBJDIR)/unarc_sfx_gui.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(call AS_OWNED,$(call AS_COLD,$(WIN64_CFLAGS))) -DFREEARC_SFX -DFREEARC_GUI -o $@ $<
+	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_CFLAGS)) -DFREEARC_SFX -DFREEARC_GUI -o $@ $<
 
 $(DEC_WIN64_OBJDIR)/unarc_sfx_inst.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(call AS_OWNED,$(call AS_COLD,$(WIN64_CFLAGS))) -DFREEARC_SFX -DFREEARC_INSTALLER -o $@ $<
+	$(CXX_WIN64) -c $(call AS_OWNED,$(WIN64_CFLAGS)) -DFREEARC_SFX -DFREEARC_INSTALLER -o $@ $<
 
 $(DEC_WIN64_OBJDIR)/Environment.o: Environment.cpp Environment.h $(HEADERS) | $(DEC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(call AS_OWNED,$(call AS_COLD,$(WIN64_CFLAGS))) -o $@ $<
@@ -608,7 +608,7 @@ $(DEC_WIN64_OBJDIR)/Common.o: Compression/Common.cpp $(HEADERS) | $(DEC_WIN64_OB
 	$(CXX_WIN64) -c $(WIN64_CFLAGS) -o $@ $<
 
 $(DEC_WIN64_OBJDIR)/Checksum.o: Checksum.cpp Checksum.h WinCompat.h | $(DEC_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(call AS_COLD,$(WIN64_CFLAGS)) -o $@ $<
+	$(CXX_WIN64) -c $(WIN64_CFLAGS) -o $@ $<
 
 $(DEC_WIN64_OBJDIR)/C_External.o: Compression/External/C_External.cpp Compression/External/C_External.h $(HEADERS) | $(DEC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(call AS_COLD,$(WIN64_CFLAGS)) -o $@ $<
@@ -738,7 +738,7 @@ $(ENC_WIN64_OBJDIR)/C_Tornado.o: $(TORNADO_DEPS) $(HEADERS) | $(ENC_WIN64_OBJDIR
 $(ENC_WIN64_OBJDIR)/C_GRZip.o: Compression/GRZip/C_GRZip.cpp Compression/GRZip/C_GRZip.h $(GRZIP_DEPS) $(LIBSAIS_DEPS) $(HEADERS) | $(ENC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) -DGRZ_USE_LIBSAIS -o $@ $<
 $(ENC_WIN64_OBJDIR)/libsais.o: $(LIBSAIS_DEPS) | $(ENC_WIN64_OBJDIR)
-	$(CC_WIN64) -c -w -O3 -ffunction-sections -fdata-sections -I../cls/third_party/bcm -o $@ $(LIBSAIS_SRC)
+	$(CC_WIN64) -c -w -O3 -ffunction-sections -I../cls/third_party/bcm -o $@ $(LIBSAIS_SRC)
 
 $(ENC_WIN64_OBJDIR)/C_4x4.o: Compression/4x4/C_4x4.cpp Compression/4x4/C_4x4.h $(HEADERS) | $(ENC_WIN64_OBJDIR)
 	$(CXX_WIN64) -c $(WIN64_ENC_CFLAGS) -o $@ $<
@@ -819,16 +819,16 @@ $(DEC_ARM64_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(
 	$(CXX_ARM64) -c $(call AS_OWNED,$(call AS_COLD,$(ARM64_CFLAGS))) $(FPM_DEFS) -o $@ $<
 
 $(DEC_ARM64_OBJDIR)/unarc_sfx.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(call AS_OWNED,$(call AS_COLD,$(ARM64_CFLAGS))) -DFREEARC_SFX -o $@ $<
+	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_CFLAGS)) -DFREEARC_SFX -o $@ $<
 
 $(DEC_ARM64_OBJDIR)/unarc_sfx_mini.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(call AS_OWNED,$(call AS_COLD,$(ARM64_CFLAGS))) -DFREEARC_SFX -DFREEARC_SFX_MINI -o $@ $<
+	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_CFLAGS)) -DFREEARC_SFX -DFREEARC_SFX_MINI -o $@ $<
 
 $(DEC_ARM64_OBJDIR)/unarc_sfx_gui.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(call AS_OWNED,$(call AS_COLD,$(ARM64_CFLAGS))) -DFREEARC_SFX -DFREEARC_GUI -o $@ $<
+	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_CFLAGS)) -DFREEARC_SFX -DFREEARC_GUI -o $@ $<
 
 $(DEC_ARM64_OBJDIR)/unarc_sfx_inst.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(call AS_OWNED,$(call AS_COLD,$(ARM64_CFLAGS))) -DFREEARC_SFX -DFREEARC_INSTALLER -o $@ $<
+	$(CXX_ARM64) -c $(call AS_OWNED,$(ARM64_CFLAGS)) -DFREEARC_SFX -DFREEARC_INSTALLER -o $@ $<
 
 $(DEC_ARM64_OBJDIR)/Environment.o: Environment.cpp Environment.h $(HEADERS) | $(DEC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(call AS_OWNED,$(call AS_COLD,$(ARM64_CFLAGS))) -o $@ $<
@@ -840,7 +840,7 @@ $(DEC_ARM64_OBJDIR)/Common.o: Compression/Common.cpp $(HEADERS) | $(DEC_ARM64_OB
 	$(CXX_ARM64) -c $(ARM64_CFLAGS) -o $@ $<
 
 $(DEC_ARM64_OBJDIR)/Checksum.o: Checksum.cpp Checksum.h WinCompat.h | $(DEC_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(call AS_COLD,$(ARM64_CFLAGS)) -o $@ $<
+	$(CXX_ARM64) -c $(ARM64_CFLAGS) -o $@ $<
 
 $(DEC_ARM64_OBJDIR)/C_External.o: Compression/External/C_External.cpp Compression/External/C_External.h $(HEADERS) | $(DEC_ARM64_OBJDIR)
 	$(CXX_ARM64) -c $(call AS_COLD,$(ARM64_CFLAGS)) -o $@ $<
@@ -1041,7 +1041,7 @@ $(1)/CompressionLibrary.o: Compression/CompressionLibrary.cpp $(HEADERS) | $(1)
 $(1)/Common.o: Compression/Common.cpp $(HEADERS) | $(1)
 	$(2) -c $(4) -o $$@ $$<
 $(1)/Checksum.o: Checksum.cpp Checksum.h WinCompat.h | $(1)
-	$(2) -c $$(call AS_COLD,$(4)) -o $$@ $$<
+	$(2) -c $(4) -o $$@ $$<
 $(1)/C_External.o: Compression/External/C_External.cpp Compression/External/C_External.h $(HEADERS) | $(1)
 	$(2) -c $$(call AS_COLD,$(4)) -o $$@ $$<
 $(1)/C_CLS.o: Compression/CLS/C_CLS.cpp Compression/CLS/C_CLS.h $(HEADERS) | $(1)
@@ -1073,7 +1073,7 @@ $(1)/C_TTA.o: Compression/MM/C_TTA.cpp Compression/MM/C_TTA.h Compression/MM/tta
 $(1)/C_Tornado.o: $(TORNADO_DEPS) $(HEADERS) | $(1)
 	$(2) -c $(4) -o $$@ $$<
 $(1)/C_GRZip.o: Compression/GRZip/C_GRZip.cpp Compression/GRZip/C_GRZip.h $(GRZIP_DEPS) $(HEADERS) | $(1)
-	$(2) -c $(4) -o $$@ $$<
+	$(2) -c $(4) $(7) -o $$@ $$<
 $(1)/C_4x4.o: Compression/4x4/C_4x4.cpp Compression/4x4/C_4x4.h $(HEADERS) | $(1)
 	$(2) -c $(4) -o $$@ $$<
 $(1)/C_Encryption.o: $(ENC_CRYPTO_DEPS) $(HEADERS) | $(1)
@@ -1099,7 +1099,7 @@ DEC_LIB_LINKOBJ = $(call LIB_DEC_OBJECTS,$(DEC_LIB_OBJDIR),$(LIB_X64_ASM_OBJ))
 LIB_FASTDEC_CFLAGS = $(if $(filter 1,$(ASAN) $(DEBUG)),$(LIB_MODE_CFLAGS),-O3 -fPIC -fvisibility=hidden -fstack-protector-strong -fno-math-errno -DNDEBUG)
 $(eval $(call FREEARC_CODEC_RULES,$(DEC_LIB_OBJDIR),$(CXX),$(CC),$(LIB_UNIX_CFLAGS),$(LIB_UNIX_CFLAGS_NO_SA),$(LIB_FASTDEC_CFLAGS) $(FASTDEC_DEFS)))
 $(DEC_LIB_OBJDIR)/unarc_dll.o: unarc_dll.cpp unarc.h $(UNARC_HEADERS) | $(DEC_LIB_OBJDIR)
-	$(CXX) -c $(call AS_OWNED,$(call AS_COLD,$(LIB_UNIX_CFLAGS))) -o $@ $<
+	$(CXX) -c $(call AS_OWNED,$(LIB_UNIX_CFLAGS)) -o $@ $<
 $(DEC_LIB_OBJDIR)/LzmaDecOpt.o: $(LZMA_ASM_HOST_SRC) $(LZMA_ASM_HOST_DEPS) | $(DEC_LIB_OBJDIR)
 	$(CC) -c -fPIC -o $@ $<
 
@@ -1124,7 +1124,7 @@ DEC_LIB_WIN64_LINKOBJ = $(call LIB_DEC_OBJECTS,$(DEC_LIB_WIN64_OBJDIR),$(DEC_LIB
 
 $(eval $(call FREEARC_CODEC_RULES,$(DEC_LIB_WIN64_OBJDIR),$(CXX_WIN64),$(CC_WIN64),$(LIB_WIN64_CFLAGS),$(LIB_WIN64_CFLAGS_NO_SA),-O3 -DZ7_LZMA_DEC_OPT))
 $(DEC_LIB_WIN64_OBJDIR)/unarc_dll.o: unarc_dll.cpp unarc.h $(UNARC_HEADERS) | $(DEC_LIB_WIN64_OBJDIR)
-	$(CXX_WIN64) -c $(call AS_OWNED,$(call AS_COLD,$(LIB_WIN64_CFLAGS))) -o $@ $<
+	$(CXX_WIN64) -c $(call AS_OWNED,$(LIB_WIN64_CFLAGS)) -o $@ $<
 $(DEC_LIB_WIN64_OBJDIR)/LzmaDecOpt.o: Compression/LZMA2/sdk25/asm/LzmaDecOpt.S | $(DEC_LIB_WIN64_OBJDIR)
 	$(CC_WIN64) -c -o $@ $<
 
@@ -1144,7 +1144,7 @@ DEC_LIB_ARM64_LINKOBJ = $(call LIB_DEC_OBJECTS,$(DEC_LIB_ARM64_OBJDIR),$(LIB_ARM
 
 $(eval $(call FREEARC_CODEC_RULES,$(DEC_LIB_ARM64_OBJDIR),$(CXX_ARM64),$(CC_ARM64),$(LIB_ARM64_CFLAGS),$(LIB_ARM64_CFLAGS_NO_SA),$(LIB_ARM64_CFLAGS) $(FASTDEC_ARM64_DEFS)))
 $(DEC_LIB_ARM64_OBJDIR)/unarc_dll.o: unarc_dll.cpp unarc.h $(UNARC_HEADERS) | $(DEC_LIB_ARM64_OBJDIR)
-	$(CXX_ARM64) -c $(call AS_OWNED,$(call AS_COLD,$(LIB_ARM64_CFLAGS))) -o $@ $<
+	$(CXX_ARM64) -c $(call AS_OWNED,$(LIB_ARM64_CFLAGS)) -o $@ $<
 $(DEC_LIB_ARM64_OBJDIR)/LzmaDecOpt_arm64.o: Compression/LZMA2/sdk25/asm/LzmaDecOpt_arm64.S Compression/LZMA2/sdk25/asm/7zAsm_arm64.S | $(DEC_LIB_ARM64_OBJDIR)
 	$(CC_ARM64) -c -fPIC -o $@ $<
 
@@ -1173,7 +1173,7 @@ SFX_MINI_RISCV64_LINKOBJ = $(DEC_RISCV64_OBJDIR)/unarc_sfx_mini.o $(DEC_RISCV64_
                            $(DEC_RISCV64_OBJDIR)/C_CLS.o $(DEC_RISCV64_OBJDIR)/C_4x4.o
 SFX_GUI_RISCV64_LINKOBJ  = $(subst unarc_sfx.o,unarc_sfx_gui.o,$(SFX_RISCV64_LINKOBJ))
 SFX_INST_RISCV64_LINKOBJ = $(subst unarc_sfx.o,unarc_sfx_inst.o,$(SFX_RISCV64_LINKOBJ))
-ENC_RISCV64_LINKOBJ = $(ENC_RISCV64_OBJDIR)/arc.o $(ENC_RISCV64_OBJDIR)/nbx_feat.o $(ENC_RISCV64_OBJDIR)/Recovery.o $(subst $(DEC_RISCV64_OBJDIR),$(ENC_RISCV64_OBJDIR),$(filter-out $(DEC_RISCV64_OBJDIR)/unarc.o,$(DEC_RISCV64_LINKOBJ))) $(ENC_RISCV64_OBJDIR)/lzma_fastenc.o $(ENC_RISCV64_OBJDIR)/srep_enc.o
+ENC_RISCV64_LINKOBJ = $(ENC_RISCV64_OBJDIR)/arc.o $(ENC_RISCV64_OBJDIR)/nbx_feat.o $(ENC_RISCV64_OBJDIR)/Recovery.o $(subst $(DEC_RISCV64_OBJDIR),$(ENC_RISCV64_OBJDIR),$(filter-out $(DEC_RISCV64_OBJDIR)/unarc.o,$(DEC_RISCV64_LINKOBJ))) $(ENC_RISCV64_OBJDIR)/lzma_fastenc.o $(ENC_RISCV64_OBJDIR)/srep_enc.o $(ENC_RISCV64_OBJDIR)/libsais.o
 DEC_LIB_RISCV64_LINKOBJ = $(call LIB_DEC_OBJECTS,$(DEC_LIB_RISCV64_OBJDIR),)
 
 $(eval $(call FREEARC_CODEC_RULES,$(DEC_RISCV64_OBJDIR),$(CXX_RISCV64),$(CC_RISCV64),$(RISCV64_CFLAGS),$(RISCV64_CFLAGS_NO_SA),-O3))
@@ -1182,15 +1182,17 @@ $(DEC_RISCV64_OBJDIR)/unarc.o: unarc.cpp $(UNARC_HEADERS) FpmHost.h ../fpm/fpm.h
 $(DEC_RISCV64_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(DEC_RISCV64_OBJDIR)
 	$(CXX_RISCV64) -c $(call AS_OWNED,$(call AS_COLD,$(RISCV64_CFLAGS))) $(FPM_DEFS) -o $@ $<
 $(DEC_RISCV64_OBJDIR)/unarc_sfx.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_RISCV64_OBJDIR)
-	$(CXX_RISCV64) -c $(call AS_OWNED,$(call AS_COLD,$(RISCV64_CFLAGS))) -DFREEARC_SFX -o $@ $<
+	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_CFLAGS)) -DFREEARC_SFX -o $@ $<
 $(DEC_RISCV64_OBJDIR)/unarc_sfx_mini.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_RISCV64_OBJDIR)
-	$(CXX_RISCV64) -c $(call AS_OWNED,$(call AS_COLD,$(RISCV64_CFLAGS))) -DFREEARC_SFX -DFREEARC_SFX_MINI -o $@ $<
+	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_CFLAGS)) -DFREEARC_SFX -DFREEARC_SFX_MINI -o $@ $<
 $(DEC_RISCV64_OBJDIR)/unarc_sfx_gui.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_RISCV64_OBJDIR)
-	$(CXX_RISCV64) -c $(call AS_OWNED,$(call AS_COLD,$(RISCV64_CFLAGS))) -DFREEARC_SFX -DFREEARC_GUI -o $@ $<
+	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_CFLAGS)) -DFREEARC_SFX -DFREEARC_GUI -o $@ $<
 $(DEC_RISCV64_OBJDIR)/unarc_sfx_inst.o: unarc.cpp $(UNARC_HEADERS) | $(DEC_RISCV64_OBJDIR)
-	$(CXX_RISCV64) -c $(call AS_OWNED,$(call AS_COLD,$(RISCV64_CFLAGS))) -DFREEARC_SFX -DFREEARC_INSTALLER -o $@ $<
+	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_CFLAGS)) -DFREEARC_SFX -DFREEARC_INSTALLER -o $@ $<
 
-$(eval $(call FREEARC_CODEC_RULES,$(ENC_RISCV64_OBJDIR),$(CXX_RISCV64),$(CC_RISCV64),$(RISCV64_ENC_CFLAGS),$(RISCV64_ENC_CFLAGS_NO_SA),-O3))
+$(eval $(call FREEARC_CODEC_RULES,$(ENC_RISCV64_OBJDIR),$(CXX_RISCV64),$(CC_RISCV64),$(RISCV64_ENC_CFLAGS),$(RISCV64_ENC_CFLAGS_NO_SA),-O3,-DGRZ_USE_LIBSAIS))
+$(ENC_RISCV64_OBJDIR)/libsais.o: $(LIBSAIS_DEPS) | $(ENC_RISCV64_OBJDIR)
+	$(CC_RISCV64) -c -w -O3 -ffunction-sections -fdata-sections -I../cls/third_party/bcm -o $@ $(LIBSAIS_SRC)
 $(ENC_RISCV64_OBJDIR)/arc.o: arc.cpp Environment.h ArcIni.h ArcStructure.h Recovery.h WinCompat.h nbx_feat.h Checksum.h SfxEmbedCls.h FpmHost.h ../fpm/fpm.h Compression/MM/mmdet.h $(HEADERS) | $(ENC_RISCV64_OBJDIR)
 	$(CXX_RISCV64) -c $(call AS_OWNED,$(RISCV64_ENC_CFLAGS)) $(FPM_DEFS) -o $@ $<
 $(ENC_RISCV64_OBJDIR)/FpmHost.o: FpmHost.cpp FpmHost.h ../fpm/fpm.h Version.h | $(ENC_RISCV64_OBJDIR)
@@ -1205,7 +1207,7 @@ $(ENC_RISCV64_OBJDIR)/lzma_fastenc.o: $(FASTENC_DEPS) | $(ENC_RISCV64_OBJDIR)
 
 $(eval $(call FREEARC_CODEC_RULES,$(DEC_LIB_RISCV64_OBJDIR),$(CXX_RISCV64),$(CC_RISCV64),$(LIB_RISCV64_CFLAGS),$(LIB_RISCV64_CFLAGS_NO_SA),$(LIB_RISCV64_CFLAGS)))
 $(DEC_LIB_RISCV64_OBJDIR)/unarc_dll.o: unarc_dll.cpp unarc.h $(UNARC_HEADERS) | $(DEC_LIB_RISCV64_OBJDIR)
-	$(CXX_RISCV64) -c $(call AS_OWNED,$(call AS_COLD,$(LIB_RISCV64_CFLAGS))) -o $@ $<
+	$(CXX_RISCV64) -c $(call AS_OWNED,$(LIB_RISCV64_CFLAGS)) -o $@ $<
 
 info_riscv64:
 	@echo "Building Linux RISC-V 64 targets (riscv64 cross-compilation)"

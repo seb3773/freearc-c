@@ -698,18 +698,25 @@ public:
     return dispatch_progress("write", (int64_t)writtenBytes, 0, NULL, 0, true);
   }
 
+  std::vector<char> path_buf;
+
+  char *get_path_buf(MYFILENAME filename) {
+    if (path_buf.empty())
+      path_buf.resize(MY_FILENAME_MAX * 4);
+    copy_cstr(&path_buf[0], path_buf.size(), filename ? filename : "");
+    return &path_buf[0];
+  }
+
   bool ProgressFile(bool isdir, const char *operation, MYFILENAME filename, uint64 filesize) {
     if (operation && strequ(operation, "Skipping")) return TRUE;
-    std::vector<char> buf(MY_FILENAME_MAX * 4);
-    copy_cstr(&buf[0], buf.size(), filename ? filename : "");
+    char *buf = get_path_buf(filename);
     int64_t p2 = is_legacy ? (int64_t)filesize : (int64_t)(isdir ? 1 : 0);
-    return dispatch_progress("filename", (int64_t)filesize, p2, &buf[0], buf.size(), true);
+    return dispatch_progress("filename", (int64_t)filesize, p2, buf, path_buf.size(), true);
   }
 
   char AskOverwrite(MYFILENAME filename, uint64 size, time_t modified) {
-    std::vector<char> buf(MY_FILENAME_MAX * 4);
-    copy_cstr(&buf[0], buf.size(), filename ? filename : "");
-    int rc = call_cb("overwrite?", (int64_t)size, (int64_t)modified, &buf[0], buf.size(), true);
+    char *buf = get_path_buf(filename);
+    int rc = call_cb("overwrite?", (int64_t)size, (int64_t)modified, buf, path_buf.size(), true);
     if (rc < 0) {
       last_cb_err = rc;
       freearc_dll_set_errcode(rc);
