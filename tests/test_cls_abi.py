@@ -797,9 +797,17 @@ def main():
             rc_d, dec, _, _, _, _, _ = hl.call(CLS_DECOMPRESS, comp, params=b"b=64k")
             assert rc_d == CLS_OK and dec == sample, f"lzo {lbl} decompress rc={rc_d}"
     if "uharc" in handles:
-        for bad in (b"m=mw", b"m=lz78", b"lz78"):
-            rc_u, _, _, _, _, _, _ = handles["uharc"].call(CLS_PREPARE_METHOD, params=bad)
-            assert rc_u == CLS_ERROR_INVALID_COMPRESSOR, f"uharc {bad!r} returned {rc_u}, expected -7"
+        hu = handles["uharc"]
+        for lbl, sample, params in (
+            ("text_mw", b"The quick brown fox jumps over the lazy dog.\n" * 60, b"m=mw"),
+            ("uni_md1", b"Z" * 16384, b"m=lz78:md=1"),
+            ("rand_md4", os.urandom(32768), b"m=mw:md=4"),
+            ("big_md32", (b"UHARC LZ78 0.6 codec roundtrip test line 0123456789!\n" * 6000), b"m=mw:md=32"),
+        ):
+            rc_c, comp, _, _, _, _, _ = hu.call(CLS_COMPRESS, sample, params=params)
+            assert rc_c == CLS_OK, f"uharc {lbl} compress rc={rc_c}"
+            rc_d, dec, _, _, _, _, _ = hu.call(CLS_DECOMPRESS, comp, params=params)
+            assert rc_d == CLS_OK and dec == sample, f"uharc {lbl} decompress rc={rc_d}"
     if "minecraftw" in handles:
         rc_m, _, _, _, _, _, _ = handles["minecraftw"].call(CLS_PREPARE_METHOD, params=b"b=4m:maxout=1m")
         assert rc_m == CLS_ERROR_INVALID_COMPRESSOR, f"minecraftw b>maxout returned {rc_m}, expected -7"

@@ -234,7 +234,7 @@ static int parse_uharc_opts(const char *param_str, UharcOpts *opts) {
       } else if (strcmp(mval, "mr") == 0 || strcmp(mval, "rle") == 0) {
         opts->mode = UHA_MODE_RLE;
       } else if (strcmp(mval, "mw") == 0 || strcmp(mval, "lz78") == 0) {
-        return 0; /* CLS-P0-02: LZ78 placeholder decoder is not round-trip safe */
+        opts->mode = UHA_MODE_LZ78;
       } else {
         return 0;
       }
@@ -713,7 +713,7 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
     callback(instance, CLS_ID, (void *)"freearc.uharc", 0);
     callback(instance, CLS_VERSION, (void *)"0.6b", 0);
     (void)callback(instance, CLS_DESC, (void *)"UHARC ALZ lossless compressor", 0);
-    (void)callback(instance, CLS_HELP, (void *)"Usage: -muharc[:m=1|2|3|fast|normal|best|alz|ppm|max|lzp|rle][:b=size][:md=size]", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -muharc[:m=1|2|3|fast|normal|best|alz|ppm|max|lzp|rle|lz78][:b=size][:md=size]", 0);
     /* Core codecs retain static config/scratch state; let C_CLS serialize calls */
     callback(instance, CLS_THREAD_SAFE, NULL, 0);
     return CLS_OK;
