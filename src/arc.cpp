@@ -11126,6 +11126,7 @@ struct ExistingArchiveInfo {
   bool is_multivol;
   bool is_sfx;
   bool is_locked;
+  bool header_encrypted;
   time_t orig_mtime;
   time_t orig_atime;
   uint64 first_vol_size;
@@ -11207,6 +11208,7 @@ static bool inspect_archive(const std::string &arcname, const char *password,
   info.is_multivol = false;
   info.is_sfx = false;
   info.is_locked = false;
+  info.header_encrypted = false;
   info.orig_mtime = 0;
   info.orig_atime = 0;
   info.first_vol_size = 0;
@@ -11266,8 +11268,12 @@ static bool inspect_archive(const std::string &arcname, const char *password,
   }
   if (dir_idx < 0) {
     arc.arcfile.close();
-    return false;
+    CHECK(false, (s, "ERROR: archive %s is corrupt (missing directory block)",
+                  arcname.c_str()));
   }
+  if (arc.control_blocks_descriptors[dir_idx].compressor &&
+      compressorIsEncrypted(arc.control_blocks_descriptors[dir_idx].compressor))
+    info.header_encrypted = true;
 
   DIRECTORY_BLOCK dir(arc, arc.control_blocks_descriptors[dir_idx]);
   info.num_blocks = dir.num_of_blocks;
@@ -11502,7 +11508,8 @@ static bool extract_preserved_files(const std::string &arcname,
   }
   if (dir_idx < 0) {
     arc.arcfile.close();
-    return false;
+    CHECK(false, (s, "ERROR: archive %s is corrupt (missing directory block)",
+                  arcname.c_str()));
   }
   DIRECTORY_BLOCK dir(arc, arc.control_blocks_descriptors[dir_idx]);
 
@@ -12890,7 +12897,6 @@ int main(int argc, char **argv) {
         if (parse_legacy_mc_toggle(a + 3, mc)) {
           g_mc_changes.push_back(mc);
           method_specified = true;
-          explicit_codec_method = true;
         } else if (strequ(a + 3, "-") || strequ(a + 3, "+") ||
                    start_with(a + 3, "d-")) {
           err_msg("ERROR: invalid -mc option '%s'\n", a);
@@ -13423,6 +13429,20 @@ int main(int argc, char **argv) {
     CHECK(has_header && has_dir && cut_pos > 0,
           (s, "ERROR: archive %s has unsupported control block layout",
            arcname.c_str()));
+    if (!g_has_hdr_secret && dir_block.compressor[0] &&
+        compressorIsEncrypted(dir_block.compressor)) {
+      if (g_has_data_secret) {
+        g_hdr_secret = g_data_secret;
+        g_has_hdr_secret = true;
+      } else if (g_has_decrypt_secret) {
+        g_hdr_secret = g_decrypt_secret;
+        g_has_hdr_secret = true;
+      } else {
+        arc.arcfile.close();
+        err_msg("ERROR: archive has encrypted headers; use -hp or -p\n");
+        return FREEARC_EXIT_ERROR;
+      }
+    }
 
     std::string tmp_arc = arcname + ".tmp_rr";
     g_cleanup_new_arc = tmp_arc;
@@ -13492,6 +13512,17 @@ int main(int argc, char **argv) {
       arcname, password ? password : hp_password, existing_info,
       dest_inspect_sec);
 
+  // P0-02: Preserve header encryption when modifying an -hp archive without repeating -hp.
+  if (archive_exists && existing_info.header_encrypted && !g_has_hdr_secret) {
+    if (g_has_data_secret) {
+      g_hdr_secret = g_data_secret;
+      g_has_hdr_secret = true;
+    } else if (g_has_decrypt_secret) {
+      g_hdr_secret = g_decrypt_secret;
+      g_has_hdr_secret = true;
+    }
+  }
+
   // P0-01/P1-01: On modify commands (c/C/d/f/u/j/a/m/M) without an explicit codec or filter,
   // preserve the existing archive's compression method instead of rewriting as storing.
   if (archive_exists && !explicit_codec_method && filters.empty() &&
@@ -13499,7 +13530,7 @@ int main(int argc, char **argv) {
        cmd == 'j' || cmd == 'a' || cmd == 'm' || cmd == 'M')) {
     std::string preserved_m = pick_preserved_archive_method(existing_info);
     if (!preserved_m.empty()) {
-      if (g_opt_dict_size > 0 || g_opt_mc > 0) {
+      if (g_opt_dict_size > 0 || g_opt_mc > 0 || !g_mc_changes.empty()) {
         preserved_m = apply_mc_and_dict_to_chain(preserved_m, "");
       }
       if (limit_decomp_mem > 0 || limit_comp_mem > 0) {

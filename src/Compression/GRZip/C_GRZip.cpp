@@ -91,7 +91,7 @@ static inline void * grz_alloc_raw(size_t bytes, bool prefer_huge)
 #else
   (void)prefer_huge;
 #endif
-  return BigAlloc((UINT)bytes);
+  return BigAlloc(bytes);
 }
 
 static inline void grz_free_raw(void *p, size_t bytes, bool prefer_huge)

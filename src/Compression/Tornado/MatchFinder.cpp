@@ -1003,13 +1003,17 @@ CycledCachingMatchFinder<N>::CycledCachingMatchFinder (BYTE *buf, uint hashsize,
     if (hashsize==2*gb  &&  hash_row_width == 1<<lb(hash_row_width))
         --hash_row_width;
 
-    HeadSize  = 1 << lb(hashsize / (sizeof(*HTable) * hash_row_width * 2));
+    uint64_t denom = (uint64_t)sizeof(*HTable) * (uint64_t)hash_row_width * 2ULL;
+    uint64_t q = (denom > 0) ? ((uint64_t)hashsize / denom) : 0;
+    if (q < 2) q = 2;
+    HeadSize  = 1 << lb((uint32)q);
     Head      = (BYTE*)  BigAlloc (HeadSize * sizeof(*Head));
 
     HashSize  = HeadSize * hash_row_width * 2 ;
     HTable    = (PtrVal*) BigAlloc (HashSize * sizeof(*HTable));
 
     HashShift = 32 - lb(HeadSize);
+    if (HashShift > 31) HashShift = 31;
     HashMask  = ~0;
     clear_hash (buf);
 }

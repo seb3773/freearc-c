@@ -993,6 +993,7 @@ int rep_decompress (unsigned BlockSize, int MinCompression, int ChunkSize, int M
         debug (verbose>0 && printf( " Decompressed: %u => %u bytes\n", ComprSize+sizeof(int32), data-last_data) );
         last_data = data;
         // NB! check that buf==buf0+Size, data==data0+UncomprSize, and add buffer overflowing checks inside cycle
+        if (buf != buf0 + ComprSize)  ReturnErrorCode (FREEARC_ERRCODE_BAD_COMPRESSED_DATA);
     }
     errcode = FREEARC_OK;}
 finished:

@@ -532,6 +532,7 @@ COMMAND::COMMAND(int argc, char *argv[]) {
   ArcIni::ConfigScanResult cfg_scan = ArcIni::scan_config_options(argc, argv);
   if (cfg_scan.print_config) {
 #ifdef FREEARC_LIBRARY
+    cmd = 0;
     is_help = TRUE;
     ok = FALSE;
     return;

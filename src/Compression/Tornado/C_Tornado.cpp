@@ -113,10 +113,13 @@ COMPRESSION_METHOD* parse_TORNADO (char** parameters)
         p->m.update_step <= 0)
     { delete p; return NULL; }
     if (p->m.encoding_method > STORING) {
+      uint64 min_hash = (uint64)sizeof(PtrVal) * (uint64)roundup_to_power_of(p->m.hash_row_width, 2);
+      if (p->m.caching_finder)
+        min_hash *= 2ULL;
       if (p->m.match_parser < 1 || p->m.match_parser > 2 ||
           p->m.hash_row_width < 1 || p->m.hash_row_width > 256 ||
           p->m.hashsize < 64 ||
-          p->m.hashsize < (uint)(sizeof(PtrVal) * roundup_to_power_of(p->m.hash_row_width, 2)))
+          (uint64)p->m.hashsize < min_hash)
       { delete p; return NULL; }
       if (p->m.auxhash_size != 0 &&
           (p->m.auxhash_row_width < 1 || p->m.auxhash_row_width > 256 ||

@@ -732,6 +732,12 @@ unnamed:// ���� �� ��������, ���� � ��
         if (error || p->matchFinder<0)  {delete p; return NULL;}  // ������ ��� �������� ���������� ������
     }
     if (p->dictionarySize == 0)  {delete p; return NULL;}
+    if (p->matchFinderCycles < 0 || p->matchFinderCycles > (1 << 26))  {delete p; return NULL;}
+    if (p->litContextBits < 0 || p->litContextBits > 8 ||
+        p->litPosBits < 0 || p->litPosBits > 4 ||
+        p->posStateBits < 0 || p->posStateBits > 4 ||
+        p->algorithm < 0)
+      {delete p; return NULL;}
     if (p->matchFinder == INT_MAX)
       p->matchFinder = kHT4;   // default match finder
     return p;

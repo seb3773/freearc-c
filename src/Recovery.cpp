@@ -1463,7 +1463,11 @@ static bool find_recovery_record(MultiVolFile &f, RecDesc &d, uint64_t &rec_pos,
                                           (hi - lo) + kRecDescSize);
     if (n < kRecDescSize)
       break;
-    f.read_at(lo, &buf[0], n);
+    if (!f.read_at(lo, &buf[0], n)) {
+      if (f.total_size <= lo)
+        break;
+      memset(&buf[0], 0, n);
+    }
     for (size_t i = n - kRecDescSize + 1; i-- > 0;) {
       if (buf[i] == 'F' && buf[i + 1] == 'A' && buf[i + 2] == 'r' &&
           buf[i + 3] == 'r') {
@@ -1740,8 +1744,34 @@ bool recovery_repair_archive(const std::string &arcname,
   };
   auto same_file_identity = [](const std::string &a, const std::string &b) -> bool {
 #ifdef FREEARC_WIN
-    (void)a; (void)b;
-    return false;
+    wchar_t wa[MAX_PATH], wb[MAX_PATH];
+    if (MultiByteToWideChar(CP_UTF8, 0, a.c_str(), -1, wa, MAX_PATH) <= 0 ||
+        MultiByteToWideChar(CP_UTF8, 0, b.c_str(), -1, wb, MAX_PATH) <= 0)
+      return _stricmp(a.c_str(), b.c_str()) == 0;
+    if (_wcsicmp(wa, wb) == 0)
+      return true;
+    HANDLE ha = CreateFileW(wa, FILE_READ_ATTRIBUTES,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (ha == INVALID_HANDLE_VALUE)
+      return false;
+    HANDLE hb = CreateFileW(wb, FILE_READ_ATTRIBUTES,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (hb == INVALID_HANDLE_VALUE) {
+      CloseHandle(ha);
+      return false;
+    }
+    BY_HANDLE_FILE_INFORMATION ia, ib;
+    bool ok = GetFileInformationByHandle(ha, &ia) &&
+              GetFileInformationByHandle(hb, &ib);
+    CloseHandle(ha);
+    CloseHandle(hb);
+    if (!ok)
+      return false;
+    return ia.dwVolumeSerialNumber == ib.dwVolumeSerialNumber &&
+           ia.nFileIndexHigh == ib.nFileIndexHigh &&
+           ia.nFileIndexLow == ib.nFileIndexLow;
 #else
     struct stat sa, sb;
     if (stat(a.c_str(), &sa) != 0 || stat(b.c_str(), &sb) != 0)

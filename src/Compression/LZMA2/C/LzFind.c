@@ -281,6 +281,8 @@ int MatchFinder_Create(CMatchFinder *p, UInt32 historySize, UInt32 hashSize,
 
   p->matchMaxLen = matchMaxLen;
   hashSize /= sizeof(CLzRef);                                      // convert bytes to hashtable entries
+  if (p->btMode==MF_HashTable && (p->cutValue == 0 || hashSize / p->cutValue < 2))
+    return 0;
   p->hashMask =  p->btMode==MF_HashTable? hashSize/p->cutValue-1   // every hash slot contains cutValue entries with the same hash value
                                         : hashSize-1;
   p->fixedHashSize = 0;

@@ -489,6 +489,34 @@ public:
       CHECK (prc!=FREEARC_ERRCODE_BAD_COMPRESSED_DATA, (s,"ERROR: wrong password"));
       CHECK (prc!=FREEARC_ERRCODE_NOT_ENOUGH_MEMORY, (s,"ERROR: KDF decompression memory exceeds -ld limit or out of memory"));
       CHECK (prc>=0, (s,"ERROR: unsupported compression method \"%s\"", compressor));
+      {
+        extern uint64 GetEncryptionRuntimeDecompLimit (void);
+        uint64 rt_lim = GetEncryptionRuntimeDecompLimit();
+        if (rt_lim > 0) {
+          char lim_tmp[MAX_METHOD_STRLEN];
+          strncopy(lim_tmp, resolved, sizeof(lim_tmp));
+          CMETHOD lim_arr[MAX_METHODS_IN_COMPRESSOR];
+          int lim_n = split(lim_tmp, COMPRESSION_METHODS_DELIMITER, lim_arr, MAX_METHODS_IN_COMPRESSOR);
+          uint64 total_req = 0;
+          for (int li = 0; li < lim_n; li++) {
+            MemSize m1 = GetDecompressionMem(lim_arr[li]);
+            if (m1 == (MemSize)FREEARC_ERRCODE_INVALID_COMPRESSOR) continue;
+            uint64 mreq = GetDecompressionMem64(lim_arr[li]);
+            if (mreq > UINT64_MAX - total_req) { total_req = UINT64_MAX; break; }
+            total_req += mreq;
+          }
+          if (total_req > rt_lim) {
+            free(origbuf);
+            origbuf = NULL;
+#ifdef FREEARC_LIBRARY
+            freearc_dll_set_errcode(FREEARC_ERRCODE_NOT_ENOUGH_MEMORY);
+#endif
+            CHECK(false, (s, "ERROR: control block decompression requires %llu MB, exceeding -ld limit of %llu MB",
+                          (unsigned long long)((total_req + 1048575ULL) / 1048576ULL),
+                          (unsigned long long)((rt_lim + 1048575ULL) / 1048576ULL)));
+          }
+        }
+      }
       int result = DecompressMem (resolved, buf, compsize, origbuf, origsize);
 #ifdef FREEARC_LIBRARY
       if (result != origsize) {

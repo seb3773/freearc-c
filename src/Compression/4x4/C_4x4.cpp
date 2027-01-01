@@ -412,7 +412,7 @@ int _4x4MTCompressor::main_cycle()
     uint32 in_size  = value32 (hdr + 4);
     int need_in  = (int) in_size;
     int need_out = ((int32) out_size == -1) ? (int) in_size : (int) out_size;
-    if (need_in < 0 || need_out < 0) return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
+    if (need_in <= 0 || need_out < 0) return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
     if ((uint64)need_in > max_chunk || (uint64)need_out > max_chunk) return FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
 
     _4x4Job *job = FreeJobs.Get();

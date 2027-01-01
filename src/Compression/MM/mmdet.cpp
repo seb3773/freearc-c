@@ -627,17 +627,27 @@ int autodetect_wav_header (void *buf, long size, int *is_float, int *num_chan, i
         uint16   BitsPerSample;
     } *wave_hdr = (wave_hdr_t*)buf;
 
-    // check for supported formats
-    if (size                    < sizeof(*wave_hdr)   ||
-        wave_hdr->ChunkID       != RIFF_SIGN          ||
-        wave_hdr->Format        != WAVE_SIGN          ||
-        wave_hdr->Subchunk1ID   != fmt_SIGN           ||
-        wave_hdr->Subchunk1Size > wave_hdr->ChunkSize ||
-        wave_hdr->NumChannels   == 0                  ||
-        wave_hdr->BitsPerSample > MAX_BPS)
+    // check for supported formats (safe unaligned reads, 64-bit bounds)
+    if (size < sizeof(*wave_hdr))
+            return 0;  // detection fails
+    const BYTE *wb = (const BYTE*)buf;
+    uint32 w_chunk_id   = value32(wb + 0);
+    uint32 w_chunk_sz   = value32(wb + 4);
+    uint32 w_format     = value32(wb + 8);
+    uint32 w_sub1_id    = value32(wb + 12);
+    uint32 w_sub1_sz    = value32(wb + 16);
+    uint16 w_audio_fmt  = value16(wb + 20);
+    uint16 w_num_chan   = value16(wb + 22);
+    uint16 w_bps        = value16(wb + 34);
+    if (w_chunk_id != RIFF_SIGN ||
+        w_format   != WAVE_SIGN ||
+        w_sub1_id  != fmt_SIGN  ||
+        w_sub1_sz  > w_chunk_sz ||
+        w_num_chan == 0         ||
+        w_bps      > MAX_BPS)
             return 0;  // detection fails
 
-    switch (wave_hdr->AudioFormat) {
+    switch (w_audio_fmt) {
     case WAVE_FORMAT_IEEE_FLOAT:   *is_float = 1; break;
     case WAVE_FORMAT_PCM:
     case WAVE_FORMAT_PCM2:         *is_float = 0; break;
@@ -646,30 +656,30 @@ int autodetect_wav_header (void *buf, long size, int *is_float, int *num_chan, i
 
     // p will point after all headers, just to the samples beginning
     BYTE *p = (BYTE*)buf + sizeof(*wave_hdr);
+    BYTE *end = (BYTE*)buf + size;
 
     // Skip extra header bytes
-    if (wave_hdr->Subchunk1Size > 16) {
-         if (wave_hdr->Subchunk1Size-16 >= (BYTE*)buf+size-p)   return 0;  // detection fails
-         p += wave_hdr->Subchunk1Size-16;
+    if (w_sub1_sz > 16) {
+        uint64_t extra = (uint64_t)(w_sub1_sz - 16);
+        if (extra >= (uint64_t)(end - p)) return 0;  // detection fails
+        p += extra;
     }
 
     // Skip any extra subchunks and header of wave data subchunk itself
-    struct subchunk_hdr {
-        uint32   SubchunkID;
-        uint32   SubchunkSize;
-    };
+    const size_t kSubHdr = 8;
+    if ((size_t)(end - p) <= kSubHdr) return 0;  // detection fails
 
-    if (sizeof(subchunk_hdr) >= (BYTE*)buf+size-p)   return 0;  // detection fails
-
-    while (((subchunk_hdr*)p)->SubchunkID != data_SIGN) {
-        uint32 skip_bytes  =  sizeof(subchunk_hdr) + ((subchunk_hdr*)p)->SubchunkSize;
-        if (skip_bytes+sizeof(subchunk_hdr) >= (BYTE*)buf+size-p)   return 0;  // detection fails
+    while (value32(p) != data_SIGN) {
+        uint64_t skip_bytes = (uint64_t)kSubHdr + (uint64_t)value32(p + 4);
+        uint64_t rem = (uint64_t)(end - p);
+        if (skip_bytes < kSubHdr || skip_bytes >= rem || rem - skip_bytes <= kSubHdr)
+            return 0;  // detection fails
         p += skip_bytes;
     }
-    p += sizeof(subchunk_hdr);
+    p += kSubHdr;
 
-    *num_chan  = wave_hdr->NumChannels;
-    *word_size = wave_hdr->BitsPerSample;
+    *num_chan  = w_num_chan;
+    *word_size = w_bps;
     *offset    = p - (BYTE*)buf;
     return 1;  // detection OK
 }

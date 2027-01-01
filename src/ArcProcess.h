@@ -449,9 +449,12 @@ static inline void CheckLimitDecompMem (const char *resolved, COMMAND *cmd)
   CMETHOD cm_arr[MAX_METHODS_IN_COMPRESSOR];
   int N_meth = split(tmp_c, COMPRESSION_METHODS_DELIMITER, cm_arr, MAX_METHODS_IN_COMPRESSOR);
   uint64 total_req = 0;
+  bool has_invalid = false;
   for (int mi = 0; mi < N_meth; mi++) {
-    if (GetDecompressionMem(cm_arr[mi]) == (MemSize)FREEARC_ERRCODE_INVALID_COMPRESSOR)
-      return; /* Let MultiDecompress report unsupported compression method cleanly */
+    if (GetDecompressionMem(cm_arr[mi]) == (MemSize)FREEARC_ERRCODE_INVALID_COMPRESSOR) {
+      has_invalid = true;
+      continue;
+    }
     uint64 mreq = GetDecompressionMem64(cm_arr[mi]);
     if (mreq > UINT64_MAX - total_req) {
       total_req = UINT64_MAX;
@@ -459,6 +462,8 @@ static inline void CheckLimitDecompMem (const char *resolved, COMMAND *cmd)
     }
     total_req += mreq;
   }
+  if (has_invalid && total_req <= cmd->limit_decomp_mem)
+    return; /* Let MultiDecompress report unsupported compression method cleanly */
 #ifdef FREEARC_LIBRARY
   if (total_req > cmd->limit_decomp_mem) freearc_dll_set_errcode(FREEARC_ERRCODE_NOT_ENOUGH_MEMORY);
 #endif

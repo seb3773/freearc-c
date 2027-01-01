@@ -444,6 +444,15 @@ int MultiDecompress (char *_method, CALLBACK_FUNC *callback, void *auxdata)
   }
   int cur_block_threads = decompress_block_threads;
   if (N <= 0 || has_dup_non_ts_cls (cm, N)) { clib_secure_zero_str(method); FreeAndNil(method); return FREEARC_ERRCODE_INVALID_COMPRESSOR; }
+  for (int i = 0; i < N; i++) {
+    COMPRESSION_METHOD *chk = ParseCompressionMethod (cm[i]);
+    if (!chk) {
+      clib_secure_zero_str(method);
+      FreeAndNil(method);
+      return FREEARC_ERRCODE_INVALID_COMPRESSOR;
+    }
+    delete chk;
+  }
   // Start N threads
   int started = 0;
   bool spawn_failed = false;

@@ -157,10 +157,12 @@ DEF_GetHeads(4b, (crc[p[0]] ^ p[1] ^ ((UInt32)p[2] << 8) ^ ((UInt32)p[3] << 16))
 static void GetHeadsHt4(const Byte *p, UInt32 pos, UInt32 *hash, UInt32 hashMask,
                         UInt32 *heads, UInt32 numHeads, const UInt32 *crc, UInt32 cutValue)
 {
-  int shiftBits = 32 - lb(hashMask+1);
+  UInt32 buckets = hashMask + 1;
+  int shiftBits = (buckets >= 2) ? (32 - lb(buckets)) : 31;
+  if (shiftBits > 31) shiftBits = 31;
   for (; numHeads != 0; numHeads--)
   {
-    const UInt32 value = (lzf_read_u32(p) * 1234567891) >> shiftBits;
+    const UInt32 value = ((lzf_read_u32(p) * 1234567891) >> shiftBits) & hashMask;
     p++;
 #ifdef FREEARC_64BIT
     *heads++ = (UInt32) (value*cutValue);          // First entry in hash table to check, index

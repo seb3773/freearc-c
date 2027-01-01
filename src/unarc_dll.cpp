@@ -831,7 +831,7 @@ static int execute_unarc_frame(UnarcCallFrame *frame) {
     jmpready = TRUE;
     frame->cmd = new COMMAND((int)(frame->raw_argv.size() - 1), &frame->raw_argv[0]);
     if (!frame->cmd->ok || (frame->ui.is_legacy && frame->cmd->cmd == 'v')) {
-      final_rc = (frame->ui.is_legacy && frame->cmd->cmd == 'v') ? UNARC_ERR_NOT_IMPLEMENTED : UNARC_ERR_GENERAL;
+      final_rc = (frame->cmd->ok && frame->ui.is_legacy && frame->cmd->cmd == 'v') ? UNARC_ERR_NOT_IMPLEMENTED : UNARC_ERR_GENERAL;
       freearc_dll_report_error(final_rc == UNARC_ERR_NOT_IMPLEMENTED
                                  ? "ERROR: command 'v' is not supported by legacy FreeArcExtract()"
                                  : "ERROR: invalid command syntax or missing archive name");
