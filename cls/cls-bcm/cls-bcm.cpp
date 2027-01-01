@@ -527,7 +527,7 @@ int cls_bcm_decompress(CLS_CALLBACK *callback, void *instance) {
       }
       if (buf_cap < n) {
         buf.reset(new uint8_t[n]);
-        ptr.reset(new int32_t[n]);
+        ptr.reset(new int32_t[(size_t)n + 1]);
         buf_cap = n;
       }
 
@@ -540,29 +540,13 @@ int cls_bcm_decompress(CLS_CALLBACK *callback, void *instance) {
       for (uint32_t i = 0; i < n; ++i) {
         uint8_t b = (uint8_t)cm->Get();
         buf[i] = b;
-        ++cnt[(int)b + 1];
+        ++cnt[b];
       }
-      for (int i = 1; i < 256; ++i)
-        cnt[i] += cnt[i - 1];
-      for (int32_t i = 0; i < (int32_t)n; ++i)
-        ptr[cnt[buf[i]]++] = i - (i < (int32_t)idx);
-
-      int32_t p = (int32_t)idx - 1;
-      for (uint32_t i = 0; i < n; ++i) {
-        if ((uint32_t)p >= n)
-          return CLS_ERROR_BAD_COMPRESSED_DATA;
-        int c = 0;
-        int half = 127;
-        for (int j = 0; j < 8; ++j) {
-          if (cnt[c + half] <= p)
-            c += half + 1;
-          half >>= 1;
-        }
-        buf[i] = (uint8_t)c;
-        p = ptr[p];
-      }
-      if (p != -1)
-        return CLS_ERROR_BAD_COMPRESSED_DATA;
+      int32_t urc = libsais_unbwt(&buf[0], &buf[0], ptr.get(), (int32_t)n,
+                                  cnt, (int32_t)idx);
+      if (urc != 0)
+        return (urc == -2) ? CLS_ERROR_NOT_ENOUGH_MEMORY
+                           : CLS_ERROR_BAD_COMPRESSED_DATA;
 
       crc->Update(&buf[0], n);
       io.write_bytes(&buf[0], n);
