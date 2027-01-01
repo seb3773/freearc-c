@@ -118,12 +118,17 @@ struct InputByteStream
         bufsize    = compress_all_at_once? _bufsize+(_bufsize/4) : LARGE_BUFFER_SIZE;  // For all-at-once compression input buffer should be large enough to hold all compressed data
         buf        = (byte*) BigAlloc (MAXELEM+bufsize);
         errcode    = buf==NULL?  FREEARC_ERRCODE_NOT_ENOUGH_MEMORY : FREEARC_OK;
-        input      = buf + MAXELEM;
-        read_point = buf + bufsize;
+        input      = buf ? buf + MAXELEM : NULL;
+        read_point = buf ? buf + bufsize : NULL;
         eof_hit    = false;
         if (error()==FREEARC_OK) {
             errcode = callback ("read", buf+MAXELEM, bufsize, auxdata);
-            if (errcode == 0) eof_hit = true;
+            if (errcode == 0) {
+                eof_hit = true;
+                memset(buf + MAXELEM, 0, bufsize);
+            } else if (errcode > 0 && (UINT)errcode < bufsize) {
+                memset(buf + MAXELEM + errcode, 0, bufsize - (UINT)errcode);
+            }
         }
     }
     ~InputByteStream()  {BigFree(buf);}
@@ -145,6 +150,8 @@ struct InputByteStream
                 if (errcode == 0) {
                     eof_hit = true;
                     memset(buf + MAXELEM, 0, bufsize);
+                } else if (errcode > 0 && (UINT)errcode < bufsize) {
+                    memset(buf + MAXELEM + errcode, 0, bufsize - (UINT)errcode);
                 }
             }
         }

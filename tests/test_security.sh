@@ -1132,6 +1132,47 @@ set -e
 run_case "CORE-P2-03: arc r refuses hardlink overwrite and preserves source" \
   sh -c '[ "$1" -ne 0 ] && cmp -s "$2" "$3"' _ "$hl_rc" "$T/hl_orig.arc" "$T/hl_ref.arc"
 
+# INF-01: filenames with '%' format specifiers must never SIGSEGV in volume pattern detection
+mkdir -p "$T/fmt_src"
+printf 'fmt test\n' > "$T/fmt_src/a.txt"
+"$ARC" a -cfg- -y -ep "$T/a%s.part1.arc" "$T/fmt_src/a.txt" >/dev/null 2>&1
+cp "$T/a%s.part1.arc" "$T/arc%s.001"
+fmt_ok=1
+for fn in "$T/a%s.part1.arc" "$T/arc%s.001"; do
+  set +e
+  "$ARC" l -cfg- "$fn" >/dev/null 2>&1; r1=$?
+  "$UNARC" l -cfg- "$fn" >/dev/null 2>&1; r2=$?
+  set -e
+  if [ "$r1" -ge 128 ] || [ "$r2" -ge 128 ]; then fmt_ok=0; fi
+done
+run_case "INF-01: archive names containing '%s' do not crash (no format string)" test "$fmt_ok" -eq 1
+
+# GRZ-01: crafted GRZip block with ht_bits=24 under b1m must be rejected (no 128 MiB -ld bypass)
+python3 -c 'open("'"$T"'/grz_in.bin","wb").write(b"ABCDEFGH01234567\n"*10000)'
+"$ARC" a -cfg- -q -y -m "grzip:b1m:h20:l4" "$T/grz_honest.arc" "$T/grz_in.bin" >/dev/null 2>&1
+python3 -c '
+d=bytearray(open("'"$T"'/grz_honest.arc","rb").read())
+# Find GRZip block signature/header: Mode LE 0x00041209 (ht_bits=0x12) -> 0x18 (24)
+idx=d.find(b"\x09\x12\x04\x00")
+assert idx!=-1, "GRZip Mode not found"
+d[idx+1]=0x18
+open("'"$T"'/grz_crafted.arc","wb").write(d)
+'
+set +e
+"$UNARC" t -cfg- -ld20m "$T/grz_crafted.arc" >/dev/null 2>&1
+grz01_rc=$?
+set -e
+run_case "GRZ-01: crafted ht_bits=24 on grzip:b1m rejected under -ld20m (rc=$grz01_rc)" \
+  test "$grz01_rc" -ne 0 -a "$grz01_rc" -lt 128
+
+# REC-02: -rr count*sector overflow rejected cleanly
+set +e
+"$ARC" a -cfg- -y -m0 -rr"18446744073709551615;512" "$T/rr_ovf.arc" "$T/fmt_src/a.txt" >/dev/null 2>&1
+rec02_rc=$?
+set -e
+run_case "REC-02: -rr count*sector overflow rejected cleanly (rc=$rec02_rc)" \
+  test "$rec02_rc" -ne 0 -a "$rec02_rc" -lt 128
+
 echo "=================================================================="
 echo " Security Tests Summary: $PASS passed, $FAIL failed"
 echo "=================================================================="

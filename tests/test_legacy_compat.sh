@@ -378,6 +378,16 @@ if "$ARC" a -m0 -ld16mx "$T/badld.arc" "$T/src/tiny.bin" >/dev/null 2>&1; then
 fi
 [ "$c3_ok" -eq 1 ] && ok "Lot CORE3 (GRZip m3/m4, bare flags, pw warn redact, tta:r2, POSIX '...', j cleanup, strict -ld)" || fail "Lot CORE3"
 
+# Test 21: CLI-02 (-mc- / -mcd-lzma rejected as invalid -mc options, not bogus method names)
+c4_ok=1
+for mcbad in "-mc-" "-mc+" "-mcd-lzma"; do
+  mc_out=$("$ARC" a "$mcbad" "$T/mcbad.arc" "$T/src/tiny.bin" 2>&1 || true)
+  if ! echo "$mc_out" | grep -q "ERROR: invalid -mc option"; then
+    echo "    CLI-02 $mcbad unexpected output: $mc_out"; c4_ok=0
+  fi
+done
+[ "$c4_ok" -eq 1 ] && ok "CLI-02 (-mc- / -mc+ / -mcd-lzma rejected cleanly)" || fail "CLI-02"
+
 echo "=== Summary: $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ]
 

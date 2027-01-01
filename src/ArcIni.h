@@ -565,7 +565,12 @@ public:
     /* Short options safe for untrusted CWD arc.ini (compression/filter/display only) */
     char c = (char)tolower((unsigned char)s[1]);
     if (c == 'm') {
-      /* -m*, -mc*, -md*, -mm*, -ms*, -mt*, -mx, -max */
+      /* -m*, -mc*, -md*, -mm*, -ms*, -mt*, -mx, -max (must carry a value; bare -m/-mc/-md/-mt swallow next arg) */
+      if (s[2] == '\0')
+        return false;
+      if ((strcasecmp(s, "-mc") == 0 || strcasecmp(s, "-md") == 0 ||
+           strcasecmp(s, "-mt") == 0))
+        return false;
       return true;
     }
     if (c == 's') {
@@ -598,9 +603,9 @@ public:
               tolower((unsigned char)s[2]) == 'r');
     }
     if (c == 'l') {
-      /* -ld*, -lc* only (never -log) */
+      /* -ld*, -lc* only with attached value (never -log, never bare -ld/-lc) */
       char c2 = (char)tolower((unsigned char)s[2]);
-      return (c2 == 'd' || c2 == 'c');
+      return (c2 == 'd' || c2 == 'c') && s[3] != '\0';
     }
     if (c == 'd') {
       /* -ds* only (never -dp) */
@@ -611,8 +616,8 @@ public:
       return (tolower((unsigned char)s[2]) == 'p');
     }
     if (c == 'n') {
-      /* -n*, -nbx */
-      return true;
+      /* -n<mask> / -nbx (never bare -n) */
+      return s[2] != '\0';
     }
     if (c == 't') {
       /* -t, -tk, -tl */
@@ -620,10 +625,14 @@ public:
               tolower((unsigned char)s[2]) == 'l');
     }
     if (c == 'i') {
-      /* -i0/-i1/-i2/-i* display/include */
-      return true;
+      /* -i0/-i1/-i2/-i<mask> (never bare -i which swallows next arg) */
+      return s[2] != '\0';
     }
-    if (c == 'x' || c == 'q' || c == 'v')
+    if (c == 'x')
+      return s[2] != '\0';
+    if (c == 'v')
+      return isdigit((unsigned char)s[2]) || (s[2] == '=' && s[3] != '\0');
+    if (c == 'q')
       return true;
     if (c == 'f' && tolower((unsigned char)s[2]) == 'b')
       return true;

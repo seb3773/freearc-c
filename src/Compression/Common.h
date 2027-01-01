@@ -855,18 +855,31 @@ struct MYFILE
   FILESIZE virt_pos;
   FILESIZE total_virt_size;
 
-  static bool detect_volume_pattern(const char *fn, char *pat_buf, size_t pat_size, int *start_num)
+  enum VolumeFmt { VF_NONE = 0, VF_DOT_NUM3, VF_PART_NUM, VF_PART_NUM2 };
+
+  static void format_volume_name(const char *prefix, VolumeFmt fmt, int num, char *out, size_t out_size)
   {
-    if (!fn || !*fn) return false;
+    if (!out || out_size == 0) return;
+    switch (fmt) {
+      case VF_DOT_NUM3:  snprintf(out, out_size, "%s.%03d", prefix, num); break;
+      case VF_PART_NUM2: snprintf(out, out_size, "%s.part%02d.arc", prefix, num); break;
+      case VF_PART_NUM:  snprintf(out, out_size, "%s.part%d.arc", prefix, num); break;
+      default:           out[0] = 0; break;
+    }
+  }
+
+  static bool detect_volume_pattern(const char *fn, char *prefix_buf, size_t prefix_size, VolumeFmt *out_fmt, int *start_num)
+  {
+    if (!fn || !*fn || !prefix_buf || prefix_size == 0 || !out_fmt) return false;
+    *out_fmt = VF_NONE;
     size_t len = strlen(fn);
     // 1. Check if fn ends with .NNN (e.g. .001)
     if (len > 4 && fn[len-4] == '.' && isdigit((unsigned char)fn[len-3]) &&
         isdigit((unsigned char)fn[len-2]) && isdigit((unsigned char)fn[len-1])) {
-      DLL_LOCAL_ARRAY(char, prefix, MY_FILENAME_MAX * 4);
-      if (len - 4 >= DLL_LOCAL_CAP(prefix, char, MY_FILENAME_MAX * 4)) return false;
-      memcpy(prefix, fn, len - 4);
-      prefix[len - 4] = 0;
-      snprintf(pat_buf, pat_size, "%s.%%03d", (const char*)prefix);
+      if (len - 4 >= prefix_size) return false;
+      memcpy(prefix_buf, fn, len - 4);
+      prefix_buf[len - 4] = 0;
+      *out_fmt = VF_DOT_NUM3;
       *start_num = atoi(fn + len - 3);
       return true;
     }
@@ -879,15 +892,11 @@ struct MYFILE
         long n = strtol(num_start, &endp, 10);
         if (endp && strcasecmp(endp, ".arc") == 0) {
           int digits = (int)(endp - num_start);
-          DLL_LOCAL_ARRAY(char, prefix, MY_FILENAME_MAX * 4);
           size_t prefix_len = (size_t)(part - fn);
-          if (prefix_len >= DLL_LOCAL_CAP(prefix, char, MY_FILENAME_MAX * 4)) return false;
-          memcpy(prefix, fn, prefix_len);
-          prefix[prefix_len] = 0;
-          if (digits >= 2 && num_start[0] == '0')
-            snprintf(pat_buf, pat_size, "%s.part%%02d.arc", (const char*)prefix);
-          else
-            snprintf(pat_buf, pat_size, "%s.part%%d.arc", (const char*)prefix);
+          if (prefix_len >= prefix_size) return false;
+          memcpy(prefix_buf, fn, prefix_len);
+          prefix_buf[prefix_len] = 0;
+          *out_fmt = (digits >= 2 && num_start[0] == '0') ? VF_PART_NUM2 : VF_PART_NUM;
           *start_num = (int)n;
           return true;
         }
@@ -897,14 +906,18 @@ struct MYFILE
     DLL_LOCAL_ARRAY(char, test001, MY_FILENAME_MAX * 4);
     snprintf(test001, DLL_LOCAL_CAP(test001, char, MY_FILENAME_MAX * 4), "%s.001", fn);
     if (file_exists(test001)) {
-      snprintf(pat_buf, pat_size, "%s.%%03d", fn);
+      if (len >= prefix_size) return false;
+      memcpy(prefix_buf, fn, len + 1);
+      *out_fmt = VF_DOT_NUM3;
       *start_num = 1;
       return true;
     }
     // 4. Check if fn without .arc + .arc.001 exists
     snprintf(test001, DLL_LOCAL_CAP(test001, char, MY_FILENAME_MAX * 4), "%s.arc.001", fn);
     if (file_exists(test001)) {
-      snprintf(pat_buf, pat_size, "%s.arc.%%03d", fn);
+      if (len + 4 >= prefix_size) return false;
+      snprintf(prefix_buf, prefix_size, "%s.arc", fn);
+      *out_fmt = VF_DOT_NUM3;
       *start_num = 1;
       return true;
     }
@@ -939,10 +952,11 @@ struct MYFILE
   {
     if (file_exists(filename)) return true;
     DLL_LOCAL_ARRAY(char, pat_buf, MY_FILENAME_MAX * 4);
+    VolumeFmt vfmt = VF_NONE;
     int start_num = 1;
-    if (detect_volume_pattern(filename, pat_buf, DLL_LOCAL_CAP(pat_buf, char, MY_FILENAME_MAX * 4), &start_num)) {
+    if (detect_volume_pattern(filename, pat_buf, DLL_LOCAL_CAP(pat_buf, char, MY_FILENAME_MAX * 4), &vfmt, &start_num)) {
       DLL_LOCAL_ARRAY(char, test_name, MY_FILENAME_MAX * 4);
-      snprintf(test_name, DLL_LOCAL_CAP(test_name, char, MY_FILENAME_MAX * 4), (const char*)pat_buf, start_num);
+      format_volume_name((const char*)pat_buf, vfmt, start_num, test_name, DLL_LOCAL_CAP(test_name, char, MY_FILENAME_MAX * 4));
       if (file_exists(test_name)) return true;
     }
     return false;
@@ -972,12 +986,13 @@ struct MYFILE
     }
     // Multi-volume detection for READ_MODE
     DLL_LOCAL_ARRAY(char, pat_buf, MY_FILENAME_MAX * 4);
+    VolumeFmt vfmt = VF_NONE;
     int start_num = 1;
-    if (detect_volume_pattern(filename, pat_buf, DLL_LOCAL_CAP(pat_buf, char, MY_FILENAME_MAX * 4), &start_num)) {
+    if (detect_volume_pattern(filename, pat_buf, DLL_LOCAL_CAP(pat_buf, char, MY_FILENAME_MAX * 4), &vfmt, &start_num)) {
       DLL_LOCAL_ARRAY(char, test_name, MY_FILENAME_MAX * 4);
       int count = 0;
       while (true) {
-        snprintf(test_name, DLL_LOCAL_CAP(test_name, char, MY_FILENAME_MAX * 4), (const char*)pat_buf, start_num + count);
+        format_volume_name((const char*)pat_buf, vfmt, start_num + count, test_name, DLL_LOCAL_CAP(test_name, char, MY_FILENAME_MAX * 4));
         if (!file_exists(test_name))
           break;
         count++;
@@ -987,7 +1002,7 @@ struct MYFILE
         vols = (VolumeEntry*) malloc(num_vols * sizeof(VolumeEntry));
         FILESIZE cur_start = 0;
         for (int i = 0; i < num_vols; i++) {
-          snprintf(test_name, DLL_LOCAL_CAP(test_name, char, MY_FILENAME_MAX * 4), (const char*)pat_buf, start_num + i);
+          format_volume_name((const char*)pat_buf, vfmt, start_num + i, test_name, DLL_LOCAL_CAP(test_name, char, MY_FILENAME_MAX * 4));
           vols[i].name = strdup(test_name);
 #ifdef FREEARC_WIN
           DLL_LOCAL_ARRAY(WCHAR, wvol, MY_FILENAME_MAX);

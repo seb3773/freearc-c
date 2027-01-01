@@ -579,11 +579,14 @@ static bool parse_rr_spec(const std::string &raw, RrSpec &r) {
       if (!isdigit((unsigned char)a[i]))
         all_digits = false;
     if (all_digits) {
+      errno = 0;
       r.count = strtoull(a.c_str(), NULL, 10);
-      if (r.count == 0)
+      if (errno != 0 || r.count == 0)
         return false;
       if (r.sector == 0)
         r.sector = kMinSector;
+      if (r.count > UINT64_MAX / r.sector)
+        return false;
       r.kind = kRrBytes;
       r.bytes = r.count * r.sector;
       return true;
@@ -1104,10 +1107,16 @@ bool recovery_make_plan(uint64_t prot_head_len, uint64_t prot_tail_len,
     return true;
   }
 
-  uint64_t budget =
-      (r.kind == kRrPercent)
-          ? (uint64_t)llround((double)prot_len * r.percent / 100.0)
-          : r.bytes;
+  uint64_t budget = 0;
+  if (r.kind == kRrPercent) {
+    double scaled = (double)prot_len * r.percent / 100.0;
+    if (!(scaled >= 0.0) || scaled >= 18446744073709551615.0)
+      budget = prot_len;
+    else
+      budget = (uint64_t)(scaled + 0.5);
+  } else {
+    budget = r.bytes;
+  }
   if (budget == 0)
     budget = 1;
 
@@ -1874,7 +1883,7 @@ bool recovery_repair_archive(const std::string &arcname,
         for (int q = 0; q < kk; q++)
           win_present[q] = true;
         for (int j = 0; j < m; j++)
-          win_present[kk + j] = !erased[kk + j];
+          win_present[kk + j] = false;
         uint32_t dummy_crc = 0;
         fixed = eval_candidate(win_present, false, dummy_crc);
       } else if (bad_data_cnt + bad_par_cnt <= m) {
@@ -2093,7 +2102,7 @@ bool recovery_repair_archive(const std::string &arcname,
       for (int q = 0; q < kk; q++)
         present[q] = true;
       for (int j = 0; j < m; j++)
-        present[kk + j] = !erased[kk + j];
+        present[kk + j] = false;
       fixed = rs_recover(kk, m, ptrs, present, SS);
     } else if (bad_data_cnt + bad_par_cnt <= m) {
       for (int try_idx = -1; try_idx < kk + m; try_idx++) {

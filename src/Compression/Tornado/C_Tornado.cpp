@@ -17,7 +17,7 @@ TORNADO_METHOD::TORNADO_METHOD()
 // Функция распаковки
 int TORNADO_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 {
-  return tor_decompress (callback, auxdata);
+  return tor_decompress (callback, auxdata, m.buffer);
 }
 
 #ifndef FREEARC_DECOMPRESS_ONLY

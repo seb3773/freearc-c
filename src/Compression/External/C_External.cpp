@@ -549,6 +549,7 @@ COMPRESSION_METHOD* parse_PPMONSTR (char** parameters)
     p->packcmd = strdup_msg(cmd);
     sprintf (cmd, "ppmonstr d %s", p->packedfile);
     p->unpackcmd = strdup_msg(cmd);
+    p->owns_cmds = true;
 
     return p;
   } else {

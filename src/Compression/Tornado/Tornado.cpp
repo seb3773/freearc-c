@@ -28,7 +28,7 @@ struct PackMethod
 extern "C" {
 // Main compression and decompression routines
 int tor_compress   (PackMethod m, CALLBACK_FUNC *callback, void *auxdata);
-int tor_decompress (CALLBACK_FUNC *callback, void *auxdata);
+int tor_decompress (CALLBACK_FUNC *callback, void *auxdata, MemSize max_bufsize);
 }
 
 enum { STORING=0, BYTECODER=1, BITCODER=2, HUFCODER=3, ARICODER=4 };
@@ -562,6 +562,7 @@ int tor_decompress0 (CALLBACK_FUNC *callback, void *auxdata, int _bufsize, int m
     DataTables tables;                    // Info about data tables that should be undiffed
     if (!tables.ok())  { errcode = FREEARC_ERRCODE_NOT_ENOUGH_MEMORY; goto finished; }
     for (;;) {
+        if (TOR_UNLIKELY(decoder.error() < 0))  goto finished;
         // Check whether next input element is a literal or a match
         if (decoder.is_literal(fs)) {
             // Decode it as a literal
@@ -623,15 +624,19 @@ finished:
 }
 
 
-int tor_decompress (CALLBACK_FUNC *callback, void *auxdata)
+int tor_decompress (CALLBACK_FUNC *callback, void *auxdata, MemSize max_bufsize)
 {
     int errcode;
+    uint64 max_aligned = max_bufsize > 0
+        ? (((uint64)mymax(max_bufsize, (MemSize)(32*kb)) + 4095ULL) & ~4095ULL)
+        : 0;
     // First 6 bytes of compressed data are encoding method, minimum match length and buffer size
     BYTE buf[2];          READ (buf, 2);
     uint encoding_method; encoding_method = buf[0];
     uint minlen;          minlen          = buf[1];
     uint bufsize;         READ4 (bufsize);
-    if (minlen < 1 || bufsize == 0 || bufsize > (uint)INT_MAX - PAD_FOR_TABLES * 2) {
+    if (minlen < 1 || bufsize == 0 || bufsize > (uint)INT_MAX - PAD_FOR_TABLES * 2 ||
+        (max_aligned > 0 && (uint64)bufsize > max_aligned)) {
         errcode = FREEARC_ERRCODE_BAD_COMPRESSED_DATA;
         goto finished;
     }

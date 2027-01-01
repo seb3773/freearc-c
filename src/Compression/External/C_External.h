@@ -31,9 +31,11 @@ public:
   // Параметры, специфичные для PPMonstr
   int     order;            // Порядок модели (по скольким последним сивмолам предсказывается следующий)
   int     MRMethod;         // Что делать, когда память, выделенная для хранения модели, исчерпана
+  bool    owns_cmds;
   int     MinCompression;   // Минимальный процент сжатия. Если выходные данные больше, то вместо них будут записаны оригинальные (несжатые) данные
 
-  EXTERNAL_METHOD() : name(NULL), can_set_mem(false), cmem(0), dmem(0), datafile(NULL), packedfile(NULL), packcmd(NULL), unpackcmd(NULL), defaultopt((char*)""), solid(1), header(0), order(0), MRMethod(0), MinCompression(0) { options[0] = NULL; option_strings[0] = '\0'; }
+  EXTERNAL_METHOD() : name(NULL), can_set_mem(false), cmem(0), dmem(0), datafile(NULL), packedfile(NULL), packcmd(NULL), unpackcmd(NULL), defaultopt((char*)""), solid(1), header(0), order(0), MRMethod(0), owns_cmds(false), MinCompression(0) { options[0] = NULL; option_strings[0] = '\0'; }
+  virtual ~EXTERNAL_METHOD() { if (owns_cmds) { free(packcmd); free(unpackcmd); } }
   // Универсальный метод: возвращаем различные простые характеристики метода сжатия
   virtual int doit (char *what, int param, void *data, CALLBACK_FUNC *callback)
   {

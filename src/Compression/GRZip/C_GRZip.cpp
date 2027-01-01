@@ -347,18 +347,20 @@ sint32 GRZip_CheckBlockSign(uint8 * Input,sint32 Size)
   return (GRZ_NO_ERROR);
 }
 
-static inline bool GRZ_Valid_LZP_Mode(sint32 Mode)
+static inline bool GRZ_Valid_LZP_Mode(sint32 Mode, int max_ht_bits = 24)
 {
   if (Mode < 0) return false;
   uint32 um = (uint32)Mode;
   uint32 ht_bits = (um >> 8) & 0xFFu;
   uint32 mml = (um >> 16) % 32767u;
-  if (ht_bits < 1 || ht_bits > 24) return false;
+  if (max_ht_bits < 1) max_ht_bits = 1;
+  if (max_ht_bits > 24) max_ht_bits = 24;
+  if (ht_bits < 1 || ht_bits > (uint32)max_ht_bits) return false;
   if (mml < 4 || mml >= LZP_MaxMatchLen) return false;
   return true;
 }
 
-static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Output,int depth)
+static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Output,int depth,int max_ht_bits = 24)
 {
   if (depth > 8) return (GRZ_CRC_ERROR);
   if (Size<28) return (GRZ_UNEXPECTED_EOF);
@@ -381,7 +383,7 @@ static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Outp
       memcpy(Output,Input+28,Result);
       return (Result);
     }
-    if (!GRZ_Valid_LZP_Mode(Mode)) return (GRZ_CRC_ERROR);
+    if (!GRZ_Valid_LZP_Mode(Mode, max_ht_bits)) return (GRZ_CRC_ERROR);
     Result=GRZip_LZP_Decode(Input+28,Result,Output,(uint32)OrigSize,Get_LZP_MinMatchLen(Mode),Get_LZP_HT_Size(Mode));
     return (Result);
   }
@@ -409,7 +411,7 @@ static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Outp
       sint32 SubOrig = *(sint32 *)(Tmp);
       if (SubComp < 0 || SubComp > RemIn - 28 || SubOrig < 0 || SubOrig > Size - OutputPos)
         {grz_slot_release(rec_slot, Buffer, RecBufSize, false); return GRZ_CRC_ERROR;}
-      sint32 SubRes = GRZip_DecompressBlock_Depth(Tmp, SubComp+28, Buffer+OutputPos, depth+1);
+      sint32 SubRes = GRZip_DecompressBlock_Depth(Tmp, SubComp+28, Buffer+OutputPos, depth+1, max_ht_bits);
       if (SubRes < 0 || SubRes > Size - OutputPos)
         {grz_slot_release(rec_slot, Buffer, RecBufSize, false); return SubRes < 0 ? SubRes : GRZ_CRC_ERROR;}
       OutputPos += SubRes;
@@ -427,7 +429,7 @@ static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Outp
   }
 
   if (Mode < 0) return (GRZ_CRC_ERROR);
-  if (LZP_Enabled(Mode) && !GRZ_Valid_LZP_Mode(Mode)) return (GRZ_CRC_ERROR);
+  if (LZP_Enabled(Mode) && !GRZ_Valid_LZP_Mode(Mode, max_ht_bits)) return (GRZ_CRC_ERROR);
   sint32 LZPOrig = *(sint32 *)(Input+8);
   if (LZPOrig < 0 || LZPOrig > GRZ_MaxBlockSize) return (GRZ_CRC_ERROR);
   if (!LZP_Enabled(Mode) && LZPOrig != OrigSize) return (GRZ_CRC_ERROR);
@@ -483,7 +485,7 @@ static sint32 GRZip_DecompressBlock_Depth(uint8 * Input,sint32 Size,uint8 * Outp
 
 sint32 GRZip_DecompressBlock(uint8 * Input,sint32 Size,uint8 * Output)
 {
-  return GRZip_DecompressBlock_Depth(Input, Size, Output, 0);
+  return GRZip_DecompressBlock_Depth(Input, Size, Output, 0, 24);
 }
 
 #ifndef FREEARC_DECOMPRESS_ONLY
@@ -730,8 +732,9 @@ struct GRZipScratchPool {
 struct GRZipDecompressionThread : WorkerThread
 {
     GRZipScratchPool *scratch_pool;
+    int max_ht_bits;
 
-    GRZipDecompressionThread() : scratch_pool(NULL) {}
+    GRZipDecompressionThread() : scratch_pool(NULL), max_ht_bits(24) {}
 
     int process()
     {
@@ -747,7 +750,7 @@ struct GRZipDecompressionThread : WorkerThread
                 if (pool && held) pool->release(held);
             }
         } guard(scratch_pool);
-        int res = GRZip_DecompressBlock ((uint8*)InBuf, InSize+28, (uint8*)OutBuf);
+        int res = GRZip_DecompressBlock_Depth ((uint8*)InBuf, InSize+28, (uint8*)OutBuf, 0, max_ht_bits);
         return (res == GRZ_NOT_ENOUGH_MEMORY? FREEARC_ERRCODE_NOT_ENOUGH_MEMORY :
                 res <  0?                     FREEARC_ERRCODE_GENERAL :
                                               res);
@@ -774,11 +777,13 @@ struct GRZipDecompressionThread : WorkerThread
 struct GRZipMTDecompressor : MTCompressor<GRZipDecompressionThread>
 {
     GRZipScratchPool scratch_pool;
+    int max_ht_bits;
 
-    GRZipMTDecompressor (CALLBACK_FUNC *callback, void *auxdata)
+    GRZipMTDecompressor (CALLBACK_FUNC *callback, void *auxdata, int _max_ht_bits = 24)
     {
-        this->callback  = callback;
-        this->auxdata   = auxdata;
+        this->callback    = callback;
+        this->auxdata     = auxdata;
+        this->max_ht_bits = _max_ht_bits;
     }
 
     virtual int GetWorkerThreads()        {return compress_all_at_once ? 1 : (decompress_block_threads > 0 ? decompress_block_threads : mymax(1, GetCompressionThreads()));}
@@ -804,6 +809,7 @@ struct GRZipMTDecompressor : MTCompressor<GRZipDecompressionThread>
             GRZipDecompressionThread *job = FreeJobs.Get();
             if (job == NULL || errcode < 0)                          return errcode < 0 ? errcode : 0;
             job->scratch_pool = &scratch_pool;
+            job->max_ht_bits  = max_ht_bits;
             job->InBuf = (char*) BigAlloc ((size_t)blk_comp + LZP_MaxMatchLen + 28);
             if (job->InBuf==NULL)                                    { job->after_write(); return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY; }
             memcpy(job->InBuf,BlockSign,28);
@@ -821,7 +827,13 @@ struct GRZipMTDecompressor : MTCompressor<GRZipDecompressionThread>
 
 int __cdecl grzip_decompress (CALLBACK_FUNC *callback, void *auxdata)
 {
-  GRZipMTDecompressor grz (callback, auxdata);
+  GRZipMTDecompressor grz (callback, auxdata, 24);
+  return grz.run();
+}
+
+static int grzip_decompress_bounded (CALLBACK_FUNC *callback, void *auxdata, int max_ht_bits)
+{
+  GRZipMTDecompressor grz (callback, auxdata, max_ht_bits);
   return grz.run();
 }
 
@@ -854,11 +866,8 @@ int GRZIP_METHOD::doit (char *what, int param, void *data, CALLBACK_FUNC *callba
 // Функция распаковки
 int GRZIP_METHOD::decompress (CALLBACK_FUNC *callback, void *auxdata)
 {
-  // Use faster function from DLL if possible
-  STATIC_DLL_FUNC(f, "grzip_decompress");
-  if (!f) f = (FARPROC) grzip_decompress;
-
-  return ((int (__cdecl *)(CALLBACK_FUNC*, void*)) f) (callback, auxdata);
+  int max_ht_bits = (BlockSize > 1) ? mymin(24, 1 + lb(BlockSize - 1)) : 1;
+  return grzip_decompress_bounded (callback, auxdata, max_ht_bits);
 }
 
 #ifndef FREEARC_DECOMPRESS_ONLY

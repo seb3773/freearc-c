@@ -975,6 +975,10 @@ int CLS_METHOD::prepare_method(void) {
 int CLS_METHOD::doit(char *what, int param, void *data, CALLBACK_FUNC *cb) {
   if (strequ(what, "external?"))
     return 1;
+  if (strequ(what, "cls_non_ts_id") && data && plugin && !plugin->thread_safe) {
+    *(void **)data = (void *)plugin;
+    return 1;
+  }
   return COMPRESSION_METHOD::doit(what, param, data, cb);
 }
 

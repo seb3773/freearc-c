@@ -263,6 +263,10 @@ static int __cdecl fpm_host_callback(void *instance, int op, void *ptr,
   case FPM_CB_GET_SIDECAR_PATH: {
     if (!ptr || n <= 0)
       return FPM_ERROR_INVALID_PARAM;
+    if (p->archive_path.empty()) {
+      ((char *)ptr)[0] = '\0';
+      return FPM_ERROR_INVALID_PARAM;
+    }
     char *buf = (char *)ptr;
     buf[n - 1] = '\0';
     std::string suffix(buf);
@@ -476,6 +480,7 @@ void fpm_host_unload_all(void) {
     close_plugin_handle(g_fpm_plugins[i - 1]);
   g_fpm_plugins.clear();
   g_fpm_loaded = 0;
+  g_fpm_end_sent = 0;
   g_fpm_tap_count = 0;
   g_fpm_pre_add_count = 0;
   g_fpm_container_count = 0;
@@ -602,6 +607,8 @@ int fpm_host_container_extract(FpmContainerRequest *req) {
     FpmLoadedPlugin *p = g_fpm_plugins[i];
     if (!(p->caps & FPM_CAP_CONTAINER))
       continue;
+    if (req->src_path && req->src_path[0])
+      p->archive_path = req->src_path;
     p->event_data = req;
     p->event_size = req->struct_size;
     int rc = p->main_fn(FPM_CONTAINER_EXTRACT, fpm_host_callback, p);
@@ -644,7 +651,7 @@ int fpm_host_archive_end(const FpmArchiveSummary *summary) {
 }
 
 int fpm_host_arc_bytes(const void *data, uint64_t len, uint32_t volume_index,
-                       uint64_t offset) {
+                       uint64_t offset, const char *archive_path) {
   if (g_fpm_tap_count <= 0 || !data || len == 0)
     return FPM_OK;
   FpmArcBytes ab;
@@ -658,6 +665,8 @@ int fpm_host_arc_bytes(const void *data, uint64_t len, uint32_t volume_index,
     FpmLoadedPlugin *p = g_fpm_plugins[i];
     if (!(p->caps & FPM_CAP_ARC_TAP))
       continue;
+    if (archive_path && archive_path[0])
+      p->archive_path = archive_path;
     p->event_data = &ab;
     p->event_size = ab.struct_size;
     int rc = p->main_fn(FPM_ARC_BYTES, fpm_host_callback, p);

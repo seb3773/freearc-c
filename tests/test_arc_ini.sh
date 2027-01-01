@@ -644,8 +644,22 @@ test_sec03_cwd_sfx_blocked() {
     [ ! -e "$d/inj.log" ] || return 1
     grep -q "ignoring '--limit-decomp'" "$d/err3.txt" || return 1
     grep -q "ignoring '--method'" "$d/err3.txt" || return 1
+    # INI-01: bare value-taking switches (-x/-i/-m/-v/-n) in CWD arc.ini must NOT swallow user -psecret
+    mkdir -p "$d/data"
+    printf 'top secret\n' > "$d/data/f.txt"
+    for flag in -x -i -m -v -n -ld -lc -mc -md -mt; do
+        printf '[Default options]\n%s\n' "$flag" > "$d/arc.ini"
+        rm -f "$d/enc.arc" "$d/out_plain"/*
+        mkdir -p "$d/out_plain"
+        (cd "$d" && "$ARC" -psecret123 a -q enc.arc data >/dev/null 2>&1) || continue
+        # If archive creation succeeded, extracting without password MUST fail!
+        if "$UNARC" t -cfg- "$d/enc.arc" >/dev/null 2>&1; then
+            echo "    INI-01 FAIL: bare $flag allowed unencrypted archive!" >&2
+            return 1
+        fi
+    done
 }
-check "SEC-03: untrusted CWD arc.ini blocks -sfx=<path>, -srep, and two-token bypasses" test_sec03_cwd_sfx_blocked
+check "SEC-03: untrusted CWD arc.ini blocks -sfx, -srep, two-token and bare-flag bypasses" test_sec03_cwd_sfx_blocked
 
 # ------------------------------------------------------------------
 # Summary

@@ -127,7 +127,8 @@ BaseMatchFinder::BaseMatchFinder (BYTE *buf, int hashsize, int _hash_row_width, 
 {
     base      = buf;
     hash_row_width = _hash_row_width;
-    HashSize  = (1<<lb(hashsize)) / sizeof(*HTable);
+    size_t hs = ((size_t)1 << lb((unsigned)hashsize));
+    HashSize  = (UINT)(hs / sizeof(*HTable));
     HashShift = 32-lb(HashSize);
     HashMask  = (HashSize-1) & ~(roundup_to_power_of(hash_row_width,2)-1);
     HTable    = (PtrVal*) BigAlloc (sizeof(PtrVal) * HashSize);

@@ -397,6 +397,29 @@ static inline void clib_secure_zero_str(char *s) {
   while (*p) *p++ = 0;
 }
 
+static bool has_dup_non_ts_cls (CMETHOD *cm, int N)
+{
+  if (N <= 1) return false;
+  void *seen[MAX_METHODS_IN_COMPRESSOR];
+  int nseen = 0;
+  for (int i = 0; i < N; i++) {
+    COMPRESSION_METHOD *m = ParseCompressionMethod (cm[i]);
+    if (!m) continue;
+    void *pid = NULL;
+    bool non_ts = (m->doit ((char*)"cls_non_ts_id", 0, &pid, NULL) == 1 && pid != NULL);
+    delete m;
+    if (non_ts) {
+      for (int j = 0; j < nseen; j++) {
+        if (seen[j] == pid)
+          return true;
+      }
+      if (nseen < MAX_METHODS_IN_COMPRESSOR)
+        seen[nseen++] = pid;
+    }
+  }
+  return false;
+}
+
 int MultiDecompress (char *_method, CALLBACK_FUNC *callback, void *auxdata)
 {
   char *method = strdup_msg(_method);
@@ -418,7 +441,7 @@ int MultiDecompress (char *_method, CALLBACK_FUNC *callback, void *auxdata)
     param[i].write.Create(0,1);
   }
   int cur_block_threads = decompress_block_threads;
-  if (N <= 0) { clib_secure_zero_str(method); FreeAndNil(method); return FREEARC_ERRCODE_INVALID_COMPRESSOR; }
+  if (N <= 0 || has_dup_non_ts_cls (cm, N)) { clib_secure_zero_str(method); FreeAndNil(method); return FREEARC_ERRCODE_INVALID_COMPRESSOR; }
   // Start N threads
   int started = 0;
   bool spawn_failed = false;
@@ -657,7 +680,7 @@ int MultiCompress (char *_method, CALLBACK_FUNC *callback, void *auxdata)
   CMETHOD cm[MAX_METHODS_IN_COMPRESSOR];
   Params  param[MAX_METHODS_IN_COMPRESSOR];
   int N = split (method, COMPRESSION_METHODS_DELIMITER, cm, MAX_METHODS_IN_COMPRESSOR);
-  if (N <= 0) { clib_secure_zero_str(method); FreeAndNil(method); return FREEARC_ERRCODE_INVALID_COMPRESSOR; }
+  if (N <= 0 || has_dup_non_ts_cls (cm, N)) { clib_secure_zero_str(method); FreeAndNil(method); return FREEARC_ERRCODE_INVALID_COMPRESSOR; }
 
   CManualResetEvent  done;
   int                retcode = 0;

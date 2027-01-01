@@ -44,7 +44,7 @@ int  fpm_host_pre_add_entry(const FpmEntryInfo *entry);
 int  fpm_host_container_extract(FpmContainerRequest *req);
 int  fpm_host_archive_end(const FpmArchiveSummary *summary);
 int  fpm_host_arc_bytes(const void *data, uint64_t len, uint32_t volume_index,
-                        uint64_t offset);
+                        uint64_t offset, const char *archive_path = NULL);
 void fpm_host_notify_error_exit(int cmd, const char *archive_path,
                                 uint64_t start_ms, int exit_code);
 
@@ -80,7 +80,7 @@ void fpm_host_notify_error_exit(int cmd, const char *archive_path,
 #define fpm_host_pre_add_entry(e)  (0)
 #define fpm_host_container_extract(r) (1)
 #define fpm_host_archive_end(s)    (0)
-#define fpm_host_arc_bytes(d, l, v, o) (0)
+#define fpm_host_arc_bytes(d, l, v, o, ...) (0)
 #define fpm_host_notify_error_exit(c, a, t, rc) ((void)0)
 
 #endif

@@ -1,7 +1,7 @@
 #include "../Compression.h"
 
 int tor_compress   (PackMethod m, CALLBACK_FUNC *callback, void *auxdata);
-int tor_decompress (CALLBACK_FUNC *callback, void *auxdata);
+int tor_decompress (CALLBACK_FUNC *callback, void *auxdata, MemSize max_bufsize = 0);
 
 
 #ifdef __cplusplus

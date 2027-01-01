@@ -322,6 +322,8 @@ void MTCompressor<Job>::WriterThread()
             break;
         // Wait until (de)compression will be finished
         job->OperationFinished.Lock();
+        if (job->OutSize < 0)
+            break;
         // Записать сжатый блок и выйти, если при записи произошла ошибка/больше данных не нужно
         if (SetErrCode(callback("write", job->OutBuf, job->OutSize, auxdata)) < 0)
             break;

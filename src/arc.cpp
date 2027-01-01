@@ -1828,9 +1828,10 @@ public:
         return false;
       }
       if (fpm_host_has_arc_tap()) {
-        int tap_rc = fpm_host_arc_bytes(p, (uint64_t)written,
-                                        (uint32_t)cur_vol_num,
-                                        (uint64_t)cur_vol_written);
+        int tap_rc = fpm_host_arc_bytes(
+            p, (uint64_t)written, (uint32_t)cur_vol_num,
+            (uint64_t)cur_vol_written,
+            volume_names.empty() ? NULL : volume_names.back().c_str());
         if (tap_rc != 0) {
           err_msg("ERROR: FPM archive-tap plugin failed (%d)\n", tap_rc);
           return false;
@@ -2071,12 +2072,16 @@ struct ArcChunk {
     if (data)
       free(data);
   }
-  void ensure_capacity(size_t need) {
+  bool ensure_capacity(size_t need) {
     if (need > capacity) {
       size_t new_cap = need < capacity * 2 ? capacity * 2 : need;
-      data = (char *)realloc(data, new_cap);
+      char *p = (char *)realloc(data, new_cap);
+      if (!p)
+        return false;
+      data = p;
       capacity = new_cap;
     }
+    return true;
   }
 };
 
@@ -2182,7 +2187,12 @@ static ARC_THREAD_CALL pipe_reader_func(void *arg) {
       ArcChunk *chunk = ctx->free_in_chunks->pop();
       if (!chunk)
         break;
-      chunk->ensure_capacity(CHUNK_SIZE);
+      if (!chunk->ensure_capacity(CHUNK_SIZE)) {
+        ctx->error_code = FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
+        ctx->free_in_chunks->push(chunk);
+        ctx->in_queue->stop();
+        break;
+      }
       size_t want =
           (size_t)(left < (uint64)CHUNK_SIZE ? left : (uint64)CHUNK_SIZE);
       size_t n = fread(chunk->data, 1, want, fp);
@@ -2298,7 +2308,10 @@ static int pipelined_solid_callback(const char *what, void *data, int size,
     ArcChunk *chunk = s->writer_ctx->free_out_chunks->pop();
     if (!chunk)
       return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
-    chunk->ensure_capacity((size_t)size);
+    if (!chunk->ensure_capacity((size_t)size)) {
+      s->writer_ctx->free_out_chunks->push(chunk);
+      return FREEARC_ERRCODE_NOT_ENOUGH_MEMORY;
+    }
     memcpy(chunk->data, data, (size_t)size);
     chunk->size = (size_t)size;
     chunk->pos = 0;
@@ -12815,6 +12828,10 @@ int main(int argc, char **argv) {
           g_mc_changes.push_back(mc);
           method_specified = true;
           explicit_codec_method = true;
+        } else if (strequ(a + 3, "-") || strequ(a + 3, "+") ||
+                   start_with(a + 3, "d-")) {
+          err_msg("ERROR: invalid -mc option '%s'\n", a);
+          return FREEARC_EXIT_ERROR;
         } else {
           // Fallback to -m<method> for method names starting with mc (rare)
           method = a + 2;
@@ -14433,20 +14450,24 @@ int main(int argc, char **argv) {
     for (size_t cti = 0; cti < container_temp_dirs.size(); cti++)
       fpm_release_temp_dir(container_temp_dirs[cti]);
     if (cmd == 'm' || cmd == 'M') {
-      int moved = 0;
-      for (size_t i = 0; i < disk_files.size(); i++) {
-        if (!disk_files[i].isdir) {
-          if (unlink(disk_files[i].path.c_str()) == 0)
-            moved++;
+      if (containers_converted) {
+        msg("WARNING: container conversion active; original source archives were not deleted.\n");
+      } else {
+        int moved = 0;
+        for (size_t i = 0; i < disk_files.size(); i++) {
+          if (!disk_files[i].isdir) {
+            if (unlink(disk_files[i].path.c_str()) == 0)
+              moved++;
+          }
         }
-      }
-      if (cmd == 'm') {
-        for (int i = (int)disk_files.size() - 1; i >= 0; i--) {
-          if (disk_files[i].isdir)
-            rmdir(disk_files[i].path.c_str());
+        if (cmd == 'm') {
+          for (int i = (int)disk_files.size() - 1; i >= 0; i--) {
+            if (disk_files[i].isdir)
+              rmdir(disk_files[i].path.c_str());
+          }
         }
+        msg("Moved %d file(s) into archive.\n", moved);
       }
-      msg("Moved %d file(s) into archive.\n", moved);
     }
     emit_archive_checksums(arcname, out_vols.size(), gen_md5, gen_sha256,
                            checksum_stem);
@@ -14485,10 +14506,16 @@ int main(int argc, char **argv) {
         cmd, arcname, files, solid, method,
         (password != NULL || hp_password != NULL || has_keyfile),
         !active_sfx_stub.empty(), checksum_stem, fpm_start_ms);
-    if (prc == FPM_ACTION_STOP)
+    if (prc == FPM_ACTION_STOP) {
+      for (size_t cti = 0; cti < container_temp_dirs.size(); cti++)
+        fpm_release_temp_dir(container_temp_dirs[cti]);
       return 0;
-    if (prc == FPM_ACTION_ABORT || prc < 0)
+    }
+    if (prc == FPM_ACTION_ABORT || prc < 0) {
+      for (size_t cti = 0; cti < container_temp_dirs.size(); cti++)
+        fpm_release_temp_dir(container_temp_dirs[cti]);
       return FREEARC_EXIT_ERROR;
+    }
     CHECK(!files.empty(), (s, "ERROR: no files left to archive after FPM pre-add filter"));
   }
 

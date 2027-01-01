@@ -602,13 +602,13 @@ void _4x4_METHOD::ShowCompressionMethod (char *buf)
   sprintf (ExtraBuffersStr, ":i%d", NumExtraBuffers);
   sprintf (PercentsStr, ":r%lg", MinOrder0Percents);
   showMem (BlockSize, BlockSizeStr);
-  sprintf (buf, "4x4%s%s%s%s%s:%s",
-           NumThreads != defaults.NumThreads ? ThreadsStr : "",
-           NumExtraBuffers != defaults.NumExtraBuffers ? ExtraBuffersStr : "",
-           BlockSize ? ":b" : "",
-           BlockSize ? BlockSizeStr : "",
-           MinOrder0Percents != defaults.MinOrder0Percents ? PercentsStr : "",
-           MethodBuf);
+  snprintf (buf, MAX_METHOD_STRLEN, "4x4%s%s%s%s%s:%s",
+            NumThreads != defaults.NumThreads ? ThreadsStr : "",
+            NumExtraBuffers != defaults.NumExtraBuffers ? ExtraBuffersStr : "",
+            BlockSize ? ":b" : "",
+            BlockSize ? BlockSizeStr : "",
+            MinOrder0Percents != defaults.MinOrder0Percents ? PercentsStr : "",
+            MethodBuf);
 }
 
 #endif

@@ -736,6 +736,7 @@ public:
 #endif
   }
 
+  void cleanup_after_abort(int errcode);
   void quit(int errcode);
 } *CurrentProcess;
 
@@ -2100,7 +2101,7 @@ void PROCESS::run ()
 #endif
 }
 
-void PROCESS::quit(int errcode)
+void PROCESS::cleanup_after_abort(int errcode)
 {
   cmd->ok = FALSE;
   if (writer_pool) {
@@ -2111,34 +2112,43 @@ void PROCESS::quit(int errcode)
   if (outfile.isopen())  outfile.close(), outfile.remove();
   arcinfo.arcfile.tryClose();
 #if defined(FREEARC_ENABLE_FPM) && !defined(FREEARC_SFX) && !defined(FREEARC_LIBRARY)
-  if (fpm_begin_dispatched && !fpm_end_dispatched && fpm_host_has_plugins() && fpm_host_load_all() == 0) {
-    uint64_t now_ms = fpm_host_now_ms();
-    FpmArchiveSummary sum;
-    memset(&sum, 0, sizeof(sum));
-    sum.struct_size = (uint32_t)sizeof(sum);
-    sum.cmd = (int32_t)cmd->cmd;
-    sum.exit_code = errcode ? errcode : -1;
-    sum.volume_count = (arcinfo.arcfile.num_vols > 0) ? (uint32_t)arcinfo.arcfile.num_vols : 1U;
-    sum.elapsed_ms = (fpm_start_ms > 0 && now_ms >= fpm_start_ms) ? (now_ms - fpm_start_ms) : 0;
-    sum.entry_count = fpm_entries;
-    sum.file_count = fpm_files;
-    sum.dir_count = fpm_dirs;
-    sum.skipped_count = fpm_skipped;
-    sum.error_count = 1;
-    sum.total_orig_bytes = fpm_orig_bytes;
-    sum.total_packed_bytes = (uint64_t)arcinfo.arcfile.size();
-    sum.archive_path = cmd->arcname;
-    sum.first_volume_path = (arcinfo.arcfile.num_vols > 0 && arcinfo.arcfile.vols && arcinfo.arcfile.vols[0].name)
-                              ? arcinfo.arcfile.vols[0].name
-                              : cmd->arcname;
-    fpm_end_dispatched = true;
-    (void)fpm_host_archive_end(&sum);
+  if (fpm_host_has_plugins() && !fpm_end_dispatched && fpm_host_load_all() == 0) {
+    if (fpm_begin_dispatched) {
+      uint64_t now_ms = fpm_host_now_ms();
+      FpmArchiveSummary sum;
+      memset(&sum, 0, sizeof(sum));
+      sum.struct_size = (uint32_t)sizeof(sum);
+      sum.cmd = (int32_t)cmd->cmd;
+      sum.exit_code = errcode ? errcode : -1;
+      sum.volume_count = (arcinfo.arcfile.num_vols > 0) ? (uint32_t)arcinfo.arcfile.num_vols : 1U;
+      sum.elapsed_ms = (fpm_start_ms > 0 && now_ms >= fpm_start_ms) ? (now_ms - fpm_start_ms) : 0;
+      sum.entry_count = fpm_entries;
+      sum.file_count = fpm_files;
+      sum.dir_count = fpm_dirs;
+      sum.skipped_count = fpm_skipped;
+      sum.error_count = 1;
+      sum.total_orig_bytes = fpm_orig_bytes;
+      sum.total_packed_bytes = (uint64_t)arcinfo.arcfile.size();
+      sum.archive_path = cmd->arcname;
+      sum.first_volume_path = (arcinfo.arcfile.num_vols > 0 && arcinfo.arcfile.vols && arcinfo.arcfile.vols[0].name)
+                                ? arcinfo.arcfile.vols[0].name
+                                : cmd->arcname;
+      fpm_end_dispatched = true;
+      (void)fpm_host_archive_end(&sum);
+    }
     fpm_host_unload_all();
   }
+#else
+  (void)errcode;
 #endif
   compressionLib_cleanup();
 #ifdef FREEARC_SFX
   sfx_embed_cls_cleanup();
 #endif
+}
+
+void PROCESS::quit(int errcode)
+{
+  cleanup_after_abort(errcode);
   UI->Abort (cmd, errcode);
 }
