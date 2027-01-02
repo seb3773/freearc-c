@@ -752,7 +752,7 @@ def main():
 
     # P1-09: verify=0 must still reject tampered RAW payload with -8
     raw_incomp = os.urandom(4096)
-    for name in ("balz", "minecraftw", "mcm", "lz6", "hatanaka", "tovyct", "orz", "paqi", "pco", "rz"):
+    for name in ("balz", "minecraftw", "mcm", "lz6", "hatanaka", "tovyct", "orz", "paqi", "pco", "rz", "sqx"):
         if name not in handles:
             continue
         h = handles[name]

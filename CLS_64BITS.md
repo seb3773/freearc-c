@@ -62,6 +62,7 @@ The [`cls/`](cls/) directory provides portable, self-contained native CLS v0.10/
 | [`cls-base64`](cls/cls-base64/) | [`aklomp/base64`](https://github.com/aklomp/base64) | XML/JSON/MIME/SQL with embedded Base64 | Structural XML/JSON/MIME Base64 lossless pre-decoder (SIMD + `base64+reflate` synergy) |
 | [`cls-uharc`](cls/cls-uharc/) | [`seb3773/uharc`](https://github.com/seb3773/uharc) 0.6b | Legacy UHARC archives, small mixed packs | Chunked UHARC ALZ (`m1`–`m3`), PPM-II (`mx`), LZP (`mz`), EXE/MM filters |
 | [`cls-rz`](cls/cls-rz/) | [`seb3773/RZ-c`](https://github.com/seb3773/RZ-c) 1.03.7 | High-ratio general archives, mixed/multimedia/x86 | Chunked Razor RZ 1.03.7 (`RZC1`, `d=`/`w=1m..1023m`, `b=64k..64m`, `verify=0\|1`, stored fallback, pure C11) |
+| [`cls-sqx`](cls/cls-sqx/) | [`seb3773/Squeez-c`](https://github.com/seb3773/Squeez-c) 2.0 | Legacy SQX profiles, text (PPMd), WAV audio, general archives | Chunked SQX v1.1/v2.0 (`SQX1`, `m=1..7` LZH/Audio/PPMd/Ultra, `fmt=11\|20`, `d=32k..64m`, `order=2..16`, `mem=1..256`, `b=64k..64m`, `verify=0\|1`, stored fallback, pure C99) |
 | [`cls-nintendo`](cls/cls-nintendo/) | Original pure C11 (MIT) | Nintendo ROMs & assets (`.szs`, `.sarc`, `.bfres`, `.bclim`, `.arc`) | Bit-exact preflight-style precompressor for **Yaz0 / Yay0 / MIO0** (+ explicit `fmt=lz10\|lz11`), contiguous `raw` + compact `recipe` (`NTD1`, `b=1m..64m`, `max=1m..256m`, `verify=0\|1`, `CLS_THREAD_SAFE = 1`) |
 | [`cls-wavpack`](cls/cls-wavpack/) | [`dbry/WavPack`](https://github.com/dbry/WavPack) (`libwavpack`) | Float32 `.wav`, `.aiff`, RF64/BW64, raw PCM | Streaming bit-exact PCM/float32 WAV (RIFF/RF64/BW64), AIFF/AIFF-C, & `raw=` audio (`f`/`d`/`h`/`hh`, `x=0..6`) |
 | [`cls-kanzi`](cls/cls-kanzi/) | [`flanglet/kanzi-cpp`](https://github.com/flanglet/kanzi-cpp) v2.6.0 | Logs, text, structured binary, DNA | Multi-stage transforms + BWT/FPAQ/CM/TPAQ entropy (`l=0..9`, `t=`, `e=`, `b=`, `check=`) |
@@ -503,6 +504,7 @@ The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed un
 | `cls-base64` | [aklomp/base64](https://github.com/aklomp/base64) (Alfred Klomp) | — | BSD-2-Clause |
 | `cls-uharc` | [seb3773/uharc](https://github.com/seb3773/uharc) (pure C99 reimplementation inspired by Uwe Herklotz & `roytam1`) | 0.6b | MIT |
 | `cls-rz` | [seb3773/RZ-c](https://github.com/seb3773/RZ-c) (pure C11 Razor RZ 1.03.7 reimplementation, zero deps) | 1.03.7 | MIT |
+| `cls-sqx` | [seb3773/Squeez-c](https://github.com/seb3773/Squeez-c) (pure ANSI C99 SQX v1.1/v2.0 reimplementation, `-lm` on ELF) | 2.0 | MIT |
 | `cls-nintendo` | Original pure C11 bit-exact Yaz0/Yay0/MIO0/LZ10/LZ11 precompressor (zero deps) | 1.0.0 | MIT |
 | `cls-wavpack` | [dbry/WavPack](https://github.com/dbry/WavPack) (David Bryant) | `libwavpack` | BSD-3-Clause |
 | `cls-kanzi` | [flanglet/kanzi-cpp](https://github.com/flanglet/kanzi-cpp) (Frédéric Langlet) | v2.6.0 | Apache-2.0 |

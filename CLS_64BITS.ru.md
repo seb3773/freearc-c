@@ -61,6 +61,7 @@ FreeArc-c автоматически сканирует и загружает `c
 | [`cls-reflate`](cls/cls-reflate/) | [`madler/zlib`](https://github.com/madler/zlib) + [`ebiggers/libdeflate`](https://github.com/ebiggers/libdeflate) | Префильтр `.zip`, `.docx`, `.apk`, `.png`, `.gz` | Потоковый пре-декомпрессор без потерь для ZIP/GZIP/ZLIB/PNG-`IDAT` |
 | [`cls-base64`](cls/cls-base64/) | [`aklomp/base64`](https://github.com/aklomp/base64) | XML/JSON/MIME/SQL со встроенным Base64 | Структурный пре-декодер Base64 без потерь для XML/JSON/MIME (SIMD + синергия `base64+reflate`) |
 | [`cls-uharc`](cls/cls-uharc/) | [`seb3773/uharc`](https://github.com/seb3773/uharc) 0.6b | Старые архивы UHARC, небольшие смешанные пакеты | Блочный UHARC ALZ (`m1`–`m3`), PPM-II (`mx`), LZP (`mz`), фильтры EXE/MM |
+| [`cls-sqx`](cls/cls-sqx/) | [`seb3773/Squeez-c`](https://github.com/seb3773/Squeez-c) 2.0 | Устаревшие профили SQX, текст (PPMd), WAV, общие архивы | Блочный SQX v1.1/v2.0 (`SQX1`, `m=1..7` LZH/Audio/PPMd/Ultra, `fmt=11\|20`, `d=32k..64m`, `order=2..16`, `mem=1..256`, `b=64k..64m`, `verify=0\|1`, откат к raw, чистый C99) |
 | [`cls-nintendo`](cls/cls-nintendo/) | Оригинальный чистый C11 (MIT) | ROM и ресурсы Nintendo (`.szs`, `.sarc`, `.bfres`, `.bclim`, `.arc`) | Побайтово точный прекомпрессор **Yaz0 / Yay0 / MIO0** (+ явный `fmt=lz10\|lz11`), непрерывный `raw` + компактный `recipe` (`NTD1`, `verify=0\|1`, `CLS_THREAD_SAFE = 1`) |
 | [`cls-wavpack`](cls/cls-wavpack/) | [`dbry/WavPack`](https://github.com/dbry/WavPack) (`libwavpack`) | Float32 `.wav`, `.aiff`, RF64/BW64, сырой PCM | Потоковый побитово точный WAV PCM/float32 (RIFF/RF64/BW64), AIFF/AIFF-C и аудио `raw=` (`f`/`d`/`h`/`hh`, `x=0..6`) |
 | [`cls-kanzi`](cls/cls-kanzi/) | [`flanglet/kanzi-cpp`](https://github.com/flanglet/kanzi-cpp) v2.6.0 | Логи, текст, структурированные бинарники, ДНК | Многостадийные преобразования + энтропия BWT/FPAQ/CM/TPAQ (`l=0..9`, `t=`, `e=`, `b=`, `check=`) |
@@ -501,6 +502,7 @@ make -C cls/templates/rust arm64
 | `cls-reflate` | [madler/zlib](https://github.com/madler/zlib) и [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) (Eric Biggers) | zlib 1.4, libdeflate 1.24 | zlib / MIT |
 | `cls-base64` | [aklomp/base64](https://github.com/aklomp/base64) (Alfred Klomp) | — | BSD-2-Clause |
 | `cls-uharc` | [seb3773/uharc](https://github.com/seb3773/uharc) (переработка на чистом C99 по мотивам Uwe Herklotz и `roytam1`) | 0.6b | MIT |
+| `cls-sqx` | [seb3773/Squeez-c](https://github.com/seb3773/Squeez-c) (переработка SQX v1.1/v2.0 на чистом ANSI C99, `-lm` на ELF) | 2.0 | MIT |
 | `cls-nintendo` | Оригинальный чистый C11 побайтово точный прекомпрессор Yaz0/Yay0/MIO0/LZ10/LZ11 (без зависимостей) | 1.0.0 | MIT |
 | `cls-wavpack` | [dbry/WavPack](https://github.com/dbry/WavPack) (David Bryant) | `libwavpack` | BSD-3-Clause |
 | `cls-kanzi` | [flanglet/kanzi-cpp](https://github.com/flanglet/kanzi-cpp) (Frédéric Langlet) | v2.6.0 | Apache-2.0 |

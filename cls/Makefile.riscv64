@@ -81,10 +81,12 @@ XTOOL_RV64_OBJS  = $(patsubst cls-xtool/%.cpp,build/linux-riscv64/obj_xtool/src/
                     $(patsubst third_party/xtool/gdeflate/lib/%.c,build/linux-riscv64/obj_xtool/gdeflate/%.o,$(XTOOL_GE_C_SRCS) ) \
                     $(patsubst third_party/xtool/preflate/%.cpp,build/linux-riscv64/obj_xtool/preflate/%.o,$(XTOOL_PF_SRCS))
 
+SQX_RV64_OBJS   = $(patsubst $(SQX_DIR)/%.c,build/linux-riscv64/obj_sqx/%.o,$(SQX_LIB_SRCS))
+
 ZLIB_RV64_OBJS = $(patsubst third_party/zlib/%.c,build/linux-riscv64/obj_reflate/zlib/%.o,$(ZLIB_SRCS))
 
 .PHONY: riscv64
-riscv64: build/linux-riscv64/cls-lz4.so build/linux-riscv64/cls-zstd.so build/linux-riscv64/cls-zpaq.so build/linux-riscv64/cls-brotli.so build/linux-riscv64/cls-bzip3.so build/linux-riscv64/cls-lizard.so build/linux-riscv64/cls-lzav.so build/linux-riscv64/cls-bcm.so build/linux-riscv64/cls-bitshuffle.so build/linux-riscv64/cls-reflate.so build/linux-riscv64/cls-base64.so build/linux-riscv64/cls-wavpack.so build/linux-riscv64/cls-uharc.so build/linux-riscv64/cls-kanzi.so build/linux-riscv64/cls-nanozip.so build/linux-riscv64/cls-precomp.so build/linux-riscv64/cls-xtool.so build/linux-riscv64/xtool-dbgen build/linux-riscv64/cls-zlib.so build/linux-riscv64/cls-bsc.so build/linux-riscv64/cls-lzma2.so build/linux-riscv64/cls-webp.so build/linux-riscv64/cls-unpackmp2.so build/linux-riscv64/cls-dds.so build/linux-riscv64/cls-pcap.so build/linux-riscv64/cls-lzham.so build/linux-riscv64/cls-ecm.so build/linux-riscv64/cls-brunsli.so build/linux-riscv64/cls-balrogg.so build/linux-riscv64/cls-lzo.so build/linux-riscv64/cls-mp12.so build/linux-riscv64/cls-packpnm.so build/linux-riscv64/cls-glza.so build/linux-riscv64/cls-raw16.so build/linux-riscv64/cls-cso.so build/linux-riscv64/cls-ktx2.so build/linux-riscv64/cls-wwise.so build/linux-riscv64/cls-mesh.so build/linux-riscv64/cls-nest.so build/linux-riscv64/cls-minecraftw.so build/linux-riscv64/cls-balz.so build/linux-riscv64/cls-hatanaka.so build/linux-riscv64/cls-mcm.so build/linux-riscv64/cls-lz6.so build/linux-riscv64/cls-decalpha.so build/linux-riscv64/cls-zxc.so build/linux-riscv64/cls-flac.so build/linux-riscv64/cls-zipnn.so build/linux-riscv64/cls-dispack.so build/linux-riscv64/cls-misa77.so build/linux-riscv64/cls-wlz4.so build/linux-riscv64/cls-rz.so build/linux-riscv64/cls-nintendo.so
+riscv64: build/linux-riscv64/cls-lz4.so build/linux-riscv64/cls-zstd.so build/linux-riscv64/cls-zpaq.so build/linux-riscv64/cls-brotli.so build/linux-riscv64/cls-bzip3.so build/linux-riscv64/cls-lizard.so build/linux-riscv64/cls-lzav.so build/linux-riscv64/cls-bcm.so build/linux-riscv64/cls-bitshuffle.so build/linux-riscv64/cls-reflate.so build/linux-riscv64/cls-base64.so build/linux-riscv64/cls-wavpack.so build/linux-riscv64/cls-uharc.so build/linux-riscv64/cls-kanzi.so build/linux-riscv64/cls-nanozip.so build/linux-riscv64/cls-precomp.so build/linux-riscv64/cls-xtool.so build/linux-riscv64/xtool-dbgen build/linux-riscv64/cls-zlib.so build/linux-riscv64/cls-bsc.so build/linux-riscv64/cls-lzma2.so build/linux-riscv64/cls-webp.so build/linux-riscv64/cls-unpackmp2.so build/linux-riscv64/cls-dds.so build/linux-riscv64/cls-pcap.so build/linux-riscv64/cls-lzham.so build/linux-riscv64/cls-ecm.so build/linux-riscv64/cls-brunsli.so build/linux-riscv64/cls-balrogg.so build/linux-riscv64/cls-lzo.so build/linux-riscv64/cls-mp12.so build/linux-riscv64/cls-packpnm.so build/linux-riscv64/cls-glza.so build/linux-riscv64/cls-raw16.so build/linux-riscv64/cls-cso.so build/linux-riscv64/cls-ktx2.so build/linux-riscv64/cls-wwise.so build/linux-riscv64/cls-mesh.so build/linux-riscv64/cls-nest.so build/linux-riscv64/cls-minecraftw.so build/linux-riscv64/cls-balz.so build/linux-riscv64/cls-hatanaka.so build/linux-riscv64/cls-mcm.so build/linux-riscv64/cls-lz6.so build/linux-riscv64/cls-decalpha.so build/linux-riscv64/cls-zxc.so build/linux-riscv64/cls-flac.so build/linux-riscv64/cls-zipnn.so build/linux-riscv64/cls-dispack.so build/linux-riscv64/cls-misa77.so build/linux-riscv64/cls-wlz4.so build/linux-riscv64/cls-rz.so build/linux-riscv64/cls-nintendo.so build/linux-riscv64/cls-sqx.so
 
 build/linux-riscv64/cls-lz4.so: $(LZ4_SRCS) ../src/Compression/_CLS/cls.h
 	@mkdir -p build/linux-riscv64/obj_lz4
@@ -496,6 +498,15 @@ build/linux-riscv64/cls-nintendo.so: $(NINTENDO_DEPS)
 	@mkdir -p build/linux-riscv64
 	$(CC_RISCV64) -shared -std=c11 $(RISCV64_CFLAGS) -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) -I. -Icls-nintendo $(NINTENDO_SRCS) \
 	  -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -o $@
+
+build/linux-riscv64/obj_sqx/%.o: $(SQX_DIR)/%.c $(SQX_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CC_RISCV64) -c -std=c99 $(LIB_FLAGS_O3_C) -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DNDEBUG $(SQX_INC) $< -o $@
+
+build/linux-riscv64/cls-sqx.so: cls-sqx/cls-sqx.c $(SQX_RV64_OBJS) cls_crc32.h cls-exports.map ../src/Compression/_CLS/cls.h
+	@mkdir -p build/linux-riscv64
+	$(CC_RISCV64) -shared -std=c99 $(RISCV64_CFLAGS) -DNDEBUG -ffunction-sections -fdata-sections $(CLS_INC) -I. $(SQX_INC) cls-sqx/cls-sqx.c $(SQX_RV64_OBJS) \
+	  -lm -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now -Wl,--version-script=cls-exports.map -o $@
 
 build/linux-riscv64/cls-wlz4.so: $(WLZ4_DEPS)
 	@mkdir -p build/linux-riscv64 build/linux-riscv64/obj_wlz4

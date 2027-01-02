@@ -8224,6 +8224,39 @@ PY
   pass_case "Bundled cls-rz.so (Razor RZ 1.03.7, b=64k:d=1m, stored fallback, empty, Win64 cross-decode, invalid opt check)"
 fi
 
+if [ -f "$ROOT_DIR/cls/build/linux/cls-sqx.so" ] && [ -f "$ROOT_DIR/cls/build/win64/cls-sqx.dll" ]; then
+  echo ""
+  echo "=== Bundled cls-sqx (Squeez-c SQX v1.1/v2.0) ==="
+  mkdir -p "$TMP/sqx_in" "$TMP/sqx_out" "$TMP/sqx_out_win" "$TMP/sqx_lin_bin" "$TMP/sqx_win_bin"
+  cp "$ARC_LIN" "$UNARC_LIN" "$ROOT_DIR/cls/build/linux/cls-sqx.so" "$TMP/sqx_lin_bin/"
+  python3 - "$TMP/sqx_in" <<'PY'
+import os, random, sys
+d = sys.argv[1]
+rng = random.Random(2006)
+open(os.path.join(d, "text.txt"), "wb").write(b"SQX v1.1/v2.0 CLS integration test line!\n" * 1500)
+open(os.path.join(d, "rand.bin"), "wb").write(rng.randbytes(70000))
+open(os.path.join(d, "empty.bin"), "wb").write(b"")
+PY
+  for sm in "sqx:m=4:fmt=11:b=64k:d=1m" "sqx:m=6:order=6:mem=16:b=64k" "sqx:m=7:b=64k:d=1m"; do
+    rm -rf "$TMP/sqx_out" "$TMP/sqx_out_win"
+    mkdir -p "$TMP/sqx_out" "$TMP/sqx_out_win"
+    "$TMP/sqx_lin_bin/arc" a -cfg- -y "-m$sm" "$TMP/sqx_lin.arc" -dp"$TMP/sqx_in" -r . >/dev/null
+    "$TMP/sqx_lin_bin/unarc" x -cfg- -y -dp"$TMP/sqx_out" "$TMP/sqx_lin.arc" >/dev/null
+    diff -ru "$TMP/sqx_in" "$TMP/sqx_out"
+    if command -v wine >/dev/null 2>&1 && [ -f "$UNARC_WIN" ]; then
+      cp "$UNARC_WIN" "$ROOT_DIR/cls/build/win64/cls-sqx.dll" "$TMP/sqx_win_bin/"
+      WINEDEBUG=-all wine "$TMP/sqx_win_bin/unarc.exe" x -cfg- -y -dp"$TMP/sqx_out_win" "$TMP/sqx_lin.arc" >/dev/null 2>&1
+      diff -ru "$TMP/sqx_in" "$TMP/sqx_out_win"
+    fi
+    rm -f "$TMP/sqx_lin.arc"
+  done
+  if "$TMP/sqx_lin_bin/arc" a -cfg- -y -msqx:fmt=11:m=7 "$TMP/sqx_bad.arc" "$TMP/sqx_in/text.txt" >/dev/null 2>&1; then
+    echo "FAIL: cls-sqx accepted invalid option sqx:fmt=11:m=7" >&2
+    exit 1
+  fi
+  pass_case "Bundled cls-sqx.so (Squeez-c SQX v1.1/v2.0, m=4/6/7, stored fallback, empty, Win64 cross-decode, invalid opt check)"
+fi
+
 if [ -f "$ROOT_DIR/cls/build/linux/cls-paqi.so" ] && [ -f "$ROOT_DIR/cls/build/win64/cls-paqi.dll" ]; then
   echo ""
   echo "=== Bundled cls-paqi (baiango/paqi MIT-0, bit-exact JPEG/BMP/PPM/TGA) ==="
