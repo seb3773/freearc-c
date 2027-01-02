@@ -49,8 +49,8 @@ The [`cls/`](cls/) directory provides portable, self-contained native CLS v0.10/
 
 | Plugin | Upstream / Engine | Typical Use | Strength |
 |---|---|---|---|
-| [`cls-zstd`](cls/cls-zstd/) | [`facebook/zstd`](https://github.com/facebook/zstd) v1.5.7 | General data, builds, daily archives | Balanced fast-to-high-ratio streaming (`l=1..22`, `ldm`, MT) |
-| [`cls-lz4`](cls/cls-lz4/) | [`lz4/lz4`](https://github.com/lz4/lz4) v1.11.1 | Scratch backups, real-time / fast unpack | Ultra-fast compression & multi-GB/s decompression |
+| [`cls-zstd`](cls/cls-zstd/) | [`facebook/zstd`](https://github.com/facebook/zstd) v1.6.0 | General data, builds, daily archives | Balanced fast-to-high-ratio streaming (`l=1..22`, `ldm`, MT) |
+| [`cls-lz4`](cls/cls-lz4/) | [`lz4/lz4`](https://github.com/lz4/lz4) v1.12.0 | Scratch backups, real-time / fast unpack | Ultra-fast compression & multi-GB/s decompression |
 | [`cls-zpaq`](cls/cls-zpaq/) | [`zpaq/zpaq`](https://github.com/zpaq/zpaq) (`libzpaq` v7.12) | Maximum-ratio compact / hard archives | High-ratio context mixing (`0..5`, strict level-2 format, JIT on x64) |
 | [`cls-brotli`](cls/cls-brotli/) | [`google/brotli`](https://github.com/google/brotli) v1.2.1 | Web assets, JSON/HTML/JS/CSS, text | Excellent text/HTML/JSON/JS ratio (`q=0..11`, `:t`, large window) |
 | [`cls-bzip3`](cls/cls-bzip3/) | [`iczelia/bzip3`](https://github.com/iczelia/bzip3) v1.5.5 | Text corpora, source trees, logs | Strong BWT+LZP+CM ratio (`BZ3v1`, LGPL-3.0-or-later plugin) |
@@ -491,8 +491,8 @@ The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed un
 
 | Plugin | Upstream Repository & Author(s) | Version / Commit | License |
 |---|---|---|---|
-| `cls-zstd` | [facebook/zstd](https://github.com/facebook/zstd) (Meta) | v1.5.7 | BSD-3-Clause |
-| `cls-lz4` | [lz4/lz4](https://github.com/lz4/lz4) (Yann Collet) | v1.11.1 | BSD-2-Clause |
+| `cls-zstd` | [facebook/zstd](https://github.com/facebook/zstd) (Meta) | v1.6.0 | BSD-3-Clause |
+| `cls-lz4` | [lz4/lz4](https://github.com/lz4/lz4) (Yann Collet) | v1.12.0 | BSD-2-Clause |
 | `cls-zpaq` | [zpaq/zpaq](https://github.com/zpaq/zpaq) / [mattmahoney.net/zpaq](https://mattmahoney.net/zpaq/) (`libzpaq`, Matt Mahoney) | v7.15 | Public Domain / Unlicense |
 | `cls-brotli` | [google/brotli](https://github.com/google/brotli) (Google) | v1.2.1 | MIT |
 | `cls-bzip3` | [iczelia/bzip3](https://github.com/iczelia/bzip3) (Kamila Szewczyk) | v1.5.5 | LGPL-3.0-or-later |
@@ -500,7 +500,7 @@ The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed un
 | `cls-lzav` | [avaneev/lzav](https://github.com/avaneev/lzav) (Aleksey Vaneev) | v7.2 | MIT |
 | `cls-bcm` | [encode84/bcm](https://github.com/encode84/bcm) (Ilya Muravyov) & [IlyaGrebnov/libsais](https://github.com/IlyaGrebnov/libsais) | — | Apache-2.0 (+ LLVM Exceptions for `libsais`) |
 | `cls-bitshuffle` | [kiyo-masui/bitshuffle](https://github.com/kiyo-masui/bitshuffle) (Kiyoshi Masui) | — | MIT |
-| `cls-reflate` | [madler/zlib](https://github.com/madler/zlib) & [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) (Eric Biggers) | zlib 1.4, libdeflate 1.24 | zlib / MIT |
+| `cls-reflate` | [madler/zlib](https://github.com/madler/zlib) & [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) (Eric Biggers) | zlib 1.4, libdeflate 1.27 | zlib / MIT |
 | `cls-base64` | [aklomp/base64](https://github.com/aklomp/base64) (Alfred Klomp) | — | BSD-2-Clause |
 | `cls-uharc` | [seb3773/uharc](https://github.com/seb3773/uharc) (pure C99 reimplementation inspired by Uwe Herklotz & `roytam1`) | 0.6b | MIT |
 | `cls-rz` | [seb3773/RZ-c](https://github.com/seb3773/RZ-c) (pure C11 Razor RZ 1.03.7 reimplementation, zero deps) | 1.03.7 | MIT |
@@ -528,7 +528,7 @@ The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed un
 | `cls-glza` | [kidq330/GLZA](https://github.com/kidq330/GLZA) (Kennon Conrad) | — | Apache-2.0 |
 | `cls-raw16` | [team-charls/charls](https://github.com/team-charls/charls) (Team CharLS, JPEG-LS) | — | BSD-3-Clause |
 | `cls-cso` | Self-contained + vendored `preflate` & [lz4/lz4](https://github.com/lz4/lz4) | — | Apache-2.0 / BSD-2-Clause |
-| `cls-ktx2` | Self-contained + vendored [facebook/zstd](https://github.com/facebook/zstd), zlib, & [richgel999/miniz](https://github.com/richgel999/miniz) 2.2.0 | 1.5.7 / 2.2.0 | BSD-3-Clause / zlib / MIT |
+| `cls-ktx2` | Self-contained + vendored [facebook/zstd](https://github.com/facebook/zstd), zlib, & [richgel999/miniz](https://github.com/richgel999/miniz) 2.2.0 | 1.6.0 / 2.2.0 | BSD-3-Clause / zlib / MIT |
 | `cls-wwise` | [hcs64/ww2ogg](https://github.com/hcs64/ww2ogg) 0.24 + WavPack + [iczelia/balrogg](https://github.com/iczelia/balrogg) | 0.24 | BSD / BSD / GPL-3.0 |
 | `cls-mesh` | [zeux/meshoptimizer](https://github.com/zeux/meshoptimizer) (Arseny Kapoulkine) — local patch adds thread-safe `meshopt_encodeIndexBufferVersion` / `meshopt_encodeIndexSequenceVersion` (bitstream unchanged) | v1.3 (`9e1f07b159d3cb777f1c67ed31fc11fd117986f4`) | MIT |
 | `cls-minecraftw` | Self-contained (Hilbert 32×32 concept from [ChaoticTrials/sbk](https://github.com/ChaoticTrials/sbk), MIT) + vendored `preflate` & [lz4/lz4](https://github.com/lz4/lz4) | — | GPL-2.0 / Apache-2.0 / BSD-2-Clause |

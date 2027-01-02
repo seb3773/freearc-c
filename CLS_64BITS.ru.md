@@ -49,8 +49,8 @@ FreeArc-c автоматически сканирует и загружает `c
 
 | Плагин | Upstream / движок | Типичное применение | Сильные стороны |
 |---|---|---|---|
-| [`cls-zstd`](cls/cls-zstd/) | [`facebook/zstd`](https://github.com/facebook/zstd) v1.5.7 | Общие данные, сборки, повседневные архивы | Сбалансированное потоковое сжатие от быстрого до высокого (`l=1..22`, `ldm`, MT) |
-| [`cls-lz4`](cls/cls-lz4/) | [`lz4/lz4`](https://github.com/lz4/lz4) v1.11.1 | Временные бэкапы, распаковка в реальном времени / быстрая | Сверхбыстрое сжатие и распаковка на скорости в несколько ГБ/с |
+| [`cls-zstd`](cls/cls-zstd/) | [`facebook/zstd`](https://github.com/facebook/zstd) v1.6.0 | Общие данные, сборки, повседневные архивы | Сбалансированное потоковое сжатие от быстрого до высокого (`l=1..22`, `ldm`, MT) |
+| [`cls-lz4`](cls/cls-lz4/) | [`lz4/lz4`](https://github.com/lz4/lz4) v1.12.0 | Временные бэкапы, распаковка в реальном времени / быстрая | Сверхбыстрое сжатие и распаковка на скорости в несколько ГБ/с |
 | [`cls-zpaq`](cls/cls-zpaq/) | [`zpaq/zpaq`](https://github.com/zpaq/zpaq) (`libzpaq` v7.12) | Компактные / сложные архивы с максимальным сжатием | Контекстное смешивание с высоким коэффициентом (`0..5`, строгий формат уровня 2, JIT на x64) |
 | [`cls-brotli`](cls/cls-brotli/) | [`google/brotli`](https://github.com/google/brotli) v1.2.1 | Веб-ресурсы, JSON/HTML/JS/CSS, текст | Отличный коэффициент на тексте/HTML/JSON/JS (`q=0..11`, `:t`, большое окно) |
 | [`cls-bzip3`](cls/cls-bzip3/) | [`iczelia/bzip3`](https://github.com/iczelia/bzip3) v1.5.5 | Текстовые корпусы, деревья исходников, логи | Сильное сжатие BWT+LZP+CM (`BZ3v1`, плагин LGPL-3.0-or-later) |
@@ -490,8 +490,8 @@ make -C cls/templates/rust arm64
 
 | Плагин | Upstream-репозиторий и автор(ы) | Версия / коммит | Лицензия |
 |---|---|---|---|
-| `cls-zstd` | [facebook/zstd](https://github.com/facebook/zstd) (Meta) | v1.5.7 | BSD-3-Clause |
-| `cls-lz4` | [lz4/lz4](https://github.com/lz4/lz4) (Yann Collet) | v1.11.1 | BSD-2-Clause |
+| `cls-zstd` | [facebook/zstd](https://github.com/facebook/zstd) (Meta) | v1.6.0 | BSD-3-Clause |
+| `cls-lz4` | [lz4/lz4](https://github.com/lz4/lz4) (Yann Collet) | v1.12.0 | BSD-2-Clause |
 | `cls-zpaq` | [zpaq/zpaq](https://github.com/zpaq/zpaq) / [mattmahoney.net/zpaq](https://mattmahoney.net/zpaq/) (`libzpaq`, Matt Mahoney) | v7.15 | Public Domain / Unlicense |
 | `cls-brotli` | [google/brotli](https://github.com/google/brotli) (Google) | v1.2.1 | MIT |
 | `cls-bzip3` | [iczelia/bzip3](https://github.com/iczelia/bzip3) (Kamila Szewczyk) | v1.5.5 | LGPL-3.0-or-later |
@@ -499,7 +499,7 @@ make -C cls/templates/rust arm64
 | `cls-lzav` | [avaneev/lzav](https://github.com/avaneev/lzav) (Aleksey Vaneev) | v7.2 | MIT |
 | `cls-bcm` | [encode84/bcm](https://github.com/encode84/bcm) (Ilya Muravyov) и [IlyaGrebnov/libsais](https://github.com/IlyaGrebnov/libsais) | — | Apache-2.0 (+ LLVM Exceptions для `libsais`) |
 | `cls-bitshuffle` | [kiyo-masui/bitshuffle](https://github.com/kiyo-masui/bitshuffle) (Kiyoshi Masui) | — | MIT |
-| `cls-reflate` | [madler/zlib](https://github.com/madler/zlib) и [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) (Eric Biggers) | zlib 1.4, libdeflate 1.24 | zlib / MIT |
+| `cls-reflate` | [madler/zlib](https://github.com/madler/zlib) и [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) (Eric Biggers) | zlib 1.4, libdeflate 1.27 | zlib / MIT |
 | `cls-base64` | [aklomp/base64](https://github.com/aklomp/base64) (Alfred Klomp) | — | BSD-2-Clause |
 | `cls-uharc` | [seb3773/uharc](https://github.com/seb3773/uharc) (переработка на чистом C99 по мотивам Uwe Herklotz и `roytam1`) | 0.6b | MIT |
 | `cls-sqx` | [seb3773/Squeez-c](https://github.com/seb3773/Squeez-c) (переработка SQX v1.1/v2.0 на чистом ANSI C99, `-lm` на ELF) | 2.0 | MIT |
@@ -526,7 +526,7 @@ make -C cls/templates/rust arm64
 | `cls-glza` | [kidq330/GLZA](https://github.com/kidq330/GLZA) (Kennon Conrad) | — | Apache-2.0 |
 | `cls-raw16` | [team-charls/charls](https://github.com/team-charls/charls) (Team CharLS, JPEG-LS) | — | BSD-3-Clause |
 | `cls-cso` | Самодостаточный + включённые `preflate` и [lz4/lz4](https://github.com/lz4/lz4) | — | Apache-2.0 / BSD-2-Clause |
-| `cls-ktx2` | Самодостаточный + включённые [facebook/zstd](https://github.com/facebook/zstd), zlib и [richgel999/miniz](https://github.com/richgel999/miniz) 2.2.0 | 1.5.7 / 2.2.0 | BSD-3-Clause / zlib / MIT |
+| `cls-ktx2` | Самодостаточный + включённые [facebook/zstd](https://github.com/facebook/zstd), zlib и [richgel999/miniz](https://github.com/richgel999/miniz) 2.2.0 | 1.6.0 / 2.2.0 | BSD-3-Clause / zlib / MIT |
 | `cls-wwise` | [hcs64/ww2ogg](https://github.com/hcs64/ww2ogg) 0.24 + WavPack + [iczelia/balrogg](https://github.com/iczelia/balrogg) | 0.24 | BSD / BSD / GPL-3.0 |
 | `cls-mesh` | [zeux/meshoptimizer](https://github.com/zeux/meshoptimizer) (Arseny Kapoulkine) — локальный патч добавляет потокобезопасные `meshopt_encodeIndexBufferVersion` / `meshopt_encodeIndexSequenceVersion` (битовый поток не изменён) | v1.3 (`9e1f07b159d3cb777f1c67ed31fc11fd117986f4`) | MIT |
 | `cls-minecraftw` | Самодостаточный (идея кривой Гильберта 32×32 из [ChaoticTrials/sbk](https://github.com/ChaoticTrials/sbk), MIT) + включённые `preflate` и [lz4/lz4](https://github.com/lz4/lz4) | — | GPL-2.0 / Apache-2.0 / BSD-2-Clause |
