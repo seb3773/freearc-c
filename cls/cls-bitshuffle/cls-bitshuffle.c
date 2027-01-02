@@ -25,14 +25,19 @@
 #define BSHF_MAGIC_2 'H'
 #define BSHF_MAGIC_3 'F'
 #define BSHF_FMT_VER 1U
+#define BSHF_FMT_BYTEDELTA 2U
+#define BSHF_MODE_BIT 0U
+#define BSHF_MODE_BYTEDELTA 1U
 #define BSHF_MIN_ELEM 1U
 #define BSHF_MAX_ELEM 64U
 #define BSHF_MIN_BLK 65536U
 #define BSHF_MAX_BLK (16U * 1024U * 1024U)
 #define BSHF_DEF_BLK (1U * 1024U * 1024U)
+#define BSHF_BD_SAMPLE_MAX 16384U
 
 typedef struct {
-  uint32_t elem_size; /* 1..64 (default 4: float32/int32) */
+  uint32_t mode;      /* BSHF_MODE_BIT (default) or BSHF_MODE_BYTEDELTA */
+  uint32_t elem_size; /* 1..64 (bit mode default 4); 0=auto allowed in bytedelta mode */
   uint32_t blk_size;  /* chunk size [64 KiB, 16 MiB] (default 1 MiB) */
 } BitshuffleOpts;
 
@@ -103,6 +108,8 @@ static uint32_t align_blk(uint32_t blk_size, uint32_t elem_size) {
 }
 
 static int parse_bshf_opts(const char *param_str, BitshuffleOpts *opts) {
+  int elem_set = 0;
+  opts->mode = BSHF_MODE_BIT;
   opts->elem_size = 4U;
   opts->blk_size = BSHF_DEF_BLK;
 
@@ -131,22 +138,50 @@ static int parse_bshf_opts(const char *param_str, BitshuffleOpts *opts) {
       for (char *q = tok; *q; ++q)
         *q = (char)tolower((unsigned char)*q);
 
-      if (strncmp(tok, "e=", 2) == 0) {
-        if (!parse_uint_range(tok + 2, BSHF_MIN_ELEM, BSHF_MAX_ELEM,
-                              &opts->elem_size))
+      if (strcmp(tok, "mode=bit") == 0 || strcmp(tok, "bit") == 0) {
+        opts->mode = BSHF_MODE_BIT;
+      } else if (strcmp(tok, "mode=bytedelta") == 0 ||
+                 strcmp(tok, "mode=bdelta") == 0 ||
+                 strcmp(tok, "mode=bd") == 0 ||
+                 strcmp(tok, "mode=struct") == 0 ||
+                 strcmp(tok, "bytedelta") == 0 ||
+                 strcmp(tok, "bdelta") == 0 ||
+                 strcmp(tok, "bd") == 0) {
+        opts->mode = BSHF_MODE_BYTEDELTA;
+      } else if (strncmp(tok, "stride=", 7) == 0) {
+        if (strcmp(tok + 7, "auto") == 0 || strcmp(tok + 7, "0") == 0) {
+          opts->elem_size = 0U;
+        } else if (!parse_uint_range(tok + 7, BSHF_MIN_ELEM, BSHF_MAX_ELEM,
+                                     &opts->elem_size)) {
           return 0;
+        }
+        elem_set = 1;
+      } else if (strncmp(tok, "e=", 2) == 0) {
+        if (strcmp(tok + 2, "auto") == 0 || strcmp(tok + 2, "0") == 0) {
+          opts->elem_size = 0U;
+        } else if (!parse_uint_range(tok + 2, BSHF_MIN_ELEM, BSHF_MAX_ELEM,
+                                     &opts->elem_size)) {
+          return 0;
+        }
+        elem_set = 1;
       } else if (strncmp(tok, "elem=", 5) == 0) {
-        if (!parse_uint_range(tok + 5, BSHF_MIN_ELEM, BSHF_MAX_ELEM,
-                              &opts->elem_size))
+        if (strcmp(tok + 5, "auto") == 0 || strcmp(tok + 5, "0") == 0) {
+          opts->elem_size = 0U;
+        } else if (!parse_uint_range(tok + 5, BSHF_MIN_ELEM, BSHF_MAX_ELEM,
+                                     &opts->elem_size)) {
           return 0;
+        }
+        elem_set = 1;
       } else if (tok[0] == 'e' && isdigit((unsigned char)tok[1])) {
         if (!parse_uint_range(tok + 1, BSHF_MIN_ELEM, BSHF_MAX_ELEM,
                               &opts->elem_size))
           return 0;
+        elem_set = 1;
       } else if (isdigit((unsigned char)tok[0])) {
         if (!parse_uint_range(tok, BSHF_MIN_ELEM, BSHF_MAX_ELEM,
                               &opts->elem_size))
           return 0;
+        elem_set = 1;
       } else if (strncmp(tok, "b=", 2) == 0) {
         if (!parse_bshf_blk(tok + 2, &opts->blk_size))
           return 0;
@@ -159,8 +194,90 @@ static int parse_bshf_opts(const char *param_str, BitshuffleOpts *opts) {
     }
   }
 
-  opts->blk_size = align_blk(opts->blk_size, opts->elem_size);
+  if (opts->mode == BSHF_MODE_BYTEDELTA) {
+    if (!elem_set)
+      opts->elem_size = 0U; /* auto-detect stride 1..64 per chunk */
+    if (opts->elem_size > BSHF_MAX_ELEM)
+      return 0;
+  } else {
+    if (opts->elem_size < BSHF_MIN_ELEM || opts->elem_size > BSHF_MAX_ELEM)
+      return 0;
+    opts->blk_size = align_blk(opts->blk_size, opts->elem_size);
+  }
   return 1;
+}
+
+static uint64_t hist_ic(const uint32_t hist[256]) {
+  uint64_t sum = 0;
+  for (int i = 0; i < 256; ++i) {
+    uint64_t c = hist[i];
+    sum += c * c;
+  }
+  return sum;
+}
+
+/* Auto-detect fixed record stride 1..64 using normalized byte-delta index of
+ * coincidence (zero float, deterministic across all ISAs). Ascending scan with
+ * >1% tie-break favors the fundamental period over harmonics (e.g. 12 over 24).
+ * Returns 0 (raw passthrough) unless best stride beats raw by >= 15%. */
+static uint32_t detect_bytedelta_stride(const uint8_t *buf, size_t len) {
+  if (len < 128)
+    return 0;
+  size_t slen = (len < BSHF_BD_SAMPLE_MAX) ? len : (size_t)BSHF_BD_SAMPLE_MAX;
+  uint32_t hist[256];
+  memset(hist, 0, sizeof(hist));
+  for (size_t i = 0; i < slen; ++i)
+    hist[buf[i]]++;
+  double raw_norm = (double)hist_ic(hist) / ((double)slen * (double)slen);
+  double best_norm = raw_norm * 1.15;
+  uint32_t best_s = 0;
+
+  uint32_t max_s = (slen / 8U < BSHF_MAX_ELEM) ? (uint32_t)(slen / 8U) : BSHF_MAX_ELEM;
+  for (uint32_t s = 1U; s <= max_s; ++s) {
+    size_t n = slen - (size_t)s;
+    memset(hist, 0, sizeof(hist));
+    for (size_t i = (size_t)s; i < slen; ++i)
+      hist[(uint8_t)(buf[i] - buf[i - (size_t)s])]++;
+    double norm = (double)hist_ic(hist) / ((double)n * (double)n);
+    if (norm > best_norm * (best_s == 0 ? 1.0 : 1.01)) {
+      best_norm = norm;
+      best_s = s;
+    }
+  }
+  return best_s;
+}
+
+static void bytedelta_encode(const uint8_t *src, uint8_t *dst, size_t len,
+                             uint32_t stride) {
+  size_t rows = len / (size_t)stride;
+  size_t main_bytes = rows * (size_t)stride;
+  for (uint32_t col = 0; col < stride; ++col) {
+    uint8_t prev = 0;
+    uint8_t *out = dst + (size_t)col * rows;
+    for (size_t r = 0; r < rows; ++r) {
+      uint8_t v = src[r * (size_t)stride + (size_t)col];
+      out[r] = (uint8_t)(v - prev);
+      prev = v;
+    }
+  }
+  if (len > main_bytes)
+    memcpy(dst + main_bytes, src + main_bytes, len - main_bytes);
+}
+
+static void bytedelta_decode(const uint8_t *src, uint8_t *dst, size_t len,
+                             uint32_t stride) {
+  size_t rows = len / (size_t)stride;
+  size_t main_bytes = rows * (size_t)stride;
+  for (uint32_t col = 0; col < stride; ++col) {
+    uint8_t acc = 0;
+    const uint8_t *in = src + (size_t)col * rows;
+    for (size_t r = 0; r < rows; ++r) {
+      acc = (uint8_t)(acc + in[r]);
+      dst[r * (size_t)stride + (size_t)col] = acc;
+    }
+  }
+  if (len > main_bytes)
+    memcpy(dst + main_bytes, src + main_bytes, len - main_bytes);
 }
 
 static int cls_read_exact(CLS_CALLBACK callback, void *instance, uint8_t *dst,
@@ -214,8 +331,9 @@ static int cls_bshf_compress(CLS_CALLBACK callback, void *instance) {
   }
 
   int rc = CLS_OK;
+  uint8_t ver = (opts.mode == BSHF_MODE_BYTEDELTA) ? BSHF_FMT_BYTEDELTA : BSHF_FMT_VER;
   uint8_t hdr[10] = {BSHF_MAGIC_0, BSHF_MAGIC_1, BSHF_MAGIC_2, BSHF_MAGIC_3,
-                     BSHF_FMT_VER, (uint8_t)opts.elem_size, 0, 0, 0, 0};
+                     ver, (uint8_t)opts.elem_size, 0, 0, 0, 0};
   write_le32(hdr + 6, opts.blk_size);
   rc = cls_write_all(callback, instance, hdr, sizeof(hdr));
   if (rc != CLS_OK)
@@ -228,6 +346,29 @@ static int cls_bshf_compress(CLS_CALLBACK callback, void *instance) {
       goto cleanup;
     if (got == 0)
       break;
+
+    if (opts.mode == BSHF_MODE_BYTEDELTA) {
+      uint32_t stride = (opts.elem_size == 0U)
+                            ? detect_bytedelta_stride(in_buf, got)
+                            : opts.elem_size;
+      const uint8_t *payload = in_buf;
+      if (stride > 0U && got >= (size_t)stride) {
+        bytedelta_encode(in_buf, out_buf, got, stride);
+        payload = out_buf;
+      } else {
+        stride = 0U;
+      }
+      uint8_t chdr[5];
+      write_le32(chdr, (uint32_t)got);
+      chdr[4] = (uint8_t)stride;
+      rc = cls_write_all(callback, instance, chdr, 5);
+      if (rc != CLS_OK)
+        goto cleanup;
+      rc = cls_write_all(callback, instance, payload, got);
+      if (rc != CLS_OK)
+        goto cleanup;
+      continue;
+    }
 
     size_t gran = (size_t)opts.elem_size * 8U;
     size_t main_elems = (got / gran) * 8U;
@@ -274,14 +415,21 @@ static int cls_bshf_decompress(CLS_CALLBACK callback, void *instance) {
     return rc;
   if (got != sizeof(hdr) || hdr[0] != BSHF_MAGIC_0 || hdr[1] != BSHF_MAGIC_1 ||
       hdr[2] != BSHF_MAGIC_2 || hdr[3] != BSHF_MAGIC_3 ||
-      hdr[4] != BSHF_FMT_VER)
+      (hdr[4] != BSHF_FMT_VER && hdr[4] != BSHF_FMT_BYTEDELTA))
     return CLS_ERROR_BAD_COMPRESSED_DATA;
 
+  uint32_t fmt_ver = hdr[4];
   uint32_t elem_size = hdr[5];
   uint32_t blk_size = read_le32(hdr + 6);
-  if (elem_size < BSHF_MIN_ELEM || elem_size > BSHF_MAX_ELEM ||
-      blk_size < (uint32_t)elem_size * 8U || blk_size > BSHF_MAX_BLK)
-    return CLS_ERROR_BAD_COMPRESSED_DATA;
+  if (fmt_ver == BSHF_FMT_BYTEDELTA) {
+    if (elem_size > BSHF_MAX_ELEM || blk_size < BSHF_MIN_BLK ||
+        blk_size > BSHF_MAX_BLK)
+      return CLS_ERROR_BAD_COMPRESSED_DATA;
+  } else {
+    if (elem_size < BSHF_MIN_ELEM || elem_size > BSHF_MAX_ELEM ||
+        blk_size < (uint32_t)elem_size * 8U || blk_size > BSHF_MAX_BLK)
+      return CLS_ERROR_BAD_COMPRESSED_DATA;
+  }
 
   uint8_t *in_buf = (uint8_t *)malloc(blk_size);
   uint8_t *out_buf = (uint8_t *)malloc(blk_size);
@@ -319,6 +467,20 @@ static int cls_bshf_decompress(CLS_CALLBACK callback, void *instance) {
       goto cleanup;
     }
 
+    uint32_t chunk_stride = 0U;
+    if (fmt_ver == BSHF_FMT_BYTEDELTA) {
+      uint8_t sbyte = 0;
+      size_t sgot = 0;
+      rc = cls_read_exact(callback, instance, &sbyte, 1, &sgot);
+      if (rc != CLS_OK)
+        goto cleanup;
+      if (sgot != 1 || sbyte > BSHF_MAX_ELEM) {
+        rc = CLS_ERROR_BAD_COMPRESSED_DATA;
+        goto cleanup;
+      }
+      chunk_stride = sbyte;
+    }
+
     size_t dgot = 0;
     rc = cls_read_exact(callback, instance, in_buf, chunk_len, &dgot);
     if (rc != CLS_OK)
@@ -326,6 +488,18 @@ static int cls_bshf_decompress(CLS_CALLBACK callback, void *instance) {
     if (dgot != chunk_len) {
       rc = CLS_ERROR_BAD_COMPRESSED_DATA;
       goto cleanup;
+    }
+
+    if (fmt_ver == BSHF_FMT_BYTEDELTA) {
+      const uint8_t *out_ptr = in_buf;
+      if (chunk_stride > 0U && chunk_len >= chunk_stride) {
+        bytedelta_decode(in_buf, out_buf, chunk_len, chunk_stride);
+        out_ptr = out_buf;
+      }
+      rc = cls_write_all(callback, instance, out_ptr, chunk_len);
+      if (rc != CLS_OK)
+        goto cleanup;
+      continue;
     }
 
     size_t gran = (size_t)elem_size * 8U;
@@ -361,8 +535,8 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   case CLS_INIT:
     callback(instance, CLS_ID, (void *)"cls.bitshuffle.04", 0);
     callback(instance, CLS_VERSION, (void *)"0.5.2", 0);
-    (void)callback(instance, CLS_DESC, (void *)"Bit-transpose filter for typed numeric arrays", 0);
-    (void)callback(instance, CLS_HELP, (void *)"Usage: -mbitshuffle[:e=1..64][:b=64k..16m]  (aliases: elem=<n>, default e=4, b=1m)", 0);
+    (void)callback(instance, CLS_DESC, (void *)"Bit-transpose & byte-shuffle+delta filter for numeric/record arrays", 0);
+    (void)callback(instance, CLS_HELP, (void *)"Usage: -mbitshuffle[:mode=bit|bytedelta][:e=1..64][:b=64k..16m]  (aliases: bd, stride=auto|1..64, elem=<n>)", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);
     return CLS_OK;
 
