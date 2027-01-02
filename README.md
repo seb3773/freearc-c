@@ -72,23 +72,23 @@ This project fills this 15-year gap with a **100% native C/C++ suite** built dir
   * Restores symbolic links (`symlink -> target`) transparently.
   * Deep directory hierarchies, wildcard patterns, and `@listfile` support.
 * **Unix Pipelines**:
-  * Decompress single or multiple files directly to standard output (`arc p`, `unarc p`, `-so`).
+  * Decompress single or multiple files directly to standard output (`arc p`, `unarc p`, or `-so` together with a command such as `unarc x -so archive file`).
 
 ---
 
 ## Generated Binaries
 
-Binaries produced by the build (stripped production builds generated into `build/<platform>/` by `make`; sizes vary slightly by toolchain or `sstrip`, `v1.5.1`):
+Binaries produced by the build (stripped production builds generated into `build/<platform>/` by `make`; sizes below are a v1.5.2 x86_64 Linux build snapshot and vary with toolchain/`sstrip`; `libunarc.so`/`libunarc.a` are built by `make lib`, not `make`):
 
 ### Linux (x86_64) — `./build/linux/`
 | Binary | Size | Description |
 |---|---|---|
-| `build/linux/arc` | 1.74 MiB (`1,821,696 B`) | Full archiver and archive manager (create, update, freshen, delete, move, lt, SFX conversion) |
-| `build/linux/unarc` | 565 KiB (`578,272 B`) | Standalone unpacker, lister, and integrity tester |
-| `build/linux/arc.sfx` | 497 KiB (`508,608 B`) | Full Linux ELF SFX stub (CLI, all codecs + encryption + CLS/`--embed-cls` + `--verify-checksum`) |
-| `build/linux/arc-mini.sfx` | 200 KiB (`204,820 B`) | Lightweight Linux ELF SFX stub (`LZMA`/`SREP`/`REP`/`BCJ`/`Delta`/`4x4`/CLS/`--embed-cls`) |
-| `build/linux/arc-gui.sfx` | 513 KiB (`524,992 B`) | Minimalist Linux X11 GUI SFX stub (zero X11 link deps; console fallback headless) |
-| `build/linux/arc-inst.sfx` | 505 KiB (`516,800 B`) | Linux Installer SFX stub (temp extract, `-z` `Run=` execution, auto-cleanup) |
+| `build/linux/arc` | 1.75 MiB (`1,831,984 B`) | Full archiver and archive manager (create, update, freshen, delete, move, lt, SFX conversion) |
+| `build/linux/unarc` | 515 KiB (`527,120 B`) | Standalone unpacker, lister, and integrity tester |
+| `build/linux/arc.sfx` | 511 KiB (`522,992 B`) | Full Linux ELF SFX stub (CLI, all codecs + encryption + CLS/`--embed-cls` + `--verify-checksum`) |
+| `build/linux/arc-mini.sfx` | 210 KiB (`215,104 B`) | Lightweight Linux ELF SFX stub (`LZMA`/`SREP`/`REP`/`BCJ`/`Delta`/`4x4`/CLS/`--embed-cls`) |
+| `build/linux/arc-gui.sfx` | 523 KiB (`535,280 B`) | Minimalist Linux X11 GUI SFX stub (zero X11 link deps; console fallback headless) |
+| `build/linux/arc-inst.sfx` | 515 KiB (`527,088 B`) | Linux Installer SFX stub (temp extract, `-z` `Run=` execution, auto-cleanup) |
 | `build/linux/libunarc.so` | 523 KiB (`535,136 B`) | Shared C/C++ decoder library (`dlopen` / `-lunarc`) |
 | `build/linux/libunarc.a` | 4.66 MiB (`4,888,194 B`) | Static C/C++ decoder archive (link with `-lstdc++ -lpthread -lm`) |
 | `build/linux/unarc.h` | 6.1 KiB (`6,227 B`) | Public C header (legacy `FreeArcExtract` + modern `unarc_run` API) |
@@ -120,7 +120,7 @@ Binaries produced by the build (stripped production builds generated into `build
 | `build/win64/unarc.h` | 6.1 KiB (`6,227 B`) | Public C header |
 
 ### Linux RISC-V 64 (`riscv64`) — `./build/linux-riscv64/`
-Built via `make riscv64` / `make lib-riscv64` (requires `g++-riscv64-linux-gnu`; current local tree ships the decoder libraries):
+Built via `make riscv64` / `make lib-riscv64` (requires `g++-riscv64-linux-gnu`; `build/` is generated and untracked, so the sizes below are a local-build snapshot):
 | Binary | Size | Description |
 |---|---|---|
 | `build/linux-riscv64/libunarc.so` | 373 KiB (`382,176 B`) | Shared C/C++ decoder library for Linux RISC-V 64 |
@@ -139,8 +139,9 @@ git clone https://github.com/seb3773/freearc-c.git
 cd freearc-c
 
 # Compile Linux x86_64 production binaries (into ./build/linux/)
-# Prerequisite (Linux): libx11-dev / libX11-devel is needed to build arc-gui.sfx
-# (runtime loads libX11 via dlopen). Without it: make -C src arc unarc arc.sfx arc-mini.sfx arc-inst.sfx
+# Optional (Linux): X11 headers (libx11-dev / libX11-devel) are used when present;
+# without them arc-gui.sfx still builds using built-in ABI declarations and
+# loads libX11.so.6 at runtime via dlopen.
 make
 
 # Compile Linux ARM64 (aarch64) production binaries (into ./build/linux-arm64/)
@@ -163,8 +164,8 @@ make lib-riscv64  # ./build/linux-riscv64/{libunarc.so,libunarc.a,unarc.h}
 make lib-all      # all of the above (plus riscv64 if cross-compiler is installed)
 
 # Compile 64-bit CLS v0.10/v0.11 plugins across all available platforms
-make -C cls all-platforms   # or: make cls (50 default C/C++ plugins)
-make cls-rust               # optional Rust plugins (precomp2, pco, orz)
+make -C cls all-platforms   # or: make cls (53 default C/C++ plugins)
+make cls-rust               # optional Rust plugins (precomp2, pco, orz, paqi)
 make cls-pascal             # optional Free Pascal plugins (paia, ppa, tovyct, pja)
 
 # Run the automated CLI validation suites
@@ -175,7 +176,7 @@ make test-riscv64 # Linux RISC-V 64 CLI suite (via QEMU)
 make test-all     # Standard CLI suites (Linux, Win64, ARM64)
 
 # Run dedicated subsystem & sanitizer suites
-make test-cls      # 64-bit CLS v0.10/v0.11 host & all 50 default C/C++ plugins (plus any built optional plugins; Linux, Win64, ARM64)
+make test-cls      # 64-bit CLS v0.10/v0.11 host & all 53 default C/C++ plugins (plus any built optional plugins; Linux, Win64, ARM64)
 make test-sfx      # Self-extracting executable (SFX) & --embed-cls suite
 make test-checksum # SHA-256 / MD5 sidecar generation & verification
 make test-security # Hostile archive & path/symlink hardening suite
@@ -618,16 +619,16 @@ sudo dpkg -i freearc_1.5.2_amd64.deb
   * [@sergey3695](https://github.com/sergey3695) for detailed bug reports, proposed code fixes, and multi-core corpus benchmarking.
   * [@audiofeel](https://github.com/audiofeel) for real-world `unarc.dll` integration feedback and building [`FAExtract`](https://github.com/audiofeel/FAExtract), an Inno Setup extraction wrapper powered by FreeArc-c's `unarc.dll`.
 * **Bundled 64-Bit CLS Plugins (`cls/`) Upstream Libraries**:
-  * `cls-zstd`: [facebook/zstd](https://github.com/facebook/zstd) (v1.5.7, BSD-3-Clause)
-  * `cls-lz4`: [lz4/lz4](https://github.com/lz4/lz4) (v1.11.1, BSD-2-Clause)
-  * `cls-zpaq`: [zpaq/zpaq](https://github.com/zpaq/zpaq) / [mattmahoney.net/zpaq](https://mattmahoney.net/zpaq/) (`libzpaq` v7.12 by Matt Mahoney, Public Domain / Unlicense)
+  * `cls-zstd`: [facebook/zstd](https://github.com/facebook/zstd) (v1.6.0, BSD-3-Clause)
+  * `cls-lz4`: [lz4/lz4](https://github.com/lz4/lz4) (v1.12.0, BSD-2-Clause)
+  * `cls-zpaq`: [zpaq/zpaq](https://github.com/zpaq/zpaq) / [mattmahoney.net/zpaq](https://mattmahoney.net/zpaq/) (`libzpaq` v7.15 by Matt Mahoney, Public Domain / Unlicense)
   * `cls-brotli`: [google/brotli](https://github.com/google/brotli) (v1.2.1, MIT)
   * `cls-bzip3`: [iczelia/bzip3](https://github.com/iczelia/bzip3) (v1.5.5, LGPL-3.0-or-later)
-  * `cls-lizard`: [inikep/lizard](https://github.com/inikep/lizard) (v1.0, BSD-2-Clause)
+  * `cls-lizard`: [inikep/lizard](https://github.com/inikep/lizard) (v2.2, `45be437`, BSD-2-Clause)
   * `cls-lzav`: [avaneev/lzav](https://github.com/avaneev/lzav) (v7.2 by Aleksey Vaneev, MIT)
   * `cls-bcm`: [encode84/bcm](https://github.com/encode84/bcm) (by Ilya Muravyov, Apache-2.0) & [IlyaGrebnov/libsais](https://github.com/IlyaGrebnov/libsais) (Apache-2.0 with LLVM Exceptions)
   * `cls-bitshuffle`: [kiyo-masui/bitshuffle](https://github.com/kiyo-masui/bitshuffle) (by Kiyoshi Masui, MIT)
-  * `cls-reflate`: [icodywu/zlib-turbo](https://github.com/icodywu/zlib-turbo) (v1.2.3, based on [madler/zlib](https://github.com/madler/zlib) v1.4, zlib License) & [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) (v1.24, MIT)
+  * `cls-reflate`: [icodywu/zlib-turbo](https://github.com/icodywu/zlib-turbo) (v1.2.3, based on [madler/zlib](https://github.com/madler/zlib) v1.4, zlib License) & [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) (v1.27, MIT)
   * `cls-base64`: [aklomp/base64](https://github.com/aklomp/base64) (BSD-2-Clause)
   * `cls-uharc`: [seb3773/uharc](https://github.com/seb3773/uharc) (pure C99 UHARC 0.6b ALZ/PPM/LZP reimplementation, MIT)
   * `cls-rz`: [seb3773/RZ-c](https://github.com/seb3773/RZ-c) (pure C11 Razor RZ 1.03.7 ROLZ/DP/LMS/x86 reimplementation, MIT)
@@ -658,21 +659,21 @@ sudo dpkg -i freearc_1.5.2_amd64.deb
   * `cls-cso`: Self-contained CSO v1/v2 & ZSO v1 precompressor + vendored `preflate` (Apache-2.0) & [lz4/lz4](https://github.com/lz4/lz4) (BSD-2-Clause)
   * `cls-ktx2`: Self-contained KTX2 precompressor + vendored [facebook/zstd](https://github.com/facebook/zstd) (BSD-3-Clause), zlib, & [richgel999/miniz](https://github.com/richgel999/miniz) 2.2.0 (MIT)
   * `cls-wwise`: Wwise `.wem`/`.bnk` and FSB5 PCM precompressor (ww2ogg 0.24 BSD, WavPack BSD, [iczelia/balrogg](https://github.com/iczelia/balrogg) GPL-3.0)
-  * `cls-mesh`: Self-contained glTF/GLB & raw mesh precompressor + vendored [zeux/meshoptimizer](https://github.com/zeux/meshoptimizer) v1.3 (`9e1f07b159d3cb777f1c67ed31fc11fd117986f4`, MIT; thread-safe index-encoder version patch)
+  * `cls-mesh`: Self-contained glTF/GLB & raw mesh precompressor + vendored [zeux/meshoptimizer](https://github.com/zeux/meshoptimizer) v1.3+ (`f098fa617d9e063e47b1729a05bd15ba6e1db9e7`, MIT; thread-safe index-encoder version patch)
   * `cls-minecraftw`: Self-contained Minecraft `.mca`/`.mcr` precompressor (Hilbert 32×32 concept from [ChaoticTrials/sbk](https://github.com/ChaoticTrials/sbk), MIT) + vendored `preflate` (Apache-2.0) & [lz4/lz4](https://github.com/lz4/lz4) (BSD-2-Clause)
   * `cls-nest`: Self-contained recursive nested-container precompressor + vendored `preflate` (Apache-2.0), [google/brunsli](https://github.com/google/brunsli)/[brotli](https://github.com/google/brotli) (MIT), & [facebook/zstd](https://github.com/facebook/zstd) (BSD-3-Clause)
   * `cls-precomp2` *(optional Rust)*: [darkskygit/precomp2](https://github.com/darkskygit/precomp2) (v0.3.4, `ba299bc`, Apache-2.0)
-  * `cls-paia` *(optional Free Pascal)*: [YadeWira/PAIA](https://github.com/YadeWira/PAIA) (`151dc87`, MIT; includes [FLIF-hub/FLIF](https://github.com/FLIF-hub/FLIF) v0.4 decoder Apache-2.0, [libwebp](https://github.com/webmproject/libwebp) 1.5.0 tables BSD-3-Clause, & [YadeWira/PJA](https://github.com/YadeWira/PJA) helpers MIT)
-  * `cls-ppa` *(optional Free Pascal)*: [YadeWira/PPA](https://github.com/YadeWira/PPA) (v0.9.0, `0d5412a`, MIT; vendors [YadeWira/PJA](https://github.com/YadeWira/PJA) 0.9.18, [YadeWira/pBLAKE3](https://github.com/YadeWira/pBLAKE3), [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) 1.26, [zlib-ng/zlib-ng](https://github.com/zlib-ng/zlib-ng) 2.3.3, & [google/zopfli](https://github.com/google/zopfli) 1.0.3)
+  * `cls-paia` *(optional Free Pascal)*: [YadeWira/PAIA](https://github.com/YadeWira/PAIA) (`73b28a4`, MIT; includes [FLIF-hub/FLIF](https://github.com/FLIF-hub/FLIF) v0.4 decoder Apache-2.0, [libwebp](https://github.com/webmproject/libwebp) 1.5.0 tables BSD-3-Clause, & [YadeWira/PJA](https://github.com/YadeWira/PJA) helpers MIT)
+  * `cls-ppa` *(optional Free Pascal)*: [YadeWira/PPA](https://github.com/YadeWira/PPA) (v0.9.5, `960a6dd`, MIT; vendors [YadeWira/PJA](https://github.com/YadeWira/PJA) 0.9.26, [YadeWira/pBLAKE3](https://github.com/YadeWira/pBLAKE3), [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) 1.26, [zlib-ng/zlib-ng](https://github.com/zlib-ng/zlib-ng) 2.3.3, & [google/zopfli](https://github.com/google/zopfli) 1.0.3)
   * `cls-tovyct` *(optional Free Pascal)*: [YadeWira/tovyCT](https://github.com/YadeWira/tovyCT) (v1.2.0, `d977e10`, MIT; vendors [IlyaGrebnov/libsais](https://github.com/IlyaGrebnov/libsais) 2.10.4 Apache-2.0, [IlyaGrebnov/libbsc](https://github.com/IlyaGrebnov/libbsc) 3.4.0 QLFC Apache-2.0, & `pjablake3` from [YadeWira/PJA](https://github.com/YadeWira/PJA) `542504b` MIT)
-  * `cls-pja` *(optional Free Pascal)*: [YadeWira/PJA](https://github.com/YadeWira/PJA) (v0.9.25, `227c84a`, MIT; lossless JPEG / JPEG-LS / JPEG 2000 / HTJ2K recompressor)
+  * `cls-pja` *(optional Free Pascal)*: [YadeWira/PJA](https://github.com/YadeWira/PJA) (v0.9.27, `63b2386`, MIT; lossless JPEG / JPEG-LS / JPEG 2000 / HTJ2K recompressor)
   * `cls-pco` *(optional Rust)*: [pcodec/pcodec](https://github.com/pcodec/pcodec) (`pco` v1.1.0, Apache-2.0)
   * `cls-balz`: BALZ v1.20 by Ilya Muravyov (ROLZ + CM + E8/E9, Public Domain; wrapper GPL-2.0)
   * `cls-orz` *(optional Rust)*: [richox/orz](https://github.com/richox/orz) (v1.6.1, `29414c6`, stable Rust port, MIT OR Apache-2.0)
   * `cls-hatanaka`: RNXCMP ver.4.1.0 by Yuki Hatanaka, GSI Japan (via [valgur/hatanaka](https://github.com/valgur/hatanaka) `1a20699`, GSI Terms; ref. *Hatanaka 2008, Bull. GSI 55, 21–30*)
   * `cls-mcm`: [mathieuchartier/mcm](https://github.com/mathieuchartier/mcm) (v0.84, `1c44c95`, adapted C++17 in-memory CM engine, GPL-3.0; `MCM1` v1 format)
   * `cls-lz6`: [YadeWira/lz6](https://github.com/YadeWira/lz6) (v2.5.0, `fff97bf`, `lib/` only: MIT + BSD-2-Clause, no GPL `programs/`; `LZ61` v1 format)
-  * `cls-zxc`: [hellobertrand/zxc](https://github.com/hellobertrand/zxc) (v1.1.0, `cee460d`, library only: BSD-3-Clause + rapidhash MIT; `ZXC1` v1 format)
+  * `cls-zxc`: [hellobertrand/zxc](https://github.com/hellobertrand/zxc) (v1.1.0, `bc4df80`, library only: BSD-3-Clause + rapidhash MIT; `ZXC1` v1 format)
   * `cls-misa77`: [welcome-to-the-sunny-side/misa77](https://github.com/welcome-to-the-sunny-side/misa77) (v0.9.1, `5769bd9b`, MIT; ultra-fast decode WORM codec inside pinned `M771` v1 format)
   * `cls-wlz4`: [icodywu/WZIP](https://github.com/icodywu/WZIP) (`WLZ4` v1.3.0, `51865d5`, BSD-2-Clause; multi-window byte-aligned LZ4-class fast-decode codec inside hardened `WLZ1` v1 format)
   * `cls-decalpha`: Clean-room C99 DEC Alpha `BR`/`BSR` 21-bit branch-displacement filter (`ALP1` v1, GPL-2.0)

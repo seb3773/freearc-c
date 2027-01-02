@@ -11,10 +11,10 @@ It supports testing, listing, and extracting files created with all FreeArc
 compression algorithms and encryption schemes.
 .SH COMMANDS
 .TP
-.B l
+.B l, list
 Display archive file listing.
 .TP
-.B v
+.B v, view
 Display verbose archive file listing with file attributes and CRCs.
 .TP
 .B lt
@@ -23,30 +23,33 @@ Display technical listing (per-file table + per-block pipeline and ratio table).
 .B lb
 Display bare list of filenames.
 .TP
-.B t
+.B t, test
 Test archive integrity.
 .TP
 .B e
 Extract files without pathnames (into the current directory or \fB-dp\fR\fIPATH\fR).
 .TP
-.B x
+.B x, extract
 Extract files with pathnames.
 .TP
 .B p
 Extract files to standard output (pipe).
+.TP
+.B help, about
+Print usage summary and exit 0.
 .SH OPTIONS
 .TP
 .BI \-dp PATH\fR,\ \fB\-d PATH
 Set destination directory for extracted files.
 .TP
 .BI \-ap PATH
-Filter entries matching the given archive path prefix.
+Filter entries matching the given archive path prefix (attached form \fB-ap\fR\fIPATH\fR, e.g. \fB-apd/\fR; the space-separated form is not accepted; the prefix is kept in extracted paths).
 .TP
 .BI \-w PATH
 Set temporary files directory (attached form, no space: e.g. \fB-w/tmp\fR).
 .TP
 .BI \-p PASS\fR,\ \fB\-kf FILE\fR,\ \fB\-\-keyfile= FILE\fR,\ \fB\-op PASS\fR,\ \fB\-okf FILE\fR,\ \fB\-\-oldkeyfile= FILE
-Specify archive password (\fB-p\fR) or binary keyfile (\fB-kf\fR / \fB--keyfile=\fR) for decryption, or old credentials (\fB-op\fR / \fB-okf\fR / \fB--oldkeyfile=\fR) when reading existing archives.
+Specify archive password (\fB-p\fR / \fB-hp\fR) or binary keyfile (\fB-kf\fR / \fB--keyfile=\fR) for decryption, or old credentials (\fB-op\fR / \fB-okf\fR / \fB--oldkeyfile=\fR) when reading existing archives.
 .TP
 .B \-o+\fR, \fB\-y
 Overwrite existing files without prompting (recommended for non-interactive scripts).
@@ -55,13 +58,13 @@ Overwrite existing files without prompting (recommended for non-interactive scri
 Do not overwrite existing files (on stdin EOF without \fB-o+\fR/\fB-o-\fR, extraction aborts with exit code 2).
 .TP
 .B \-s\fR[\fB0..2\fR], \fB\-q
-Silent mode (suppress output except errors).
+\fB-s0\fR restores normal output; \fB-s\fR / \fB-s1\fR / \fB-s2\fR / \fB-q\fR suppress header, progress and console output (errors still go to stderr). \fB-s1\fR and \fB-s2\fR are currently equivalent.
 .TP
 .BI \-x PATTERN\fR,\ \fB\-i\  PATTERN
 Exclude (\fB-x\fR) or include only (\fB-i\fR) files matching pattern (\fB@listfile\fR supported; both attached and space-separated forms accepted).
 .TP
 .B \-so
-Write extracted file contents to standard output.
+Write extracted file contents to standard output; combine with an extraction command (\fBunarc x -so archive [file]\fR, \fBunarc -so x archive [file]\fR, or use the \fBp\fR command). A bare \fBunarc -so archive\fR makes \fBunarc\fR treat the archive name as a command and print usage (exit 2).
 .TP
 .B \-\-noarcext
 Do not automatically append \fB.arc\fR when the exact archive filename is missing.
@@ -89,10 +92,10 @@ Explicit CLS plugin search directory (\fB--cls-dir=DIR\fR / \fB--cls-dir DIR\fR)
 .B \-\-external-srep
 Delegate \fBsrep\fR decoding to \fBarc.ini\fR instead of built-in SREP decoder.
 .TP
-.BI \-cfg FILE\fR,\ \fB\-cfg-\fR,\ \fB\-\-no-config\fR,\ \fB\-\-print-config
+.BI \-cfg FILE\fR,\ \fB\-\-config= FILE\fR,\ \fB\-cfg-\fR,\ \fB\-\-config-\fR,\ \fB\-\-no-config\fR,\ \fB\-\-print-config
 Specify or disable (\fB-cfg-\fR / \fB--no-config\fR) \fBarc.ini\fR configuration, or print built-in \fB[Compression methods]\fR definitions (plus custom aliases and loaded external compressor count).
 .TP
-.B \-h\fR,\ \fB\-\-help\fR,\ \fB/?\fR,\ \fB/help
+.B \-h\fR,\ \fB\-\-help\fR,\ \fB\-\-about\fR,\ \fB\-?\fR,\ \fB/?\fR,\ \fB/h\fR,\ \fB/help\fR,\ \fBhelp\fR,\ \fBabout
 Print usage summary and exit (running \fBunarc\fR with no arguments also prints help).
 .TP
 .B \-\-version

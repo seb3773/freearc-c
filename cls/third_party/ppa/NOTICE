@@ -5,7 +5,7 @@ Licensed under the MIT License (see LICENSE).
 Third-party work
 ----------------
 
-vendor/pja is PJA 0.9.18 (https://github.com/YadeWira/PJA, MIT, the same
+vendor/pja is PJA 0.9.26 (https://github.com/YadeWira/PJA, MIT, the same
 author), unmodified, for the JPEG inside a JNG; vendor/pja/NOTICE has its own
 third-party notes (IJG for arithmetic-coded JPEG, CharLS for JPEG-LS).
 BLAKE3 is pBLAKE3's (https://github.com/YadeWira/pBLAKE3, MIT, the same

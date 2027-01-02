@@ -103,7 +103,7 @@ Compile-time toggle: `make ENABLE_FPM=0` removes all FPM host code completely (S
 | **Linux** | `libunarc.so` | `535 136 B` | FPM excluded (`+0 B`, verified `0 FPM strings`) |
 | **Linux** | `fpm-manifest.so` | `30 456 B` | Exports `FpmMain` only, 0 extra `.so` deps |
 
-*All 22 bundled plugin sizes (Linux / Win64 / RISC-V 64) are listed in the handbook (`docs/freearc-c-handbook.html` §7b). `tests/test_fpm_abi.py` verifies `0 FPM strings` on `arc.sfx`, `arc-mini.sfx`, and `libunarc.so`.*
+*All 22 bundled plugin sizes (Linux / Win64) are listed in the handbook (`docs/freearc-c-handbook.html` §7b). `tests/test_fpm_abi.py` verifies `0 FPM strings` on `arc.sfx`, `arc-mini.sfx`, and `libunarc.so`.*
 
 **Runtime overhead when unused:** zero `dlopen`, zero directory scans, zero extra allocations, and zero instructions inside compression/decompression loops.
 
@@ -243,7 +243,7 @@ Reuse these audited, zero-dependency headers instead of reimplementing crypto or
 |---|---|
 | `common/b3.h` | Standalone BLAKE3 hasher (streaming + full-file dedup). |
 | `common/blake2b.h` | BLAKE2b-512 / variable-output hasher (used by `fpm-sign`). |
-| `common/cls_detect.h` | Scans installed `cls-*` plugins and maps file families to all 57 CLS codecs. |
+| `common/cls_detect.h` | Filename-only scanner for installed `cls-*` plugins (side-effect free) plus the 18-plugin `--auto-cls` allowlist (`is_auto_cls`, mirrors `kAutoClsOrder[]`) and small JSON/CSV helpers. |
 | `common/crc32.h` | Fast CRC-32 (SFV/IEEE). |
 | `common/ed25519.h` | Portable Ed25519 sign/verify (Minisign-compatible, rejects small-order keys). |
 | `common/fpm_util.h` | Shared safe helpers: `AtomicFile` / `write_all_atomic`, UTF-8 Win32 I/O, strict param parsers, RFC-8259 JSON escaping, `secure_zero`. |

@@ -1,4 +1,4 @@
-# Build 50 native C/C++ 64-bit CLS v0.10/v0.11 plugins (+ 3 optional Rust & 4 Free Pascal = 57 total) for Linux, Windows x64, Linux ARM64, and Linux RISC-V 64
+# Build 53 native C/C++ 64-bit CLS v0.10/v0.11 plugins (+ 4 optional Rust & 4 Free Pascal = 61 total) for Linux, Windows x64, Linux ARM64, and Linux RISC-V 64
 #
 # Targets:
 #   make               - Build Linux x86_64 (.so) plugins into cls/build/linux/
@@ -8,7 +8,7 @@
 #   make rust          - Build all optional Rust CLS plugins ($(RUST_CLS_PLUGINS))
 #   make pascal        - Build all optional Free Pascal CLS plugins ($(PASCAL_CLS_PLUGINS))
 #   make optional      - Build all optional Rust + Free Pascal CLS plugins
-#   make precomp2|pco  - Build an individual optional Rust CLS plugin
+#   make precomp2|pco|orz|paqi  - Build an individual optional Rust CLS plugin
 #   make paia|ppa|tovyct|pja - Build an individual optional Free Pascal CLS plugin
 #   make clean         - Remove build outputs
 

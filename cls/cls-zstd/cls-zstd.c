@@ -1,6 +1,6 @@
 /*
  * cls-zstd.c - 64-bit FreeArc CLS v0.10 streaming Zstandard plugin (Windows x64 & Linux)
- * Built on Zstandard v1.5.7 streaming API.
+ * Built on Zstandard v1.6.0 streaming API.
  */
 
 #include <ctype.h>
@@ -285,7 +285,7 @@ CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback, void *instance) {
   switch (op) {
   case CLS_INIT:
     callback(instance, CLS_ID, (void *)"zstd.facebook.com", 0);
-    callback(instance, CLS_VERSION, (void *)"1.5.7", 0);
+    callback(instance, CLS_VERSION, (void *)"1.6.0", 0);
     (void)callback(instance, CLS_DESC, (void *)"Zstandard lossless stream compressor", 0);
     (void)callback(instance, CLS_HELP, (void *)"Usage: -mzstd[:l=1..22][:ws=10..28][:hs=6..30][:cs=6..29][:ldm=0|1][:t=0..256]", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);

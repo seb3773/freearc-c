@@ -1,6 +1,6 @@
 { cls_ppa - Free Pascal 64-bit CLS v0.11 plugin "cls-ppa".
 
-  Wraps YadeWira/PPA 0.9.0 (MIT) for bit-exact recompression of PNG, APNG,
+  Wraps YadeWira/PPA 0.9.5 (MIT) for bit-exact recompression of PNG, APNG,
   MNG, JNG and Apple CgBI PNG inside the versioned PPA1 v1 stream container
   (dual IEEE CRC-32, 256 KiB slice reads).
 
@@ -94,7 +94,7 @@ begin
           Result := rc;
           Exit;
         end;
-        rc := ClsSetVersion(callback, instance, '0.9.0-cls1');
+        rc := ClsSetVersion(callback, instance, '0.9.5-cls1');
         if rc <> CLS_OK then
         begin
           Result := rc;

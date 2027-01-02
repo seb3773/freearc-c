@@ -136,7 +136,7 @@ The `DIR_BLOCK` contains the complete catalog of files stored in the archive:
 
 The `DIR_BLOCK` and `FOOTER_BLOCK` control payloads are compressed with LZMA (`lzma:mfbt4:d1m` — 1 MB dictionary, `bt4` match finder), minimizing metadata overhead across large file sets while maintaining fast directory retrieval.
 
-> **Additional FreeArc-c extensions:** Built-in `srep` deduplication streams (`v1`–`v4`), native 64-bit `CLS` v0.10/v0.11 filters (`cls-*.so`/`cls-*.dll`), split multi-volume archives (`.001`, `.002`, … via `-v`), and SFX embedded plugin containers (`ACLS`: 32-byte trailer plus compressed plugin payload placed between the SFX stub and `HEADER_BLOCK` at `SFXSize - 32`; see [`SFX_REFERENCE.md`](SFX_REFERENCE.md)) are carried inside standard `DATA_BLOCK`s or SFX trailers while keeping the core `.arc` container layout backwards compatible.
+> **Additional FreeArc-c extensions:** Built-in `srep` deduplication streams (`v1`–`v4`), native 64-bit `CLS` v0.10/v0.11 filters (`cls-*.so`/`cls-*.dll`), split multi-volume archives (`.001`, `.002`, … via `-v`), and SFX embedded plugin containers (`ACLS`: compressed plugin payload followed by a fixed 32-byte trailer placed immediately before `HEADER_BLOCK` at `SFXSize - 32`; see [`SFX_REFERENCE.md`](SFX_REFERENCE.md)) are carried inside standard `DATA_BLOCK`s or SFX trailers while keeping the core `.arc` container layout backwards compatible.
 
 ---
 
@@ -153,7 +153,7 @@ FreeArc combines preprocessors and compressors using string specifications. Filt
 | | GRZip | `grzip` | Burrows-Wheeler transform + block-sorting |
 | | Tornado | `tor` | High-speed LZ77 compressor |
 | | TTA | `tta` | True Audio lossless multichannel codec |
-| | 4x4 | `4x4` | Intra-stream multithreading chunked wrapper (`4x4:method[:size][:threads]`) |
+| | 4x4 | `4x4` | Intra-stream multithreading chunked wrapper. Grammar: `4x4[:b<SIZE>][:t<N>][:i<N>][:r<PCT>][:<SIZE_or_threads>]:<method>[:params]` (options precede the method), e.g. `4x4:b7mb:ppmd:8:96m`, `4x4:t4:b64m:lzma:64m:normal:32:mc32`, `4x4:i0:lzma:8mb:max`. |
 | **Filters** | BCJ | `bcj` (`exe`) | Branch/Call/Jump converter for x86 binaries |
 | | REP | `rep` | Long-distance repetition preprocessor |
 | | SREP | `srep` | Built-in huge-dictionary deduplication preprocessor (`v1`–`v4`, `0x01`-framed) |
@@ -179,7 +179,7 @@ rep:512m+bcj+lzma:64m:max
 
 ## 8. Encryption Scheme
 
-* **Data Encryption (`-p`)**: Encrypts individual `DATA_BLOCK`s. The block compressor string is wrapped with a cipher descriptor, e.g. `lzma+aes-256/ctr:a0:n1000:r0:i<iv>:s<salt>:c<code>` (legacy CTR/CFB, PBKDF2) or `lzma+aes-256/gcm:a1:m65536:t3:p1:i<nonce>:s<salt>:c<code>` (AEAD, Argon2id).
+* **Data Encryption (`-p`)**: Encrypts individual `DATA_BLOCK`s. The block compressor string is wrapped with a cipher descriptor, e.g. `lzma+aes-256/ctr:n1000:r0:i<iv>:s<salt>:c<code>` (legacy CTR/CFB, PBKDF2; `a0:` is emitted only for `/gcm` with PBKDF2, and `a1:m<mem>:t<time>:p<lanes>` when Argon2id is used, including `:argon2` on a CTR/CFB cipher) or `lzma+aes-256/gcm:a1:m65536:t3:p1:i<nonce>:s<salt>:c<code>` (AEAD, Argon2id).
 * **Header Encryption (`-hp`)**: Encrypts **both** `DATA_BLOCK`s and metadata (`DIR_BLOCK` and `FOOTER_BLOCK`). The entire file inventory, filenames, directory structure, sizes, timestamps, and payloads are unreadable without the password (or `-kf` keyfile).
 * Key derivation utilizes **PKCS#5 PBKDF2** with HMAC-SHA-512 (`numIterations = 1000` by default) and random salts, or **Argon2id v1.3** (`m=64 MiB, t=3, p=1` default) for modern AEAD ciphers (`aes-128-gcm`, `aes-192-gcm`, `aes-256-gcm`).
 
@@ -192,7 +192,7 @@ When created with `-rr[spec]` (or added via `arc rr[spec]`), FreeArc-c writes a 
 * **Coding**: Systematic Cauchy Reed–Solomon erasure code over GF(2^8) (polynomial `0x11D`, `k + m <= 256`), interleaved across `S` stripes (`sector i -> stripe i mod S`) so both scattered damage (up to `m` sectors per stripe) and contiguous bursts (up to `S * m` sectors) are repaired bit-for-bit.
 * **Protected range**: Virtual concatenation of `[0 .. rec_pos)` (SFX stub, `HEADER_BLOCK`, all `DATA_BLOCK`s, `DIR_BLOCK`) and `[tail_pos .. EOF)` (`FOOTER_BLOCK` + `FOOTER_BLOCK_LOCAL_DESCRIPTOR`), so even a wiped or truncated `FOOTER_BLOCK` (including `-hp` encrypted headers) is repaired without needing the password.
 * **Payload layout (`FArr` v1, little-endian)**:
-  `RecDesc A (64 B, magic "FArr", flag=0, CRC32) | StripeTable A (S x u32 CRC32 + u32 table CRC32) | DataChecks (N x W) | Parity (S*m x sector_size) | ParityChecks (S*m x W) | StripeTable B (copy) | RecDesc B (64 B, flag=1, CRC32)`
+  `RecDesc A (64 B: "FArr", u32 version=1, prot_head_len, prot_tail_len, rec_len, stripes, sector_size, rec_descr_len, parity, check_width, flags=0 (start), reserved=0, CRC32 over bytes 0..59) | StripeTable A (S x u32 CRC32 + u32 table CRC32) | DataChecks (N x W) | Parity (S*m x sector_size) | ParityChecks (S*m x W) | StripeTable B (copy) | RecDesc B (same layout, flags=1 (end))`
   followed by its standard `LOCAL_BLOCK_DESCRIPTOR` (reconstructed on repair).
 
 ---

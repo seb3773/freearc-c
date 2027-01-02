@@ -1,6 +1,6 @@
 { cls_pja - Free Pascal 64-bit CLS v0.11 plugin "cls-pja".
 
-  Wraps YadeWira/PJA v0.9.25 (MIT) for bit-exact recompression of JPEG
+  Wraps YadeWira/PJA v0.9.27 (MIT) for bit-exact recompression of JPEG
   (baseline, extended, progressive, arithmetic, 12-bit, lossless, MPO,
   Ultra HDR, EXIF thumbnails), JPEG-LS (2..16-bit), and JPEG 2000 / HTJ2K
   (JP2, JPX, JPM, MJ2, raw codestreams) inside the versioned PJA1 v1 stream
@@ -70,7 +70,7 @@ begin
           Result := rc;
           Exit;
         end;
-        rc := ClsSetVersion(callback, instance, '0.9.25-cls1');
+        rc := ClsSetVersion(callback, instance, '0.9.27-cls1');
         if rc <> CLS_OK then
         begin
           Result := rc;

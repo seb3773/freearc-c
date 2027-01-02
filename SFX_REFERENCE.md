@@ -6,13 +6,13 @@ Every **FreeArc-c** SFX stub is compiled directly from the modern C/C++ decoder 
 
 ## 1. Available SFX Variants
 
-Four variants are produced per platform by `make` into `build/<platform>/` (`build/` is generated and not tracked in Git; `arc-gui.sfx` on Linux requires X11 dev headers `libx11-dev` to compile while runtime loads `libX11.so.6` via `dlopen`; RISC-V 64 stubs require `make riscv64`):
+Four variants are produced per platform by `make` into `build/<platform>/` (`build/` is generated and not tracked in Git; `arc-gui.sfx` on Linux uses X11 dev headers `libx11-dev` when present and otherwise falls back to built-in ABI declarations, while runtime loads `libX11.so.6` via `dlopen`; RISC-V 64 stubs require `make riscv64`):
 
 | Variant | Alias | Linux x64 / ARM64 / RV64 | Windows x64 | Included Capabilities |
 |---|---|---|---|---|
 | **Standard CLI** | `default` (`-sfx`) | `arc.sfx` | `arc.sfx.exe` | Full built-in codecs (`lzma`, `ppmd`, `grzip`, `tornado`, `tta`, `srep`, `rep`, `delta`, `dict`, `lzp`, `mm`, `bcj`, `4x4`), `AES`/`Serpent`/`Blowfish`/`Twofish`, external `arc.ini`, CLS v0.10/v0.11 (external & `--embed-cls`), `--verify-checksum` |
 | **Lightweight Mini** | `mini` | `arc-mini.sfx` | `arc-mini.sfx.exe` | Compact core decoders (`storing`, `lzma`, `bcj`, `rep`, `delta`, `srep`, `4x4`, CLS v0.10/v0.11 external & `--embed-cls`). Omits encryption, legacy extras (`ppmd`/`grzip`/`tornado`/`tta`/`mm`/`lzp`/`dict`), `External` CLI, and checksums for ~43–60% smaller footprint (snapshot values vary by platform/toolchain) |
-| **Minimalist GUI** | `gui` | `arc-gui.sfx` | `arc-gui.sfx.exe` | Zip-SFX style extraction dialog (destination input, `Browse...`, overwrite toggle, password & overwrite prompts, progress bar). **Win64**: native Win32 (`-mwindows`, zero external DLLs). **Linux**: runtime `dlopen("libX11.so.6")` with zero link deps (`zenity`/`kdialog` browse if present); automatically falls back to CLI console when `$DISPLAY` is unset or `-s`/`-l`/`-v`/`-lt`/`-t`/`-p` is given |
+| **Minimalist GUI** | `gui` | `arc-gui.sfx` | `arc-gui.sfx.exe` | Zip-SFX style extraction dialog (destination input, `Browse...`, overwrite toggle, password & overwrite prompts, progress bar). **Win64**: native Win32 (`-mwindows`, zero external DLLs). **Linux**: runtime `dlopen("libX11.so.6")` with zero link deps (`zenity`/`kdialog` browse if present); automatically falls back to CLI console when `$DISPLAY` is unset, a non-extraction command is used (`-l`/`-v`/`-lt`/`-lb`/`-t` or bare `-p`), or `-s`/`-s1`/`-s2`/`-q` is given |
 | **Installer** | `inst` | `arc-inst.sfx` | `arc-inst.sfx.exe` | Extracts payload into a unique temporary directory, runs the configured setup script/binary (`Run=` comment directive or auto-detected installer), forwards child exit status, and recursively wipes the temp directory |
 
 ---
@@ -43,7 +43,7 @@ arc a -sfx=win64-gui --embed-cls -msrep+zstd Setup app_files/
 
 ### Supported `-sfx=...` Aliases
 
-| Platform prefix | Output extension | Valid aliases |
+| Platform prefix | Output extension | Common valid aliases (parser also accepts `win`/`windows`/`win32`, `linux64`/`x64`/`amd64`, `aarch64`, `rv64`, `std`/`default`/`full`/`cli`, `tiny`, and `_` separators) |
 |---|---|---|
 | Host OS default | `.sfx` (Unix) / `.exe` (Win) | `-sfx`, `-sfx=std`, `-sfx=mini`, `-sfx=gui`, `-sfx=inst` (`installer`) |
 | Windows x64 | `.exe` | `-sfx=win64`, `-sfx=win64-mini`, `-sfx=win64-gui`, `-sfx=win64-inst` |
@@ -68,7 +68,7 @@ copy /b arc-gui.sfx.exe + my_archive.arc setup.exe
 
 ## 3. Runtime Switches Supported by SFX Executables
 
-Running an SFX executable with no arguments defaults to `-x` (extract with paths — or opens the dialog in `gui`, or extracts to temp & runs setup in `inst`). All variants accept standard FreeArc-c extraction switches:
+Running an SFX executable with no arguments defaults to `-x` (extract with paths — or opens the dialog in `gui`, or extracts to temp & runs setup in `inst`). All variants accept standard FreeArc-c extraction switches (syntax); **`arc-mini.sfx` omits decryption, checksum verification, external compressors and `--external-srep`** — those flags are accepted but cannot be honoured there:
 
 ```text
 Usage: <sfx_binary> [options] [filenames...]

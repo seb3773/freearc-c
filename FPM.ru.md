@@ -103,7 +103,7 @@ arc a --no-fpm --fpm=manifest backup.arc ./data
 | **Linux** | `libunarc.so` | `535 136 B` | Без FPM (`+0 B`, проверено: `0 строк FPM`) |
 | **Linux** | `fpm-manifest.so` | `30 456 B` | Экспортирует только `FpmMain`, 0 лишних `.so`-зависимостей |
 
-*Размеры всех 22 встроенных плагинов (Linux / Win64 / RISC-V 64) приведены в справочнике (`docs/freearc-c-handbook.ru.html` §7b). `tests/test_fpm_abi.py` проверяет отсутствие строк FPM в `arc.sfx`, `arc-mini.sfx` и `libunarc.so`.*
+*Размеры всех 22 встроенных плагинов (Linux / Win64) приведены в справочнике (`docs/freearc-c-handbook.ru.html` §7b). `tests/test_fpm_abi.py` проверяет отсутствие строк FPM в `arc.sfx`, `arc-mini.sfx` и `libunarc.so`.*
 
 **Накладные расходы во время выполнения, когда FPM не используется:** ноль вызовов `dlopen`, ноль сканирований каталогов, ноль лишних аллокаций и ноль инструкций внутри циклов сжатия/распаковки.
 
@@ -243,7 +243,7 @@ typedef struct FpmContainerRequest {
 |---|---|
 | `common/b3.h` | Автономный хешер BLAKE3 (потоковый режим + дедупликация по полным файлам). |
 | `common/blake2b.h` | Хешер BLAKE2b-512 / с переменной длиной выхода (используется в `fpm-sign`). |
-| `common/cls_detect.h` | Сканирует установленные плагины `cls-*` и сопоставляет семейства файлов со всеми 57 кодеками CLS. |
+| `common/cls_detect.h` | Сканер установленных плагинов `cls-*` только по именам файлов (без побочных эффектов) плюс список из 18 плагинов `--auto-cls` (`is_auto_cls`, зеркало `kAutoClsOrder[]`) и небольшие JSON/CSV-помощники. |
 | `common/crc32.h` | Быстрый CRC-32 (SFV/IEEE). |
 | `common/ed25519.h` | Портативная подпись/проверка Ed25519 (совместимая с Minisign, отклоняет ключи малого порядка). |
 | `common/fpm_util.h` | Общие безопасные утилиты: `AtomicFile` / `write_all_atomic`, UTF-8 Win32 I/O, строгий разбор параметров, экранирование JSON (RFC-8259), `secure_zero`. |

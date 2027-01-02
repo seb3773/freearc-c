@@ -436,12 +436,12 @@
   }
   details.deep-dive > summary::-webkit-details-marker { display: none; }
   details.deep-dive > summary::after {
-    content: "+ Expand";
+    content: "+ Развернуть";
     font-size: .74rem;
     font-weight: 600;
     opacity: .85;
   }
-  details.deep-dive[open] > summary::after { content: "− Collapse"; }
+  details.deep-dive[open] > summary::after { content: "− Свернуть"; }
   details.deep-dive > .dd-body { padding: .85rem 1.05rem 1rem; font-size: .92rem; }
 
   /* Code & Copy */
@@ -724,7 +724,7 @@
   <button class="icon-btn" id="menuBtn" aria-label="Открыть меню">☰ Оглавление</button>
   <span class="topbar-title">Руководство FreeArc-c</span>
   <div class="topbar-actions">
-    <a class="icon-btn lang-link" data-base="freearc-c-handbook" href="freearc-c-handbook.html" title="Switch to English">EN</a>
+    <a class="icon-btn lang-link" data-base="freearc-c-handbook" href="freearc-c-handbook.html" title="Переключиться на английский">EN</a>
     <a class="icon-btn lang-link" data-base="freearc-c-handbook.fr" href="freearc-c-handbook.fr.html" title="Version française">FR</a>
     <button class="icon-btn" id="themeBtnMob" aria-label="Сменить тему">◐</button>
   </div>
@@ -738,7 +738,7 @@
         <span class="brand-sub">Автономный однофайловый гид</span>
       </div>
       <div class="brand-actions">
-        <a class="icon-btn lang-link" data-base="freearc-c-handbook" href="freearc-c-handbook.html" title="Switch to English">EN</a>
+        <a class="icon-btn lang-link" data-base="freearc-c-handbook" href="freearc-c-handbook.html" title="Переключиться на английский">EN</a>
         <a class="icon-btn lang-link" data-base="freearc-c-handbook.fr" href="freearc-c-handbook.fr.html" title="Version française">FR</a>
         <button class="icon-btn" id="themeBtn" title="Светлая / тёмная тема">◐</button>
       </div>
@@ -1120,7 +1120,7 @@ arc a --fpm=dicom:hashuid=1,dry_run=1 study.arc dicom_dir/</code></pre>
       <pre class="syntax"><code>arc   &lt;команда&gt; [опции] архив[.arc] [маски | @список ...]
 unarc &lt;команда&gt; [опции] архив[.arc] [имена | @список ...]</code></pre>
 
-      <p>В <code>arc</code> <code>&lt;команда&gt;</code> обязательна (без неё будет <code>ERROR: unknown command</code>). Расширение <code>.arc</code> дописывается автоматически, если его нет и не указан флаг <code>--noarcext</code>. Перед именами файлов, начинающимися с <code>-</code>, ставьте <code>--</code>.</p>
+      <p>В <code>arc</code> <code>&lt;команда&gt;</code> обязательна для любой операции: запуск <code>arc</code> без аргументов выводит справку и завершается с кодом <code>0</code>, а неизвестная команда завершается с <code>ERROR: unknown command</code> (код <code>2</code>). Расширение <code>.arc</code> дописывается автоматически, если его нет и не указан флаг <code>--noarcext</code>. Перед именами файлов, начинающимися с <code>-</code>, ставьте <code>--</code>.</p>
 
       <div class="table-wrap">
         <table>
@@ -1157,8 +1157,8 @@ unarc &lt;команда&gt; [опции] архив[.arc] [имена | @спи
           <tbody>
             <tr><td><code>-dp&lt;DIR&gt;</code> / <code>--diskpath=&lt;DIR&gt;</code></td><td>обе</td><td>Базовый каталог на диске (корень исходников в <code>arc</code>, папка распаковки в <code>unarc</code>).</td></tr>
             <tr><td><code>-d&lt;DIR&gt;</code></td><td><code>unarc</code>, SFX</td><td>Короткий псевдоним <code>-dp&lt;DIR&gt;</code>. <em>(Не используйте в <code>arc</code> — голая <code>d</code> это команда удаления!)</em></td></tr>
-            <tr><td><code>-ap&lt;PATH&gt;</code></td><td>обе</td><td>Префикс внутри архива: добавляется (<code>arc</code>) или фильтруется/снимается (<code>unarc</code>).</td></tr>
-            <tr><td><code>-w&lt;DIR&gt;</code> / <code>--workdir=&lt;DIR&gt;</code></td><td>все</td><td>Рабочая папка временных файлов (важно для свопинга большого SREP!). В <code>unarc</code> и SFX — только слитно <code>-w&lt;DIR&gt;</code> без пробела.</td></tr>
+            <tr><td><code>-ap&lt;PATH&gt;</code></td><td>обе</td><td>Префикс внутри архива: добавляется (<code>arc</code>) или фильтрует записи под этим префиксом (<code>unarc</code>; префикс сохраняется при распаковке).</td></tr>
+            <tr><td><code>-w&lt;DIR&gt;</code> / <code>--workdir=&lt;DIR&gt;</code></td><td><code>arc</code> (обе формы); <code>unarc</code>/SFX (только слитно <code>-w&lt;DIR&gt;</code>)</td><td>Рабочая папка временных файлов (важно для свопинга большого SREP!). В <code>unarc</code> и SFX — только слитно <code>-w&lt;DIR&gt;</code> без пробела (<code>--workdir=</code> там игнорируется).</td></tr>
             <tr><td><code>-r</code> / <code>-r-</code></td><td><code>arc</code></td><td>Рекурсивный обход подпапок (по умолч. <code>-r</code>) или только верхний уровень (<code>-r-</code>).</td></tr>
             <tr><td><code>--dirs</code> / <code>-ed</code> (<code>--nodirs</code>)</td><td><code>arc</code></td><td>Включать (по умолч.) или не сохранять явные записи каталогов (пустые папки).</td></tr>
             <tr><td><code>-ep</code> / <code>-ep1</code> / <code>-ep2</code> / <code>-ep3</code></td><td><code>arc</code></td><td>Только имена файлов (<code>-ep</code> / <code>-ep0</code>), убрать первый сегмент пути (<code>-ep1</code>) или полный путь без буквы диска / ведущего <code>/</code> (<code>-ep2</code>; <code>-ep3</code> нормализуется так же для защиты от path traversal).</td></tr>
@@ -1221,8 +1221,8 @@ unarc &lt;команда&gt; [опции] архив[.arc] [имена | @спи
             <tr><td><code>-mt&lt;N&gt;</code></td><td><code>arc</code>, <code>unarc</code></td><td>Число рабочих потоков (по умолч. по числу ядер). Влияет на <code>4x4</code>, LZMA2, параллельные CLS.</td></tr>
             <tr><td><code>-lc&lt;MEM&gt;</code></td><td><code>arc</code></td><td>Настоящий 64-битный лимит ОЗУ на сжатие (например, <code>-lc4g</code>, <code>-lc16g</code>, <code>-lc64g</code>). Управляет <code>rep</code>, <code>lzma</code> (потолок формата 3,75 ГиБ), <code>ppmd</code>, числом воркеров <code>4x4</code> и временными файлами встроенного <code>srep</code>.</td></tr>
             <tr><td><code>-ld&lt;MEM&gt;</code></td><td><code>arc</code>, <code>unarc</code></td><td>В <strong><code>arc</code></strong>: урезает словари при создании под нужный лимит распаковки. В <strong><code>unarc</code></strong>: отклоняет блоки тяжелее <code>&lt;MEM&gt;</code> (встроенный <code>srep</code> при этом сбрасывает историю во временный файл).</td></tr>
-            <tr><td><code>-mc=&lt;N&gt;</code>, <code>-mc&lt;N&gt;</code>, <code>-mc &lt;N&gt;</code></td><td><code>arc</code></td><td>Число циклов матчера LZMA (допустимо <code>1..10000</code>; рекомендуется <code>16..1000</code>). Действует при явном указании в <code>-nobitexact</code> или в явных цепочках LZMA (<code>0</code> не трогает Bit-Exact). Формы вроде <code>-mc-rep</code> / <code>-mcd-</code> отключают фильтр, а не задают циклы.</td></tr>
-            <tr><td><code>-fb=&lt;N&gt;</code>, <code>-fb&lt;N&gt;</code>, <code>-fb &lt;N&gt;</code></td><td><code>arc</code></td><td>Длина fast-bytes / nice match LZMA (<code>32..273</code>). Правило то же, что и для <code>-mc</code>: активно под <code>-nobitexact</code> или в явных цепочках LZMA.</td></tr>
+            <tr><td><code>-mc=&lt;N&gt;</code>, <code>-mc&lt;N&gt;</code>, <code>-mc &lt;N&gt;</code></td><td><code>arc</code></td><td>Число циклов матчера LZMA (допустимо <code>1..10000</code>; рекомендуется <code>16..1000</code>). Действует и в Bit-Exact, и в <code>-nobitexact</code>: на автопресетах и в явных цепочках LZMA (<code>0</code> оставляет значение пресета). Формы вроде <code>-mc-rep</code> / <code>-mcd-</code> отключают фильтр, а не задают циклы.</td></tr>
+            <tr><td><code>-fb=&lt;N&gt;</code>, <code>-fb&lt;N&gt;</code>, <code>-fb &lt;N&gt;</code></td><td><code>arc</code></td><td>Длина fast-bytes / nice match LZMA (<code>32..273</code>). Активно только под <code>-nobitexact</code> на автопресетах <code>-m4</code>..<code>-m9</code> и голом алиасе <code>lzma</code>; игнорируется в Bit-Exact и на явных цепочках (в отличие от <code>-mc</code>).</td></tr>
           </tbody>
         </table>
       </div>
@@ -1347,15 +1347,15 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
         <table id="clsTable">
           <thead><tr><th>Плагин</th><th>Категория</th><th>Лучше всего для / основные опции</th><th>Лицензия и заметки</th></tr></thead>
           <tbody>
-            <!-- General (14) -->
-            <tr class="cls-row" data-cat="general"><td><code>cls-zstd</code></td><td>Общие</td><td>Универсальный потоковый кодек (<code>l=1..22</code>, <code>ldm</code>, MT)</td><td>BSD-3 · v1.5.7 · TS=1</td></tr>
+            <!-- General (16) -->
+            <tr class="cls-row" data-cat="general"><td><code>cls-zstd</code></td><td>Общие</td><td>Универсальный потоковый кодек (<code>l=1..22</code>, <code>ldm</code>, MT)</td><td>BSD-3 · v1.6.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-lzma2</code></td><td>Общие</td><td>Параллельный LZMA2 с radix-матчером (<code>l=1..10</code>, <code>high</code>/<code>ultra</code>, <code>d=</code>, <code>t=</code>)</td><td>BSD-3-Clause + Public Domain LZMA2 · v1.2.1 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-brotli</code></td><td>Общие</td><td>Веб-ресурсы, HTML/CSS/JS/JSON, текст (<code>q=0..11</code>, <code>:t</code>)</td><td>MIT · v1.2.1 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-bzip3</code></td><td>Общие</td><td>Текстовые корпуса, исходники, логи (BWT+LZP+CM)</td><td>LGPL-3.0+ · v1.5.5 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-bsc</code></td><td>Общие</td><td>Структурированные логи, JSON, CSV, FASTQ (<code>ST3..ST8</code>+QLFC; <code>m=6:e=2</code>)</td><td>Apache-2.0 · v3.4.1 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-bcm</code></td><td>Общие</td><td>Компактный BWT+CM для текста и однородных бинарников</td><td>Apache-2.0 (+ LLVM exceptions, libsais) · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-kanzi</code></td><td>Общие</td><td>Многоступенчатые преобразования + BWT/FPAQ/CM/TPAQ (<code>l=0..9</code>, <code>t=</code>, <code>e=</code>)</td><td>Apache-2.0 · v2.6.0 · TS=1</td></tr>
-            <tr class="cls-row" data-cat="general"><td><code>cls-zpaq</code></td><td>Общие</td><td>Архивное максимальное сжатие на смешении контекстов (<code>0..5</code>, JIT x64)</td><td>Public Domain · libzpaq 7.12 · TS=1</td></tr>
+            <tr class="cls-row" data-cat="general"><td><code>cls-zpaq</code></td><td>Общие</td><td>Архивное максимальное сжатие на смешении контекстов (<code>0..5</code>, JIT x64)</td><td>Public Domain · libzpaq 7.15 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-mcm</code></td><td>Общие</td><td>Классический CM для текста/C/x86 (<code>t/f/m/h/x/s</code>, <code>l=0..10</code>; идентичен между архит.)</td><td>GPL-3.0 · v0.84 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-glza</code></td><td>Общие</td><td>Грамматический кодек для текста/кода/JSON/XML (мало ОЗУ при распаковке)</td><td>Apache-2.0 · TS=0</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-balz</code></td><td>Общие</td><td>Миниатюрный ROLZ + CM + E8/E9 (классический FreeArc ROLZ; <code>l=0|1</code>)</td><td>Public Domain · v1.20 · TS=1</td></tr>
@@ -1366,7 +1366,7 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="general"><td><code>cls-zlib</code></td><td>Общие</td><td>Классический <strong>компрессор</strong> RFC 1950 zlib (НЕ распаковщик! Для разжатия используйте <code>reflate</code>)</td><td>zlib · turbo v1.2.3 (zlib 1.4) · TS=1</td></tr>
 
             <!-- Fast-Decode (9) -->
-            <tr class="cls-row" data-cat="fast"><td><code>cls-lz4</code></td><td>Быстр. расп.</td><td>Распаковка в реальном времени / несколько ГБ/с (<code>hc</code>, <code>l=1..12</code>)</td><td>BSD-2 · v1.11.1 · TS=1</td></tr>
+            <tr class="cls-row" data-cat="fast"><td><code>cls-lz4</code></td><td>Быстр. расп.</td><td>Распаковка в реальном времени / несколько ГБ/с (<code>hc</code>, <code>l=1..12</code>)</td><td>BSD-2 · v1.12.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lzav</code></td><td>Быстр. расп.</td><td>Компактный быстрый LZ с сырым fallback (<code>default</code>/<code>hi</code>)</td><td>MIT · v7.2 · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lizard</code></td><td>Быстр. расп.</td><td>Сильнее LZ4, быстрый LZ+Huffman (<code>10..49</code>)</td><td>BSD-2 · v2.2 · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lz6</code></td><td>Быстр. расп.</td><td>Сжатие уровня LZMA при распаковке ~1–3 ГБ/с (<code>seq/hc2/lz</code>, побитно между архит.)</td><td>MIT / BSD-2 · v2.5.0 · TS=1</td></tr>
@@ -1376,17 +1376,17 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="fast"><td><code>cls-wlz4</code></td><td>Быстр. расп.</td><td>Многооконный байт-выровненный кодек класса LZ4 (окна 256 Б / 32 КиБ / 8 МиБ, <code>l=-2..12</code>, <code>b=64k..64m</code>; безопасный декодер, <code>WLZ1</code> v1 dual CRC-32)</td><td>BSD-2 · v1.3.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lzo</code></td><td>Быстр. расп.</td><td>LZO 2.10, все 9 алгоритмов (<code>lzo1..lzo2a</code>) и legacy-совместимость</td><td>GPL-2.0+ · v2.10 · TS=1</td></tr>
 
-            <!-- Containers / Precomp (7) -->
+            <!-- Containers / Precomp (8) -->
             <tr class="cls-row" data-cat="precomp"><td><code>cls-reflate</code></td><td>Precomp</td><td>Потоковое разжатие без потерь DEFLATE/ZLIB/GZIP/ZIP/PNG-<code>IDAT</code></td><td>zlib / MIT · TS=1</td></tr>
             <tr class="cls-row" data-cat="precomp"><td><code>cls-base64</code></td><td>Precomp</td><td>Структурный SIMD пред-декодер Base64 в XML/JSON/MIME (<code>base64+reflate</code>!)</td><td>BSD-2 · TS=1</td></tr>
             <tr class="cls-row" data-cat="precomp"><td><code>cls-nest</code></td><td>Precomp</td><td>Рекурсивный 3-поточный precomp: ZIP/DOCX/APK/GZIP/TAR/PNG/Zstd/JPEG + <strong>Ascii85</strong>, <strong>Unix <code>.Z</code> LZW</strong>, <strong>PCX RLE</strong>, опц. <code>eol=1</code> / <code>swap16=1</code></td><td>Apache/MIT/BSD · TS=1</td></tr>
             <tr class="cls-row" data-cat="precomp"><td><code>cls-precomp</code></td><td>Precomp</td><td>Внутрипроцессный VFS <code>precomp-cpp</code> (PDF/SWF/ZIP/PNG/JPG/MP3/GIF/bzip2)</td><td>Apache-2.0+ · TS=0</td></tr>
-            <tr class="cls-row" data-cat="precomp"><td><code>cls-xtool</code></td><td>Precomp</td><td>Игровые репаки: preflate/LZ4/Zstd/LZO/GDeflate/CRILAYLA/Oodle/<code>.ini</code></td><td>Apache-2.0+ · TS=1</td></tr>
+            <tr class="cls-row" data-cat="precomp"><td><code>cls-xtool</code></td><td>Precomp</td><td>Игровые репаки: preflate/LZ4/Zstd/LZO/GDeflate/CRILAYLA/Oodle/<code>.ini</code></td><td>Apache-2.0+ · TS=0</td></tr>
             <tr class="cls-row" data-cat="precomp"><td><code>cls-ecm</code></td><td>Precomp</td><td>Удаление sync/EDC/ECC из сырых образов CD-ROM <code>.bin</code>/<code>.img</code> (<code>CLS_PROBE</code>)</td><td>GPL-3.0+ · TS=1</td></tr>
             <tr class="cls-row" data-cat="precomp"><td><code>cls-cso</code></td><td>Precomp</td><td>Распаковка секторов PSP/PS2 <code>.cso</code> v1/v2 и <code>.zso</code> ISO (<code>CLS_PROBE</code>)</td><td>Apache/BSD · TS=1</td></tr>
             <tr class="cls-row" data-cat="precomp"><td><code>cls-nintendo</code></td><td>Precomp</td><td>Побайтово точный прекомпрессор Nintendo <code>Yaz0</code>/<code>Yay0</code>/<code>MIO0</code> (+ <code>fmt=lz10|lz11</code>) (<code>NTD1</code>, <code>raw</code> + <code>recipe</code>, <code>verify=0|1</code>)</td><td>MIT (чистый C11) · TS=1</td></tr>
 
-            <!-- Media: Audio / Image / Textures / 3D (13) -->
+            <!-- Media: Audio / Image / Textures / 3D (14) -->
             <tr class="cls-row" data-cat="media"><td><code>cls-flac</code></td><td>Аудио</td><td>Побитно обратимый FLAC → <code>RIFF</code> <code>WAVE</code> + компактный рецепт (<code>0,1–0,5 %</code>, метаданные/MD5 без изменений, без зависимостей; <code>flac+tta</code> для 16-бит, <code>flac+wavpack</code> для 24-бит)</td><td>GPL-2.0 · v1.0.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="media"><td><code>cls-wavpack</code></td><td>Аудио</td><td>Float32 WAV, AIFF/AIFF-C, RF64/BW64, сырой PCM (<code>CLS_PROBE</code>)</td><td>BSD-3 · TS=1</td></tr>
             <tr class="cls-row" data-cat="media"><td><code>cls-balrogg</code></td><td>Аудио</td><td>Рекомпрессия без потерь Ogg Vorbis / Opus / MP3 / MOD / IT / S3M / XM</td><td>GPL-3.0 · TS=0</td></tr>
@@ -1411,14 +1411,14 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="niche"><td><code>cls-decalpha</code></td><td>Нишевые</td><td>Биективный фильтр переходов <code>BR</code>/<code>BSR</code> 21-бит для DEC Alpha (26 КиБ Linux)</td><td>GPL-2.0 (чистый C99) · TS=1</td></tr>
             <tr class="cls-row" data-cat="niche"><td><code>cls-dispack</code></td><td>Исполн. файлы</td><td>8-поточный фильтр инструкций x86/x86-64 (PE32/PE64/ELF32/ELF64 + эвристика, <code>mode=auto|32|64</code>, <code>b=</code>; ~11% компактнее <code>exe+lzma:16m</code>, без зависимостей)</td><td>MIT (порт PArc на C99) · <code>DSP1</code> · TS=1</td></tr>
 
-            <!-- Optional Rust / Free Pascal (7) -->
+            <!-- Optional Rust / Free Pascal (7 rows here; 8 plugins incl. cls-paqi under Media) -->
             <tr class="cls-row" data-cat="opt"><td><code>cls-precomp2</code></td><td>Опц. Rust</td><td>Rust <code>precomp2</code>: PNG alpha=0→WebP, PDF, JPEG/Lepton, Base64, bzip2, UnityFS (<code>CLS_PROBE</code>)</td><td>Apache-2.0 · TS=1 · SM=11 · <code>make cls-rust</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-pco</code></td><td>Опц. Rust</td><td>Pcodec: побитный числовой / <code>.npy</code> компрессор IEEE-754 (<code>CLS_PROBE</code>)</td><td>Apache-2.0 · TS=1 · SM=11 · <code>make cls-rust</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-orz</code></td><td>Опц. Rust</td><td>Быстрый ROLZ+MTF+Huffman (~в 13× быстрее сжатие, чем <code>zstd -19</code>)</td><td>MIT / Apache-2.0 · TS=1 · SM=13 · <code>make cls-rust</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-paia</code></td><td>Опц. FPC</td><td>Рекомпрессор GIF, WebP, FLI/FLC, ANI, IFF ANIM, FLIF (<code>CLS_PROBE</code>)</td><td>MIT · TS=1 · SM=11 · <code>make cls-pascal</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-ppa</code></td><td>Опц. FPC</td><td>Рекомпрессор PNG, APNG, MNG, JNG, Apple CgBI (<code>CLS_PROBE</code>)</td><td>MIT · TS=1 · SM=11 · <code>make cls-pascal</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-tovyct</code></td><td>Опц. FPC</td><td>Быстрый универсальный BWT+QLFC (побитно идентичный <code>TVC1</code> между архит.)</td><td>MIT · TS=1 · SM=13 · <code>make cls-pascal</code></td></tr>
-            <tr class="cls-row" data-cat="opt"><td><code>cls-pja</code></td><td>Опц. FPC</td><td>Побитный JPEG (arith/12-bit/lossless/MPO), JPEG-LS, JPEG 2000 и HTJ2K (<code>PJA1</code>)</td><td>MIT · v0.9.25 · TS=1 · SM=11 · <code>make cls-pascal</code></td></tr>
+            <tr class="cls-row" data-cat="opt"><td><code>cls-pja</code></td><td>Опц. FPC</td><td>Побитный JPEG (arith/12-bit/lossless/MPO), JPEG-LS, JPEG 2000 и HTJ2K (<code>PJA1</code>)</td><td>MIT · v0.9.27 · TS=1 · SM=11 · <code>make cls-pascal</code></td></tr>
           </tbody>
         </table>
       </div>
@@ -1444,7 +1444,7 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr><td>Уровень</td><td>Потоковый кодек внутри solid-блока</td><td>Расширение уровня архива вокруг операций CLI</td></tr>
             <tr><td>Точка входа</td><td><code>ClsMain</code> (<code>cls.h</code>)</td><td><code>FpmMain</code> (<code>fpm/fpm.h</code>, единственный экспорт)</td></tr>
             <tr><td>Обнаружение</td><td>Автопоиск для <code>--auto-cls</code> / <code>-m&lt;name&gt;</code></td><td>Строгая ленивая загрузка только при флаге <code>--fpm=</code></td></tr>
-            <tr><td>Поиск в CWD</td><td>Разрешён для кодеков</td><td><strong>Никогда</strong> не выполняется автоматически</td></tr>
+            <tr><td>Поиск в CWD</td><td>Не выполняется автоматически (только встроенная папка SFX, явный каталог, каталог модуля, исполняемого файла, arc.ini и системные каталоги)</td><td><strong>Никогда</strong> не выполняется автоматически</td></tr>
             <tr><td>Меняет байты <code>.arc</code>?</td><td>Да (данные блока)</td><td><strong>Нет</strong> (100 % совместимость)</td></tr>
             <tr><td>SFX / <code>libunarc</code></td><td>Включается при необходимости</td><td><strong>Исключён</strong> (<code>+0 B</code>, 0 строк FPM)</td></tr>
           </tbody>
@@ -1629,7 +1629,7 @@ arc lt --crc-poly=0x0895171b fg-03.bin</code></pre></div>
 
       <div class="grid-2">
         <div class="card"><h4><code>arc.sfx</code> / <code>arc.sfx.exe</code></h4><p>Полная консольная заглушка: все встроенные кодеки, шифрование, CLS (внешние или встроенные), проверка контрольных сумм.</p></div>
-        <div class="card"><h4><code>arc-mini.sfx</code> / <code>arc-mini.sfx.exe</code></h4><p>Компактная заглушка: ~184 КиБ вместо 457 КиБ у Linux <code>arc.sfx</code> и ~421 КиБ вместо 739 КиБ на Win64. Сохраняет <code>storing</code>, <code>lzma</code>, <code>bcj</code>, <code>rep</code>, <code>delta</code>, <code>srep</code>, <code>4x4</code> и CLS.</p></div>
+        <div class="card"><h4><code>arc-mini.sfx</code> / <code>arc-mini.sfx.exe</code></h4><p>Компактная заглушка: ~200–210 КиБ вместо 497–511 КиБ у Linux <code>arc.sfx</code> и ~421 КиБ вместо 739 КиБ на Win64. Сохраняет <code>storing</code>, <code>lzma</code>, <code>bcj</code>, <code>rep</code>, <code>delta</code>, <code>srep</code>, <code>4x4</code> и CLS.</p></div>
         <div class="card"><h4><code>arc-gui.sfx</code> / <code>arc-gui.sfx.exe</code></h4><p>Минималистичное окно распаковки (нативный Win32 на Windows; <code>dlopen("libX11.so.6")</code> без жёсткой линковки на Linux с авто-откатом в CLI без <code>$DISPLAY</code>).</p></div>
         <div class="card"><h4><code>arc-inst.sfx</code> / <code>arc-inst.sfx.exe</code></h4><p>Распаковывает во временный приватный каталог, запускает установщик из <code>Run=</code> (через файл комментария <code>-z</code>), пробрасывает код возврата и удаляет временные файлы.</p></div>
       </div>
@@ -1772,14 +1772,14 @@ arc a -mnest:swap16=1+delta+lzma:max be16.arc raw_be/</code></pre></div>
             <tr><td>Использовали <code>-mzlib+lzma</code> для разжатия zlib</td><td><code>cls-zlib</code> — это <strong>компрессор</strong>. Для разжатия zlib используйте <strong><code>cls-reflate</code></strong> (или <code>cls-nest</code> / <code>cls-xtool</code>)!</td></tr>
             <tr><td><code>-s</code> сделал архив solid вместо тихого режима</td><td>В <code>arc</code> флаг <code>-s</code> = <strong>solid</strong>, а в <code>unarc</code> флаг <code>-s</code> = <strong>silent</strong>. Для тихого вывода везде используйте <strong><code>-q</code></strong>.</td></tr>
             <tr><td><code>-d out/</code> в <code>arc</code> не сработал</td><td>В <code>arc</code> используйте <strong><code>-dpout/</code></strong>; <code>-d out/</code> работает только в <code>unarc</code> / SFX (а голая <code>d</code> в <code>arc</code> — команда удаления).</td></tr>
-            <tr><td><code>-mc</code> / <code>-fb</code> не дали эффекта</td><td><code>-fb</code> игнорируется в режиме Bit-Exact; <code>-mc=N</code> действует с <strong><code>-nobitexact</code></strong> или в явных цепочках LZMA, а <code>-mc-ALGO</code> / <code>+ALGO</code> работают и в Bit-Exact.</td></tr>
+            <tr><td><code>-mc</code> / <code>-fb</code> не дали эффекта</td><td><code>-fb</code> игнорируется в режиме Bit-Exact (активен только на автопресетах <code>-nobitexact</code> <code>-m4</code>..<code>-m9</code> и голом алиасе <code>lzma</code>); <code>-mc=N</code> действует и в Bit-Exact, и в <code>-nobitexact</code> (автопресеты и явные цепочки LZMA), а <code>-mc-ALGO</code> / <code>+ALGO</code> работают и в Bit-Exact.</td></tr>
             <tr><td><code>--solid</code> работает медленнее <code>-s</code></td><td><code>--solid</code> отключает нарезку потоков через <code>4x4</code> в <code>-nobitexact</code>. Для многоядерной скорости оставляйте обычный <code>-s</code>.</td></tr>
             <tr><td>Старые 32-битные <code>cls-*.dll</code> игнорируются на Win64</td><td>64-битный процесс не может загружать 32-битные DLL. Используйте нативные 64-битные плагины из <code>cls/</code> или вызывайте <code>*_x64.exe</code> через <code>arc.ini</code>.</td></tr>
             <tr><td><code>-mdds+lzma</code> сломался после правки <code>arc.ini</code></td><td>Никогда не переопределяйте голое имя плагина (<code>dds = dds+lzma</code>). Называйте псевдонимы иначе (<code>dds_lzma = dds+lzma</code>).</td></tr>
             <tr><td><code>unarc t</code> падает на CLS-архиве</td><td><code>unarc l</code> покажет список файлов, но для проверки и распаковки нужен подходящий <code>cls-*.so</code> / <code>cls-*.dll</code> рядом с <code>unarc</code> (или SFX с <code>--embed-cls</code>).</td></tr>
             <tr><td><code>-mlz6:seq:l=15</code> не принимается</td><td><code>cls-lz6</code> требует форму <code>key=value</code>. Используйте <code>-mlz6:mode=seq:l=15</code> и держите <code>cls-lz6.so</code> / <code>.dll</code> рядом с <code>arc</code> и <code>unarc</code>.</td></tr>
             <tr><td>Пароль попал в историю команд</td><td><code>-p</code> и <code>-hp</code> принимают пароль в командной строке; учитывайте это на общих системах.</td></tr>
-            <tr><td>Коды возврата в скриптах (<code>0</code> vs <code>2</code>)</td><td><code>0</code> = успех (включая <code>--help</code>, <code>--version</code> и справку <code>arc</code>/<code>unarc</code> без аргументов). <code>2</code> = ошибка (неизвестная команда/опция, ошибка ввода-вывода или CRC/проверки, неверный/отсутствующий пароль, отказ по памяти <code>-ld</code>, прерванный запрос перезаписи при EOF, отсутствие или несовпадение контрольной суммы при <code>--verify-*</code>).</td></tr>
+            <tr><td>Коды возврата в скриптах (<code>0</code> vs <code>2</code>)</td><td><code>0</code> = успех (включая <code>--help</code>, <code>--version</code> и справку <code>arc</code>/<code>unarc</code> без аргументов). <code>2</code> = ошибка (неизвестная команда, недопустимое значение опции, ошибка ввода-вывода или CRC/проверки, неверный/отсутствующий пароль, отказ по памяти <code>-ld</code>, прерванный запрос перезаписи при EOF, отсутствие или несовпадение контрольной суммы при <code>--verify-*</code>). Неизвестные старые опции в <code>arc</code> только выводят предупреждение (<code>0</code>), а <code>unarc</code> их игнорирует.</td></tr>
             <tr><td><code>-hp</code> забирает следующий флаг как пароль</td><td>Голый <code>-hp</code> всегда считает следующий аргумент паролем (например, <code>-hp -rr3%</code> задаст пароль <code>-rr3%</code> и не добавит запись восстановления). Всегда указывайте пароль сразу после <code>-hp</code>.</td></tr>
           </tbody>
         </table>
@@ -1797,7 +1797,7 @@ arc a -mnest:swap16=1+delta+lzma:max be16.arc raw_be/</code></pre></div>
           <div class="arc-block foot">
             <span class="arc-kicker">Управление</span>
             <strong>HEADER_BLOCK</strong>
-            <span class="arc-note">Заголовок архива / соль шифрования</span>
+            <span class="arc-note">Заголовок архива (сигнатура + версия)</span>
           </div>
           <div class="arc-arrow" aria-hidden="true">→</div>
           <div class="arc-block data">

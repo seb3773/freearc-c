@@ -1119,7 +1119,7 @@ arc a --fpm=dicom:hashuid=1,dry_run=1 study.arc dicom_dir/</code></pre>
       <pre class="syntax"><code>arc   &lt;command&gt; [options] archive[.arc] [filespecs | @listfile ...]
 unarc &lt;command&gt; [options] archive[.arc] [filenames | @listfile ...]</code></pre>
 
-      <p>A <code>&lt;command&gt;</code> is required in <code>arc</code> (omitting it fails with <code>ERROR: unknown command</code>). The <code>.arc</code> extension is appended unless already present or <code>--noarcext</code> is passed. Use <code>--</code> before filenames starting with <code>-</code>.</p>
+      <p>A <code>&lt;command&gt;</code> is required for any operation: running <code>arc</code> with no arguments prints the usage text and exits <code>0</code>, and an unknown first positional token fails with <code>ERROR: unknown command</code> (exit <code>2</code>). The <code>.arc</code> extension is appended unless already present or <code>--noarcext</code> is passed. Use <code>--</code> before filenames starting with <code>-</code>.</p>
 
       <div class="table-wrap">
         <table>
@@ -1156,8 +1156,8 @@ unarc &lt;command&gt; [options] archive[.arc] [filenames | @listfile ...]</code>
           <tbody>
             <tr><td><code>-dp&lt;DIR&gt;</code> / <code>--diskpath=&lt;DIR&gt;</code></td><td>both</td><td>Base directory on disk (input root in <code>arc</code>, output dir in <code>unarc</code>).</td></tr>
             <tr><td><code>-d&lt;DIR&gt;</code></td><td><code>unarc</code>, SFX</td><td>Short alias for <code>-dp&lt;DIR&gt;</code>. <em>(Do not use in <code>arc</code> — bare <code>d</code> is the delete command!)</em></td></tr>
-            <tr><td><code>-ap&lt;PATH&gt;</code></td><td>both</td><td>Archive prefix to prepend (<code>arc</code>) or match/strip (<code>unarc</code>).</td></tr>
-            <tr><td><code>-w&lt;DIR&gt;</code> / <code>--workdir=&lt;DIR&gt;</code></td><td>all</td><td>Temporary working directory (important when spooling large SREP/temp files!). <code>unarc</code> and SFX accept attached <code>-w&lt;DIR&gt;</code> only (no space).</td></tr>
+            <tr><td><code>-ap&lt;PATH&gt;</code></td><td>both</td><td>Archive path prefix to prepend (<code>arc</code>), or filter matching entries under that prefix (<code>unarc</code>; prefix is kept in extracted paths).</td></tr>
+            <tr><td><code>-w&lt;DIR&gt;</code> / <code>--workdir=&lt;DIR&gt;</code></td><td><code>arc</code> (both forms); <code>unarc</code>/SFX (<code>-w&lt;DIR&gt;</code> attached only)</td><td>Temporary working directory (important when spooling large SREP/temp files!). <code>unarc</code> and SFX accept attached <code>-w&lt;DIR&gt;</code> only (no space, and <code>--workdir=</code> is ignored there).</td></tr>
             <tr><td><code>-r</code> / <code>-r-</code></td><td><code>arc</code></td><td>Recurse into subdirectories (default <code>-r</code>) or top-level only (<code>-r-</code>).</td></tr>
             <tr><td><code>--dirs</code> / <code>-ed</code> (<code>--nodirs</code>)</td><td><code>arc</code></td><td>Include (default) or omit explicit directory entries (empty dirs).</td></tr>
             <tr><td><code>-ep</code> / <code>-ep1</code> / <code>-ep2</code> / <code>-ep3</code></td><td><code>arc</code></td><td>Store basenames only (<code>-ep</code> / <code>-ep0</code>), strip the first path component (<code>-ep1</code>), or expand to full path without the drive or leading <code>/</code> (<code>-ep2</code>; <code>-ep3</code> is normalized identically without leading <code>/</code> for path-traversal safety).</td></tr>
@@ -1220,8 +1220,8 @@ unarc &lt;command&gt; [options] archive[.arc] [filenames | @listfile ...]</code>
             <tr><td><code>-mt&lt;N&gt;</code></td><td><code>arc</code>, <code>unarc</code></td><td>Worker thread count (defaults to hardware cores). Affects <code>4x4</code>, LZMA2, parallel CLS.</td></tr>
             <tr><td><code>-lc&lt;MEM&gt;</code></td><td><code>arc</code></td><td>True 64-bit compression RAM limit (e.g. <code>-lc4g</code>, <code>-lc16g</code>, <code>-lc64g</code>). Controls <code>rep</code>, <code>lzma</code> (format cap 3.75 GiB), <code>ppmd</code>, <code>4x4</code> workers, and built-in <code>srep</code> temp spooling.</td></tr>
             <tr><td><code>-ld&lt;MEM&gt;</code></td><td><code>arc</code>, <code>unarc</code></td><td>In <strong><code>arc</code></strong>: clamps dictionaries at creation time to fit target unpack RAM. In <strong><code>unarc</code></strong>: refuses blocks exceeding <code>&lt;MEM&gt;</code> (built-in <code>srep</code> spills history to temp file cleanly).</td></tr>
-            <tr><td><code>-mc=&lt;N&gt;</code>, <code>-mc&lt;N&gt;</code>, <code>-mc &lt;N&gt;</code></td><td><code>arc</code></td><td>LZMA match-finder cycles (<code>1..10000</code> accepted; <code>16..1000</code> recommended). Applied when explicitly passed on <code>-nobitexact</code> presets or LZMA chains (default <code>0</code> leaves bit-exact presets untouched). Forms such as <code>-mc-rep</code> and <code>-mcd-</code> disable an algorithm; they do not set cycles.</td></tr>
-            <tr><td><code>-fb=&lt;N&gt;</code>, <code>-fb&lt;N&gt;</code>, <code>-fb &lt;N&gt;</code></td><td><code>arc</code></td><td>LZMA fast-bytes / nice match (<code>32..273</code>). Same rule as <code>-mc</code>: active with <code>-nobitexact</code> on LZMA profiles, ignored in bit-exact mode.</td></tr>
+            <tr><td><code>-mc=&lt;N&gt;</code>, <code>-mc&lt;N&gt;</code>, <code>-mc &lt;N&gt;</code></td><td><code>arc</code></td><td>LZMA match-finder cycles (<code>1..10000</code> accepted; <code>16..1000</code> recommended). Applied in both Bit-Exact and <code>-nobitexact</code> modes: to auto presets and explicit LZMA chains (default <code>0</code> leaves the built-in preset value untouched). Forms such as <code>-mc-rep</code> and <code>-mcd-</code> disable an algorithm; they do not set cycles.</td></tr>
+            <tr><td><code>-fb=&lt;N&gt;</code>, <code>-fb&lt;N&gt;</code>, <code>-fb &lt;N&gt;</code></td><td><code>arc</code></td><td>LZMA fast-bytes / nice match (<code>32..273</code>). Active only with <code>-nobitexact</code> on the auto presets <code>-m4</code>..<code>-m9</code> and the bare <code>lzma</code> alias; ignored in Bit-Exact mode and on explicit chains (unlike <code>-mc</code>).</td></tr>
           </tbody>
         </table>
       </div>
@@ -1346,15 +1346,15 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
         <table id="clsTable">
           <thead><tr><th>Plugin</th><th>Category</th><th>Best For / Key Options</th><th>License &amp; Notes</th></tr></thead>
           <tbody>
-            <!-- General (14) -->
-            <tr class="cls-row" data-cat="general"><td><code>cls-zstd</code></td><td>General</td><td>Everyday to high-ratio streaming (<code>l=1..22</code>, <code>ldm</code>, MT)</td><td>BSD-3 · v1.5.7 · TS=1</td></tr>
+            <!-- General (16) -->
+            <tr class="cls-row" data-cat="general"><td><code>cls-zstd</code></td><td>General</td><td>Everyday to high-ratio streaming (<code>l=1..22</code>, <code>ldm</code>, MT)</td><td>BSD-3 · v1.6.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-lzma2</code></td><td>General</td><td>Parallel radix-MF LZMA2 (<code>l=1..10</code>, <code>high</code>/<code>ultra</code>, <code>d=</code>, <code>t=</code>)</td><td>BSD-3-Clause + Public Domain LZMA2 · v1.2.1 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-brotli</code></td><td>General</td><td>Web assets, HTML/CSS/JS/JSON, text (<code>q=0..11</code>, <code>:t</code>)</td><td>MIT · v1.2.1 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-bzip3</code></td><td>General</td><td>Text corpora, source trees, logs (BWT+LZP+CM)</td><td>LGPL-3.0+ · v1.5.5 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-bsc</code></td><td>General</td><td>Structured logs, JSON, CSV (<code>ST3..ST8</code>+QLFC; <code>m=6:e=2</code>)</td><td>Apache-2.0 · v3.4.1 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-bcm</code></td><td>General</td><td>Compact BWT+CM text &amp; homogeneous binary</td><td>Apache-2.0 (+ LLVM exceptions, libsais) · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-kanzi</code></td><td>General</td><td>Multi-stage transforms + BWT/FPAQ/CM/TPAQ (<code>l=0..9</code>, <code>t=</code>, <code>e=</code>)</td><td>Apache-2.0 · v2.6.0 · TS=1</td></tr>
-            <tr class="cls-row" data-cat="general"><td><code>cls-zpaq</code></td><td>General</td><td>Hard/archival max ratio context-mixing (<code>0..5</code>, JIT x64)</td><td>Public Domain · libzpaq 7.12 · TS=1</td></tr>
+            <tr class="cls-row" data-cat="general"><td><code>cls-zpaq</code></td><td>General</td><td>Hard/archival max ratio context-mixing (<code>0..5</code>, JIT x64)</td><td>Public Domain · libzpaq 7.15 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-mcm</code></td><td>General</td><td>Classic CM text/C/x86 (<code>t/f/m/h/x/s</code>, <code>l=0..10</code>; cross-arch identical)</td><td>GPL-3.0 · v0.84 · TS=1</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-glza</code></td><td>General</td><td>Grammar compressor for text/code/JSON/XML (low-RAM decode)</td><td>Apache-2.0 · TS=0</td></tr>
             <tr class="cls-row" data-cat="general"><td><code>cls-balz</code></td><td>General</td><td>Tiny ROLZ + CM + E8/E9 (classic FreeArc ROLZ; <code>l=0|1</code>)</td><td>Public Domain · v1.20 · TS=1</td></tr>
@@ -1365,7 +1365,7 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="general"><td><code>cls-zlib</code></td><td>General</td><td>Classic RFC 1950 zlib <strong>compressor</strong> (NOT inflater! Use <code>reflate</code> to unfold)</td><td>zlib · turbo v1.2.3 (zlib 1.4) · TS=1</td></tr>
 
             <!-- Fast-Decode (9) -->
-            <tr class="cls-row" data-cat="fast"><td><code>cls-lz4</code></td><td>Fast-Decode</td><td>Real-time / multi-GB/s unpack (<code>hc</code>, <code>l=1..12</code>)</td><td>BSD-2 · v1.11.1 · TS=1</td></tr>
+            <tr class="cls-row" data-cat="fast"><td><code>cls-lz4</code></td><td>Fast-Decode</td><td>Real-time / multi-GB/s unpack (<code>hc</code>, <code>l=1..12</code>)</td><td>BSD-2 · v1.12.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lzav</code></td><td>Fast-Decode</td><td>Tiny fast LZ with raw fallback (<code>default</code>/<code>hi</code>)</td><td>MIT · v7.2 · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lizard</code></td><td>Fast-Decode</td><td>Stronger-than-LZ4 fast LZ+Huffman (<code>10..49</code>)</td><td>BSD-2 · v2.2 · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lz6</code></td><td>Fast-Decode</td><td>LZMA-class ratio with ~1–3 GB/s decode (<code>seq/hc2/lz</code>, byte-exact cross-arch)</td><td>MIT / BSD-2 · v2.5.0 · TS=1</td></tr>
@@ -1375,17 +1375,17 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr class="cls-row" data-cat="fast"><td><code>cls-wlz4</code></td><td>Fast-Decode</td><td>Multi-window byte-aligned LZ4-class fast-decode (256 B / 32 KiB / 8 MiB windows, <code>l=-2..12</code>, <code>b=64k..64m</code>; safe decoder, <code>WLZ1</code> v1 dual CRC-32)</td><td>BSD-2 · v1.3.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="fast"><td><code>cls-lzo</code></td><td>Fast-Decode</td><td>LZO 2.10 all 9 algos (<code>lzo1..lzo2a</code>) &amp; legacy compat</td><td>GPL-2.0+ · v2.10 · TS=1</td></tr>
 
-            <!-- Containers / Precomp (7) -->
+            <!-- Containers / Precomp (8) -->
             <tr class="cls-row" data-cat="precomp"><td><code>cls-reflate</code></td><td>Precomp</td><td>Streaming DEFLATE/ZLIB/GZIP/ZIP/PNG-<code>IDAT</code> lossless pre-expander</td><td>zlib / MIT · TS=1</td></tr>
             <tr class="cls-row" data-cat="precomp"><td><code>cls-base64</code></td><td>Precomp</td><td>Structural XML/JSON/MIME Base64 SIMD pre-decoder (<code>base64+reflate</code>!)</td><td>BSD-2 · TS=1</td></tr>
             <tr class="cls-row" data-cat="precomp"><td><code>cls-nest</code></td><td>Precomp</td><td>Recursive 3-stream precomp: ZIP/DOCX/APK/GZIP/TAR/PNG/Zstd/JPEG + <strong>Ascii85</strong>, <strong>Unix <code>.Z</code> LZW</strong>, <strong>PCX RLE</strong>, opt-in <code>eol=1</code> / <code>swap16=1</code></td><td>Apache/MIT/BSD · TS=1</td></tr>
             <tr class="cls-row" data-cat="precomp"><td><code>cls-precomp</code></td><td>Precomp</td><td>In-process VFS <code>precomp-cpp</code> (PDF/SWF/ZIP/PNG/JPG/MP3/GIF/bzip2)</td><td>Apache-2.0+ · TS=0</td></tr>
-            <tr class="cls-row" data-cat="precomp"><td><code>cls-xtool</code></td><td>Precomp</td><td>Game repacks: preflate/LZ4/Zstd/LZO/GDeflate/CRILAYLA/Oodle/<code>.ini</code></td><td>Apache-2.0+ · TS=1</td></tr>
+            <tr class="cls-row" data-cat="precomp"><td><code>cls-xtool</code></td><td>Precomp</td><td>Game repacks: preflate/LZ4/Zstd/LZO/GDeflate/CRILAYLA/Oodle/<code>.ini</code></td><td>Apache-2.0+ · TS=0</td></tr>
             <tr class="cls-row" data-cat="precomp"><td><code>cls-ecm</code></td><td>Precomp</td><td>Raw CD-ROM <code>.bin</code>/<code>.img</code> sync/EDC/ECC stripper (<code>CLS_PROBE</code>)</td><td>GPL-3.0+ · TS=1</td></tr>
             <tr class="cls-row" data-cat="precomp"><td><code>cls-cso</code></td><td>Precomp</td><td>PSP/PS2 <code>.cso</code> v1/v2 &amp; <code>.zso</code> ISO sector unfolder (<code>CLS_PROBE</code>)</td><td>Apache/BSD · TS=1</td></tr>
             <tr class="cls-row" data-cat="precomp"><td><code>cls-nintendo</code></td><td>Precomp</td><td>Bit-exact Nintendo <code>Yaz0</code>/<code>Yay0</code>/<code>MIO0</code> (+ explicit <code>fmt=lz10|lz11</code>) precompressor (<code>NTD1</code>, <code>raw</code> + <code>recipe</code>, <code>verify=0|1</code>)</td><td>MIT (pure C11) · TS=1</td></tr>
 
-            <!-- Media: Audio / Image / Textures / 3D (13) -->
+            <!-- Media: Audio / Image / Textures / 3D (14) -->
             <tr class="cls-row" data-cat="media"><td><code>cls-flac</code></td><td>Audio</td><td>Bit-exact FLAC → <code>RIFF</code> <code>WAVE</code> + compact recipe (<code>0.1–0.5%</code>, metadata/MD5 verbatim, zero deps; pair <code>flac+tta</code> for 16-bit or <code>flac+wavpack</code> for 24-bit)</td><td>GPL-2.0 · v1.0.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="media"><td><code>cls-wavpack</code></td><td>Audio</td><td>Float32 WAV, AIFF/AIFF-C, RF64/BW64, raw PCM (<code>CLS_PROBE</code>)</td><td>BSD-3 · TS=1</td></tr>
             <tr class="cls-row" data-cat="media"><td><code>cls-balrogg</code></td><td>Audio</td><td>Lossless Ogg Vorbis / Opus / MP3 / MOD / IT / S3M / XM recompressor</td><td>GPL-3.0 · TS=0</td></tr>
@@ -1403,21 +1403,21 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
 
             <!-- Scientific / Niche (7) -->
             <tr class="cls-row" data-cat="niche"><td><code>cls-bitshuffle</code></td><td>Scientific</td><td>Float32/64 tensor &amp; <code>.npy</code> SIMD bit transposition</td><td>MIT · TS=1</td></tr>
-            <tr class="cls-row" data-cat="niche"><td><code>cls-zipnn</code></td><td>AI Weights</td><td>Lossless BF16/FP16/FP32 exponent-rotation precompressor (auto <code>.safetensors</code> &amp; <code>.gguf</code> v2/v3 + <code>raw=</code>, zero deps; pair <code>zipnn+zstd:3</code> or <code>zipnn+lzma:16m</code>)</td><td>GPL-2.0 · v1.0.0 · TS=1</td></tr>
+            <tr class="cls-row" data-cat="niche"><td><code>cls-zipnn</code></td><td>AI Weights</td><td>Lossless BF16/FP16/FP32 exponent-rotation precompressor (auto <code>.safetensors</code> &amp; <code>.gguf</code> v2/v3 + <code>raw=</code>, zero deps; pair <code>zipnn+zstd:1</code> or <code>zipnn+lzma:16m</code>)</td><td>GPL-2.0 · v1.0.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="niche"><td><code>cls-pcap</code></td><td>Niche</td><td>Classic PCAP &amp; PCAPNG packet capture precompressor (<code>CLS_PROBE</code>)</td><td>GPL-2.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="niche"><td><code>cls-minecraftw</code></td><td>Niche</td><td>Minecraft Anvil/McRegion <code>.mca</code>/<code>.mcr</code> (Hilbert 32×32 + preflate/LZ4; <code>CLS_PROBE</code>)</td><td>GPL-2.0 · Apache-2.0 / BSD-2 · TS=1</td></tr>
             <tr class="cls-row" data-cat="niche"><td><code>cls-hatanaka</code></td><td>Scientific</td><td>GNSS Compact RINEX 2/3/4 observation files (<code>CLS_PROBE</code>)</td><td>GSI Terms · v4.1.0 · TS=1</td></tr>
             <tr class="cls-row" data-cat="niche"><td><code>cls-decalpha</code></td><td>Niche</td><td>Bijective DEC Alpha <code>BR</code>/<code>BSR</code> 21-bit branch filter (26 KiB Linux)</td><td>GPL-2.0 (clean-room C99) · TS=1</td></tr>
             <tr class="cls-row" data-cat="niche"><td><code>cls-dispack</code></td><td>Executables</td><td>x86/x86-64 8-stream instruction splitter (PE32/PE64/ELF32/ELF64 + heuristic, <code>mode=auto|32|64</code>, <code>b=</code>; ~11% smaller than <code>exe+lzma:16m</code>, zero deps)</td><td>MIT (PArc C99 port) · <code>DSP1</code> · TS=1</td></tr>
 
-            <!-- Optional Rust / Free Pascal (7) -->
+            <!-- Optional Rust / Free Pascal (7 rows here; 8 plugins incl. cls-paqi under Media) -->
             <tr class="cls-row" data-cat="opt"><td><code>cls-precomp2</code></td><td>Opt. Rust</td><td>Rust <code>precomp2</code>: PNG alpha=0→WebP, PDF, JPEG/Lepton, Base64, bzip2, UnityFS (<code>CLS_PROBE</code>)</td><td>Apache-2.0 · TS=1 · SM=11 · <code>make cls-rust</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-pco</code></td><td>Opt. Rust</td><td>Pcodec IEEE-754 bit-exact numeric / <code>.npy</code> compressor (<code>CLS_PROBE</code>)</td><td>Apache-2.0 · TS=1 · SM=11 · <code>make cls-rust</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-orz</code></td><td>Opt. Rust</td><td>High-speed ROLZ+MTF+Huffman (~13× faster encode than <code>zstd -19</code>)</td><td>MIT / Apache-2.0 · TS=1 · SM=13 · <code>make cls-rust</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-paia</code></td><td>Opt. FPC</td><td>GIF, WebP, FLI/FLC, ANI, IFF ANIM, FLIF recompressor (<code>CLS_PROBE</code>)</td><td>MIT · TS=1 · SM=11 · <code>make cls-pascal</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-ppa</code></td><td>Opt. FPC</td><td>PNG, APNG, MNG, JNG, Apple CgBI recompressor (<code>CLS_PROBE</code>)</td><td>MIT · TS=1 · SM=11 · <code>make cls-pascal</code></td></tr>
             <tr class="cls-row" data-cat="opt"><td><code>cls-tovyct</code></td><td>Opt. FPC</td><td>Fast BWT+QLFC general compressor (cross-arch byte-identical <code>TVC1</code>)</td><td>MIT · TS=1 · SM=13 · <code>make cls-pascal</code></td></tr>
-            <tr class="cls-row" data-cat="opt"><td><code>cls-pja</code></td><td>Opt. FPC</td><td>Bit-exact JPEG (arith/12-bit/lossless/MPO), JPEG-LS, JPEG 2000 &amp; HTJ2K (<code>PJA1</code>)</td><td>MIT · v0.9.25 · TS=1 · SM=11 · <code>make cls-pascal</code></td></tr>
+            <tr class="cls-row" data-cat="opt"><td><code>cls-pja</code></td><td>Opt. FPC</td><td>Bit-exact JPEG (arith/12-bit/lossless/MPO), JPEG-LS, JPEG 2000 &amp; HTJ2K (<code>PJA1</code>)</td><td>MIT · v0.9.27 · TS=1 · SM=11 · <code>make cls-pascal</code></td></tr>
           </tbody>
         </table>
       </div>
@@ -1443,7 +1443,7 @@ arc a --copy-cls -mzstd:l=19 backup.arc folder/</code></pre></div>
             <tr><td>Layer</td><td>Byte-stream codec inside a solid block</td><td>Archive-level extension around CLI operations</td></tr>
             <tr><td>Entry point</td><td><code>ClsMain</code> (<code>cls.h</code>)</td><td><code>FpmMain</code> (<code>fpm/fpm.h</code>, single exported symbol)</td></tr>
             <tr><td>Discovery</td><td>Auto-scanned for <code>--auto-cls</code> / <code>-m&lt;name&gt;</code></td><td>Strict lazy-load only when <code>--fpm=</code> is passed</td></tr>
-            <tr><td>CWD lookup</td><td>Allowed for codec libraries</td><td><strong>Never</strong> auto-searched</td></tr>
+            <tr><td>CWD lookup</td><td>Not searched automatically (only embedded SFX temp dir, explicit dir, module dir, executable dir, arc.ini dir, and system dirs)</td><td><strong>Never</strong> auto-searched</td></tr>
             <tr><td>Affects <code>.arc</code> bytes?</td><td>Yes (block payload)</td><td><strong>No</strong> (100% legacy-compatible)</td></tr>
             <tr><td>SFX / <code>libunarc</code></td><td>Included when needed</td><td><strong>Excluded</strong> (<code>+0 B</code>, 0 FPM strings)</td></tr>
           </tbody>
@@ -1628,7 +1628,7 @@ arc lt --crc-poly=0x0895171b fg-03.bin</code></pre></div>
 
       <div class="grid-2">
         <div class="card"><h4><code>arc.sfx</code> / <code>arc.sfx.exe</code></h4><p>Full CLI stub: all built-in codecs, encryption, CLS (external or embedded), checksum verification.</p></div>
-        <div class="card"><h4><code>arc-mini.sfx</code> / <code>arc-mini.sfx.exe</code></h4><p>Smaller stub: about 184 KiB vs 457 KiB for Linux <code>arc.sfx</code>, and about 421 KiB vs 739 KiB on Win64. Keeps <code>storing</code>, <code>lzma</code>, <code>bcj</code>, <code>rep</code>, <code>delta</code>, <code>srep</code>, <code>4x4</code>, and CLS.</p></div>
+        <div class="card"><h4><code>arc-mini.sfx</code> / <code>arc-mini.sfx.exe</code></h4><p>Smaller stub: about 200–210 KiB vs 497–511 KiB for Linux <code>arc.sfx</code>, and about 421 KiB vs 739 KiB on Win64. Keeps <code>storing</code>, <code>lzma</code>, <code>bcj</code>, <code>rep</code>, <code>delta</code>, <code>srep</code>, <code>4x4</code>, and CLS.</p></div>
         <div class="card"><h4><code>arc-gui.sfx</code> / <code>arc-gui.sfx.exe</code></h4><p>Minimalist extraction dialog (Win32 native on Windows; zero-link-dep <code>dlopen("libX11.so.6")</code> on Linux, auto-falls back to CLI without <code>$DISPLAY</code>).</p></div>
         <div class="card"><h4><code>arc-inst.sfx</code> / <code>arc-inst.sfx.exe</code></h4><p>Extracts to a private temp dir, runs your <code>Run=</code> installer (passed via <code>-z</code> comment file), forwards exit code, wipes temp dir.</p></div>
       </div>
@@ -1768,14 +1768,14 @@ arc a -mnest:swap16=1+delta+lzma:max be16.arc raw_be/</code></pre></div>
             <tr><td>Used <code>-mzlib+lzma</code> expecting zlib decompression</td><td><code>cls-zlib</code> is a <strong>compressor</strong>. Use <strong><code>cls-reflate</code></strong> (or <code>cls-nest</code> / <code>cls-xtool</code>) to unfold embedded zlib!</td></tr>
             <tr><td><code>-s</code> made <code>arc</code> solid instead of silent</td><td>In <code>arc</code>, <code>-s</code> = <strong>solid</strong>. In <code>unarc</code>, <code>-s</code> = <strong>silent</strong>. Use <strong><code>-q</code></strong> everywhere for quiet output.</td></tr>
             <tr><td><code>-d out/</code> failed or acted unexpectedly in <code>arc</code></td><td>Use <strong><code>-dpout/</code></strong> in <code>arc</code>; <code>-d out/</code> is only an extraction alias in <code>unarc</code> / SFX (and bare <code>d</code> is the <code>delete</code> command in <code>arc</code>).</td></tr>
-            <tr><td><code>-mc</code> / <code>-fb</code> had no effect</td><td><code>-fb</code> is ignored in Bit-Exact mode; <code>-mc=N</code> applies with <strong><code>-nobitexact</code></strong> or on explicit LZMA chains, and <code>-mc-ALGO</code> / <code>+ALGO</code> also applies in Bit-Exact mode.</td></tr>
+            <tr><td><code>-mc</code> / <code>-fb</code> had no effect</td><td><code>-fb</code> is ignored in Bit-Exact mode (it applies to <code>-nobitexact</code> auto presets <code>-m4</code>..<code>-m9</code> and the bare <code>lzma</code> alias). <code>-mc=N</code> applies in both Bit-Exact and <code>-nobitexact</code> modes (auto presets and explicit LZMA chains), and <code>-mc-ALGO</code> / <code>+ALGO</code> also applies in Bit-Exact mode.</td></tr>
             <tr><td><code>--solid</code> ran slower than <code>-s</code></td><td><code>--solid</code> disables <code>4x4</code> intra-stream chunk splitting in <code>-nobitexact</code>. Use default <code>-s</code> for multi-core speed.</td></tr>
             <tr><td>Legacy 32-bit <code>cls-*.dll</code> ignored on Win64</td><td>64-bit processes cannot load 32-bit DLLs. Use native 64-bit plugins from <code>cls/</code> or call <code>*_x64.exe</code> via <code>arc.ini</code>.</td></tr>
             <tr><td><code>-mdds+lzma</code> broken after merging <code>arc.ini</code></td><td>Never redefine a bare plugin name (<code>dds = dds+lzma</code>). Name aliases distinctly (<code>dds_lzma = dds+lzma</code>).</td></tr>
             <tr><td><code>unarc t</code> fails on a CLS archive</td><td><code>unarc l</code> can still list the files. Testing and extraction need the matching <code>cls-*.so</code> or <code>cls-*.dll</code> beside <code>unarc</code>. Copy it, or extract with an SFX built with <code>--embed-cls</code>.</td></tr>
             <tr><td><code>-mlz6:seq:l=15</code> fails</td><td><code>cls-lz6</code> wants <code>key=value</code>. Use <code>-mlz6:mode=seq:l=15</code>, and keep <code>cls-lz6.so</code> / <code>cls-lz6.dll</code> beside both <code>arc</code> and <code>unarc</code>.</td></tr>
             <tr><td>Password appears in shell history</td><td><code>-p</code> and <code>-hp</code> take the secret on the command line. The handbook examples and the command builder show that form; the history keeps it.</td></tr>
-            <tr><td>Scripted exit codes (<code>0</code> vs <code>2</code>)</td><td><code>0</code> = success (including <code>--help</code>, <code>--version</code>, and bare <code>arc</code>/<code>unarc</code> usage). <code>2</code> = error (unknown command/option, I/O or CRC/test failure, wrong/missing password, <code>-ld</code> memory refusal, aborted overwrite prompt on stdin EOF, missing/mismatched sidecar under <code>--verify-*</code>).</td></tr>
+            <tr><td>Scripted exit codes (<code>0</code> vs <code>2</code>)</td><td><code>0</code> = success (including <code>--help</code>, <code>--version</code>, and bare <code>arc</code>/<code>unarc</code> usage). <code>2</code> = error (unknown command, invalid option value, I/O or CRC/test failure, wrong/missing password, <code>-ld</code> memory refusal, aborted overwrite prompt on stdin EOF, missing/mismatched sidecar under <code>--verify-*</code>). Unknown legacy options in <code>arc</code> only warn and continue (<code>0</code>); <code>unarc</code> ignores them.</td></tr>
             <tr><td><code>-hp</code> consumes the next flag as password</td><td>Bare <code>-hp</code> always takes the next token as the password (e.g. <code>-hp -rr3%</code> sets password to <code>-rr3%</code> and adds no recovery record). Always place the password immediately after <code>-hp</code>.</td></tr>
           </tbody>
         </table>
@@ -1793,7 +1793,7 @@ arc a -mnest:swap16=1+delta+lzma:max be16.arc raw_be/</code></pre></div>
           <div class="arc-block foot">
             <span class="arc-kicker">Control</span>
             <strong>HEADER_BLOCK</strong>
-            <span class="arc-note">Archive header / encryption salt</span>
+            <span class="arc-note">Archive header (signature + version)</span>
           </div>
           <div class="arc-arrow" aria-hidden="true">→</div>
           <div class="arc-block data">

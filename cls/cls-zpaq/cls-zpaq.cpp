@@ -1,6 +1,6 @@
 /*
  * cls-zpaq.cpp - 64-bit FreeArc CLS v0.10 streaming ZPAQ plugin (Win64 & Linux)
- * Built on Matt Mahoney's libzpaq v7.12 (public domain).
+ * Built on Matt Mahoney's libzpaq v7.15 (public domain).
  */
 
 #include <ctype.h>
@@ -492,7 +492,7 @@ extern "C" CLS_EXPORT int __cdecl ClsMain(int op, CLS_CALLBACK callback,
   switch (op) {
   case CLS_INIT:
     callback(instance, CLS_ID, (void *)"cls.zpaq.libzpaq712", 0);
-    callback(instance, CLS_VERSION, (void *)"7.12.0", 0);
+    callback(instance, CLS_VERSION, (void *)"7.15.0", 0);
     (void)callback(instance, CLS_DESC, (void *)"ZPAQ journaling/context-mixing compressor", 0);
     (void)callback(instance, CLS_HELP, (void *)"Usage: -mzpaq[:l=0..5][:b=size][:x=method][:sha1|nosha1]  (default l=3, b=16m)", 0);
     callback(instance, CLS_THREAD_SAFE, NULL, 1);

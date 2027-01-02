@@ -16,10 +16,10 @@ BCJ/EXE, MM, LZP, 4x4) and native 64-bit CLS v0.10/v0.11 plugins.
 Add files to archive (\fBcreate\fR is an alias for \fBa\fR: creates if absent, updates/appends if existing). A command is required for any operation; bare \fBarc\fR prints usage and exits 0, and an unknown first argument fails with \fBERROR: unknown command\fR.
 .TP
 .B c
-Add or update archive comment.
+Add or update the archive comment; supply the new text (or a file whose contents are read, trailing CR/LF trimmed) with \fB-z\fR\fITEXT|FILE\fR (e.g. \fBarc c archive.arc -z "note"\fR); without \fB-z\fR the archive is repacked and the existing comment is kept.
 .TP
 .B cw
-Write archive comment to a file (or stdout).
+Write the archive comment to \fIOUTFILE\fR when given as a positional argument (\fBarc cw archive.arc comment.txt\fR), otherwise to stdout.
 .TP
 .B ch, modify
 Modify an existing archive (options, comment, lock, recompress).
@@ -51,12 +51,11 @@ Display archive file listing (delegates to \fBunarc\fR).
 .B lb
 Display bare list of filenames.
 .TP
-.B v\fR, \fBview
+.B v, view
 Display verbose archive file listing with Unix attributes and CRCs.
 .TP
 .B lt
-Display technical listing: per-file table (paths, sizes, CRC32, block index,
-method) and per-block table (pipeline, raw/packed size, ratio %, files, crypto).
+Display technical listing: per-file table (\fBBlk\fR, \fBSize\fR, \fBCRC32\fR, \fBFilename [Method]\fR) and per-block table (\fBBlk\fR, \fBPos\fR, \fBRaw\fR, \fBPacked\fR, \fBRatio\fR, \fBFiles\fR, \fBEnc\fR encryption flag, \fBMethod\fR pipeline).
 .TP
 .B t, test
 Test archive integrity.
@@ -74,7 +73,7 @@ Extract files to standard output (pipe).
 Convert an existing archive to a standalone self-extracting executable (SFX).
 .TP
 .B r, repair
-Repair a damaged archive using its embedded Reed–Solomon \fBRECOVERY_BLOCK\fR.
+Repair a damaged archive using its embedded Reed–Solomon \fBRECOVERY_BLOCK\fR and write the repaired copy to \fBfixed.\fI<archive>\fR (or to the optional second positional \fIOUT\fR path). The source archive is never modified or overwritten.
 .TP
 .B rr\fR[\fISPEC\fR]
 Add or update a Reed–Solomon recovery record on an existing archive (e.g. \fBarc rr5% archive.arc\fR). Remove it with the \fB-rr-\fR option (\fBarc rr archive.arc -rr-\fR, or \fB-rr-\fR on \fBa\fR/\fBch\fR).
@@ -83,7 +82,7 @@ Note: \fBl\fR, \fBlb\fR, \fBv\fR/\fBview\fR, \fBlt\fR, \fBt\fR, \fBe\fR, \fBx\fR
 .SH OPTIONS
 .TP
 .BI \-m \ METHOD
-Select compression method, level, or filter chain (e.g. \fBstoring\fR, \fBlzma\fR, \fBtor\fR, \fBppmd\fR, \fBgrzip\fR, \fBtta\fR, \fB-m0\fR..\fB-m9\fR, \fB-mx\fR/\fB-max\fR, \fB-m1x\fR..\fB-m9x\fR, \fB-m exe+lzma\fR).
+Select compression method, level, or filter chain (e.g. \fBstoring\fR, \fBlzma\fR, \fBtor\fR, \fBppmd\fR, \fBgrzip\fR, \fBtta\fR, \fB-m0\fR..\fB-m9\fR, \fB-mx\fR/\fB-max\fR, \fB-m1x\fR..\fB-m9x\fR, \fB-mex1\fR..\fB-mex9\fR, \fB-m1d\fR..\fB-m9d\fR, \fB-m exe+lzma\fR).
 .TP
 .B \-ms\fR, \fB\-ms\-\fR, \fB\-\-storecompressed\fR, \fB\-\-storecompressed\-
 Store already-compressed files without recompression (\fB-ms\fR) or disable (\fB-ms-\fR / \fB--storecompressed-\fR).
@@ -171,7 +170,7 @@ Create multi-volume archive (e.g. \fB-v10m\fR, \fB-v390m,400m\fR).
 Exclude (\fB-x\fR) or include only (\fB-i\fR) files matching pattern (\fB@listfile\fR supported).
 .TP
 .B \-so
-Write extracted files to stdout.
+Write extracted files to stdout; combine with an extraction command (\fBarc x -so archive [file]\fR, \fBarc -so x archive [file]\fR, or \fBunarc p\fR). A bare \fBarc -so archive\fR makes \fBunarc\fR treat the archive name as a command and print usage (exit 2).
 .TP
 .B \-ep\fR, \fB\-ep0\fR, \fB\-ep1\fR, \fB\-ep2\fR, \fB\-ep3
 Store basenames only (\fB-ep\fR / \fB-ep0\fR), strip the first path component (\fB-ep1\fR), or expand to full path with leading root stripped safely (\fB-ep2\fR / \fB-ep3\fR).
@@ -242,6 +241,9 @@ Override LZMA match finder search cycles (\fB1..10000\fR; \fB16..1000\fR recomme
 .TP
 .B \-y\fR,\ \fB\-o+\fR,\ \fB\-o-\fR,\ \fB\-n
 Overwrite/skip policy (active in \fBunarc\fR and delegated \fBarc l/t/e/x/p\fR; compatibility no-ops in \fBarc\fR creation commands). Note: \fB-n\fR\fIMASK\fR is an include filter in \fBarc\fR (same as \fB-i\fR\fIMASK\fR), matching FreeArc 0.67; bare \fB-n\fR is a no-op in \fBarc\fR creation commands and never-overwrite in \fBunarc\fR.
+.TP
+.B \-h\fR,\ \fB\-\-help\fR,\ \fB\-\-about\fR,\ \fB\-?\fR,\ \fB/?\fR,\ \fB/h\fR,\ \fB/help\fR,\ \fBhelp\fR,\ \fBabout
+Print usage summary and exit 0.
 .TP
 .B \-\-version
 Print version and codename on stdout and exit 0.
