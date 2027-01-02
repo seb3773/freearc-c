@@ -193,6 +193,9 @@ type
     bebuf: array[0..MAX_BE_LIMIT + 63] of Byte;
     { scratch for the C side (its tables: not on its own stack) }
     encTab: array[0..3, 0..1, 0..255] of LongWord;
+    { 1: more units follow in another call, the scan is not closed at
+      total (TScanStream) }
+    more: SizeInt;
   end;
   { 0: written; 1: not (a symbol the table lacks: EncodeScan writes it
     again itself); 2: out needs more room, call again }
@@ -227,6 +230,8 @@ type
     stopAt, resume: SizeInt;
     { scratch for the C side }
     fastAc: array[0..3, 0..511] of LongInt;
+    { in: stopUnit > 0, stop at the start of unit stopUnit (TScanReader) }
+    stopUnit: SizeInt;
   end;
   { 0: read, padbit, last, beLow and beHigh set; 1: not to the end, the
     state where DecodeScan goes on set }
@@ -279,15 +284,77 @@ function PrepareFill(const data: TBytes; limit: SizeInt; out ck: TFillCheck): Bo
   depends on where it started. j shares ck's coefficients: it is good until
   the next call }
 function DecomposeFill(const data: TBytes; var ck: TFillCheck; out j: TJpeg): TJpegResult;
+{ Whether Decompose takes the bytes of data from first on as a JPEG: the same
+  answer and j, with len its length to the EOI (j.eoi), but without a copy
+  of all of them nor the bytes after its EOI in j.raw (a thumbnail inside a
+  photo, which is followed by the photo) }
+function JpegLength(const data: TBytes; first: SizeInt; out len: SizeInt; out j: TJpeg): Boolean;
 { The other way in: `raw` is TJpeg.raw as Decompose left it (the file without
   its entropy-coded data). Parses the headers again -- frame, tables, scans
-  and their cuts -- and leaves the coefficients allocated at zero, for the
-  model to fill. The padding bits are not in raw: the caller sets them. }
+  and their cuts -- without the coefficients (AllocCoefficients makes them,
+  at zero, for the model to fill). The padding bits are not in raw: the
+  caller sets them. }
 function ParseHeaders(const raw: TBytes; out j: TJpeg): TJpegResult;
 { Encodes the scans again with their tables and interleaves them into raw.
   expected: the size the caller expects (the original's, when there is
   one), to allocate the output once; 0 if unknown. }
 function Recompose(const j: TJpeg; out data: TBytes; expected: SizeInt = 0): TJpegResult;
+
+type
+  { Recompose a band of MCU rows at a time, for a JPEG ScanStreamable takes:
+    the coefficients of one band (a view of j: its components' rows of
+    that band alone) are written out and can go before the next band is
+    decoded, so that a photo's coefficients are never all in memory at
+    once. The same bytes as Recompose. }
+  TScanStream = record
+    hs: THuffEncScan;
+    d: TBytes;
+    n: SizeInt;
+  end;
+
+{ One sequential Huffman scan with every component, no DNL, no quirk, each
+  component's vertical sampling dividing the first's, and
+  the C writer in the program: what TScanStream writes. }
+function ScanStreamable(const j: TJpeg): Boolean;
+{ The headers up to the scan. expected as Recompose's. }
+procedure ScanStreamBegin(var st: TScanStream; const j: TJpeg; expected: SizeInt);
+{ The next band's units, from jv: j's view of rows m0 * v to m1 * v of each
+  component (BandView); last: the scan ends with it. False if it could not
+  be written (then nothing written can be used: Recompose the whole). }
+function ScanStreamBand(var st: TScanStream; const j, jv: TJpeg; last: Boolean): Boolean;
+{ The rest of the raw bytes; data: the whole JPEG. }
+procedure ScanStreamEnd(var st: TScanStream; const j: TJpeg; out data: TBytes);
+{ The coefficients' arrays, zeroed, for a JPEG ParseHeaders read (which
+  leaves them out: most of its callers want the headers only). }
+procedure AllocCoefficients(var j: TJpeg);
+{ jv: j's header with each component's rows of MCU rows m0 to m1 only
+  (bh, bhReal and mcusy cut to them), its coefficients allocated, zeroed. }
+procedure BandView(const j: TJpeg; m0, m1: SizeInt; out jv: TJpeg);
+
+type
+  { VerifyRoundTrip a band at a time, for a JPEG ParseSkipping read and
+    ScanStreamable takes: each band's units decoded into its view, written
+    again and compared with the file's bytes, then the view can go to the
+    model. The bands in order; when the last is read, j's scan has its
+    padding bit, and the file is what Recompose would make of the bands. }
+  TScanReader = record
+    hd: THuffDecScan;
+    wr: TScanStream;
+    pos: SizeInt;          { the scan's bytes compared so far }
+    started: Boolean;
+  end;
+
+{ data's headers, its scans found by their markers and not decoded: j as
+  Decompose would make it, without coefficients and padding bits }
+function ParseSkipping(const data: TBytes; out j: TJpeg): TJpegResult;
+{ The same for the n bytes at data, read where they are, no copy of them
+  made: for a file of one scan (jeUnsupported if it has more) }
+function ParseSkippingAt(data: PByte; n: SizeInt; out j: TJpeg): TJpegResult;
+procedure ScanReadBegin(var sr: TScanReader);
+{ jv: BandView of the next band; data: the file, len bytes. False: not read,
+  or not the file's bytes (then VerifyRoundTrip decides, from the whole) }
+function ScanReadBand(var sr: TScanReader; data: PByte; len: SizeInt; var j: TJpeg; var jv: TJpeg;
+                      last: Boolean): Boolean;
 { Decompose + Recompose + compare with the original. The only thing that
   allows a JPEG to be stored as coefficients. }
 function VerifyRoundTrip(const data: TBytes; out j: TJpeg): TJpegResult;
@@ -321,6 +388,9 @@ implementation
 uses Math;
 
 const
+  { EncodeScanC asks HuffEncodeScan for this much room ahead of what it
+    has written, and grows the buffer (doubling it) when there is less }
+  UNIT_ROOM = 6144;
   ERROR_NAMES: array[TJpegError] of string = (
     'None',
     'NotJpeg', 'Truncated', 'BadSegment', 'UnexpectedMarker',
@@ -1880,7 +1950,7 @@ end;
   some block would fall outside its component, or if it did not write the
   scan (then nothing of wr has changed but bytes past wr.n) }
 function EncodeScanC(var wr: TBitWriter; const j: TJpeg; const s: TScan): Boolean;
-const HE_ROOM = 2; UNIT_ROOM = 6144;
+const HE_ROOM = 2;
 var hs: THuffEncScan; i: Integer; r: SizeInt; bws, hh, vv, preds: array[0..3] of SizeInt;
     coefs: array[0..3] of PSmallInt;
 begin
@@ -1894,7 +1964,7 @@ begin
       dcCode := @s.dc[preds[i]].code[0]; dcLen := @s.dc[preds[i]].len[0];
       acCode := @s.ac[preds[i]].code[0]; acLen := @s.ac[preds[i]].len[0];
     end;
-  hs.ri := s.ri; hs.padbit := s.padbit;
+  hs.ri := s.ri; hs.padbit := s.padbit; hs.more := 0;
   hs.progressive := Ord(j.progressive);
   hs.ss := s.ss; hs.se := s.se; hs.ah := s.ah; hs.al := s.al; hs.maxEob := s.maxEob; hs.maxBe := s.maxBe;
   hs.acc := wr.acc; hs.nacc := wr.nacc;
@@ -2007,7 +2077,10 @@ begin
   Result := True;
 end;
 
-function ReadSof(const d: TBytes; p, last: SizeInt; var j: TJpeg): TJpegError;
+{ alloc: the coefficients' arrays, zeroed; not when every scan comes from
+  a reference (ParseWith's ref), whose arrays j takes then (a photo's
+  coefficients, allocated and never written, were a compression's peak) }
+function ReadSof(const d: TBytes; p, last: SizeInt; var j: TJpeg; alloc: Boolean = True): TJpegError;
 var nf, i, k: Integer; blocks: Int64; q: SizeInt;
 begin
   if last - p < 6 then Exit(jeBadSof);
@@ -2072,6 +2145,7 @@ begin
       Inc(blocks, Int64(bw) * bh);
     end;
   if blocks > MAX_BLOCKS then Exit(jeTooLarge);
+  if not alloc then Exit(jeNone);
   for i := 0 to nf - 1 do
     with j.comp[i] do begin
       SetLength(coef, bw * bh * 64);
@@ -2363,7 +2437,7 @@ begin
     if (j.comp[i].id <> ref.comp[i].id) or (j.comp[i].h <> ref.comp[i].h) or (j.comp[i].v <> ref.comp[i].v) or
        (j.comp[i].tq <> ref.comp[i].tq) or (j.comp[i].bw <> ref.comp[i].bw) or (j.comp[i].bh <> ref.comp[i].bh) or
        (j.comp[i].bwReal <> ref.comp[i].bwReal) or (j.comp[i].bhReal <> ref.comp[i].bhReal) or
-       (Length(j.comp[i].coef) <> Length(ref.comp[i].coef)) then Exit;
+       (Int64(j.comp[i].bw) * j.comp[i].bh * 64 <> Length(ref.comp[i].coef)) then Exit;
   { the scan's header, as the decoder reads it }
   if (s.ncomp <> rs.ncomp) or (s.ncomp < 0) or (s.ncomp > 4) or (s.ss <> rs.ss) or (s.se <> rs.se) or
      (s.ah <> rs.ah) or (s.al <> rs.al) or (s.ri <> rs.ri) or (s.maxEob <> rs.maxEob) then Exit;
@@ -2390,7 +2464,8 @@ type PJpegRef = ^TJpeg;
   answer is then an error at -2); 2: data decoded from ck, its scan taken
   up where ck stopped }
 function ParseWith(const data: TBytes; decode: Boolean; out j: TJpeg; ref: PJpegRef; const refData: TBytes;
-                   out refFailed: Boolean; ck: PFillCheck = nil; ckMode: Integer = 0): TJpegResult;
+                   out refFailed: Boolean; ck: PFillCheck = nil; ckMode: Integer = 0;
+                   tail: Boolean = True; skipScans: Boolean = False): TJpegResult;
 var p, first, last, copied, seglen, ns: SizeInt; m: Byte; hs: THuffState; ri, i: Integer;
     haveFrame, skip: Boolean; e: TJpegError; s, s2: TScan; rawOut: TBitWriter; ac: TArithCond; r2: TJpegResult;
     copied2: SizeInt; rough: QWord; keep: array of array of Word; sr: TJpegResult;
@@ -2413,6 +2488,15 @@ var p, first, last, copied, seglen, ns: SizeInt; m: Byte; hs: THuffState; ri, i:
       end;
       s := ref^.scans[ns];
       copied := s.dataEnd;
+    end else if skipScans then begin
+      { the scan's bytes run to the first FF that is not 00 nor an RST
+        (B.1.1.5): where a decoder that reads them to the end stops }
+      copied := last;
+      while (copied + 1 < Length(data)) and
+            not ((data[copied] = $FF) and (data[copied + 1] <> 0) and not IsRst(data[copied + 1])) do
+        Inc(copied);
+      if copied + 1 >= Length(data) then copied := Length(data);
+      s.dataStart := last; s.dataEnd := copied;
     end else if decode then begin
       if (ckMode = 2) and (from = nil) then ck^.dirty := True;
       if j.lossless then sr := DecodeScanLossless(data, last, j, s, copied)
@@ -2591,7 +2675,7 @@ begin
       $C0, $C1, $C2, $C9, $CA, $C3: begin
              if haveFrame then Exit(Fail(jeRepeatedSof, p - 1));
              j.lossless := m = $C3;
-             e := ReadSof(data, first, last, j);
+             e := ReadSof(data, first, last, j, decode and (ref = nil));
              if e <> jeNone then Exit(Fail(e, first, m));
              j.progressive := (m = $C2) or (m = $CA);
              j.arithmetic := m >= $C9;
@@ -2627,7 +2711,8 @@ begin
     SetLength(j.scans, ns);
   end;
   if ns = 0 then Exit(Fail(jeUnexpectedMarker, p, $D9));
-  CopyUpTo(Length(data));
+  { tail: what follows the EOI too (JpegLength wants none of it) }
+  if tail then CopyUpTo(Length(data)) else CopyUpTo(j.eoi);
   j.raw := Copy(rawOut.d, 0, rawOut.n);
   Result := Success;
 end;
@@ -2641,6 +2726,31 @@ end;
 function Decompose(const data: TBytes; out j: TJpeg): TJpegResult;
 begin
   Result := Parse(data, True, j);
+end;
+
+function JpegLength(const data: TBytes; first: SizeInt; out len: SizeInt; out j: TJpeg): Boolean;
+const FIRST_WINDOW = 1 shl 18;
+var d: TBytes; w, rest: SizeInt; refFailed, ok: Boolean;
+begin
+  Result := False;
+  len := 0;
+  j := Default(TJpeg);
+  rest := Length(data) - first;
+  if (first < 0) or (rest <= 0) then Exit;
+  { a window of the bytes, twice as large each time: an answer counts when
+    the EOI is inside it (all Parse read was before it, as with all the
+    bytes), or when the window is all of them }
+  w := Min(rest, FIRST_WINDOW);
+  repeat
+    d := Copy(data, first, w);
+    ok := ParseWith(d, True, j, nil, nil, refFailed, nil, 0, False).Ok;
+    if (ok and (j.eoi < w)) or (w = rest) then begin
+      len := j.eoi;
+      Exit(ok);
+    end;
+    j := Default(TJpeg);
+    if w > rest div 2 then w := rest else w := 2 * w;
+  until False;
 end;
 
 function PrepareFill(const data: TBytes; limit: SizeInt; out ck: TFillCheck): Boolean;
@@ -2694,7 +2804,10 @@ begin
   if expected > 0 then begin
     room := Length(j.raw);
     for i := 0 to High(j.comp) do room := room + 2 * Length(j.comp[i].coef) + 4 * Length(j.comp[i].samples);
-    SetLength(wr.d, Min(expected, room) + 64);
+    { with EncodeScanC's room past the end: a buffer of the size expected
+      exactly would double for the scan's last bytes (an 18 MB photo held
+      36 MB more at its peak) }
+    SetLength(wr.d, Min(expected, room) + 64 + UNIT_ROOM);
   end else SetLength(wr.d, Length(j.raw) * 4 + 4096);
   from := 0;
   for i := 0 to High(j.scans) do begin
@@ -2715,6 +2828,219 @@ begin
   SetLength(wr.d, wr.n);
   data := wr.d;
   Result := Success;
+end;
+
+function ScanStreamable(const j: TJpeg): Boolean;
+var c: Integer;
+begin
+  Result := Assigned(HuffEncodeScan) and not j.progressive and not j.arithmetic and not j.lossless and
+            not j.dnl and (Length(j.scans) = 1) and (Length(j.comp) >= 1) and
+            (j.scans[0].ncomp = Length(j.comp)) and not j.scans[0].ignoreRi and not j.scans[0].wrapPred;
+  { each component's rows map to the first's within a band, the same in a
+    band's view as in the whole: its vertical sampling divides the first's
+    (with luma v=3 and chroma v=2 a chroma row reads the previous band's) }
+  if Result then
+    for c := 1 to High(j.comp) do
+      if (j.comp[c].v < 1) or (j.comp[0].v mod j.comp[c].v <> 0) then Exit(False);
+end;
+
+procedure AllocCoefficients(var j: TJpeg);
+var c: Integer;
+begin
+  if j.lossless then Exit;
+  for c := 0 to High(j.comp) do
+    with j.comp[c] do
+      if Length(coef) <> bw * bh * 64 then begin
+        coef := nil;
+        SetLength(coef, bw * bh * 64);
+        if Length(coef) > 0 then FillChar(coef[0], Length(coef) * SizeOf(SmallInt), 0);
+      end;
+end;
+
+procedure BandView(const j: TJpeg; m0, m1: SizeInt; out jv: TJpeg);
+var c: Integer; rows: SizeInt;
+begin
+  jv := j;
+  jv.comp := Copy(j.comp);
+  jv.mcusy := m1 - m0;
+  for c := 0 to High(jv.comp) do
+    with jv.comp[c] do begin
+      coef := nil; samples := nil;
+      rows := (m1 - m0) * v;
+      bh := rows;
+      bhReal := Min(j.comp[c].bhReal, m1 * v) - m0 * v;
+      if bhReal < 0 then bhReal := 0;
+      if bhReal > rows then bhReal := rows;
+      SetLength(coef, bw * bh * 64);
+      if Length(coef) > 0 then FillChar(coef[0], Length(coef) * SizeOf(SmallInt), 0);
+    end;
+end;
+
+function ParseSkipping(const data: TBytes; out j: TJpeg): TJpegResult;
+var refFailed: Boolean;
+begin
+  Result := ParseWith(data, False, j, nil, nil, refFailed, nil, 0, True, True);
+end;
+
+function ParseSkippingAt(data: PByte; n: SizeInt; out j: TJpeg): TJpegResult;
+var p, last, e: SizeInt; m: Byte; d: TBytes;
+begin
+  j := Default(TJpeg);
+  Result := Fail(jeUnsupported, 0);
+  { the first scan's bytes, from last to e, found as ParseWith does; what it
+    refuses on the way is refused here (the caller has the whole file read) }
+  if (n < 4) or (data[0] <> $FF) or (data[1] <> $D8) then Exit;
+  p := 2;
+  repeat
+    if (p >= n) or (data[p] <> $FF) then Exit;
+    while (p < n) and (data[p] = $FF) do Inc(p);
+    if p >= n then Exit;
+    m := data[p]; Inc(p);
+    if IsRst(m) then Continue;
+    if (m <= $01) or (m = $D8) or (m = $D9) or (p + 2 > n) then Exit;
+    last := p + ((SizeInt(data[p]) shl 8) or data[p + 1]);
+    if (last < p + 2) or (last > n) then Exit;
+    p := last;
+  until m = $DA;
+  e := last;
+  while (e + 1 < n) and not ((data[e] = $FF) and (data[e + 1] <> 0) and not IsRst(data[e + 1])) do Inc(e);
+  if e + 1 >= n then e := n;
+  { the file without them, parsed: the same headers, the same tail }
+  d := nil;
+  SetLength(d, last + (n - e));
+  Move(data[0], d[0], last);
+  if n > e then Move(data[e], d[last], n - e);
+  Result := ParseSkipping(d, j);
+  if not Result.Ok then Exit;
+  if (Length(j.scans) <> 1) or (j.scans[0].dataStart <> last) or (j.scans[0].dataEnd <> last) then
+    Exit(Fail(jeUnsupported, 0));
+  j.scans[0].dataEnd := e;
+  Inc(j.eoi, e - last);
+end;
+
+procedure ScanReadBegin(var sr: TScanReader);
+begin
+  sr := Default(TScanReader);
+  SetLength(sr.wr.d, 1 shl 20);
+end;
+
+function ScanReadBand(var sr: TScanReader; data: PByte; len: SizeInt; var j: TJpeg; var jv: TJpeg;
+                      last: Boolean): Boolean;
+var i: Integer; ps: ^TScan; unitsX, total, nslot, units, n: SizeInt;
+    bws, hh, vv, preds: array[0..3] of SizeInt; coefs: array[0..3] of PSmallInt;
+begin
+  Result := False;
+  if not Assigned(HuffDecodeScan) or (Length(j.scans) <> 1) or (len <= 0) then Exit;
+  ps := @j.scans[0];
+  if (ps^.dataStart < 0) or (ps^.dataEnd > len) or (ps^.dataStart > ps^.dataEnd) then Exit;
+  units := UnitCount(jv, ps^);
+  if units > 0 then begin
+    if not ScanSlots(jv, ps^, True, unitsX, total, nslot, bws, hh, vv, preds, coefs) then Exit;
+    sr.hd.nslot := nslot; sr.hd.unitsX := unitsX;
+    for i := 0 to nslot - 1 do
+      with sr.hd.slot[i] do begin
+        coef := coefs[i]; bw := bws[i]; h := hh[i]; v := vv[i]; predIdx := preds[i];
+        dcHuff := @ps^.dc[preds[i]]; acHuff := @ps^.ac[preds[i]];
+      end;
+  end else if not last then Exit(True)
+  else if not sr.started then Exit;
+  sr.hd.d := data; sr.hd.len := len; sr.hd.first := ps^.dataStart;
+  sr.hd.ri := ps^.ri; sr.hd.precision := j.precision; sr.hd.progressive := 0;
+  sr.hd.ss := ps^.ss; sr.hd.se := ps^.se; sr.hd.ah := ps^.ah; sr.hd.al := ps^.al; sr.hd.maxEob := ps^.maxEob;
+  sr.hd.stopAt := 0;
+  { the whole scan's units; the view's rows from its first }
+  sr.hd.total := UnitCount(j, ps^);
+  sr.hd.resume := Ord(sr.started);
+  sr.hd.ux := 0; sr.hd.uy := 0;
+  if last then sr.hd.stopUnit := 0 else sr.hd.stopUnit := sr.hd.u + units;
+  if sr.hd.stopUnit > sr.hd.total then Exit;
+  if last then begin
+    if HuffDecodeScan(sr.hd) <> 0 then Exit;
+    if sr.hd.last <> ps^.dataEnd then Exit;
+    ps^.padbit := sr.hd.padbit;
+  end else begin
+    if (HuffDecodeScan(sr.hd) <> 1) or (sr.hd.u <> sr.hd.stopUnit) then Exit;
+  end;
+  sr.started := True;
+  { the slots point into jv, which goes after this }
+  for i := 0 to 3 do sr.hd.slot[i].coef := nil;
+  { the band written again, with the padding bit the reader knows by now
+    (one it has not seen yet padded no bits) }
+  sr.wr.hs.ri := ps^.ri;
+  if sr.hd.padbit >= 0 then sr.wr.hs.padbit := sr.hd.padbit else sr.wr.hs.padbit := 1;
+  sr.wr.n := 0;
+  if not ScanStreamBand(sr.wr, j, jv, last) then Exit;
+  n := sr.wr.n;
+  if (sr.pos + n > ps^.dataEnd - ps^.dataStart) or
+     ((n > 0) and not CompareMem(@sr.wr.d[0], @data[ps^.dataStart + sr.pos], n)) then Exit;
+  Inc(sr.pos, n);
+  if last and (sr.pos <> ps^.dataEnd - ps^.dataStart) then Exit;
+  Result := True;
+end;
+
+procedure ScanStreamBegin(var st: TScanStream; const j: TJpeg; expected: SizeInt);
+var wr: TBitWriter; s: TScan;
+begin
+  st := Default(TScanStream);
+  wr := Default(TBitWriter);
+  { as RecomposeAt: the size expected, with the writer's room past it }
+  if expected > 0 then SetLength(wr.d, expected + 64 + UNIT_ROOM)
+  else SetLength(wr.d, Length(j.raw) * 4 + 4096);
+  s := j.scans[0];
+  wr.CopyFrom(j.raw, 0, s.cut);
+  st.d := wr.d; st.n := wr.n;
+  st.hs.ri := s.ri; st.hs.padbit := s.padbit; st.hs.more := 1;
+end;
+
+function ScanStreamBand(var st: TScanStream; const j, jv: TJpeg; last: Boolean): Boolean;
+const HE_ROOM = 2;
+var i: Integer; r, unitsX, total, nslot: SizeInt; bws, hh, vv, preds: array[0..3] of SizeInt;
+    coefs: array[0..3] of PSmallInt; ps: ^TScan;
+begin
+  Result := False;
+  { j's own scan: the slots' tables point into it, from one call to the next }
+  ps := @j.scans[0];
+  { a band of no units (a single component's rows past its height): none
+    written, the scan closed if it is the last }
+  if ScanSlots(jv, ps^, False, unitsX, total, nslot, bws, hh, vv, preds, coefs) then begin
+    st.hs.unitsX := unitsX; st.hs.nslot := nslot;
+    for i := 0 to nslot - 1 do
+      with st.hs.slot[i] do begin
+        coef := coefs[i]; bw := bws[i]; h := hh[i]; v := vv[i]; predIdx := preds[i];
+        dcCode := @ps^.dc[preds[i]].code[0]; dcLen := @ps^.dc[preds[i]].len[0];
+        acCode := @ps^.ac[preds[i]].code[0]; acLen := @ps^.ac[preds[i]].len[0];
+      end;
+    { a band starts a row of units: the unit's place within the view }
+    st.hs.ux := 0; st.hs.uy := 0;
+    st.hs.total := st.hs.u + total;
+  end else begin
+    if UnitCount(jv, ps^) > 0 then Exit;
+    if not last then Exit(True);
+    if st.hs.nslot = 0 then Exit;
+    st.hs.total := st.hs.u;
+  end;
+  st.hs.more := Ord(not last);
+  st.hs.n := st.n;
+  repeat
+    if Length(st.d) < st.hs.n + UNIT_ROOM then SetLength(st.d, 2 * Length(st.d) + UNIT_ROOM);
+    st.hs.outp := @st.d[0]; st.hs.cap := Length(st.d);
+    r := HuffEncodeScan(st.hs);
+  until r <> HE_ROOM;
+  st.n := st.hs.n;
+  { the slots point into jv, which goes after this }
+  for i := 0 to 3 do st.hs.slot[i].coef := nil;
+  Result := r = 0;
+end;
+
+procedure ScanStreamEnd(var st: TScanStream; const j: TJpeg; out data: TBytes);
+var wr: TBitWriter;
+begin
+  wr := Default(TBitWriter);
+  wr.d := st.d; wr.n := st.n;
+  st.d := nil;
+  wr.CopyFrom(j.raw, j.scans[0].cut, Length(j.raw));
+  SetLength(wr.d, wr.n);
+  data := wr.d;
 end;
 
 function Recompose(const j: TJpeg; out data: TBytes; expected: SizeInt): TJpegResult;

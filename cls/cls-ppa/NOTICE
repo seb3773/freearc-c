@@ -125,6 +125,6 @@ arithmetic decoder from PJA's pas/plugin/zpaql/pjadec.zl.
 
 Pinned upstream snapshot
 ------------------------
-upstream_ppa/ is YadeWira/PPA 0.9.0 (internal stream format frozen since
-0.9.0), snapshot of https://github.com/YadeWira/PPA.git at commit
-0d5412a292a5da4fee723880feb845b3bdd27d89.
+upstream_ppa/ is YadeWira/PPA 0.9.5 (stream format v9, updated from 0.9.0),
+snapshot of https://github.com/YadeWira/PPA.git at commit
+960a6ddd8d6a90a1c811810f7f03baeb0a6cf243.

@@ -73,6 +73,17 @@ function Unfilter(const plain: TBytes; const info: TImageInfo; out px: TPixels):
   (the same bytes) }
 function Refilter(const px: TPixels; threads: Integer = 1): TBytes;
 
+{ An interlaced image of whole-byte pixels (8 or 16 bits a sample) in
+  raster order (codec stream version 8: an interlaced image's pixels coded
+  as a plain image's): flat is the same image, not interlaced, its pixels
+  where the passes put them, its filters 0, px's tail kept. False for an
+  image not interlaced or of fewer than 8 bits a sample. }
+function Flatten(const px: TPixels; out flat: TPixels): Boolean;
+{ The reverse: flat's pixels into px's passes (px's layout already set,
+  InitLayout of the interlaced image), the passes' filters from filters
+  (one a line of the passes, in order); False if they do not fit. }
+function Reinterlace(const flat: TPixels; const filters: TBytes; var px: TPixels): Boolean;
+
 
 var
   { a line filtered with Paeth in C (ppapixc.c); False: in Pascal, the
@@ -250,6 +261,55 @@ begin
     SetLength(px.filters, lines);
     SetLength(px.data, total);
   end;
+  Result := True;
+end;
+
+{ the passes' pixels and the plain image's: to flat (toFlat) or from it }
+procedure MovePasses(const px: TPixels; pd, fd: PByte; toFlat: Boolean);
+var p, y, x, bpp, frb, src, dst: SizeInt;
+begin
+  bpp := px.bpp;
+  frb := SizeInt(px.info.width) * bpp;
+  for p := 0 to High(px.passes) do
+    with px.passes[p] do
+      for y := 0 to height - 1 do begin
+        src := first + y * rowBytes;
+        dst := (ADAM7_Y0[p] + y * ADAM7_DY[p]) * frb + ADAM7_X0[p] * bpp;
+        for x := 0 to width - 1 do begin
+          if toFlat then Move(pd[src], fd[dst], bpp) else Move(fd[dst], pd[src], bpp);
+          Inc(src, bpp);
+          Inc(dst, ADAM7_DX[p] * bpp);
+        end;
+      end;
+end;
+
+function Flatten(const px: TPixels; out flat: TPixels): Boolean;
+var fi: TImageInfo;
+begin
+  Result := False;
+  flat := Default(TPixels);
+  if (px.info.interlace <> 1) or (px.info.depth < 8) or (Length(px.passes) <> 7) then Exit;
+  fi := px.info;
+  fi.interlace := 0;
+  if not InitLayout(fi, flat) then Exit;
+  if Length(flat.data) <> Length(px.data) then Exit;
+  if Length(px.data) > 0 then MovePasses(px, @px.data[0], @flat.data[0], True);
+  FillChar(flat.filters[0], Length(flat.filters), 0);
+  flat.tail := px.tail;
+  Result := True;
+end;
+
+function Reinterlace(const flat: TPixels; const filters: TBytes; var px: TPixels): Boolean;
+var i: SizeInt;
+begin
+  Result := False;
+  if (px.info.interlace <> 1) or (px.info.depth < 8) or (Length(px.passes) <> 7) or
+     (flat.info.width <> px.info.width) or (flat.info.height <> px.info.height) or (flat.bpp <> px.bpp) or
+     (Length(flat.data) <> Length(px.data)) or (Length(filters) <> Length(px.filters)) then Exit;
+  for i := 0 to High(filters) do
+    if filters[i] > 4 then Exit;
+  if Length(px.data) > 0 then MovePasses(px, @px.data[0], @flat.data[0], False);
+  if Length(filters) > 0 then Move(filters[0], px.filters[0], Length(filters));
   Result := True;
 end;
 

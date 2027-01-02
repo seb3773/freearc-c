@@ -28,7 +28,7 @@ unit ppamodel;
 
 interface
 
-uses SysUtils, ppaarith, ppapixels;
+uses SysUtils, ppaarith, ppapixels, ppacpu;
 
 type
   PArithEncoder = ^TArithEncoder;
@@ -40,6 +40,10 @@ const
     expected byte), for 8 bits or fewer two expected bytes; before it, the
     model of 0.1.0 to 0.7.x }
   SLOW7_VERSION = 7;
+  { the version from which the slow model's 16-bit model takes, for the
+    third channel of RGB and RGBA (blue), both channels before: the red's
+    residual and changes with the green's }
+  SLOW8_VERSION = 8;
 
 { An image with the slow model, as stream version streamVer has it
   (SLOW7_VERSION) }
@@ -159,11 +163,14 @@ type
     e16c: array[0..47] of TCounter;
     { an image of 8-bit samples or fewer takes them (version 7) }
     expect8: Boolean;
-    { the 16-bit model: 0 none, 1 versions up to 6's, 2 version 7's }
+    { the 16-bit model: 0 none, 1 versions up to 6's, 2 version 7's, 3
+      version 8's (RGB and RGBA, not on the Adam7 model's canvas) }
     sample16: Integer;
     { the Adam7 model's canvas (CodeImageAdam), else nil }
     cv: TBytes;
     cvW, cvH, pass, yy: SizeInt;
+    { the bytes of tables this model counts against TABLES_BUDGET (0: none) }
+    slot: SizeInt;
   end;
 
 type
@@ -222,10 +229,26 @@ type
 
 procedure ppam_bytes(var a: TBytesArgs); cdecl; external name 'ppam_bytes';
 
+const
+  { the slow model's tables in use at once, on every thread, at most: an
+    eighth of the machine's memory, 512 MiB at least (a band's tables take
+    136 MB at their largest: three of those), and 512 MiB in a 32-bit
+    process, whose address space is the limit (TablesBudget). One is
+    always let through, and a thread holding tables already takes more
+    without waiting, so a single large band, or one too many, never waits
+    for ever; the others wait their turn. Only the threads' order changes,
+    never a byte }
+  TABLES_BUDGET_MIN = SizeInt(512) shl 20;
+
 var
   PoolLock: TRTLCriticalSection;
   PoolHolds: Integer = 0;
   PoolFree: array of TCounterArray;   { blocks given back, of any size }
+  TablesOut: SizeInt = 0;             { the bytes of tables counted now }
+  TablesBudgetNow: SizeInt = 0;       { TablesBudget's, once known }
+
+threadvar
+  TablesMine: Integer;                { the tables this thread holds }
 
 procedure ModelPoolHold;
 begin
@@ -246,10 +269,39 @@ end;
   that large (else it is freed), or a new one (zeros). The tables are
   zeroed in InitModel, not the whole block: a small image's tables in a
   block a large one left touch only their own memory }
+function TablesBudget: SizeInt;
+var phys: Int64;
+begin
+  if TablesBudgetNow = 0 then begin
+    Result := TABLES_BUDGET_MIN;
+    {$ifdef CPU64}
+    phys := PhysMemBytes div 8;
+    if phys > Result then Result := phys;
+    {$endif}
+    { for the tests: the budget in MiB (its waits, on a machine of plenty) }
+    phys := StrToInt64Def(GetEnvironmentVariable('PPA_TEST_TABLES_MB'), 0);
+    if phys > 0 then Result := SizeInt(phys) shl 20;
+    TablesBudgetNow := Result;
+  end;
+  Result := TablesBudgetNow;
+end;
+
 procedure TakeTables(var m: TModel; need: SizeInt);
-var n: SizeInt;
+var n, bytes: SizeInt; ok: Boolean;
 begin
   m.tall := nil;
+  { a turn within TABLES_BUDGET first (waited for in short sleeps: it is
+    rare, and a band takes far longer) }
+  bytes := need * SizeOf(TCounter);
+  repeat
+    EnterCriticalSection(PoolLock);
+    ok := (TablesMine > 0) or (TablesOut = 0) or (TablesOut + bytes <= TablesBudget);
+    if ok then Inc(TablesOut, bytes);
+    LeaveCriticalSection(PoolLock);
+    if not ok then Sleep(2);
+  until ok;
+  m.slot := bytes;
+  Inc(TablesMine);
   EnterCriticalSection(PoolLock);
   n := Length(PoolFree);
   if n > 0 then begin
@@ -260,7 +312,7 @@ begin
   LeaveCriticalSection(PoolLock);
   if Length(m.tall) < need then begin
     m.tall := nil;
-    SetLength(m.tall, need);
+    SetLength(m.tall, need);   { on failure, the caller's GiveTables gives the turn back }
   end;
 end;
 
@@ -272,7 +324,10 @@ begin
     SetLength(PoolFree, Length(PoolFree) + 1);
     PoolFree[High(PoolFree)] := m.tall;
   end;
+  if m.slot > 0 then Dec(TablesOut, m.slot);
   LeaveCriticalSection(PoolLock);
+  if m.slot > 0 then Dec(TablesMine);
+  m.slot := 0;
   m.tall := nil;
 end;
 
@@ -666,8 +721,8 @@ begin
           base[6] := Hash(k, Cardinal(la + 1) or (Cardinal(lg + 1) shl 9), 14);
         end;
       end;
-      if m.sample16 = 2 then begin
-        { ppamodelc.c's 16-bit model of version 7 }
+      if m.sample16 >= 2 then begin
+        { ppamodelc.c's 16-bit model of version 7 (and 8) }
         lob := k and 1; ch := k shr 1;
         s0 := x - lob;
         if s0 >= bpp then w16 := Sample16At(px, row + s0 - bpp) else w16 := 0;
@@ -689,6 +744,16 @@ begin
           if hasPrior then nd := Sample16At(px, prior + i) else nd := jj;
           if hasPrior and (i >= bpp) then b := Sample16At(px, prior + i - bpp) else b := nd;
           r1 := v - Clamp16(jj + nd - b); dw1 := v - jj; dn1 := v - nd;
+          if (m.sample16 = 3) and (ch = 2) then begin
+            { version 8: blue by green and red, the residual 2 to 1 }
+            i := s0 - 4;
+            v := Sample16At(px, row + i);
+            if i >= bpp then jj := Sample16At(px, row + i - bpp) else jj := 0;
+            if hasPrior then nd := Sample16At(px, prior + i) else nd := jj;
+            if hasPrior and (i >= bpp) then b := Sample16At(px, prior + i - bpp) else b := nd;
+            r1 := (2 * r1 + (v - Clamp16(jj + nd - b))) div 3;
+            dw1 := (dw1 + (v - jj)) div 2; dn1 := (dn1 + (v - nd)) div 2;
+          end;
         end;
         pr16[0] := w16; pr16[1] := n16; pr16[2] := Clamp16(n16 + dn1); pr16[3] := (w16 + n16 + 1) shr 1;
         pr16[4] := Clamp16(w16 + dw1); pr16[5] := Clamp16(g16 + r1); pr16[6] := Clamp16(2 * n16 - nn16);
@@ -895,8 +960,10 @@ begin
     for pi_ := 0 to High(px.passes) do
       nBand := nBand + px.passes[pi_].height * (px.passes[pi_].rowBytes + 1);
   BandBits(nBand, streamVer, bBits, mBits);
-  InitModel(m, bBits, mBits);
+  { InitModel inside: what it took is given back even if it fails }
+  m.slot := 0;
   try
+  InitModel(m, bBits, mBits);
   bpp := px.bpp;
   prevFilter := 5;
   ra := Default(TRowArgs);
@@ -914,6 +981,7 @@ begin
   ra.mtab := @m.mtab[0]; ra.mbits := m.mbits;
   ra.mptr := @m.mptr; ra.mlen := @m.mlen; ra.mm := @m.mm[0];
   if px.info.depth <> 16 then m.sample16 := 0
+  else if (streamVer >= SLOW8_VERSION) and not adam and (px.info.colorType in [2, 6]) then m.sample16 := 3
   else if streamVer >= SLOW7_VERSION then m.sample16 := 2
   else m.sample16 := 1;
   ra.sample16 := m.sample16;

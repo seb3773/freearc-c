@@ -1,17 +1,129 @@
-# PJA 0.9.18: the zpaq-std plugin, vendored
+# PJA 0.9.26: the zpaq-std plugin, vendored
 
-PJA (https://github.com/YadeWira/PJA), tag `v0.9.18`, commit `b58879e`:
+PJA (https://github.com/YadeWira/PJA), tag `v0.9.26`, commit `888e108780019c162b5e722476fdbed5def64d9e`:
 only the sources the zpaq-std plugin is built from. MIT (`LICENSE`);
 `NOTICE` has the third-party notes.
 
-And `pas/plugin/zpaql/`, PJA's JPEG decoder in ZPAQL, from PJA commit
-`19335a9` (after 0.9.18: `huff.zl`'s `NOARITH`, the decoder without its
-arithmetic coder; the other files as in 0.9.18): `pjadec.zl`, `model.zl`,
-`model7.zl`, `huff.zl` and `consts.zl` unmodified, and `consts7.zl`,
-what PJA's `tools/zpaql/gen_pjadec.py` (`make_consts7`) makes from
-`TCoefModel.InitV7` at that commit. PPA's `tools/zpaql/gen_ppadec.py`
-compiles them inside the zpaq-std codec `ppa2`'s decoder (pja78's, with
-`NOARITH = 1`), with PJA's OK (19/12/2026).
+## What is new in 0.9.26
+
+Not urgent: two more faults with no memory left while threads run. The 31
+codecs write and read the same streams with the same ZPAQL, and take what
+0.9.25's took. No new files. Changed in files of this directory:
+`pjaj2kcs`, `pjathread`, `pjacodec` (the version).
+
+- JPEG 2000 (`pjaj2kcs.pas`): when an error could not even be written
+  down, the call left without waiting for its other threads, or a part
+  that failed counted as good;
+- `pjathread.pas`: no memory for a thread's event ended a lock of
+  FreePascal's, and no later thread could be created.
+
+The plugin's own reserve (`pjareserve.pas`) has room for both cases, so
+they need that used up too.
+
+## What is new in 0.9.25
+
+Update if you build for Windows: there, when memory ran out, the plugin
+could write past the end of a block in zpaq-std's heap, or end it. Now it
+is its error, as on Linux since 0.9.24. The 31 codecs write and read the
+same streams with the same ZPAQL, and take what 0.9.24's took. No new
+files. Changed in files of this directory: `pja_zpaqstd.pas`,
+`pjareserve`, `pjathread`, `pjaheap` (a comment), `pjacodec` (the version).
+
+- pjaheap returns nil when there is no memory and FreePascal's runtime
+  does not look at it; `pjareserve.pas` is now over it on Windows too;
+- the plugin's threads commit 256 KB of stack each when they are created.
+
+## What is new in 0.9.24
+
+Worth updating: on Linux, running out of memory inside the plugin is its
+error (ZS_ERR_MEMORY, or -1 or 0 from query and detect), no longer the end
+of zpaq-std. The 31 codecs write and read the same streams with the same
+ZPAQL, and take what 0.9.23's took. **One new file: `pas/pjareserve.pas`.**
+Changed in files of this directory: `pja_zpaqstd.pas`, `pjacodec`,
+`pjamodel`, `pjathread`.
+
+- FreePascal needs a little memory to record an exception, and with none
+  left it ended the process (exit 217, or an abort in glibc). The plugin now
+  keeps 0.5 MB of its own for that, untouched in normal use, and looks for
+  room before it creates a thread;
+- zpaq-std 2.26.0 `-sa -t4`, one photo, `ulimit -v` at 41 limits from 100 to
+  900 MB: 2 ended with 217, now none;
+- the same speed and memory, within what equal runs differ.
+
+## What is new in 0.9.23
+
+Worth updating: `-sa` in less memory. The 31 codecs write and read the
+same streams with the same ZPAQL, and take what 0.9.22's took. Changed in
+files of this directory: `pja_zpaqstd.pas`, `pjacodec`, `pjajpeg`,
+`pjamodel`, `pjav7`, `pjav7c.c`.
+
+- the model of a photo's headers took 16 MB for each one being coded;
+  now what it uses, usually far less;
+- detect() and compress() read a photo from the caller's buffer instead
+  of copying it. The buffer has to stay as it is until the call returns,
+  as before.
+
+zpaq-std 2.26.0, 28 photos (106 MB), `-sa`, peak of the process, mean of
+3 runs, the same archive byte for byte: add `-t4` 1.02 to 0.86 GB, `-t8`
+1.11 to 1.09 GB (within what equal runs differ); test `-t4` 0.46 to 0.42
+GB, `-t8` 0.53 to 0.47 GB. No slower.
+
+## What is new in 0.9.22
+
+Worth updating: `-sa` extracts in less memory. The 31 codecs write and
+read the same streams with the same ZPAQL, and take what 0.9.21's took.
+Changed in files of this directory: `pja_zpaqstd.pas`, `pjacodec`,
+`pjamodel`, `pjaj2kcs`, `pjaj2km`, `pjazsj2k.pas`.
+
+- the bands of a photo take less memory while they are decoded. 28
+  photos (106 MB), zpaq-std 2.26.0, `-t16`: extract 1.06 to 0.65 GB; add
+  as before, 1.15 to 1.27 GB from run to run with either;
+- `pjazsj2k.pas`'s hook has one more argument, which the plugin does not
+  use: its JPEG 2000 codec is as fast as before.
+
+PJA's own releases are now built with FreePascal 3.2.4; the streams are
+the same with 3.2.2.
+
+## What is new in 0.9.21
+
+Worth updating: `-sa` in about half the memory. The 31 codecs write and
+read the same streams with the same ZPAQL, and take what 0.9.20's took.
+Changed in files of this directory: `pja_zpaqstd.pas`, `pjacodec`.
+
+- the models' tables (about 18 MB a thread) live in threadvars, which
+  nothing frees when a thread the plugin did not start ends: every thread
+  zpaq-std ended left a set behind. compress, decompress, query and
+  detect now take them from a shared store and put them back;
+- compressing, a sequential Huffman JPEG that detect() has verified goes
+  a band at a time (`CompressVerifiedBands`), not its whole coefficients.
+
+zpaq-std 2.25.0, 28 photos (106 MB), `-sa`, the same archive byte for
+byte: add `-t16` 2.24 to 1.18 GB, `-t8` 2.00 to 1.17 GB; extract `-t16`
+1.06 to 1.07 GB, `-t8` 0.78 to 0.68 GB. No slower.
+
+## What is new in 0.9.20
+
+Nothing to gain in the plugin: the 31 codecs write and read the same
+streams with the same ZPAQL, take what 0.9.19's took, and use the same
+memory. 0.9.20 compresses a photo a band at a time (`pjacodec`,
+`pjajpeg`, `pjasysc.c`), but on a road zpaq-std's calls do not take: a
+file detect() has verified goes through `CompressVerified`, which still
+holds the whole photo's coefficients. Measured with zpaq-std 2.25.0, 28
+photos, `-sa -t16`: 2.15 GB before, 2.13 GB after. Updating is optional.
+
+## What is new in 0.9.19
+
+The 31 codecs write and read the same streams with the same ZPAQL, and
+take what 0.9.18's took. Changed in files of this directory, the bytes
+out the same: less memory (`pjacodec`, `pjajpeg`, `pjamodel`,
+`pjaarith`, `pjav7c.c`, `pjasysc.c`).
+
+- extracting a sequential Huffman JPEG (nearly every camera photo), its
+  bands are decoded each into its own buffer, written out in order and
+  let go, instead of the whole photo's coefficients: a 13 MP photo, 207
+  to 84 MB on one thread, 209 to 144 MB on eight;
+- compressing, no second copy of the coefficients while verifying and no
+  copies of the input: the same photo, 372 to 216 MB on one thread.
 
 ## What is new in 0.9.18
 
@@ -341,14 +453,15 @@ unchanged (streams, ZPAQL, what each takes):
 
 ## Building
 
-FreePascal 3.2.2 and a C compiler (clang, the faster, or gcc) for the same
+FreePascal 3.2.4 (PJA's own releases; 3.2.2 builds the same streams) and a
+C compiler (clang, the faster, or gcc) for the same
 target. The C first (`pas/build_c.sh <dir> [flags]`: `-O3 -fwrapv
 -ffp-contract=off -fno-stack-protector`, and `-fno-builtin` with clang or
 `-fno-tree-loop-distribute-patterns` with gcc), then fpc with `-Fo<dir>` so `pjav7.pas`'s `{$L pjav7c.o}` and
 `{$L pjasysc.o}` and `{$L b3chunks.o}` find the objects. From this directory:
 
 ```sh
-export PJA_COMMIT=7699959
+export PJA_COMMIT=888e108780019c162b5e722476fdbed5def64d9e
 ```
 
 Linux x86_64 (position-independent C, `-fPIC`, and `-Cg`):

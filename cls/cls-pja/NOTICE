@@ -1,7 +1,7 @@
 cls-pja - FreeArc-c optional Free Pascal CLS plugin wrapping YadeWira/PJA
 
 Upstream repository: https://github.com/YadeWira/PJA
-Pinned tag: v0.9.25 (commit 227c84a0ecab842ccdd228adbe5c89c7410394dd)
+Pinned tag: v0.9.27 (commit 63b2386af39ba6f4cd6bff7e8766a54425f7ee71)
 License: MIT (see LICENSE and cls/third_party/pja/NOTICE)
 
 Vendored subset in cls/third_party/pja/:

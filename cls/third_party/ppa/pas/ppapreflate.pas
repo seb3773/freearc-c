@@ -101,7 +101,7 @@ type
 { The stream a -> its blocks, tokens and bytes (ppadeflate.Decode), framed
   as framing says. maxPlain caps the bytes it may hold. Never raises on any
   input. }
-function Parse(const a: TBytes; framing: TDeflFraming; maxPlain: SizeInt; out z: TZStream): TZResult;
+function Parse(const a: TBytes; framing: TDeflFraming; maxPlain: SizeInt; out z: TZStream; expect: SizeInt = 0): TZResult;
 
 { The recipe of a stream already parsed (z, from a), of a kind up to
   maxKind: dsOk when one gives a back bit for bit (checked), dsNotTaken
@@ -174,7 +174,7 @@ function FindZlibFlow(const z: TZStream; out prm: TZlibParams; out flow: TZlibFl
 
 implementation
 
-function Parse(const a: TBytes; framing: TDeflFraming; maxPlain: SizeInt; out z: TZStream): TZResult;
+function Parse(const a: TBytes; framing: TDeflFraming; maxPlain: SizeInt; out z: TZStream; expect: SizeInt): TZResult;
 var raw: Boolean;
 begin
   case framing of
@@ -182,7 +182,7 @@ begin
     dfZlib: raw := False;
   else raw := not IsZlibHeader(a);
   end;
-  Result := ppadeflate.Decode(a, raw, maxPlain, z);
+  Result := ppadeflate.Decode(a, raw, maxPlain, z, expect);
 end;
 
 { the framing of z into r }
@@ -940,7 +940,7 @@ end;
 
 function Rebuild(const plain: TBytes; const recipe: TDeflRecipe; out stream: TBytes; threads: Integer;
   scratch: PZlibScratch): Boolean;
-var e: TZStream; good: SizeInt;
+var e: TZStream; good: SizeInt; w: TDeflWriter;
 begin
   stream := nil;
   if not RecipeValid(recipe) then Exit(False);
@@ -973,14 +973,20 @@ begin
     stream := Encode(e);
     Exit(stream <> nil);
   end;
-  if recipe.kind = RECIPE_ZLIB then
-    ZlibChoices(plain, recipe.prm, nil, e, threads, scratch)
-  else begin
-    if not ZlibFlowValid(recipe.flow, recipe.prm, Length(plain)) then Exit(False);
-    ZlibChoicesFlow(plain, recipe.prm, recipe.flow, nil, e, good, threads, scratch);
-  end;
+  { zlib's: each block written as zlib ends it (the header first), so that
+    no more than a block's tokens are held at once }
+  if (recipe.kind <> RECIPE_ZLIB) and not ZlibFlowValid(recipe.flow, recipe.prm, Length(plain)) then Exit(False);
+  e := Default(TZStream);
   PutFraming(recipe, e);
-  stream := Encode(e);
+  WriterBegin(w, e);
+  if recipe.kind = RECIPE_ZLIB then
+    ZlibChoices(plain, recipe.prm, nil, e, threads, scratch, @w)
+  else
+    ZlibChoicesFlow(plain, recipe.prm, recipe.flow, nil, e, good, threads, scratch, @w);
+  PutFraming(recipe, e);
+  { endPad must fit in the bits to the byte boundary (Encode's check) }
+  if e.endPad shr WriterEndPadBits(w) <> 0 then Exit(False);
+  stream := WriterFinish(w, e);
   Result := stream <> nil;
 end;
 

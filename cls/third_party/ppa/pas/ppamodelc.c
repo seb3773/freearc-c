@@ -63,7 +63,8 @@ typedef struct {
   intptr_t *mptr, *mlen;
   ctr_t *mm;
   intptr_t sample16;       /* 16-bit samples, two bytes each, high first: 1 the
-                              model of versions up to 6, 2 version 7's */
+                              model of versions up to 6, 2 version 7's, 3
+                              version 8's (blue by green and red) */
   intptr_t bandStart;      /* where the band starts in data: nothing before it is read */
   /* an Adam7 image coded whole on its canvas (the Adam7 model, MODE_ADAM):
      the image at full size, written as its bytes are coded, its width and
@@ -371,7 +372,7 @@ static inline __attribute__((always_inline)) void row_k(rowargs_t *a) {
           base[6] = hash3((uint32_t)k, (uint32_t)(la + 1) | ((uint32_t)(lg + 1) << 9), 14);
         }
       }
-      if (a->sample16 == 2) {
+      if (a->sample16 >= 2) {
         /* 16-bit samples (version 7): the contexts on whole samples, a
            channel two bytes back. The high byte by the predictions' high
            bytes; the low one by what they leave once the high byte is known,
@@ -400,6 +401,16 @@ static inline __attribute__((always_inline)) void row_k(rowargs_t *a) {
           int nd = hasPrior ? V16(prior, i) : j;
           int b = (hasPrior && i >= bpp) ? V16(prior, i - bpp) : nd;
           r1 = v - clamp16(j + nd - b); dw1 = v - j; dn1 = v - nd;
+          if (a->sample16 == 3 && c == 2) {
+            /* version 8: blue by green and red, the residual 2 to 1 */
+            i = s0 - 4;
+            v = V16(row, i);
+            j = i >= bpp ? V16(row, i - bpp) : 0;
+            nd = hasPrior ? V16(prior, i) : j;
+            b = (hasPrior && i >= bpp) ? V16(prior, i - bpp) : nd;
+            r1 = (2 * r1 + (v - clamp16(j + nd - b))) / 3;
+            dw1 = (dw1 + (v - j)) / 2; dn1 = (dn1 + (v - nd)) / 2;
+          }
         }
         P[0] = w16; P[1] = n16; P[2] = clamp16(n16 + dn1); P[3] = (w16 + n16 + 1) >> 1;
         P[4] = clamp16(w16 + dw1); P[5] = clamp16(g16 + r1); P[6] = clamp16(2 * n16 - nn16);

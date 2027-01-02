@@ -75,7 +75,9 @@ type
     d: TBytes;
     p: SizeInt;
     live: TLiveStream;            { nil: from d }
-    procedure Init(const data: TBytes; first: SizeInt = 0);
+    e: SizeInt;                   { from d: its bytes before e only, zeros from there }
+    { last < 0: to d's end }
+    procedure Init(const data: TBytes; first: SizeInt = 0; last: SizeInt = -1);
     { From s, waiting for its writer when it gets ahead. }
     procedure InitLive(s: TLiveStream);
     function Decode(prob: Integer): Integer;
@@ -266,15 +268,16 @@ begin
   p := 4;
 end;
 
-procedure TArithDecoder.Init(const data: TBytes; first: SizeInt);
+procedure TArithDecoder.Init(const data: TBytes; first: SizeInt; last: SizeInt);
 var k: Integer; b: Byte;
 begin
   live := nil;
   d := data; p := first;
+  if (last < 0) or (last > Length(data)) then e := Length(data) else e := last;
   x1 := 0; x2 := $FFFFFFFF; x := 0;
   for k := 0 to 3 do begin
     if live <> nil then b := live.Get(p)
-    else if (p >= 0) and (p < Length(d)) then b := d[p] else b := 0;
+    else if (p >= 0) and (p < e) then b := d[p] else b := 0;
     Inc(p);
     x := (x shl 8) or b;
   end;
@@ -290,7 +293,7 @@ begin
     x1 := x1 shl 8;
     x2 := (x2 shl 8) or 255;
     if live <> nil then b := live.Get(p)
-    else if (p >= 0) and (p < Length(d)) then b := d[p] else b := 0;
+    else if (p >= 0) and (p < e) then b := d[p] else b := 0;
     Inc(p);
     x := (x shl 8) or b;
   end;

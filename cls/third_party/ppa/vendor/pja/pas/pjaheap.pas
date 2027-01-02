@@ -63,11 +63,12 @@ begin
   Result := PHeader(p - HEADER)^.mark = OURS;
 end;
 
-{ no memory: nil. The runtime's callers make that EOutOfMemory, which the
-  libraries' exports catch, with nothing more to allocate; a runtime error
-  raised from here instead needs memory for its exception, fails again and
-  ends the host (measured on Windows x86 with 2 MB left: nil gives
-  PJA_E_MEMORY, as FreePascal's own heap does) }
+{ no memory: nil, which pjareserve (InstallReserve(True), over this manager)
+  makes a block of its own or EOutOfMemory. Not for the runtime as it is:
+  that does not look at a nil, and writes through it, or past the end of a
+  block that did not grow (up to 0.9.24, into the host's heap). And not a
+  runtime error from here: that needs memory for its exception, fails again
+  and ends the host (measured on Windows x86 with 2 MB left) }
 function Fail: Pointer;
 begin
   Result := nil;

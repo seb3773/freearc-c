@@ -121,7 +121,7 @@ type
   at the first block that differs from ref's and returns False; True means
   every block was the same (z then holds them all). }
 function ZlibChoices(const plain: TBytes; const prm: TZlibParams; ref: PZStream;
-  out z: TZStream; threads: Integer = 1; scratch: PZlibScratch = nil): Boolean;
+  out z: TZStream; threads: Integer = 1; scratch: PZlibScratch = nil; sink: PDeflWriter = nil): Boolean;
 
 { The zlib parameters that give z's blocks and tokens, if there are any:
   levels from the header's FLEVEL (any with a bare deflate stream), the
@@ -134,9 +134,14 @@ function FindZlibParams(const z: TZStream; out prm: TZlibParams; out choices: TZ
 { The same as ZlibChoices, with a flow's flushes and parameter changes
   (ZlibFlowValid must hold: the caller checks). goodBlocks: how many of
   ref's first blocks were made the same before they parted (all of them on
-  True). One thread: threads is not used yet with events. }
+  True). One thread: threads is not used yet with events.
+  sink (with no ref: a rebuild): each block goes to it as it ends
+  (WriterBlock; the caller began it and finishes it), and its tokens are let
+  go, so the tokens held are a block's at most, not the stream's; z then
+  holds no blocks nor tokens, only plain. }
 function ZlibChoicesFlow(const plain: TBytes; const prm: TZlibParams; const flow: TZlibFlow; ref: PZStream;
-  out z: TZStream; out goodBlocks: SizeInt; threads: Integer = 1; scratch: PZlibScratch = nil): Boolean;
+  out z: TZStream; out goodBlocks: SizeInt; threads: Integer = 1; scratch: PZlibScratch = nil;
+  sink: PDeflWriter = nil): Boolean;
 
 { Whether a flow can be followed on plainLen bytes from prm: a known
   variant; events in order of pos (at most plainLen), at most 2 a byte
@@ -549,15 +554,15 @@ begin
 end;
 
 function ZlibChoices(const plain: TBytes; const prm: TZlibParams; ref: PZStream;
-  out z: TZStream; threads: Integer; scratch: PZlibScratch): Boolean;
+  out z: TZStream; threads: Integer; scratch: PZlibScratch; sink: PDeflWriter): Boolean;
 var flow: TZlibFlow; good: SizeInt;
 begin
   flow := Default(TZlibFlow);
-  Result := ZlibChoicesFlow(plain, prm, flow, ref, z, good, threads, scratch);
+  Result := ZlibChoicesFlow(plain, prm, flow, ref, z, good, threads, scratch, sink);
 end;
 
 function ZlibChoicesFlow(const plain: TBytes; const prm: TZlibParams; const flow: TZlibFlow; ref: PZStream;
-  out z: TZStream; out goodBlocks: SizeInt; threads: Integer; scratch: PZlibScratch): Boolean;
+  out z: TZStream; out goodBlocks: SizeInt; threads: Integer; scratch: PZlibScratch; sink: PDeflWriter): Boolean;
 var
   n: SizeInt;                       { input length }
   wsize, wmask, maxDist: SizeInt;
@@ -762,8 +767,14 @@ var
       if (nBlocks > High(ref^.blocks)) or not SameBlock(b, ref^.blocks[nBlocks]) then begin
         diverged := True; stop := True;
       end else if goodBlocks = nBlocks then Inc(goodBlocks);
-    if nBlocks = Length(z.blocks) then SetLength(z.blocks, 2 * nBlocks + 8);
-    z.blocks[nBlocks] := b;
+    if sink <> nil then begin
+      { written now, its tokens let go (the block's are the last ones) }
+      WriterBlock(sink^, z, b);
+      nTok := b.firstToken;
+    end else begin
+      if nBlocks = Length(z.blocks) then SetLength(z.blocks, 2 * nBlocks + 8);
+      z.blocks[nBlocks] := b;
+    end;
     Inc(nBlocks);
   end;
 
@@ -1102,6 +1113,8 @@ var
       (where ref's block is stored, zlib's tokens until it decides; past
       ref's, the first one stops the run) }
     room := n + 8;
+    { a rebuild into sink: a block's tokens, grown where one needs more }
+    if (sink <> nil) and (symEnd + 64 < room) then room := symEnd + 64;
     if (ref <> nil) and (Length(ref^.tokLen) + symEnd + 16 < room) then room := Length(ref^.tokLen) + symEnd + 16;
     { DeflateC makes more when a long input needs it (zeros: a token for
       258 bytes) }
@@ -1274,7 +1287,12 @@ var
       { the tokens, in order, and the blocks as deflate_slow ends them }
       total := 0;
       for k := 0 to nSeg - 1 do Inc(total, upTo[k] - from[k]);
-      SetLength(z.tokLen, total + 8); SetLength(z.tokVal, total + 8);
+      if sink <> nil then begin
+        { a block's tokens at a time, each block written as it ends }
+        SetLength(z.tokLen, symEnd + 8); SetLength(z.tokVal, symEnd + 8);
+      end else begin
+        SetLength(z.tokLen, total + 8); SetLength(z.tokVal, total + 8);
+      end;
       { TallyLit and TallyDist inlined (nothing to compare with): a token a
         step, the blocks' frequencies counted, a block ended where its
         symbols are full }
@@ -1431,6 +1449,10 @@ var wb: Integer;
 begin
   z := Default(TZStream);
   goodBlocks := 0;
+  { against ref, the blocks are kept to compare: no sink }
+  if ref <> nil then sink := nil;
+  { a stored block written to sink takes its bytes from z.plain }
+  z.plain := plain;
   n := Length(plain);
   wb := prm.wbits; if wb = 8 then wb := 9;
   wsize := SizeInt(1) shl wb; wmask := wsize - 1; maxDist := wsize - MIN_LOOKAHEAD;
@@ -1479,9 +1501,13 @@ begin
     if not stop then FlushBlock(True);
   end;
 
-  SetLength(z.blocks, nBlocks);
-  SetLength(z.tokLen, nTok);
-  SetLength(z.tokVal, nTok);
+  if sink <> nil then begin
+    z.blocks := nil; z.tokLen := nil; z.tokVal := nil;
+  end else begin
+    SetLength(z.blocks, nBlocks);
+    SetLength(z.tokLen, nTok);
+    SetLength(z.tokVal, nTok);
+  end;
   z.raw := True;
   z.plain := plain;
   Result := not diverged and ((ref = nil) or (nBlocks = Length(ref^.blocks)));

@@ -79,10 +79,16 @@ begin
     try
       t := TWorker.Create(True);
     except
-      on EThread do begin GrowGive(); sh^.grow := False; Exit; end;
+      { refused, or no memory for it: no more threads }
+      GrowGive(); sh^.grow := False; Exit;
     end;
     t.sh := sh; t.token := True;
-    SetLength(sh^.pool, Length(sh^.pool) + 1);
+    { no memory for the list: the thread, never started, goes }
+    try
+      SetLength(sh^.pool, Length(sh^.pool) + 1);
+    except
+      t.Free; GrowGive(); sh^.grow := False; Exit;
+    end;
     sh^.pool[High(sh^.pool)] := t;
     Inc(sh^.nThreads);
     t.Start;
@@ -103,8 +109,14 @@ begin
     except
       on e: Exception do
         if InterlockedIncrement(sh^.failed) = 1 then begin
-          sh^.failure := e.ClassName + ': ' + e.Message;
           sh^.noMemory := e is EOutOfMemory;
+          { the message takes memory too: with none, an exception from here
+            would leave the pool with its threads still on sh }
+          try
+            sh^.failure := e.ClassName + ': ' + e.Message;
+          except
+            sh^.noMemory := True;
+          end;
         end;
     end;
   until False;
@@ -136,19 +148,30 @@ begin
     { a thread the system refuses (a host at its limit) leaves the items to
       the ones it gave and to this one: the same result, only slower }
     EnterCriticalSection(sh.lock);
-    while sh.nThreads < k do begin
-      try
-        t := TWorker.Create(True);
-      except
-        on EThread do begin sh.grow := False; Break; end;
+    try
+      while sh.nThreads < k do begin
+        try
+          t := TWorker.Create(True);
+        except
+          { refused, or no memory for it: those there are run the
+            items, and the ones started are joined below }
+          sh.grow := False; Break;
+        end;
+        t.sh := @sh; t.token := False;
+        { no memory for the list: the thread, never started, goes, and the
+          items are left to the ones there are }
+        try
+          SetLength(sh.pool, Length(sh.pool) + 1);
+        except
+          t.Free; sh.grow := False; Break;
+        end;
+        sh.pool[High(sh.pool)] := t;
+        Inc(sh.nThreads);
+        t.Start;
       end;
-      t.sh := @sh; t.token := False;
-      SetLength(sh.pool, Length(sh.pool) + 1);
-      sh.pool[High(sh.pool)] := t;
-      Inc(sh.nThreads);
-      t.Start;
+    finally
+      LeaveCriticalSection(sh.lock);
     end;
-    LeaveCriticalSection(sh.lock);
     Work(@sh);
     { no item is left: no thread is added after this (closed), and every
       one there is gets joined }

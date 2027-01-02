@@ -63,11 +63,12 @@ function pjav7_component_d(dc: Pointer; var m: TV7Model; coef: PSmallInt; bw, bh
 function pjav7_component_e(e: Pointer; var m: TV7Model; coef: PSmallInt; bw, bh: SizeInt; qt: PWord;
   lumaNz: PByte; lumaW, sx, sy, y0, y1: SizeInt; nzc: PByte; var wk: TV7Work): LongInt; cdecl; external;
 
-procedure pjav7_raw_d(dc: Pointer; o0, o1, o2: PAdaptiveBit; raw: PByte; len: SizeInt); cdecl; external;
-procedure pjav7_raw_d_part(dc: Pointer; o0, o1, o2: PAdaptiveBit; raw: PByte; from, upto, len: SizeInt;
+procedure pjav7_raw_d(dc: Pointer; o0, o1: PAdaptiveBit; var o2: TRawO2; raw: PByte; len: SizeInt); cdecl; external;
+procedure pjav7_raw_d_part(dc: Pointer; o0, o1: PAdaptiveBit; var o2: TRawO2; raw: PByte; from, upto, len: SizeInt;
   var state: TRawState); cdecl; external;
 function pjav7_raw_state_size: SizeInt; cdecl; external;
-procedure pjav7_raw_e(e: Pointer; o0, o1, o2: PAdaptiveBit; raw: PByte; len: SizeInt); cdecl; external;
+function pjav7_raw_o2_size: SizeInt; cdecl; external;
+procedure pjav7_raw_e(e: Pointer; o0, o1: PAdaptiveBit; var o2: TRawO2; raw: PByte; len: SizeInt); cdecl; external;
 
 { n bytes of the encoder's output, as TArithEncoder.Encode writes them }
 procedure Put(ctx: Pointer; b: PByte; n: SizeInt); cdecl;
@@ -103,14 +104,14 @@ begin
 end;
 
 { pjamodel.RawPart, through pjav7c.c }
-procedure RawPartC(coder: Pointer; o0, o1, o2: PAdaptiveBit; raw: PByte; from, upto, len: SizeInt;
+procedure RawPartC(coder: Pointer; o0, o1: PAdaptiveBit; var o2: TRawO2; raw: PByte; from, upto, len: SizeInt;
   var state: TRawState);
 begin
   pjav7_raw_d_part(coder, o0, o1, o2, raw, from, upto, len, state);
 end;
 
 { pjamodel.CodeRawBytes's loop, through pjav7c.c (RawCode) }
-procedure CodeRawC(encoding: Boolean; coder: Pointer; o0, o1, o2: PAdaptiveBit; raw: PByte; len: SizeInt);
+procedure CodeRawC(encoding: Boolean; coder: Pointer; o0, o1: PAdaptiveBit; var o2: TRawO2; raw: PByte; len: SizeInt);
 var e: TV7Encoder; enc: ^TArithEncoder;
 begin
   if not encoding then begin pjav7_raw_d(coder, o0, o1, o2, raw, len); Exit; end;
@@ -147,8 +148,10 @@ initialization
     suite compares the two) }
   if GetEnvironmentVariable('PJA_NOASM') <> '1' then begin
     HuffEncodeScan := @pjasys_huffenc;
-    RawCode := @CodeRawC;
-    if pjav7_raw_state_size = SizeOf(TRawState) then RawPart := @RawPartC;
+    if pjav7_raw_o2_size = SizeOf(TRawO2) then begin
+      RawCode := @CodeRawC;
+      if pjav7_raw_state_size = SizeOf(TRawState) then RawPart := @RawPartC;
+    end;
     if HuffLayoutOk then HuffDecodeScan := @pjasys_huffdec;
   end;
 end.

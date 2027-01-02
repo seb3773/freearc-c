@@ -93,8 +93,11 @@ type
 function IsZlibHeader(const a: TBytes): Boolean;
 
 { The stream a -> z. raw: a bare deflate stream, no zlib header. maxPlain
-  caps the bytes it may hold. Never raises on any input. }
-function Decode(const a: TBytes; raw: Boolean; maxPlain: SizeInt; out z: TZStream): TZResult;
+  caps the bytes it may hold; expect, when known (a PNG's filtered image),
+  is the inflated size the caller looks for: its room is taken at once
+  instead of grown by doubling (the same z, less memory). Never raises on
+  any input. }
+function Decode(const a: TBytes; raw: Boolean; maxPlain: SizeInt; out z: TZStream; expect: SizeInt = 0): TZResult;
 { z -> the stream; nil when z.endPad has bits past the byte boundary }
 function Encode(const z: TZStream): TBytes;
 
@@ -108,6 +111,7 @@ type
     buf: QWord;
     cnt: Integer;
   end;
+  PDeflWriter = ^TDeflWriter;
 
 { the zlib header, unless z.raw }
 procedure WriterBegin(var w: TDeflWriter; const z: TZStream);
@@ -358,7 +362,7 @@ begin
   Result := -1;
 end;
 
-function Decode(const a: TBytes; raw: Boolean; maxPlain: SizeInt; out z: TZStream): TZResult;
+function Decode(const a: TBytes; raw: Boolean; maxPlain: SizeInt; out z: TZStream; expect: SizeInt): TZResult;
 var
   br: TBitReader;
   nBlocks, nTok, nPlain, nSeq: SizeInt;
@@ -366,7 +370,7 @@ var
   litDec, distDec, clenDec: THuffDec;
   lens: array[0..319] of Byte;
   sym, i, n, rep, prev, extra, len, dist: Integer;
-  start, k: SizeInt;
+  start, k, room: SizeInt;
   lastBlock: Boolean;
 
   function Fail(e: TZError): TZResult;
@@ -412,6 +416,17 @@ begin
   Result.err := zeNone; Result.pos := 0;
   FillChar(br, SizeOf(br), 0);
   nBlocks := 0; nTok := 0; nPlain := 0;
+  { the room expect asks for, taken at once: growing by doubling leaves
+    FreePascal's heap the old blocks it cannot give back. Only up to what
+    a's bytes can inflate to (deflate: 1032 to 1 at most), so a header that
+    lies costs no more than a true stream of that length; the tokens (one a
+    byte at most) for 2 a byte of a at most, past which they grow }
+  if (expect > 0) and (expect <= maxPlain) and (expect div 1032 <= Length(a)) then begin
+    SetLength(z.plain, expect);
+    room := expect;
+    if room div 2 > Length(a) then room := 2 * SizeInt(Length(a));
+    SetLength(z.tokLen, room + 1024); SetLength(z.tokVal, room + 1024);
+  end;
 
   if not raw then begin
     if not IsZlibHeader(a) then begin Result.err := zeBadBlock; Exit; end;

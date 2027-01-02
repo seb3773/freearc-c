@@ -164,6 +164,10 @@ type
       refused }
     ht: Boolean;
     pixCbHt: TJ2kPixCbHtFn;  { kmPixEncode, kmPixDecode with ht }
+    { kmEncode, when not nil: the model's bytes so far, in all its slices,
+      and how many make the stream not worth finishing (it may come down
+      from another thread meanwhile). Asked before each code-block }
+    outN, outMax: PLongInt;
   end;
 
 const
@@ -2133,6 +2137,7 @@ var bg: TBandG; w, h, sty, npass, nseg, k, pc, i, pad, rule, br, p0, p1, npe, sp
   end;
 
 begin
+  if an and (lk.outMax <> nil) and (lk.outN^ >= lk.outMax^) then Refuse('not smaller');
   bg := bands[cbBand[cb]];
   gx := (cb - bg.base) mod bg.ncbx; gy := (cb - bg.base) div bg.ncbx;
   x0 := Max64(bg.x0, (bg.gx0 + gx) shl bg.cbw); x1 := Min64(bg.x1, (bg.gx0 + gx + 1) shl bg.cbw);
@@ -3128,7 +3133,8 @@ type
     next: LongInt;                { the next slice no worker has taken }
     n: Integer;
     work: TSliceWork;
-    errors: array of string;      { each slice's, '' when it went through }
+    failed: array of Boolean;     { each slice's }
+    errors: array of string;      { why, or '' when there was no memory to say it }
     procedure Loop(w: Integer);
   end;
   TSliceThread = class(TJoinThread)
@@ -3145,10 +3151,20 @@ begin
     try
       work(k, w);
     except
-      on E: EJ2k do errors[k] := E.Message;
-      on E: Exception do errors[k] := 'exception ' + E.ClassName + ': ' + E.Message;
+      on E: Exception do begin
+        { first, with nothing that takes memory: the text may raise again,
+          and then the slice must not count as good, nor the raise leave
+          here with the other workers on `run` }
+        failed[k] := True;
+        try
+          if E is EJ2k then errors[k] := E.Message
+          else errors[k] := 'exception ' + E.ClassName + ': ' + E.Message;
+        except
+          errors[k] := '';
+        end;
+      end;
     end;
-    if errors[k] <> '' then Break;
+    if failed[k] then Break;
   until False;
 end;
 
@@ -3165,7 +3181,7 @@ begin
   run := TSliceRun.Create;
   try
     run.n := n; run.work := work; run.next := 0;
-    SetLength(run.errors, n);
+    SetLength(run.errors, n); SetLength(run.failed, n);
     m := threads; if m > n then m := n; if m < 1 then m := 1;
     SetLength(pool, m);
     for i := 1 to m - 1 do begin
@@ -3178,11 +3194,19 @@ begin
       pool[i].run := run; pool[i].w := i; pool[i].FreeOnTerminate := False;
       pool[i].Start;
     end;
-    run.Loop(0);
-    for i := 1 to m - 1 do
-      if pool[i] <> nil then begin pool[i].Join; pool[i].Free; end;
+    try
+      run.Loop(0);
+    finally
+      { waited for in any case, never left on what is about to be freed }
+      for i := 1 to m - 1 do
+        if pool[i] <> nil then begin pool[i].Join; pool[i].Free; end;
+    end;
     why := '';
-    for i := 0 to n - 1 do if (why = '') and (run.errors[i] <> '') then why := run.errors[i];
+    for i := 0 to n - 1 do
+      if (why = '') and run.failed[i] then begin
+        why := run.errors[i];
+        if why = '' then why := 'no memory';
+      end;
     { a slice no worker took: one stopped at an error before it }
     if (why = '') and (run.next < n) then why := 'slices left';
   finally
@@ -3359,9 +3383,9 @@ begin
 end;
 
 const NOLINK: TJ2kModelLink = (kind: kmNone; slice: nil; sliceEnd: nil; threads: 1; dump: nil; pixTile: nil;
-  pixCb: nil; pixEnd: nil; ht: False; pixCbHt: nil);
+  pixCb: nil; pixEnd: nil; ht: False; pixCbHt: nil; outN: nil; outMax: nil);
   HTLINK: TJ2kModelLink = (kind: kmNone; slice: nil; sliceEnd: nil; threads: 1; dump: nil; pixTile: nil;
-  pixCb: nil; pixEnd: nil; ht: True; pixCbHt: nil);
+  pixCb: nil; pixEnd: nil; ht: True; pixCbHt: nil; outN: nil; outMax: nil);
 
 function J2kBlobSiz(const blob: TBytes; out siz: TBytes): Boolean;
 var r: TBR; i: Integer; n: array[0..J2K_NSTREAMS - 1] of Int64; v: Integer;

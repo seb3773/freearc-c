@@ -143,9 +143,10 @@ begin
             (2 * FileLen + 1024 + bytes <= Int64(1) shl PJK_MAX_PM);
 end;
 
-{ mode 1 for the plugin (pjacodec's hook): pjaj2km's, when PjkFits }
+{ mode 1 for the plugin (pjacodec's hook): pjaj2km's, when PjkFits. outMax
+  is not looked at: the plugin has no other mode for it to lose to }
 function PjkMode1Enc(const data: TBytes; off, len: Int64; threads: Integer; decodeIt: Boolean;
-  out stream: TBytes): Boolean;
+  out stream: TBytes; outMax: PLongInt): Boolean;
 var why: string; st: TJ2kStats; blobLen, w, b: Int64;
 begin
   Result := (J2kMode1EncodeSt(data, off, len, threads, decodeIt, stream, why, st, blobLen) = m1Ok) and

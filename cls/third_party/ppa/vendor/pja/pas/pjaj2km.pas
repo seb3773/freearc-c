@@ -90,6 +90,7 @@ type
     srcOff, srcLen: array of Int64;
     asked: array[0..J2K_MAX_SLICES - 1] of Boolean;
     nAsked: LongInt;
+    outAll: LongInt;                 { encoding: all the slices' bytes }
     constructor Create(encode, isHt: Boolean; threads: Integer);
     destructor Destroy; override;
     function Slice(k, hb, worker: Integer): Pointer;
@@ -103,6 +104,7 @@ begin
   if s.outN[k] + n > Length(s.outs[k]) then SetLength(s.outs[k], 2 * (s.outN[k] + n) + 4096);
   Move(b^, s.outs[k][s.outN[k]], n);
   s.outN[k] := s.outN[k] + n;
+  InterlockedExchangeAdd(s.outAll, LongInt(n));
 end;
 
 constructor TSlices.Create(encode, isHt: Boolean; threads: Integer);
@@ -231,9 +233,10 @@ begin
   Result := DecodeWith(stream, len, threads, cs, True);
 end;
 
-{ mode 1's stream, or mode 3's when ht; decoded and compared when decodeIt }
+{ mode 1's stream, or mode 3's when ht; decoded and compared when decodeIt;
+  given up ('not smaller') once the model's bytes reach outMax^ }
 function EncodeWith(const data: TBytes; off, len: Int64; threads: Integer; decodeIt: Boolean; out stream: TBytes;
-  out why: string; ht: Boolean; var st: TJ2kStats; out blobLen: Int64): TMode1Result;
+  out why: string; ht: Boolean; var st: TJ2kStats; out blobLen: Int64; outMax: PLongInt = nil): TMode1Result;
 var sl: TSlices; lk: TJ2kModelLink; blob, side, back: TBytes; cd: TCoder; k, s: Integer;
   p: SizeInt; total: Int64; was: TStage;
 begin
@@ -241,6 +244,7 @@ begin
   sl := TSlices.Create(True, ht, threads);
   try
     lk := Default(TJ2kModelLink);
+    lk.outN := @sl.outAll; lk.outMax := outMax;
     lk.kind := kmEncode; lk.slice := @sl.Slice; lk.sliceEnd := @sl.SliceEnd; lk.threads := threads; lk.ht := ht;
     if not J2kAnalyzeWith(data, off, len, lk, blob, why, st) then Exit(m1Refused);
     if Length(blob) > J2kSideBound(len) then begin why := 'side information too large'; Exit(m1Refused); end;
@@ -318,17 +322,20 @@ begin
   Result := EncodeWith(data, off, len, threads, decodeIt, stream, why, True, st, blobLen);
 end;
 
-function Mode1Enc(const data: TBytes; off, len: Int64; threads: Integer; decodeIt: Boolean; out stream: TBytes): Boolean;
-var why: string;
-begin
-  Result := J2kMode1Encode(data, off, len, threads, decodeIt, stream, why) = m1Ok;
-end;
-
-function Mode3Enc(const data: TBytes; off, len: Int64; threads: Integer; decodeIt: Boolean; out stream: TBytes): Boolean;
-var why: string; st: TJ2kStats;
+function Mode1Enc(const data: TBytes; off, len: Int64; threads: Integer; decodeIt: Boolean; out stream: TBytes;
+  outMax: PLongInt): Boolean;
+var why: string; st: TJ2kStats; blobLen: Int64;
 begin
   st := Default(TJ2kStats);
-  Result := J2kMode3Encode(data, off, len, threads, decodeIt, stream, why, st) = m1Ok;
+  Result := EncodeWith(data, off, len, threads, decodeIt, stream, why, False, st, blobLen, outMax) = m1Ok;
+end;
+
+function Mode3Enc(const data: TBytes; off, len: Int64; threads: Integer; decodeIt: Boolean; out stream: TBytes;
+  outMax: PLongInt): Boolean;
+var why: string; st: TJ2kStats; blobLen: Int64;
+begin
+  st := Default(TJ2kStats);
+  Result := EncodeWith(data, off, len, threads, decodeIt, stream, why, True, st, blobLen, outMax) = m1Ok;
 end;
 
 function Mode3Dec(const stream: TBytes; len: Int64; threads: Integer; out cs: TBytes): TCodecError;

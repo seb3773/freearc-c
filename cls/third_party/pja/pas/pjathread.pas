@@ -31,8 +31,9 @@ type
     procedure DoTerminate; override;
   public
     { EThread when there is no memory for a thread (pjareserve): here, before
-      there is an object, since FreePascal 3.2.2's TThread.Destroy breaks
-      every later thread if TThread.Create did not run }
+      there is an object, since FreePascal's TThread.Destroy breaks every
+      later thread if TThread.Create did not run. The event too: nothing may
+      raise in Create before the inherited one }
     class function NewInstance: TObject; override;
     constructor Create(CreateSuspended: Boolean);
     procedure AfterConstruction; override;
@@ -49,23 +50,26 @@ implementation
 uses pjareserve;
 
 class function TJoinThread.NewInstance: TObject;
-var held: Pointer;
+var held: Pointer; event: PRTLEvent;
 begin
   if not HoldRoom(held) then raise EThread.Create('no memory for a thread');
+  event := nil;
   try
+    { before the thread exists: started at once, it may end before the
+      inherited constructor returns }
+    event := RTLEventCreate;
     Result := inherited NewInstance;
   except
+    if event <> nil then RTLEventDestroy(event);
     if held <> nil then ThreadStarting(held);
     raise;
   end;
   TJoinThread(Result).room := held;
+  TJoinThread(Result).doneEvent := event;
 end;
 
 constructor TJoinThread.Create(CreateSuspended: Boolean);
 begin
-  { before the thread exists: started at once, it may end before the
-    inherited constructor returns }
-  doneEvent := RTLEventCreate;
   OurThread(True);
   try
     inherited Create(CreateSuspended);

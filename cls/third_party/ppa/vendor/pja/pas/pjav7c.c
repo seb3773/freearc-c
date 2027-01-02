@@ -31,7 +31,8 @@
 
 /* pjaarith's TAdaptiveBit and TArithDecoder, as FreePascal lays them out */
 typedef struct { uint16_t p; uint8_t n, pad; } abit_t;
-typedef struct { uint32_t x1, x2, x; const uint8_t *d; intptr_t p; void *live; } adec_t;
+/* e: d's bytes before e only, zeros from there (pjaarith.TArithDecoder) */
+typedef struct { uint32_t x1, x2, x; const uint8_t *d; intptr_t p; void *live; intptr_t e; } adec_t;
 /* the encoder's state; its bytes gather in buf and go out through the put
    callback when it is full and when the component ends (pjav7.TV7Encoder) */
 #define EBUF 4096
@@ -160,11 +161,7 @@ static inline int dbit(adec_t *dc, uint32_t p16) {
     uint32_t b;
     dc->x1 <<= 8; dc->x2 = (dc->x2 << 8) | 255;
     if (dc->live) b = T.get(dc->live, dc->p);
-    else {
-      /* a FreePascal dynamic array: its high index just before the data */
-      intptr_t len = dc->d ? ((const intptr_t *)dc->d)[-1] + 1 : 0;
-      b = dc->p >= 0 && dc->p < len ? dc->d[dc->p] : 0;
-    }
+    else b = dc->p >= 0 && dc->p < dc->e ? dc->d[dc->p] : 0;
     dc->p++;
     dc->x = (dc->x << 8) | b;
   }
@@ -419,11 +416,22 @@ int pjav7_component_e(aenc_t *e, v7m_t *m, int16_t *coef, intptr_t bw, intptr_t 
    TruncShr(st * err, 14) clamped to +-MAX_WEIGHT. The lanes 4..7 of the
    Pascal mixer hold zeros and never change, so they are left out. The
    mixer starts fresh on every call, as CodeRawBytes's does; the counters
-   are the caller's, and the ones this call touched are put back as new at
-   the end (pjamodel.RawReset). */
-#define RAW_RESET_WHOLE 65536   /* pjamodel's RAW_RESET_WHOLE */
+   are the caller's, new for each raw stream (pjamodel.RawNew). */
 static inline uint32_t rawhash2(uint32_t c2, uint32_t c1) {
   return ((c2 << 8 | c1) * 2654435761u) >> (32 - 22 + 8);   /* pjamodel's Hash2, O2_BITS = 22 */
+}
+/* The order-2 counters, pjamodel's TRawO2: a page of 256 for each context
+   met, given out as they come (its number + 1 in page[], 0: not met) and
+   made new then. There is room for one a byte of the stream, or for all. */
+typedef struct { uint16_t *page; abit_t *pool; int32_t used, cap; } rawo2_t;
+static inline abit_t *rawpage(rawo2_t *o, uint32_t h) {
+  uint32_t k = o->page[h];
+  if (__builtin_expect(k == 0, 0)) {
+    abit_t *q = o->pool + ((intptr_t)o->used << 8);
+    for (int i = 0; i < 256; i++) { q[i].p = 32768; q[i].n = 0; q[i].pad = 0; }
+    k = (uint32_t)++o->used; o->page[h] = (uint16_t)k;
+  }
+  return o->pool + ((intptr_t)(k - 1) << 8);
 }
 /* The loop's state between the pieces of a raw stream decoded a piece at a
    time (pjav7_raw_d_part): the mixer's weights and the two bytes before */
@@ -433,9 +441,9 @@ static void raw_state_init(rawstate_t *rs) {
   rs->c1 = rs->c2 = 0;
 }
 /* bytes [from, to) of raw (len in all), from the state rs; whole (rs nil):
-   from a fresh state, and the counters walked back at the end */
+   from a fresh state */
 static inline __attribute__((always_inline)) void raw_loop_part(int enc, void *coder, abit_t *o0, abit_t *o1,
-                                                                abit_t *o2, uint8_t *raw, intptr_t from,
+                                                                rawo2_t *o2, uint8_t *raw, intptr_t from,
                                                                 intptr_t to, intptr_t len, rawstate_t *rs) {
   const int16_t *st = T.st; const uint16_t *sq = T.sq;
   const int32_t s3 = st[32768 >> 4];
@@ -448,7 +456,7 @@ static inline __attribute__((always_inline)) void raw_loop_part(int enc, void *c
     for (int s = 0; s < 8; s++) for (int i = 0; i < 4; i++) w[s][i] = 65536 / 4;
   for (intptr_t i = from; i < to; i++) {
     uint32_t h = rawhash2(c2, c1), node = 1, byte = enc ? raw[i] : 0;
-    abit_t *q1 = o1 + (c1 << 8), *q2 = o2 + (h << 8);
+    abit_t *q1 = o1 + (c1 << 8), *q2 = rawpage(o2, h);
     /* The cache lines of the order-1 and order-2 counters, 16 to a line,
        asked for ahead (prefetches change no value). Encoding, the next byte
        is known, and so is its whole path through the tree. Decoding, this
@@ -457,7 +465,7 @@ static inline __attribute__((always_inline)) void raw_loop_part(int enc, void *c
     if (enc) {
       if (i + 1 < len) {
         uint32_t n2 = (uint32_t)raw[i + 1] | 256;
-        const abit_t *r1 = o1 + (byte << 8), *r2 = o2 + (rawhash2(c1, byte) << 8);
+        const abit_t *r1 = o1 + (byte << 8), *r2 = rawpage(o2, rawhash2(c1, byte));
         __builtin_prefetch(r2 + 1); __builtin_prefetch(r1 + 1);
         for (int k = 4; k >= 1; k--) {
           __builtin_prefetch(r2 + ((n2 >> k) & ~15u)); __builtin_prefetch(r1 + ((n2 >> k) & ~15u));
@@ -491,76 +499,58 @@ static inline __attribute__((always_inline)) void raw_loop_part(int enc, void *c
   if (rs) {
     for (int s = 0; s < 8; s++) for (int i = 0; i < 4; i++) rs->w[s][i] = w[s][i];
     rs->c1 = c1; rs->c2 = c2;
-    return;
-  }
-  /* the counters back as new (pjamodel.RawReset's walk). From
-     RAW_RESET_WHOLE bytes on the caller refills the tables whole instead,
-     which is cheaper than this walk's random stores into the 16 MB order-2
-     table, and leaves them in the same state. */
-  c1 = c2 = 0;
-  if (len >= RAW_RESET_WHOLE) return;
-  for (intptr_t i = 0; i < len; i++) {
-    uint32_t h = rawhash2(c2, c1), node = 1, byte = raw[i];
-    abit_t *q1 = o1 + (c1 << 8), *q2 = o2 + (h << 8);
-    for (int b = 7; b >= 0; b--) {
-      o0[node].p = 32768; o0[node].n = 0; o0[node].pad = 0;
-      q1[node].p = 32768; q1[node].n = 0; q1[node].pad = 0;
-      q2[node].p = 32768; q2[node].n = 0; q2[node].pad = 0;
-      node = node * 2 + ((byte >> b) & 1);
-    }
-    c2 = c1; c1 = byte;
   }
 }
 /* compiled again for SSE4.1 where pjamodel's cpuid allows (the four
    weights' products in pmulld, the same 32-bit arithmetic) */
 #define raw_loop(enc, coder, o0, o1, o2, raw, len) raw_loop_part(enc, coder, o0, o1, o2, raw, 0, len, len, 0)
-static void raw_d(adec_t *dc, abit_t *o0, abit_t *o1, abit_t *o2, uint8_t *raw, intptr_t len) {
+static void raw_d(adec_t *dc, abit_t *o0, abit_t *o1, rawo2_t *o2, uint8_t *raw, intptr_t len) {
   raw_loop(0, dc, o0, o1, o2, raw, len);
 }
-static void raw_dp(adec_t *dc, abit_t *o0, abit_t *o1, abit_t *o2, uint8_t *raw, intptr_t from, intptr_t to,
+static void raw_dp(adec_t *dc, abit_t *o0, abit_t *o1, rawo2_t *o2, uint8_t *raw, intptr_t from, intptr_t to,
                    intptr_t len, rawstate_t *rs) {
   raw_loop_part(0, dc, o0, o1, o2, raw, from, to, len, rs);
 }
-static void raw_e(aenc_t *e, abit_t *o0, abit_t *o1, abit_t *o2, uint8_t *raw, intptr_t len) {
+static void raw_e(aenc_t *e, abit_t *o0, abit_t *o1, rawo2_t *o2, uint8_t *raw, intptr_t len) {
   raw_loop(1, e, o0, o1, o2, raw, len);
 }
 #ifdef V7_SSE41
 __attribute__((target("sse4.1")))
-static void raw_d_sse41(adec_t *dc, abit_t *o0, abit_t *o1, abit_t *o2, uint8_t *raw, intptr_t len) {
+static void raw_d_sse41(adec_t *dc, abit_t *o0, abit_t *o1, rawo2_t *o2, uint8_t *raw, intptr_t len) {
   raw_loop(0, dc, o0, o1, o2, raw, len);
 }
 __attribute__((target("sse4.1")))
-static void raw_dp_sse41(adec_t *dc, abit_t *o0, abit_t *o1, abit_t *o2, uint8_t *raw, intptr_t from,
+static void raw_dp_sse41(adec_t *dc, abit_t *o0, abit_t *o1, rawo2_t *o2, uint8_t *raw, intptr_t from,
                          intptr_t to, intptr_t len, rawstate_t *rs) {
   raw_loop_part(0, dc, o0, o1, o2, raw, from, to, len, rs);
 }
 __attribute__((target("sse4.1")))
-static void raw_e_sse41(aenc_t *e, abit_t *o0, abit_t *o1, abit_t *o2, uint8_t *raw, intptr_t len) {
+static void raw_e_sse41(aenc_t *e, abit_t *o0, abit_t *o1, rawo2_t *o2, uint8_t *raw, intptr_t len) {
   raw_loop(1, e, o0, o1, o2, raw, len);
 }
 #endif
 /* len bytes of raw through the model, decoding (into raw) or encoding: dc
    is pjaarith's TArithDecoder, e an aenc_t as pjav7_component_e takes */
-void pjav7_raw_d(adec_t *dc, abit_t *o0, abit_t *o1, abit_t *o2, uint8_t *raw, intptr_t len) {
+void pjav7_raw_d(adec_t *dc, abit_t *o0, abit_t *o1, rawo2_t *o2, uint8_t *raw, intptr_t len) {
 #ifdef V7_SSE41
   if (T.sse41) { raw_d_sse41(dc, o0, o1, o2, raw, len); return; }
 #endif
   raw_d(dc, o0, o1, o2, raw, len);
 }
 /* The same decoding a piece at a time: bytes [from, to) of the len, the
-   state in rs (pjav7_raw_state_init before the first piece). The counters
-   are not walked back: the caller does that once all are decoded
-   (pjamodel.RawReset). The pieces together give pjav7_raw_d's bytes. */
+   state in rs (pjav7_raw_state_init before the first piece). The pieces
+   together give pjav7_raw_d's bytes. */
 void pjav7_raw_state_init(rawstate_t *rs) { raw_state_init(rs); }
 intptr_t pjav7_raw_state_size(void) { return (intptr_t)sizeof(rawstate_t); }
-void pjav7_raw_d_part(adec_t *dc, abit_t *o0, abit_t *o1, abit_t *o2, uint8_t *raw, intptr_t from, intptr_t to,
+intptr_t pjav7_raw_o2_size(void) { return (intptr_t)sizeof(rawo2_t); }
+void pjav7_raw_d_part(adec_t *dc, abit_t *o0, abit_t *o1, rawo2_t *o2, uint8_t *raw, intptr_t from, intptr_t to,
                       intptr_t len, rawstate_t *rs) {
 #ifdef V7_SSE41
   if (T.sse41) { raw_dp_sse41(dc, o0, o1, o2, raw, from, to, len, rs); return; }
 #endif
   raw_dp(dc, o0, o1, o2, raw, from, to, len, rs);
 }
-void pjav7_raw_e(aenc_t *e, abit_t *o0, abit_t *o1, abit_t *o2, uint8_t *raw, intptr_t len) {
+void pjav7_raw_e(aenc_t *e, abit_t *o0, abit_t *o1, rawo2_t *o2, uint8_t *raw, intptr_t len) {
 #ifdef V7_SSE41
   if (T.sse41) raw_e_sse41(e, o0, o1, o2, raw, len); else
 #endif

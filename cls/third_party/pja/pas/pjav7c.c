@@ -440,6 +440,7 @@ static void raw_state_init(rawstate_t *rs) {
   for (int s = 0; s < 8; s++) for (int i = 0; i < 4; i++) rs->w[s][i] = 65536 / 4;
   rs->c1 = rs->c2 = 0;
 }
+#define RAW_PAST_END 64   /* pjamodel's */
 /* bytes [from, to) of raw (len in all), from the state rs; whole (rs nil):
    from a fresh state */
 static inline __attribute__((always_inline)) void raw_loop_part(int enc, void *coder, abit_t *o0, abit_t *o1,
@@ -455,6 +456,12 @@ static inline __attribute__((always_inline)) void raw_loop_part(int enc, void *c
   } else
     for (int s = 0; s < 8; s++) for (int i = 0; i < 4; i++) w[s][i] = 65536 / 4;
   for (intptr_t i = from; i < to; i++) {
+    /* A damaged length asks for bytes long after the input ended: the rest
+       stays as the caller made it, zeros (pjamodel.RawInputOver) */
+    if (!enc) {
+      const adec_t *dc = (const adec_t *)coder;
+      if (__builtin_expect(!dc->live && dc->p > dc->e + RAW_PAST_END, 0)) break;
+    }
     uint32_t h = rawhash2(c2, c1), node = 1, byte = enc ? raw[i] : 0;
     abit_t *q1 = o1 + (c1 << 8), *q2 = rawpage(o2, h);
     /* The cache lines of the order-1 and order-2 counters, 16 to a line,

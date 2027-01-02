@@ -54,10 +54,12 @@ function FindDibs(const d: TBytes): TDibs;
 { Codes a DIB's pixel rows (decoding: fills `data`, `len` bytes); prev: the
   previous frame of the same shape, or nil. }
 const
-  TRUE_CONTEXTS = 29;
+  TRUE_CONTEXTS = 35;
   { three more with a VP8L predictor's prediction (WebP) }
   TRUE_EXTRA = 3;
   LMS_INPUTS = 12;
+  NBLEND = 6;
+  NEXP = 7;
 
 type
   { The pixels of a true-colour bitmap (24 or 32 bits): many contexts on
@@ -67,9 +69,17 @@ type
   private
     nc: Integer;           { contexts: TRUE_CONTEXTS, or with TRUE_EXTRA }
     t: array of TCounters;
-    mx: TMixer;
+    mx, mx2, mx3, mf: TMixer;
+    et: array[0..NEXP - 1] of TCounters;
     apm1, apm2: TApm;
   public
+    { predictions of the byte (0..255) and how sure they are (0..7, the
+      caller's), for contexts on where each lies from the middle of what
+      the bits so far leave }
+    ep: array[0..NEXP - 1] of Integer;
+    epq, epa, epch: Integer;
+    { the second and third mixers' weight sets (the caller's, < 64 and < 1024) }
+    sel2, sel3: Integer;
     { an adaptive linear predictor a channel, in integers (16 fraction
       bits): the same everywhere }
     lw: array[0..3, 0..LMS_INPUTS - 1] of Int64;
@@ -278,13 +288,17 @@ begin
   if extra then nc := TRUE_CONTEXTS + TRUE_EXTRA;
   SetLength(t, nc);
   for i := 0 to High(t) do t[i].Init(tableBits, 1023);
-  mx.Init(nc + 1, 4096, 1, 12);
+  for i := 0 to NEXP - 1 do et[i].Init(18, 1023);
+  mx.Init(nc + NEXP + 1, 4096, 1, 12);
+  mx2.Init(nc + NEXP + 1, 64 * 8, 1, 12);
+  mx3.Init(nc + NEXP + 1, 1024 * 8, 1, 12);
+  mf.Init(4, 4 * 8, 1, 12);
   apm1.Init(1024 * 256, 7);
   apm2.Init(1024 * 256, 7);
 end;
 
 function TTrueModel.Code(cd: TCoder; v: Integer; const h: array of QWord; sel, a1, a2: Integer): Integer;
-var b, bit, node, sub, j, pm, p1, p2: Integer; slot: array[0..TRUE_CONTEXTS + TRUE_EXTRA - 1] of SizeInt;
+var b, bit, node, sub, j, pm, p1, p2, lo, mid, d: Integer; eidx: array[0..NEXP - 1] of SizeInt; slot: array[0..TRUE_CONTEXTS + TRUE_EXTRA - 1] of SizeInt;
 begin
   FillChar(slot, SizeOf(slot), 0);
   node := 1; sub := 1;
@@ -293,14 +307,33 @@ begin
       for j := 0 to nc - 1 do slot[j] := (Hash(h[j], node) shl 4) and t[j].mask;
       sub := 1;
     end;
-    for j := 0 to nc - 1 do mx.Add(Stretch(t[j].P12(slot[j] + sub)));
-    mx.Add(256);
-    pm := mx.Mix(((sel and 511) * 8) + (7 - b));
+    for j := 0 to nc - 1 do begin
+      p1 := Stretch(t[j].P12(slot[j] + sub));
+      mx.Add(p1); mx2.Add(p1); mx3.Add(p1);
+    end;
+    { the bits so far leave lo..lo + 2^(b+1) - 1; the next one splits it at mid }
+    lo := (node - (1 shl (7 - b))) shl (b + 1);
+    mid := lo + (1 shl b);
+    for j := 0 to NEXP - 1 do begin
+      d := ep[j] - mid;
+      if d < -64 then d := -64 else if d > 63 then d := 63;
+      if Odd(j) then eidx[j] := (((epch and 3) * 8 + b) * 16 + (epa and 15)) * 128 + (d + 64)
+      else eidx[j] := (((epch and 3) * 8 + b) * 16 + (epq and 7)) * 128 + (d + 64);
+      p1 := Stretch(et[j].P12(eidx[j]));
+      mx.Add(p1); mx2.Add(p1); mx3.Add(p1);
+    end;
+    mx.Add(256); mx2.Add(256); mx3.Add(256);
+    p1 := mx.Mix(((sel and 511) * 8) + (7 - b));
+    p2 := mx2.Mix((sel2 and 63) * 8 + (7 - b));
+    pm := mx3.Mix((sel3 and 1023) * 8 + (7 - b));
+    mf.Add(Stretch(p1)); mf.Add(Stretch(p2)); mf.Add(Stretch(pm)); mf.Add(256);
+    pm := mf.Mix((sel2 shr 4) * 8 + (7 - b));
     p1 := apm1.Refine(pm, (a1 and 1023) * 256 + (node and 255));
     p2 := apm2.Refine(pm, (a2 and 1023) * 256 + (node and 255));
     bit := cd.Code((v shr b) and 1, (2 * pm + p1 + p2) div 4);
     for j := 0 to nc - 1 do t[j].Update(slot[j] + sub, bit);
-    mx.Update(bit);
+    for j := 0 to NEXP - 1 do et[j].Update(eidx[j], bit);
+    mx.Update(bit); mx2.Update(bit); mx3.Update(bit); mf.Update(bit);
     apm1.Update(bit);
     apm2.Update(bit);
     node := node * 2 + bit;
@@ -401,10 +434,11 @@ const ORDER32: array[0..3] of Integer = (3, 0, 1, 2);
       ORDER_WEBP: array[0..3] of Integer = (3, 1, 2, 0);
 var rowLen, rowStart, p, si, sRow: SizeInt; x, y, oi, ch, step, w, hgt, k, bpb, v,
     W_, N_, NW, NE, WW, NN, P_, S_, grad, grad2, avg, ac, pc, pc2, curPc, curPc2,
-    crossW, crossN, a, sel, sx, sy, PW, PN, PNW, PNE, mt, tpred, tpred2, lms, err, j: Integer;
+    crossW, crossN, a, sel, act, aq, blend, be, bbest, e, eq, sx, sy, PW, PN, PNW, PNE, mt, tpred, tpred2, lms, err, j: Integer;
     lx: array[0..LMS_INPUTS - 1] of Integer; acc, norm: Int64; h: array[0..TRUE_CONTEXTS + TRUE_EXTRA - 1] of QWord;
     pL, pT, pTR, pTL, predSG, gq: LongWord; vpred, mode: Integer;
     c: array[0..9] of Integer;
+    bp: array[0..NBLEND - 1] of Integer; errs: array of Byte; q0: SizeInt; wt, bsw, bsv: Int64;
   function Px(xx, yy, cc: Integer): Integer; inline;
   begin
     if (xx < 0) or (yy < 0) or (xx >= w) then Result := 256
@@ -425,6 +459,8 @@ var rowLen, rowStart, p, si, sRow: SizeInt; x, y, oi, ch, step, w, hgt, k, bpb, 
 begin
   step := dib.bpp div 8;
   w := dib.width; hgt := dib.height;
+  errs := nil;
+  SetLength(errs, SizeInt(w) * hgt * 4 * NBLEND);
   predSG := 0;
   rowLen := Stride(w, dib.bpp);
   bpb := w * step;
@@ -554,19 +590,68 @@ begin
             gq := buf[rowStart + SizeInt(x) * 4 + 1];
             vpred := (vpred + Integer(gq)) and 255;
           end;
-          h[29] := Hc(vpred, ac, 29);
-          h[30] := Hc(vpred * 512 + W_, 0, 30);
-          h[31] := Hc(vpred * 512 + N_, ac, 31);
+          h[35] := Hc(vpred, ac, 29);
+          h[36] := Hc(vpred * 512 + W_, 0, 30);
+          h[37] := Hc(vpred * 512 + N_, ac, 31);
         end else begin
           { no prediction: the model may still have the tables (WebP) }
-          h[29] := 29; h[30] := 30; h[31] := 31;
+          vpred := lms;
+          h[35] := 29; h[36] := 30; h[37] := 31;
         end;
+        { how busy the place is: the neighbours' differences }
+        act := 0;
+        if (W_ <> 256) and (NW <> 256) then act := act + Abs(W_ - NW);
+        if (N_ <> 256) and (NW <> 256) then act := act + Abs(N_ - NW);
+        if (N_ <> 256) and (NE <> 256) then act := act + Abs(N_ - NE);
+        if (W_ <> 256) and (WW <> 256) then act := act + Abs(W_ - WW);
+        if (N_ <> 256) and (NN <> 256) then act := act + Abs(N_ - NN);
+        aq := 0; while (aq < 15) and ((act shr aq) > 0) do Inc(aq);
+        h[29] := Hc(lms, aq, 32);
+        h[30] := Hc(grad, aq, 33);
+        h[31] := Hc(vpred * 16 + aq, lms shr 4, 34);
+        { a blend of six predictions, each weighted by 1/(1+e)^2, e its
+          errors at the four neighbours above and left }
+        bp[0] := grad; bp[1] := avg; bp[2] := lms; bp[3] := grad2;
+        if P_ <> 256 then bp[4] := tpred2 else bp[4] := Clip8(W_ + ((NE - NW) div 2));
+        bp[5] := vpred;
+        for j := 0 to NBLEND - 1 do if bp[j] > 255 then bp[j] := lms;
+        q0 := (SizeInt(y) * w + x) * 4 + ch;
+        bsw := 0; bsv := 0; be := MaxInt; bbest := 0;
+        for j := 0 to NBLEND - 1 do begin
+          e := 0;
+          if x > 0 then e := e + errs[(q0 - 4) * NBLEND + j];
+          if y > 0 then begin
+            e := e + errs[(q0 - SizeInt(w) * 4) * NBLEND + j];
+            if x > 0 then e := e + errs[(q0 - SizeInt(w) * 4 - 4) * NBLEND + j];
+            if x + 1 < w then e := e + errs[(q0 - SizeInt(w) * 4 + 4) * NBLEND + j];
+          end;
+          if e < be then begin be := e; bbest := j; end;
+          wt := (Int64(1) shl 32) div (Int64(1 + e) * (1 + e));
+          bsw := bsw + wt; bsv := bsv + wt * bp[j];
+        end;
+        blend := Integer((bsv + bsw div 2) div bsw);
+        if be > 255 then be := 255;
+        eq := 0; while (eq < 7) and ((be shr eq) > 0) do Inc(eq);
+        h[32] := Hc(blend, eq, 35);
+        h[33] := Hc(blend shr 2, bbest * 8 + eq, 36);
+        h[34] := Hc(blend * 512 + lms, 0, 37);
+        tm.sel2 := ch * 16 + aq;
+        tm.sel3 := ch * 256 + blend;
+        tm.ep[0] := blend; tm.ep[1] := lms; tm.ep[2] := vpred; tm.ep[3] := grad and 255;
+        if tpred2 <> 256 then tm.ep[4] := tpred2 else tm.ep[4] := lms;
+        if crossW <> 256 then tm.ep[5] := crossW else tm.ep[5] := lms;
+        if avg <> 256 then tm.ep[6] := avg else tm.ep[6] := lms;
+        tm.epq := eq; tm.epa := aq; tm.epch := ch;
         sel := (ch * 32 + ac * 8 + Ord(S_ <> 256) * 4 + Ord(P_ <> 256) * 2 + Ord(pc >= 0)) * 4
                + (mt and 3);
         if mt = 31 then sel := 128 * 4 + ch * 8 + ac;
         if cd.encoding then v := buf[p] else v := 0;
         if mt = 31 then a := ch * 256 + (P_ and 255) else a := ch * 256 + lms;
         buf[p] := tm.Code(cd, v, h, sel, a, ch * 256 + (crossW and 255));
+        for j := 0 to NBLEND - 1 do begin
+          e := Abs(bp[j] - buf[p]); if e > 255 then e := 255;
+          errs[q0 * NBLEND + j] := e;
+        end;
         { NLMS: weights move along the error, scaled by the inputs' energy }
         err := buf[p] - lms;
         norm := 1;

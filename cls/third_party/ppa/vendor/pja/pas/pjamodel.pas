@@ -41,7 +41,8 @@ type
     enc: TArithEncoder;
     dec: TArithDecoder;
     procedure InitEncoder;
-    procedure InitDecoder(const data: TBytes; first: SizeInt);
+    { last < 0: to data's end }
+    procedure InitDecoder(const data: TBytes; first: SizeInt; last: SizeInt = -1);
     { The same over a stream another thread is writing (pjaarith.TLiveStream). }
     procedure InitLiveEncoder(s: TLiveStream);
     procedure InitLiveDecoder(s: TLiveStream);
@@ -56,6 +57,7 @@ type
 
 type
   PAdaptiveBit = ^TAdaptiveBit;
+  TBits = array of TAdaptiveBit;
   TCostKind = (ckRaw, ckNz, ckZero, ckExpo, ckMant, ckSign, ckEZero, ckEExpo, ckEMant, ckESign, ckDc);
 var
   { Measurement only, in a build with -dPJA_COSTS (tests/bench_costs): with
@@ -92,6 +94,9 @@ type
   produces a value that does not fit. model: which one; each is a different
   stream. mkV7 needs pjav7 in the program (V7Code). }
 function CodeBand(var cd: TCoder; var j: TJpeg; band: Integer; model: TModelKind = mkFull): Boolean;
+{ CodeBand for jv, a band's view (pjajpeg.BandView of the band's MCU rows):
+  all of its rows, the same decisions as the band in the whole. }
+function CodeBandView(var cd: TCoder; var jv: TJpeg; model: TModelKind): Boolean;
 { Frees the models this thread kept for its next file (threadvars, which
   FreePascal does not free when a thread ends). Each thread that codes calls
   it before it ends: the library starts threads on every call. }
@@ -101,7 +106,7 @@ procedure ReleaseThreadModels;
   threadvars (as ReleaseThreadModels) into a few kept for the next call on
   any thread, which UnparkThreadModels gives to its thread; the ones past
   those few are freed. Models from another thread make the same streams as
-  fresh ones (RawDirty travels with them). }
+  fresh ones. }
 procedure ParkThreadModels;
 procedure UnparkThreadModels;
 { libpja's JPEGs without tables of their own (pjafilter.c): the tables the
@@ -158,12 +163,29 @@ var
   V7Code: TV7Code = nil;
 
 type
+  { The raw-byte model's order-2 counters, a page of 256 for each of its
+    2^14 contexts: 16 MB in all, and a JPEG's raw bytes meet a few hundred
+    contexts. So a page is given out, and made new, when its context first
+    comes: page[h] is its number + 1, 0 while it has none. pjav7c.c's
+    rawo2_t }
+  TRawO2 = record
+    page: PWord;
+    pool: PAdaptiveBit;
+    used, cap: LongInt;
+  end;
+
+  { The raw-byte model's counters, new for each raw stream. hold frees
+    o2's pages }
+  TRawTables = record
+    o0, o1: TBits;
+    o2: TRawO2;
+    hold: IInterface;
+  end;
+
   { The raw-byte model's loop (CodeRawBytes) in C, pjav7c.c: len bytes of
-    raw coded with the counters o0, o1, o2, which it puts back as new at
-    the end (RawReset's walk; from RAW_RESET_WHOLE bytes on it leaves them,
-    and CodeRawBytes refills the tables whole). coder is cd.enc or cd.dec,
-    as for V7Code. }
-  TRawCode = procedure(encoding: Boolean; coder: Pointer; o0, o1, o2: PAdaptiveBit; raw: PByte; len: SizeInt);
+    raw coded with the counters o0, o1, o2. coder is cd.enc or cd.dec, as
+    for V7Code. }
+  TRawCode = procedure(encoding: Boolean; coder: Pointer; o0, o1: PAdaptiveBit; var o2: TRawO2; raw: PByte; len: SizeInt);
 
   { The same loop decoding a piece at a time (pjav7c.c's
     pjav7_raw_d_part): bytes [from, upto) of len, its state between pieces
@@ -172,15 +194,16 @@ type
     w: array[0..7, 0..3] of LongInt;
     c1, c2: Cardinal;
   end;
-  TRawPart = procedure(coder: Pointer; o0, o1, o2: PAdaptiveBit; raw: PByte; from, upto, len: SizeInt;
+  TRawPart = procedure(coder: Pointer; o0, o1: PAdaptiveBit; var o2: TRawO2; raw: PByte; from, upto, len: SizeInt;
                        var state: TRawState);
   { CodeRaw's bytes decoded a piece at a time, so that what follows the
     image's headers in them can be decoded while the bands are (pjacodec):
-    the same bytes, the same coder state and tables after RawPieceEnd }
+    the same bytes and the same coder state after RawPieceEnd }
   TRawPieces = record
     raw: TBytes;
     len, decoded: SizeInt;
     state: TRawState;
+    tables: TRawTables;
   end;
 
 var
@@ -241,8 +264,8 @@ const
 procedure TCoder.InitEncoder;
 begin encoding := True; enc.Init; end;
 
-procedure TCoder.InitDecoder(const data: TBytes; first: SizeInt);
-begin encoding := False; dec.Init(data, first); end;
+procedure TCoder.InitDecoder(const data: TBytes; first: SizeInt; last: SizeInt);
+begin encoding := False; dec.Init(data, first, last); end;
 
 procedure TCoder.InitLiveEncoder(s: TLiveStream);
 begin encoding := True; enc.InitLive(s); end;
@@ -277,9 +300,6 @@ begin
   if encoding then begin enc.Direct(v, count); Result := v; end
   else Result := dec.Direct(count);
 end;
-
-type
-  TBits = array of TAdaptiveBit;
 
 function BitLen(const v: Int64): Integer; inline;
 begin
@@ -644,51 +664,53 @@ begin
 end;
 {$pop}
 
-threadvar
-  { The raw model's tables, kept for the next file in this thread: the
-    order-2 one has 4M counters (16 MB), and a JPEG's raw bytes touch a few
-    thousand of them. After each use, only the counters it touched are put
-    back as new (RawReset; from RAW_RESET_WHOLE bytes on, all of them);
-    RawDirty says a use did not finish, and then all
-    of them are. The same tables as freshly allocated ones, so the same
-    streams. }
-  RawO0, RawO1, RawO2: TBits;
-  RawDirty: Boolean;
+type
+  { o2's memory: the pages are not touched until they are given out, so
+    what a stream does not use costs address space only }
+  TRawPages = class(TInterfacedObject)
+    page: PWord; pool: PAdaptiveBit;
+    constructor Create(cap: SizeInt);
+    destructor Destroy; override;
+  end;
 
-const
-  { from this many raw bytes on, RawReset refills the tables instead of
-    walking the bytes again }
-  RAW_RESET_WHOLE = 65536;
-
-procedure RawReset(const raw: TBytes; len: SizeInt);
-var e: TAdaptiveBit; i, b, node, c1, c2: SizeInt; h: Cardinal; o0, o1, o2: TBits;
+constructor TRawPages.Create(cap: SizeInt);
 begin
-  { the threadvars once: each use of one is a call to find this thread's }
-  o0 := RawO0; o1 := RawO1; o2 := RawO2;
-  e := Default(TAdaptiveBit); e.Init;
-  {$if SizeOf(TAdaptiveBit) = 4}
-  { many bytes: the walk's stores land at random in the 16 MB order-2 table
-    and cost more than refilling the tables whole, which leaves them in the
-    same state (every counter new) }
-  if len >= RAW_RESET_WHOLE then begin
-    FillDWord(o0[0], Length(o0), PLongWord(@e)^);
-    FillDWord(o1[0], Length(o1), PLongWord(@e)^);
-    FillDWord(o2[0], Length(o2), PLongWord(@e)^);
-    Exit;
-  end;
-  {$endif}
-  c1 := 0; c2 := 0;
-  for i := 0 to len - 1 do begin
-    node := 1;
-    h := Hash2(c2, c1);
-    for b := 7 downto 0 do begin
-      o0[node] := e;
-      o1[c1 * 256 + node] := e;
-      o2[(h shl 8) or Cardinal(node)] := e;
-      node := node * 2 + (raw[i] shr b) and 1;
-    end;
-    c2 := c1; c1 := raw[i];
-  end;
+  inherited Create;
+  page := AllocMem(SizeOf(Word) shl (O2_BITS - 8));
+  GetMem(pool, cap * 256 * SizeOf(TAdaptiveBit));
+  { the Windows heap (pjaheap) gives nil }
+  if (page = nil) or (pool = nil) then raise EOutOfMemory.Create('no memory for the raw bytes'' model');
+end;
+
+destructor TRawPages.Destroy;
+begin
+  if pool <> nil then FreeMem(pool);
+  if page <> nil then FreeMem(page);
+  inherited;
+end;
+
+{ every counter new, for a stream of len bytes: each byte meets one context
+  at most }
+procedure RawNew(out t: TRawTables; len: SizeInt);
+var m: TRawPages;
+begin
+  t := Default(TRawTables);
+  NewBits(t.o0, 256); NewBits(t.o1, 256 * 256);
+  t.o2.cap := Min(Max(len, 1), 1 shl (O2_BITS - 8));
+  m := TRawPages.Create(t.o2.cap);
+  t.hold := m;
+  t.o2.page := m.page; t.o2.pool := m.pool;
+end;
+
+{ context h's page (pjav7c.c's rawpage) }
+function RawPage(var o2: TRawO2; h: Cardinal): PAdaptiveBit;
+var i: Integer;
+begin
+  if o2.page[h] = 0 then begin
+    Result := o2.pool + SizeInt(o2.used) * 256;
+    for i := 0 to 255 do Result[i].Init;
+    Inc(o2.used); o2.page[h] := o2.used;
+  end else Result := o2.pool + SizeInt(o2.page[h] - 1) * 256;
 end;
 
 threadvar
@@ -749,10 +771,7 @@ begin
   if (len < 0) or (len > maxLen) then Exit(False);
   SetLength(rp.raw, len);
   rp.len := len; rp.decoded := 0;
-  if (Length(RawO2) <> 1 shl O2_BITS) or RawDirty then begin
-    NewBits(RawO0, 256); NewBits(RawO1, 256 * 256); NewBits(RawO2, 1 shl O2_BITS);
-  end;
-  RawDirty := True;
+  RawNew(rp.tables, len);
   for s := 0 to 7 do for i := 0 to 3 do rp.state.w[s, i] := 65536 div 4;
   rp.state.c1 := 0; rp.state.c2 := 0;
   Result := True;
@@ -762,65 +781,55 @@ procedure RawPieceMore(var cd: TCoder; var rp: TRawPieces; upto: SizeInt);
 begin
   if upto > rp.len then upto := rp.len;
   if upto <= rp.decoded then Exit;
-  RawPart(@cd.dec, @RawO0[0], @RawO1[0], @RawO2[0], @rp.raw[0], rp.decoded, upto, rp.len, rp.state);
+  RawPart(@cd.dec, @rp.tables.o0[0], @rp.tables.o1[0], rp.tables.o2, @rp.raw[0], rp.decoded, upto, rp.len, rp.state);
   rp.decoded := upto;
 end;
 
 procedure RawPieceEnd(var cd: TCoder; var rp: TRawPieces);
 begin
   RawPieceMore(cd, rp, rp.len);
-  { the pieces leave the counters as they are: all of them back now }
-  if rp.len > 0 then RawReset(rp.raw, rp.len);
-  RawDirty := False;
+  rp.tables := Default(TRawTables);
 end;
 
 function CodeRawBytes(var cd: TCoder; var raw: TBytes; maxLen: SizeInt): Boolean;
-var mx: TMixer; len: Int64; i, b, bit, node, c1, c2: SizeInt; h: Cardinal; p: Integer;
-    o0, o1, o2: TBits; coder: Pointer;
+var mx: TMixer; len: Int64; i, b, bit, node, c1, c2: SizeInt; p: Integer;
+    o0, o1: TBits; q2: PAdaptiveBit; t: TRawTables; coder: Pointer;
 begin
   {$ifdef PJA_COSTS}CostKind := ckRaw;{$endif}
   len := cd.Direct(Cardinal(Length(raw)), 32);
   if (len < 0) or (len > maxLen) then Exit(False);
   if not cd.encoding then SetLength(raw, len);
-  if (Length(RawO2) <> 1 shl O2_BITS) or RawDirty then begin
-    NewBits(RawO0, 256); NewBits(RawO1, 256 * 256); NewBits(RawO2, 1 shl O2_BITS);
-  end;
-  RawDirty := True;
-  o0 := RawO0; o1 := RawO1; o2 := RawO2;
+  RawNew(t, len);
+  o0 := t.o0; o1 := t.o1;
   if (RawCode <> nil) {$ifdef PJA_COSTS}and not CollectCosts{$endif} then begin
     if len > 0 then begin
       if cd.encoding then coder := @cd.enc else coder := @cd.dec;
-      RawCode(cd.encoding, coder, @o0[0], @o1[0], @o2[0], @raw[0], len);
-      { the C walks the counters back only below RAW_RESET_WHOLE bytes }
-      if len >= RAW_RESET_WHOLE then RawReset(raw, len);
+      RawCode(cd.encoding, coder, @o0[0], @o1[0], t.o2, @raw[0], len);
     end;
-    RawDirty := False;
     Exit(True);
   end;
   mx.Init(4, 8);
   c1 := 0; c2 := 0;
   for i := 0 to len - 1 do begin
     node := 1;
-    h := Hash2(c2, c1);
+    q2 := RawPage(t.o2, Hash2(c2, c1));
     for b := 7 downto 0 do begin
       if cd.encoding then bit := (raw[i] shr b) and 1 else bit := 0;
       mx.Add(o0[node].p);
       mx.Add(o1[c1 * 256 + node].p);
-      mx.Add(o2[(h shl 8) or Cardinal(node)].p);
+      mx.Add(q2[node].p);
       mx.Add(32768);
       p := mx.Mix(7 - b);
       bit := cd.CodeP(p, bit);
       mx.Update(bit);
       o0[node].Update(bit, COUNTER_LIMIT);
       o1[c1 * 256 + node].Update(bit, COUNTER_LIMIT);
-      o2[(h shl 8) or Cardinal(node)].Update(bit, COUNTER_LIMIT);
+      q2[node].Update(bit, COUNTER_LIMIT);
       node := node * 2 + bit;
     end;
     if not cd.encoding then raw[i] := Byte(node - 256);
     c2 := c1; c1 := node - 256;
   end;
-  RawReset(raw, len);
-  RawDirty := False;
   Result := True;
 end;
 
@@ -1419,7 +1428,7 @@ begin
     dc.x1 := dc.x1 shl 8;
     dc.x2 := (dc.x2 shl 8) or 255;
     if dc.live <> nil then b := dc.live.Get(dc.p)
-    else if (dc.p >= 0) and (dc.p < Length(dc.d)) then b := dc.d[dc.p] else b := 0;
+    else if (dc.p >= 0) and (dc.p < dc.e) then b := dc.d[dc.p] else b := 0;
     Inc(dc.p);
     dc.x := (dc.x shl 8) or b;
   end;
@@ -1538,8 +1547,6 @@ threadvar
 
 procedure ReleaseThreadModels;
 begin
-  RawO0 := nil; RawO1 := nil; RawO2 := nil;
-  RawDirty := False;
   GivenTables := nil;
   PoolLuma := Default(TCoefModel);
   PoolChroma := Default(TCoefModel);
@@ -1548,14 +1555,12 @@ end;
 type
   { one thread's models, parked }
   TParkedModels = record
-    o0, o1, o2: TBits;
-    dirty: Boolean;
     luma, chroma: TCoefModel;
   end;
   PParkedModels = ^TParkedModels;
 
 const
-  { the sets kept, about 18 MB each }
+  { the sets kept, about 2 MB each }
   MAX_PARKED = 4;
 
 var
@@ -1567,11 +1572,15 @@ procedure ParkThreadModels;
 var m: PParkedModels;
 begin
   m := nil;
-  if Length(RawO2) + Length(PoolLuma.nz2) + Length(PoolChroma.nz2) > 0 then begin
-    New(m);
-    m^.o0 := RawO0; m^.o1 := RawO1; m^.o2 := RawO2;
-    m^.dirty := RawDirty;
-    m^.luma := PoolLuma; m^.chroma := PoolChroma;
+  if Length(PoolLuma.nz2) + Length(PoolChroma.nz2) > 0 then begin
+    { no memory even for the record: the models are freed, not kept (this
+      runs where a call to a library ends, and nothing may leave it) }
+    try
+      New(m);
+    except
+      m := nil;
+    end;
+    if m <> nil then begin m^.luma := PoolLuma; m^.chroma := PoolChroma; end;
   end;
   ReleaseThreadModels;
   if m = nil then Exit;
@@ -1596,8 +1605,6 @@ begin
   end;
   LeaveCriticalSection(ParkLock);
   if m = nil then Exit;
-  RawO0 := m^.o0; RawO1 := m^.o1; RawO2 := m^.o2;
-  RawDirty := m^.dirty;
   PoolLuma := m^.luma; PoolChroma := m^.chroma;
   Dispose(m);
 end;
@@ -1674,8 +1681,9 @@ begin
                    @nzOut[0], wk);
 end;
 
-function CodeBand(var cd: TCoder; var j: TJpeg; band: Integer; model: TModelKind): Boolean;
-var c, nb: Integer; ok: Boolean; lumaNz, other: TByteArr; sx, sy, m0, m1: SizeInt; pc: PSmallInt;
+{ MCU rows m0 to m1 of j: a band of the whole, or all of a band's view }
+function CodeRows(var cd: TCoder; var j: TJpeg; m0, m1: SizeInt; model: TModelKind): Boolean;
+var c: Integer; ok: Boolean; lumaNz, other: TByteArr; sx, sy: SizeInt; pc: PSmallInt;
     dcrs: array of TByteArr; pd: PByte;
   { the variant compiled for the model and the direction }
   function CC(var cd: TCoder; var cp: TComponent; const qt: array of Word; var m: TCoefModel;
@@ -1697,9 +1705,6 @@ var c, nb: Integer; ok: Boolean; lumaNz, other: TByteArr; sx, sy, m0, m1: SizeIn
     else Result := CodeComponentFastDec(cd, cp, qt, m, lumaNz, lumaW, sx, sy, y0, y1, nzOut);
   end;
 begin
-  nb := BandCount(j);
-  if (band < 0) or (band >= nb) then Exit(False);
-  m0 := SizeInt(j.mcusy) * band div nb; m1 := SizeInt(j.mcusy) * (band + 1) div nb;
   if model = mkV7 then begin PoolLuma.InitV7(False); PoolChroma.InitV7(True); end
   else begin PoolLuma.Init(model = mkFast, False); PoolChroma.Init(model = mkFast, True); end;
   lumaNz := nil; dcrs := nil; SetLength(dcrs, Length(j.comp));
@@ -1726,6 +1731,19 @@ begin
     if not ok then Exit(False);
   end;
   Result := True;
+end;
+
+function CodeBand(var cd: TCoder; var j: TJpeg; band: Integer; model: TModelKind): Boolean;
+var nb: Integer;
+begin
+  nb := BandCount(j);
+  if (band < 0) or (band >= nb) then Exit(False);
+  Result := CodeRows(cd, j, SizeInt(j.mcusy) * band div nb, SizeInt(j.mcusy) * (band + 1) div nb, model);
+end;
+
+function CodeBandView(var cd: TCoder; var jv: TJpeg; model: TModelKind): Boolean;
+begin
+  Result := CodeRows(cd, jv, 0, jv.mcusy, model);
 end;
 
 

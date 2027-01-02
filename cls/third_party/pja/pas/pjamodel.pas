@@ -791,6 +791,18 @@ begin
   rp.tables := Default(TRawTables);
 end;
 
+{ Whether a raw stream being decoded has run well past its input. A good one
+  never reads past it: the encoder's Finish writes the 4 bytes the decoder is
+  ahead by. A damaged length does, and would go on for as long as it says (a
+  stream of 500 bytes, tens of MB): the loops stop there, the bytes left stay
+  zeros, and what came before is still given back (a .corrupt file). }
+const RAW_PAST_END = 64;     { with room to spare; pjav7c.c has it too }
+
+function RawInputOver(const dc: TArithDecoder): Boolean; inline;
+begin
+  Result := (dc.live = nil) and (dc.p > dc.e + RAW_PAST_END);
+end;
+
 function CodeRawBytes(var cd: TCoder; var raw: TBytes; maxLen: SizeInt): Boolean;
 var mx: TMixer; len: Int64; i, b, bit, node, c1, c2: SizeInt; p: Integer;
     o0, o1: TBits; q2: PAdaptiveBit; t: TRawTables; coder: Pointer;
@@ -798,7 +810,8 @@ begin
   {$ifdef PJA_COSTS}CostKind := ckRaw;{$endif}
   len := cd.Direct(Cardinal(Length(raw)), 32);
   if (len < 0) or (len > maxLen) then Exit(False);
-  if not cd.encoding then SetLength(raw, len);
+  { new, so zeros: RawInputOver }
+  if not cd.encoding then begin raw := nil; SetLength(raw, len); end;
   RawNew(t, len);
   o0 := t.o0; o1 := t.o1;
   if (RawCode <> nil) {$ifdef PJA_COSTS}and not CollectCosts{$endif} then begin
@@ -811,6 +824,7 @@ begin
   mx.Init(4, 8);
   c1 := 0; c2 := 0;
   for i := 0 to len - 1 do begin
+    if not cd.encoding and RawInputOver(cd.dec) then Break;
     node := 1;
     q2 := RawPage(t.o2, Hash2(c2, c1));
     for b := 7 downto 0 do begin

@@ -3133,7 +3133,8 @@ type
     next: LongInt;                { the next slice no worker has taken }
     n: Integer;
     work: TSliceWork;
-    errors: array of string;      { each slice's, '' when it went through }
+    failed: array of Boolean;     { each slice's }
+    errors: array of string;      { why, or '' when there was no memory to say it }
     procedure Loop(w: Integer);
   end;
   TSliceThread = class(TJoinThread)
@@ -3150,10 +3151,20 @@ begin
     try
       work(k, w);
     except
-      on E: EJ2k do errors[k] := E.Message;
-      on E: Exception do errors[k] := 'exception ' + E.ClassName + ': ' + E.Message;
+      on E: Exception do begin
+        { first, with nothing that takes memory: the text may raise again,
+          and then the slice must not count as good, nor the raise leave
+          here with the other workers on `run` }
+        failed[k] := True;
+        try
+          if E is EJ2k then errors[k] := E.Message
+          else errors[k] := 'exception ' + E.ClassName + ': ' + E.Message;
+        except
+          errors[k] := '';
+        end;
+      end;
     end;
-    if errors[k] <> '' then Break;
+    if failed[k] then Break;
   until False;
 end;
 
@@ -3170,7 +3181,7 @@ begin
   run := TSliceRun.Create;
   try
     run.n := n; run.work := work; run.next := 0;
-    SetLength(run.errors, n);
+    SetLength(run.errors, n); SetLength(run.failed, n);
     m := threads; if m > n then m := n; if m < 1 then m := 1;
     SetLength(pool, m);
     for i := 1 to m - 1 do begin
@@ -3183,11 +3194,19 @@ begin
       pool[i].run := run; pool[i].w := i; pool[i].FreeOnTerminate := False;
       pool[i].Start;
     end;
-    run.Loop(0);
-    for i := 1 to m - 1 do
-      if pool[i] <> nil then begin pool[i].Join; pool[i].Free; end;
+    try
+      run.Loop(0);
+    finally
+      { waited for in any case, never left on what is about to be freed }
+      for i := 1 to m - 1 do
+        if pool[i] <> nil then begin pool[i].Join; pool[i].Free; end;
+    end;
     why := '';
-    for i := 0 to n - 1 do if (why = '') and (run.errors[i] <> '') then why := run.errors[i];
+    for i := 0 to n - 1 do
+      if (why = '') and run.failed[i] then begin
+        why := run.errors[i];
+        if why = '' then why := 'no memory';
+      end;
     { a slice no worker took: one stopped at an error before it }
     if (why = '') and (run.next < n) then why := 'slices left';
   finally

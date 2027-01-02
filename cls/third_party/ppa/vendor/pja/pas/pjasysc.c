@@ -67,6 +67,9 @@ typedef struct {
   intptr_t eobrun, be;
   uint8_t bebuf[HE_BEBUF];
   hetab_t tab[4];                       /* scratch: each slot's tables */
+  /* more units follow in another call (pjajpeg's TScanStream: a scan
+     written a band at a time): the scan is not closed at total */
+  intptr_t more;
 } hencscan_t;
 
 typedef struct { uint8_t *o; intptr_t n; uint64_t acc; int nacc; } hw_t;
@@ -298,7 +301,7 @@ intptr_t pjasys_huffenc(hencscan_t *S) {
     }
     if (++ux == S->unitsX) { ux = 0; uy++; }
   }
-  if (r == HE_OK) {
+  if (r == HE_OK && !S->more) {
     if (S->progressive && !hp_flush(&w, S, &tb[0])) return HE_FAIL;
     hw_align(&w, S->padbit);
   }
@@ -356,6 +359,9 @@ typedef struct {
      start at unit u from the state above (as an answer 1 left it) */
   intptr_t stopAt, resume;
   hdtab_t fast[4];                               /* scratch, in the caller's record (see hencscan_t) */
+  /* in: stopUnit > 0, stop (answer 1) at the start of unit stopUnit
+     (pjajpeg's TScanReader: a scan read a band at a time) */
+  intptr_t stopUnit;
 } hdecscan_t;
 
 typedef struct { const uint8_t *d; intptr_t len, pos; uint64_t acc; int nbits, stopped; } hr_t;
@@ -644,6 +650,7 @@ intptr_t pjasys_huffdec(hdecscan_t *S) {
     /* where pjajpeg goes on if this unit is not read to the end */
     r0 = r; st0 = st; padbit0 = padbit; rst0 = rst;
     for (i = 0; i < 4; i++) pred0[i] = pred[i];
+    if (S->stopUnit > 0 && u >= S->stopUnit) goto stop;
     if (S->stopAt > 0 && r.pos + 16 > S->stopAt) goto stop;
     if (S->ri > 0 && u > 0 && u % S->ri == 0) {
       pb = hr_align(&r);
