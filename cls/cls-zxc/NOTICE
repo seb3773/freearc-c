@@ -6,7 +6,7 @@ Wrapper: cls_zxc.c, zxc1_*.c, zxc1_format.h, zxc.map, Makefile, harnesses — BS
 
 Upstream library: zxc v1.1.0 ("Helium")
   Repository : https://github.com/hellobertrand/zxc
-  Commit     : cee460d1b9d1d80bc590ea98826aeaca9e393b14
+  Commit     : bc4df8006e2e334b2cb5288472dab285925b02c8
   License    : BSD-3-Clause (see LICENSE; upstream LICENSE copied verbatim there)
 
 Bundled third-party component used through upstream zxc:

@@ -493,10 +493,10 @@ The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed un
 |---|---|---|---|
 | `cls-zstd` | [facebook/zstd](https://github.com/facebook/zstd) (Meta) | v1.5.7 | BSD-3-Clause |
 | `cls-lz4` | [lz4/lz4](https://github.com/lz4/lz4) (Yann Collet) | v1.11.1 | BSD-2-Clause |
-| `cls-zpaq` | [zpaq/zpaq](https://github.com/zpaq/zpaq) / [mattmahoney.net/zpaq](https://mattmahoney.net/zpaq/) (`libzpaq`, Matt Mahoney) | v7.12 | Public Domain / Unlicense |
+| `cls-zpaq` | [zpaq/zpaq](https://github.com/zpaq/zpaq) / [mattmahoney.net/zpaq](https://mattmahoney.net/zpaq/) (`libzpaq`, Matt Mahoney) | v7.15 | Public Domain / Unlicense |
 | `cls-brotli` | [google/brotli](https://github.com/google/brotli) (Google) | v1.2.1 | MIT |
 | `cls-bzip3` | [iczelia/bzip3](https://github.com/iczelia/bzip3) (Kamila Szewczyk) | v1.5.5 | LGPL-3.0-or-later |
-| `cls-lizard` | [inikep/lizard](https://github.com/inikep/lizard) (Przemysław Skibiński) | v2.2 (`87e9a2a`) | BSD-2-Clause |
+| `cls-lizard` | [inikep/lizard](https://github.com/inikep/lizard) (Przemysław Skibiński) | v2.2 (`45be437`) | BSD-2-Clause |
 | `cls-lzav` | [avaneev/lzav](https://github.com/avaneev/lzav) (Aleksey Vaneev) | v7.2 | MIT |
 | `cls-bcm` | [encode84/bcm](https://github.com/encode84/bcm) (Ilya Muravyov) & [IlyaGrebnov/libsais](https://github.com/IlyaGrebnov/libsais) | — | Apache-2.0 (+ LLVM Exceptions for `libsais`) |
 | `cls-bitshuffle` | [kiyo-masui/bitshuffle](https://github.com/kiyo-masui/bitshuffle) (Kiyoshi Masui) | — | MIT |
@@ -545,7 +545,7 @@ The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed un
 | `cls-hatanaka` | RNXCMP by Yuki Hatanaka, Geospatial Information Authority of Japan (via [valgur/hatanaka](https://github.com/valgur/hatanaka); ref. *Hatanaka 2008, Bull. GSI 55, 21–30*) | ver.4.1.0 (`1a20699`) | GSI Terms (see [`cls-hatanaka/LICENSE`](cls/cls-hatanaka/LICENSE)) |
 | `cls-mcm` | [mathieuchartier/mcm](https://github.com/mathieuchartier/mcm) by Mathieu Chartier (adapted C++17 in-memory engine) | v0.84 (`1c44c95`) | GPL-3.0 (see [`cls-mcm/LICENSE`](cls/cls-mcm/LICENSE)) |
 | `cls-lz6` | [YadeWira/lz6](https://github.com/YadeWira/lz6) (`lib/` only: `entropy/` & `hc2/` by Yade Bravo, `lz6`/`lz6hc`/`lz6frame`/`xxhash` by Yann Collet & Przemyslaw Skibinski; no GPL `programs/`) | v2.5.0 (`fff97bf`) | MIT + BSD-2-Clause (see [`cls-lz6/NOTICE`](cls/cls-lz6/NOTICE)) |
-| `cls-zxc` | [hellobertrand/zxc](https://github.com/hellobertrand/zxc) by Bertrand Lebonnois & contributors (library only + rapidhash by Nicolas De Carli) | v1.1.0 (`cee460d`) | BSD-3-Clause + MIT (see [`cls-zxc/NOTICE`](cls/cls-zxc/NOTICE)) |
+| `cls-zxc` | [hellobertrand/zxc](https://github.com/hellobertrand/zxc) by Bertrand Lebonnois & contributors (library only + rapidhash by Nicolas De Carli) | v1.1.0 (`bc4df80`) | BSD-3-Clause + MIT (see [`cls-zxc/NOTICE`](cls/cls-zxc/NOTICE)) |
 | `cls-misa77` | [welcome-to-the-sunny-side/misa77](https://github.com/welcome-to-the-sunny-side/misa77) by Shreyas Ghildiyal (pre-1.0 pinned `M771` v1 wrapper) | v0.9.1 (`5769bd9b`) | MIT (see [`cls/third_party/misa77/LICENSE`](cls/third_party/misa77/LICENSE)) |
 | `cls-wlz4` | [icodywu/WZIP](https://github.com/icodywu/WZIP) by Yingquan (Cody) Wu (`WLZ4.c` only; portions derived from LZ4 by Yann Collet) | v1.3.0 (`51865d5`) | BSD-2-Clause (see [`cls/third_party/wlz4/LICENSE`](cls/third_party/wlz4/LICENSE), [`NOTICE`](cls/third_party/wlz4/NOTICE)) |
 | `cls-decalpha` | Self-contained clean-room C99 (FreeArc-c) | — | GPL-2.0 |

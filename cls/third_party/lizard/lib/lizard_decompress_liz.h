@@ -81,7 +81,7 @@ FORCE_INLINE int Lizard_decompress_LIZv1(
 
             /* copy literals */
             cpy = op + length;
-            if (unlikely(cpy > oend - WILDCOPYLENGTH || ctx->literalsPtr > iend - WILDCOPYLENGTH)) { LIZARD_LOG_DECOMPRESS_LIZv1("offset outside buffers\n"); goto _output_error; }   /* Error : offset outside buffers */
+            if (unlikely(cpy > oend - WILDCOPYLENGTH || ctx->literalsPtr + length > iend - WILDCOPYLENGTH)) { LIZARD_LOG_DECOMPRESS_LIZv1("offset outside buffers\n"); goto _output_error; }   /* Error : offset outside buffers */
     #if 1
             Lizard_wildCopy16(op, ctx->literalsPtr, cpy);
             op = cpy;
@@ -120,9 +120,11 @@ FORCE_INLINE int Lizard_decompress_LIZv1(
                 length = *ctx->literalsPtr;
                 if unlikely(length >= 254) {
                     if (length == 254) {
+                        if (unlikely(ctx->literalsPtr > iend - 3)) { LIZARD_LOG_DECOMPRESS_LIZv1("6B"); goto _output_error; }  /* overflow detection */
                         length = MEM_readLE16(ctx->literalsPtr+1);
                         ctx->literalsPtr += 2;
                     } else {
+                        if (unlikely(ctx->literalsPtr > iend - 4)) { LIZARD_LOG_DECOMPRESS_LIZv1("6C"); goto _output_error; }  /* overflow detection */
                         length = MEM_readLE24(ctx->literalsPtr+1);
                         ctx->literalsPtr += 3;
                     }
@@ -149,9 +151,11 @@ FORCE_INLINE int Lizard_decompress_LIZv1(
             length = *ctx->literalsPtr;
             if unlikely(length >= 254) {
                 if (length == 254) {
+                    if (unlikely(ctx->literalsPtr > iend - 3)) { LIZARD_LOG_DECOMPRESS_LIZv1("9B"); goto _output_error; }  /* overflow detection */
                     length = MEM_readLE16(ctx->literalsPtr+1);
                     ctx->literalsPtr += 2;
                 } else {
+                    if (unlikely(ctx->literalsPtr > iend - 4)) { LIZARD_LOG_DECOMPRESS_LIZv1("9C"); goto _output_error; }  /* overflow detection */
                     length = MEM_readLE24(ctx->literalsPtr+1);
                     ctx->literalsPtr += 3;
                 }

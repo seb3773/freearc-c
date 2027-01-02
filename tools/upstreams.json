@@ -4,10 +4,10 @@
   "entries": [
     {"name": "cls-zstd", "repo": "facebook/zstd", "type": "tag", "pinned": "v1.5.7"},
     {"name": "cls-lz4", "repo": "lz4/lz4", "type": "tag", "pinned": "v1.11.1"},
-    {"name": "cls-zpaq", "repo": "zpaq/zpaq", "type": "tag", "pinned": "7.12", "note": "libzpaq"},
+    {"name": "cls-zpaq", "repo": "zpaq/zpaq", "type": "tag", "pinned": "7.15", "note": "libzpaq"},
     {"name": "cls-brotli", "repo": "google/brotli", "type": "tag", "pinned": "v1.2.1"},
     {"name": "cls-bzip3", "repo": "iczelia/bzip3", "type": "tag", "pinned": "1.5.5"},
-    {"name": "cls-lizard", "repo": "inikep/lizard", "type": "commit", "pinned": "87e9a2a", "note": "v2.2"},
+    {"name": "cls-lizard", "repo": "inikep/lizard", "type": "commit", "pinned": "45be437da9f30d758f037431a5c7534cfaf0855f", "note": "v2.2"},
     {"name": "cls-lzav", "repo": "avaneev/lzav", "type": "tag", "pinned": "7.2"},
     {"name": "cls-bcm", "repo": "encode84/bcm", "type": "unpinned", "pinned": null},
     {"name": "cls-bcm/libsais", "repo": "IlyaGrebnov/libsais", "type": "unpinned", "pinned": null},
@@ -51,7 +51,7 @@
     {"name": "cls-hatanaka", "repo": "valgur/hatanaka", "type": "commit", "pinned": "1a206997dd049fc14c0a3b105aa2f2e765257249", "note": "ver.4.1.0"},
     {"name": "cls-mcm", "repo": "mathieuchartier/mcm", "type": "commit", "pinned": "1c44c95a3c90df01939757a8cceb556d8b55a7d0", "note": "v0.84"},
     {"name": "cls-lz6", "repo": "YadeWira/lz6", "type": "commit", "pinned": "fff97bf8b48c59f82d95ea47ac6e4e59abfecf8d", "note": "v2.5.0"},
-    {"name": "cls-zxc", "repo": "hellobertrand/zxc", "type": "commit", "pinned": "cee460d1b9d1d80bc590ea98826aeaca9e393b14", "note": "v1.1.0"},
+    {"name": "cls-zxc", "repo": "hellobertrand/zxc", "type": "commit", "pinned": "bc4df8006e2e334b2cb5288472dab285925b02c8", "note": "v1.1.0"},
     {"name": "cls-misa77", "repo": "welcome-to-the-sunny-side/misa77", "type": "commit", "pinned": "5769bd9b", "note": "v0.9.1"},
     {"name": "cls-wlz4", "repo": "icodywu/WZIP", "type": "commit", "pinned": "51865d5", "note": "v1.3.0"},
     {"name": "cls-dispack", "repo": "YadeWira/PArc", "type": "commit", "pinned": "9f160f23", "note": "clean-room dispack"},
@@ -59,3 +59,4 @@
     {"name": "fpm-convert/xz", "repo": "tukaani-project/xz", "type": "tag", "pinned": "v5.8.5"}
   ]
 }
+

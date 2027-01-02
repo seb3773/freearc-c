@@ -390,10 +390,11 @@ size_t LizardF_compressBegin(LizardF_compressionContext_t compressionContext, vo
         requiredBuffSize = (cctxPtr->prefs.frameInfo.blockMode == LizardF_blockLinked) * LIZARD_DICT_SIZE;   /* just needs dict */
 
     if (cctxPtr->maxBufferSize < requiredBuffSize) {
-        cctxPtr->maxBufferSize = requiredBuffSize;
         FREEMEM(cctxPtr->tmpBuff);
+        cctxPtr->maxBufferSize = 0;
         cctxPtr->tmpBuff = (BYTE*)ALLOCATOR(1, requiredBuffSize);
         if (cctxPtr->tmpBuff == NULL) { return (size_t)-LizardF_ERROR_allocation_failed; }
+        cctxPtr->maxBufferSize = requiredBuffSize;
     }
     cctxPtr->tmpIn = cctxPtr->tmpBuff;
     cctxPtr->tmpInSize = 0;
@@ -836,6 +837,7 @@ static size_t LizardF_decodeHeader(LizardF_dctx_t* dctxPtr, const void* srcVoidP
     if (bufferNeeded > dctxPtr->maxBufferSize || dctxPtr->maxBlockSize > currentBlockSize) {   /* tmp buffers too small */
         FREEMEM(dctxPtr->tmpIn);
         FREEMEM(dctxPtr->tmpOutBuffer);
+        dctxPtr->tmpOutBuffer = NULL;   /* no double free if the next allocation fails */
         dctxPtr->maxBufferSize = 0;
         dctxPtr->tmpIn = (BYTE*)ALLOCATOR(1, dctxPtr->maxBlockSize);
         if (dctxPtr->tmpIn == NULL) return (size_t)-LizardF_ERROR_GENERIC;

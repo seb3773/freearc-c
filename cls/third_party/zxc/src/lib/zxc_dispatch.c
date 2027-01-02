@@ -53,6 +53,17 @@
 // ============================================================================
 // These are compiled in separate translation units with different flags.
 
+// SIMD level each variant was compiled for, as zxc_backend() returns it (zxc_huffman.c).
+extern const char zxc_simd_name_default[];
+#ifndef ZXC_ONLY_DEFAULT
+#if defined(__x86_64__) || defined(_M_X64)
+extern const char zxc_simd_name_avx2[];
+extern const char zxc_simd_name_avx512[];
+#elif defined(__arm__) || defined(_M_ARM)
+extern const char zxc_simd_name_neon32[];
+#endif
+#endif
+
 // Decompression Prototypes
 int zxc_decompress_chunk_wrapper_default(const zxc_cctx_t* RESTRICT ctx,
                                          const uint8_t* RESTRICT src, const size_t src_sz,
@@ -192,7 +203,7 @@ ZXC_HUF_DECODE_PROTOTYPES(_neon32);
 #if (defined(__x86_64__) || defined(_M_X64)) && !defined(ZXC_ONLY_DEFAULT)
 
 /** @brief Reads CPUID leaf @p leaf, subleaf @p sub into @p regs (EAX,EBX,ECX,EDX). */
-static inline void zxc_cpuid(const uint32_t leaf, const uint32_t sub, uint32_t regs[4]) {
+static ZXC_ALWAYS_INLINE void zxc_cpuid(const uint32_t leaf, const uint32_t sub, uint32_t regs[4]) {
 #if defined(_MSC_VER)
     int r[4];
     __cpuidex(r, (int)leaf, (int)sub);
@@ -206,7 +217,7 @@ static inline void zxc_cpuid(const uint32_t leaf, const uint32_t sub, uint32_t r
 }
 
 /** @brief Reads XCR0 (@c XGETBV with ECX=0). Callers must check OSXSAVE first. */
-static inline uint64_t zxc_xgetbv0(void) {
+static ZXC_ALWAYS_INLINE uint64_t zxc_xgetbv0(void) {
 #if defined(_MSC_VER)
     return _xgetbv(0);
 #else
@@ -344,6 +355,7 @@ static zxc_cpu_feature_t zxc_detect_cpu_features(void) {
  * linker cannot prove dead, so every static link would carry its decoders.
  */
 typedef struct {
+    const char* name; /**< @brief What zxc_backend() returns. */
     zxc_decompress_func_t decompress;
 #ifndef ZXC_NO_DICT
     zxc_decompress_func_t decompress_dict;
@@ -391,6 +403,7 @@ typedef struct {
 /** @brief Defines the constant variant set of tier @p sfx. */
 #define ZXC_VARIANT_SET(sfx)                                                    \
     static const zxc_variant_set_t zxc_variants##sfx = {                        \
+        .name = zxc_simd_name##sfx,                                             \
         .decompress = ZXC_GLUE(zxc_decompress_chunk_wrapper, ZXC_DEC_SFX(sfx)), \
         .compress = ZXC_GLUE(zxc_compress_chunk_wrapper, ZXC_ENC_SFX(sfx)),     \
         ZXC_VARIANT_DICT(sfx) ZXC_VARIANT_HUF(sfx)}
@@ -470,6 +483,8 @@ static ZXC_ALWAYS_INLINE const zxc_variant_set_t* zxc_variants(void) {
     return v;
 }
 #endif  // ZXC_ONLY_DEFAULT
+
+const char* zxc_backend(void) { return zxc_variants()->name; }
 
 #ifdef ZXC_LZ_DECODER_DEFAULT
 /** @brief The `_safe` decoder in use: `_default`, bound at compile time. */
@@ -1076,6 +1091,7 @@ typedef struct {
     size_t size;
     uint8_t huf[ZXC_HUF_TABLE_SIZE]; /* copy of the shared table, when has_huf */
     int has_huf;
+    uint32_t id;  /* zxc_dict_compute_id() of the copy; 0 when none */
     uint64_t gen; /* bumped on every change, never reused; 0 = never set */
 } zxc_dict_copy_t;
 
@@ -1098,6 +1114,7 @@ static int zxc_dict_copy_set(zxc_dict_copy_t* c, const void* dict, const size_t 
     c->data = copy;
     c->size = copy ? dict_size : 0;
     c->has_huf = copy && dict_huf;
+    c->id = copy ? zxc_dict_compute_id(copy, dict_size, c->has_huf ? c->huf : NULL) : 0;
     c->gen++;
     return ZXC_OK;
 }
@@ -1111,6 +1128,14 @@ static int zxc_dict_copy_set(zxc_dict_copy_t* c, const void* dict, const size_t 
 static uint64_t zxc_dict_copy_gen(const zxc_dict_copy_t* c, const void* dict,
                                   const size_t dict_size) {
     return (dict && dict == c->data && dict_size == c->size) ? c->gen : 0;
+}
+
+/** @brief zxc_dict_compute_id(), read from @p c when the arguments are its copy. */
+static uint32_t zxc_dict_copy_id(const zxc_dict_copy_t* c, const void* dict, const size_t dict_size,
+                                 const void* dict_huf) {
+    if (zxc_dict_copy_gen(c, dict, dict_size) && dict_huf == (c->has_huf ? c->huf : NULL))
+        return c->id;
+    return zxc_dict_compute_id(dict, dict_size, dict_huf);
 }
 
 /**
@@ -1435,7 +1460,8 @@ static int64_t zxc_compress_cctx_resolved(zxc_cctx* cctx, const void* RESTRICT s
     const size_t eff_chunk =
         dict_size > 0 ? zxc_block_size_ceil(dict_size + o.block_size) : o.block_size;
     const int has_dict = dict && dict_size > 0;
-    const uint32_t did = has_dict ? zxc_dict_compute_id(dict, dict_size, dict_huf) : 0;
+    const uint32_t did =
+        has_dict ? zxc_dict_copy_id(&cctx->dict_copy, dict, dict_size, dict_huf) : 0;
 
     // Empty source: same writer as the one-shot, workspace left alone.
     if (UNLIKELY(src_size == 0))
@@ -1800,7 +1826,8 @@ static int64_t zxc_dctx_decode_frame(zxc_dctx* dctx, const uint8_t* src, const s
         return ZXC_ERROR_DICT_UNSUPPORTED;
 #endif
         if (UNLIKELY(!dict || dict_size == 0)) return ZXC_ERROR_DICT_REQUIRED;
-        if (UNLIKELY(zxc_dict_compute_id(dict, dict_size, dict_huf) != header_dict_id))
+        if (UNLIKELY(zxc_dict_copy_id(&dctx->dict_copy, dict, dict_size, dict_huf) !=
+                     header_dict_id))
             return ZXC_ERROR_DICT_MISMATCH;
     } else {
         // A frame without the flag decodes as if no dictionary were attached: no

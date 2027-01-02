@@ -198,6 +198,7 @@ int Lizard_writeBlock(Lizard_stream_t* ctx, const BYTE* ip, uint32_t inputSize, 
 
     BYTE* start = *op;
     
+    if (start >= oend) goto _output_error;
     if ((literalsLen < WILDCOPYLENGTH) || (sum+5*3+1 > inputSize)) goto _write_uncompressed;
 
     *start = 0;
@@ -235,7 +236,7 @@ int Lizard_writeBlock(Lizard_stream_t* ctx, const BYTE* ip, uint32_t inputSize, 
 _write_uncompressed:
     LIZARD_LOG_COMPRESS("%d: total=%d block=%d UNCOMPRESSED inputSize=%u outSize=%d\n", (int)(ip - ctx->srcBase),
             (int)(*op - ctx->destBase), (int)(*op-start), inputSize, (int)(oend-start));
-    if (start > oend || (uint32_t)(oend - start) < inputSize + 4) goto _output_error;
+    if ((uint32_t)(oend - start) < inputSize + 4) goto _output_error;
     *start = LIZARD_FLAG_UNCOMPRESSED;
     *op = start + 1;
     MEM_writeLE24(*op, inputSize);
@@ -402,7 +403,7 @@ Lizard_stream_t* Lizard_resetStream(Lizard_stream_t* ctx, int compressionLevel)
 {
     size_t wanted = Lizard_sizeofState(compressionLevel);
 
-    if (ctx->allocatedMemory < wanted) {
+    if (ctx == NULL || ctx->allocatedMemory < wanted) {
         Lizard_freeStream(ctx);
         ctx = Lizard_createStream(compressionLevel);
     } else {
@@ -485,9 +486,10 @@ FORCE_INLINE int Lizard_compress_generic (
 
     (void)dictSize;
     LIZARD_LOG_COMPRESS("Lizard_compress_generic source=%p inputSize=%d dest=%p maxOutputSize=%d cLevel=%d dictBase=%p dictSize=%d\n", source, inputSize, dest, maxOutputSize, ctx->compressionLevel, ctx->dictBase, (int)dictSize); 
+    ctx->end += inputSize;   /* also when compression fails, for the next linked block */
+    if (maxOutputSize < 1) return 0;   /* no space for the compression level */
     *op++ = (BYTE)ctx->compressionLevel;
-    maxOutputSize--; // can be lower than 0
-    ctx->end += inputSize;
+    maxOutputSize--;
     ctx->srcBase = ctx->off24pos = ip;
     ctx->destBase = (BYTE*)dest;
 

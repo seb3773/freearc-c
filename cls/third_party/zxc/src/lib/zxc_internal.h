@@ -143,8 +143,8 @@ extern "C" {
 
 /**
  * @name Compiler Abstractions
- * @brief Portable wrappers for branch hints, prefetch, memory ops, alignment,
- *        and forced inlining.
+ * @brief Portable wrappers for branch hints, prefetch and memory ops. The
+ *        function and data attributes are in zxc_build.h.
  * @{
  */
 
@@ -187,30 +187,6 @@ extern "C" {
  */
 #define ZXC_MEMCMP(a, b, n) __builtin_memcmp(a, b, n)
 
-/** @def ZXC_ALIGN
- * @brief Specifies memory alignment for a variable or structure.
- * @param x Alignment boundary in bytes (must be a power of 2).
- */
-#define ZXC_ALIGN(x) __attribute__((aligned(x)))
-
-/** @def ZXC_ALWAYS_INLINE
- * @brief Forces a function to be inlined at all optimization levels.
- */
-#define ZXC_ALWAYS_INLINE inline __attribute__((always_inline))
-
-/** @def ZXC_NOINLINE
- * @brief Prevents a function from being inlined into its callers.
- */
-#define ZXC_NOINLINE __attribute__((__noinline__))
-
-/** @def ZXC_COLD
- * @brief Marks a function as rarely executed: optimized for size and placed
- *        in a cold text section, away from the hot paths' i-cache footprint.
- *        No MSVC equivalent -- expands to nothing there (noinline still keeps
- *        the body out of the caller).
- */
-#define ZXC_COLD __attribute__((cold))
-
 #elif defined(_MSC_VER)
 #include <intrin.h>
 #if defined(_M_IX86) || defined(_M_X64) || defined(_M_AMD64)
@@ -226,24 +202,6 @@ extern "C" {
 #define ZXC_MEMCPY(dst, src, n) memcpy(dst, src, n)
 #define ZXC_MEMSET(dst, val, n) memset(dst, val, n)
 #define ZXC_MEMCMP(a, b, n) memcmp(a, b, n)
-
-/** @def ZXC_ALIGN
- * @brief Specifies memory alignment for a variable or structure (MSVC).
- * @param x Alignment boundary in bytes (must be a power of 2).
- */
-#define ZXC_ALIGN(x) __declspec(align(x))
-
-/** @def ZXC_ALWAYS_INLINE
- * @brief Forces a function to be inlined at all optimization levels (MSVC).
- */
-#define ZXC_ALWAYS_INLINE __forceinline
-
-/** @def ZXC_NOINLINE
- * @brief Prevents a function from being inlined into its callers (MSVC).
- */
-#define ZXC_NOINLINE __declspec(noinline)
-/** @copydoc ZXC_COLD */
-#define ZXC_COLD
 #pragma intrinsic(_BitScanReverse)
 #else
 #define LIKELY(x) (x)
@@ -253,23 +211,6 @@ extern "C" {
 #define ZXC_MEMCPY(dst, src, n) memcpy(dst, src, n)
 #define ZXC_MEMSET(dst, val, n) memset(dst, val, n)
 #define ZXC_MEMCMP(a, b, n) memcmp(a, b, n)
-
-/** @def ZXC_ALWAYS_INLINE
- * @brief Forces a function to be inlined (fallback for non-GCC/Clang/MSVC compilers).
- */
-#define ZXC_ALWAYS_INLINE inline
-
-/** @def ZXC_NOINLINE
- * @brief Prevents inlining (best-effort no-op fallback for unknown compilers).
- */
-#define ZXC_NOINLINE
-#define ZXC_COLD
-
-/** @def ZXC_ALIGN
- * @brief Specifies memory alignment using C11 _Alignas.
- * @param x Alignment boundary in bytes (must be a power of 2).
- */
-#define ZXC_ALIGN(x) _Alignas(x)
 #endif
 
 /** @def ZXC_MSAN_UNPOISON
@@ -343,7 +284,7 @@ extern "C" {
 
 /** @brief Whether the first @p n bytes (up to 4) at @p p agree with the magic word, so
  *  a frame may start there: the check a reader makes as bytes arrive. */
-static inline int zxc_magic_prefix_ok(const uint8_t* p, const size_t n) {
+static ZXC_ALWAYS_INLINE int zxc_magic_prefix_ok(const uint8_t* p, const size_t n) {
     static const uint8_t magic[4] = {(uint8_t)ZXC_MAGIC_WORD, (uint8_t)(ZXC_MAGIC_WORD >> 8),
                                      (uint8_t)(ZXC_MAGIC_WORD >> 16),
                                      (uint8_t)(ZXC_MAGIC_WORD >> 24)};
@@ -907,8 +848,12 @@ static_assert(ZXC_HUF_MAX_CODE_LEN_ULTRA <= 0x0F && ZXC_HUF_TABLE_SIZE * 2 == ZX
  *         bit-reader. A structural fact of that unpacker, not tunable. */
 #define ZXC_PIVCO_UNPACK_FLAT_SIMD_MAX 6
 
-/** @brief @c flat_d of a node inside a flat root: no run, no children. */
-#define ZXC_PIVCO_COVERED 0xFFU
+/** @brief Most nodes a tree walk visits: it sizes the walks' queues.
+ *
+ * A walk stops at a leaf, a leaf pair or a flat root. A valid table has at most
+ * 35 of these, and joining them takes 34 more nodes. test_huffman_queue_bound
+ * recomputes the maximum over every tree shape. */
+#define ZXC_PIVCO_MAX_VISITED_NODES (2 * 35 - 1)
 
 /**
  * @brief A PivCo code tree: its canonical shape, by depth.
@@ -931,7 +876,7 @@ typedef struct {
     int16_t base[ZXC_HUF_MAX_CODE_LEN_ULTRA + 1];       /**< Node index of the d-bit prefix 0. */
     int max_depth;
     uint8_t syms[ZXC_HUF_NUM_SYMBOLS];    /**< Leaf symbols, depth by depth. */
-    uint8_t flat_d[ZXC_PIVCO_NODE_SLOTS]; /**< Flat-root depth, 0, or ::ZXC_PIVCO_COVERED. */
+    uint8_t flat_d[ZXC_PIVCO_NODE_SLOTS]; /**< Flat-root depth, or 0. */
 } zxc_pivco_tree_t;
 
 /**
@@ -1019,7 +964,7 @@ typedef struct {
  * @param[in] level Compression level.
  * @return Decode premium in Q8 (RLE decode-tax bytes per 256 decoded bytes).
  */
-static inline int zxc_ss_prem_rle_q8(const int level) {
+static ZXC_ALWAYS_INLINE int zxc_ss_prem_rle_q8(const int level) {
     return (level >= ZXC_LEVEL_DENSITY) ? 1 : (256 >> ZXC_RLE_MARGIN_SHIFT);
 }
 /**
@@ -1038,8 +983,25 @@ static inline int zxc_ss_prem_rle_q8(const int level) {
  * @param[in] level Compression level.
  * @return Decode premium in Q8 (Huffman decode-tax bytes per 256 decoded bytes).
  */
-static inline int zxc_ss_prem_huf_q8(const int level) {
+static ZXC_ALWAYS_INLINE int zxc_ss_prem_huf_q8(const int level) {
     return (level >= ZXC_LEVEL_DENSITY) ? 4 : (256 >> ZXC_HUF_MARGIN_SHIFT);
+}
+/** @brief Bytes a per-block Huffman table must save at ::ZXC_LEVEL_DENSITY. */
+#define ZXC_HUF_MIN_GAIN_DENSITY 96
+/**
+ * @brief Least gain, in bytes beyond the decode tax, that lets a section carry
+ *        its own Huffman table.
+ *
+ * The decoder builds the PivCo tree before the first symbol: a fixed cost that
+ * a small block does not earn back from a few bytes of size. Level 7 aims at
+ * size and takes any gain. The shared dictionary table is exempt, its tree
+ * being built once at attach.
+ *
+ * @param[in] level Compression level.
+ * @return Minimum gain in bytes.
+ */
+static ZXC_ALWAYS_INLINE size_t zxc_ss_min_gain_huf(const int level) {
+    return (level == ZXC_LEVEL_DENSITY) ? ZXC_HUF_MIN_GAIN_DENSITY : 0;
 }
 /** @} */
 /** @brief Absolute floor (in literals) below which a Huffman candidate is
@@ -1106,7 +1068,7 @@ typedef struct {
  *         the full ::ZXC_HUF_MAX_CODE_LEN_ULTRA ceiling (denser codes, slower decode).
  *         Applies to both literal and token Huffman; the decoder always supports the
  *         ceiling, so lower-level streams decode unchanged. */
-static inline int zxc_huf_enc_max_code_len(const int level) {
+static ZXC_ALWAYS_INLINE int zxc_huf_enc_max_code_len(const int level) {
     return (level >= ZXC_LEVEL_ULTRA) ? ZXC_HUF_MAX_CODE_LEN_ULTRA : ZXC_HUF_MAX_CODE_LEN_DENSITY;
 }
 
@@ -1120,14 +1082,19 @@ typedef struct {
  *         previous level. */
 #define ZXC_HUF_PM_LEVEL_BOUND (2 * ZXC_HUF_NUM_SYMBOLS)
 
+/** @brief Leaf radix sort digit: two passes cover any block's weights. */
+#define ZXC_HUF_PM_RADIX_BITS ((ZXC_BLOCK_SIZE_MAX_LOG2 + 2) / 2)
+
 /** @brief Package-merge workspace: the leaf weights, two rolling levels of item
  *         weights, and what the trace-back reads. */
 typedef struct {
     uint32_t w[3][ZXC_HUF_PM_LEVEL_BOUND];
     int count[ZXC_HUF_MAX_CODE_LEN_ULTRA]; /**< Items of each level. */
-    /** Packages among the first i items of each level. */
-    uint16_t packs[ZXC_HUF_MAX_CODE_LEN_ULTRA][ZXC_HUF_PM_LEVEL_BOUND];
+    /** Per level, packages among the first i items; first used as leaf sort counters. */
+    uint16_t packs[ZXC_HUF_MAX_CODE_LEN_ULTRA * ZXC_HUF_PM_LEVEL_BOUND];
 } zxc_huf_pm_ws_t;
+static_assert(ZXC_HUF_MAX_CODE_LEN_ULTRA * ZXC_HUF_PM_LEVEL_BOUND >= 1 << ZXC_HUF_PM_RADIX_BITS,
+              "the leaf sort counters must fit in packs");
 
 /** @brief Scratch size (bytes) for ::zxc_huf_build_code_lengths. */
 #define ZXC_HUF_BUILD_SCRATCH_SIZE sizeof(zxc_huf_pm_ws_t)
@@ -2488,7 +2455,7 @@ int zxc_read_file_header(const uint8_t* RESTRICT src, const size_t src_size, siz
 
 /** @brief The verdict on @p n bytes too short for a frame: the header speaks first,
  *  then @ref ZXC_ERROR_SRC_TOO_SMALL. */
-static inline int zxc_short_input_verdict(const uint8_t* p, const size_t n) {
+static ZXC_ALWAYS_INLINE int zxc_short_input_verdict(const uint8_t* p, const size_t n) {
     size_t chunk = 0;
     const int rc = zxc_read_file_header(p, n < ZXC_FILE_HEADER_SIZE ? n : ZXC_FILE_HEADER_SIZE,
                                         &chunk, NULL, NULL, NULL, NULL);
@@ -2708,7 +2675,7 @@ int zxc_parse_file_footer(const uint8_t* end, size_t avail, uint64_t* src_size,
 /** @brief Bytes zxc_read_frame_info() takes from the end of @p total bytes (at
  *  least @ref ZXC_FRAME_MIN_SIZE): all of them past the header and EOF block, up
  *  to @ref ZXC_FOOTER_MAX_SIZE_WITH_DIGEST. */
-static inline size_t zxc_frame_tail_len(const uint64_t total) {
+static ZXC_ALWAYS_INLINE size_t zxc_frame_tail_len(const uint64_t total) {
     const uint64_t body = total - (ZXC_FILE_HEADER_SIZE + ZXC_BLOCK_HEADER_SIZE);
     return body < ZXC_FOOTER_MAX_SIZE_WITH_DIGEST ? (size_t)body : ZXC_FOOTER_MAX_SIZE_WITH_DIGEST;
 }
