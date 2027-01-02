@@ -39,7 +39,7 @@
     {"name": "cls-raw16/charls", "repo": "team-charls/charls", "type": "unpinned", "pinned": null},
     {"name": "cls-ktx2/miniz", "repo": "richgel999/miniz", "type": "tag", "pinned": "2.2.0"},
     {"name": "cls-wwise/ww2ogg", "repo": "hcs64/ww2ogg", "type": "tag", "pinned": "0.24"},
-    {"name": "cls-mesh", "repo": "zeux/meshoptimizer", "type": "commit", "pinned": "9e1f07b159d3cb777f1c67ed31fc11fd117986f4", "note": "v1.3"},
+    {"name": "cls-mesh", "repo": "zeux/meshoptimizer", "type": "commit", "pinned": "f098fa617d9e063e47b1729a05bd15ba6e1db9e7", "note": "v1.3+"},
     {"name": "cls-precomp2", "repo": "darkskygit/precomp2", "type": "commit", "pinned": "ba299bc96892e26a22d01d10f462f75d014cc796", "note": "v0.3.4, opt Rust"},
     {"name": "cls-paia", "repo": "YadeWira/PAIA", "type": "commit", "pinned": "73b28a4e15cd2b5bd501d422245734a4f627f30e", "note": "opt FPC"},
     {"name": "cls-ppa", "repo": "YadeWira/PPA", "type": "commit", "pinned": "960a6ddd8d6a90a1c811810f7f03baeb0a6cf243", "note": "v0.9.5, opt FPC"},

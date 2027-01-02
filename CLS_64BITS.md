@@ -530,7 +530,7 @@ The core FreeArc-c engine (`arc`, `unarc`, `arc.sfx`, `libunarc`) is licensed un
 | `cls-cso` | Self-contained + vendored `preflate` & [lz4/lz4](https://github.com/lz4/lz4) | — | Apache-2.0 / BSD-2-Clause |
 | `cls-ktx2` | Self-contained + vendored [facebook/zstd](https://github.com/facebook/zstd), zlib, & [richgel999/miniz](https://github.com/richgel999/miniz) 2.2.0 | 1.6.0 / 2.2.0 | BSD-3-Clause / zlib / MIT |
 | `cls-wwise` | [hcs64/ww2ogg](https://github.com/hcs64/ww2ogg) 0.24 + WavPack + [iczelia/balrogg](https://github.com/iczelia/balrogg) | 0.24 | BSD / BSD / GPL-3.0 |
-| `cls-mesh` | [zeux/meshoptimizer](https://github.com/zeux/meshoptimizer) (Arseny Kapoulkine) — local patch adds thread-safe `meshopt_encodeIndexBufferVersion` / `meshopt_encodeIndexSequenceVersion` (bitstream unchanged) | v1.3 (`9e1f07b159d3cb777f1c67ed31fc11fd117986f4`) | MIT |
+| `cls-mesh` | [zeux/meshoptimizer](https://github.com/zeux/meshoptimizer) (Arseny Kapoulkine) — local patch adds thread-safe `meshopt_encodeIndexBufferVersion` / `meshopt_encodeIndexSequenceVersion` (bitstream unchanged) | v1.3+ (`f098fa617d9e063e47b1729a05bd15ba6e1db9e7`) | MIT |
 | `cls-minecraftw` | Self-contained (Hilbert 32×32 concept from [ChaoticTrials/sbk](https://github.com/ChaoticTrials/sbk), MIT) + vendored `preflate` & [lz4/lz4](https://github.com/lz4/lz4) | — | GPL-2.0 / Apache-2.0 / BSD-2-Clause |
 | `cls-nest` | Self-contained + vendored `preflate`, [google/brunsli](https://github.com/google/brunsli), [google/brotli](https://github.com/google/brotli), [facebook/zstd](https://github.com/facebook/zstd) | — | Apache-2.0 / MIT / BSD-3-Clause |
 | `cls-precomp2` *(opt. Rust)* | [darkskygit/precomp2](https://github.com/darkskygit/precomp2) (DarkSky) | v0.3.4 (`ba299bc`) | Apache-2.0 |

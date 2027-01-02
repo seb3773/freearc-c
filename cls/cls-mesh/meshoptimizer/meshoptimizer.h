@@ -488,6 +488,8 @@ enum
 	meshopt_SimplifyPreserveFolds = 1 << 7,
 	/* Experimental: Clamp attribute error to match position error scale and avoid extreme error values in areas with high attribute variance. */
 	meshopt_SimplifyErrorClamped = 1 << 8,
+	/* Experimental: Dilate open borders to try to mitigate area loss; most useful for foliage. Only supported by meshopt_simplifyWithUpdate. */
+	meshopt_SimplifyDilateBorder = 1 << 9,
 };
 
 /**
@@ -624,7 +626,7 @@ MESHOPTIMIZER_API float meshopt_simplifyScale(const float* vertex_positions, siz
  * Converts a previously vertex cache optimized triangle list to triangle strip, stitching strips using restart index or degenerate triangles
  * Returns the number of indices in the resulting strip, with destination containing new index data
  * For maximum efficiency the index buffer being converted has to be optimized for vertex cache first.
- * Using restart indices can result in ~10% smaller index buffers, but on some GPUs restart indices may result in decreased performance.
+ * Using restart indices can result in ~5-10% smaller index buffers, but on some GPUs restart indices may result in decreased performance.
  *
  * destination must contain enough space for the target index buffer, worst case can be computed with meshopt_stripifyBound
  * restart_index should be 0xffff or 0xffffffff depending on index size, or 0 to use degenerate triangles
@@ -983,6 +985,10 @@ enum
 	meshopt_RemeshShell = 1 << 0,
 	/* Compute optimal output positions that approximate the original surface as closely as possible. */
 	meshopt_RemeshSolve = 1 << 1,
+	/* Smooth output positions, adhering to the original surface if solving is enabled. */
+	meshopt_RemeshSmooth = 1 << 2,
+	/* Thicken thin surfaces, producing unique vertex positions for each side. */
+	meshopt_RemeshThicken = 1 << 3,
 };
 
 /**
@@ -1047,6 +1053,17 @@ MESHOPTIMIZER_API int meshopt_computePositionExponent(const float* minv, const f
  * In shared library builds, allocations from templated index wrappers in this header will only be redirected if MESHOPTIMIZER_ALLOC_EXPORT is defined.
  */
 MESHOPTIMIZER_API void meshopt_setAllocator(void* (MESHOPTIMIZER_ALLOC_CALLCONV* allocate)(size_t), void (MESHOPTIMIZER_ALLOC_CALLCONV* deallocate)(void*));
+
+/**
+ * Experimental: Enable allocation cache
+ * Allocates a fixed number of memory blocks to be used for temporary allocations in the library.
+ * Each thread performing temporary allocations can only use one block at a time; block count should be set according to expected concurrency.
+ * Once cache is setup, using meshopt_setAllocator is prohibited; cache needs to be disabled (using block_count=0) before reconfiguring allocation callbacks.
+ * This function is not thread safe and must not be called concurrently with any other meshopt_ function.
+ *
+ * block_count can be at most 64; when set to 0, the allocation cache is disabled.
+ */
+MESHOPTIMIZER_EXPERIMENTAL void meshopt_setAllocatorCache(size_t block_count, size_t block_size);
 
 #ifdef __cplusplus
 } /* extern "C" */
