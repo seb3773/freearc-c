@@ -61,6 +61,7 @@ FreeArc-c автоматически сканирует и загружает `c
 | [`cls-reflate`](cls/cls-reflate/) | [`madler/zlib`](https://github.com/madler/zlib) + [`ebiggers/libdeflate`](https://github.com/ebiggers/libdeflate) | Префильтр `.zip`, `.docx`, `.apk`, `.png`, `.gz` | Потоковый пре-декомпрессор без потерь для ZIP/GZIP/ZLIB/PNG-`IDAT` |
 | [`cls-base64`](cls/cls-base64/) | [`aklomp/base64`](https://github.com/aklomp/base64) | XML/JSON/MIME/SQL со встроенным Base64 | Структурный пре-декодер Base64 без потерь для XML/JSON/MIME (SIMD + синергия `base64+reflate`) |
 | [`cls-uharc`](cls/cls-uharc/) | [`seb3773/uharc`](https://github.com/seb3773/uharc) 0.6b | Старые архивы UHARC, небольшие смешанные пакеты | Блочный UHARC ALZ (`m1`–`m3`), PPM-II (`mx`), LZP (`mz`), фильтры EXE/MM |
+| [`cls-nintendo`](cls/cls-nintendo/) | Оригинальный чистый C11 (MIT) | ROM и ресурсы Nintendo (`.szs`, `.sarc`, `.bfres`, `.bclim`, `.arc`) | Побайтово точный прекомпрессор **Yaz0 / Yay0 / MIO0** (+ явный `fmt=lz10\|lz11`), непрерывный `raw` + компактный `recipe` (`NTD1`, `verify=0\|1`, `CLS_THREAD_SAFE = 1`) |
 | [`cls-wavpack`](cls/cls-wavpack/) | [`dbry/WavPack`](https://github.com/dbry/WavPack) (`libwavpack`) | Float32 `.wav`, `.aiff`, RF64/BW64, сырой PCM | Потоковый побитово точный WAV PCM/float32 (RIFF/RF64/BW64), AIFF/AIFF-C и аудио `raw=` (`f`/`d`/`h`/`hh`, `x=0..6`) |
 | [`cls-kanzi`](cls/cls-kanzi/) | [`flanglet/kanzi-cpp`](https://github.com/flanglet/kanzi-cpp) v2.6.0 | Логи, текст, структурированные бинарники, ДНК | Многостадийные преобразования + энтропия BWT/FPAQ/CM/TPAQ (`l=0..9`, `t=`, `e=`, `b=`, `check=`) |
 | [`cls-nanozip`](cls/cls-nanozip/) | [`YadeWira/nanozip-re`](https://github.com/YadeWira/nanozip-re) (MIT) | Устаревшие профили NanoZip на смешанных данных | Внутрипроцессные движки NanoZip (`f`/`F`/`d`/`D`/`o`/`O`/`c`: `lzpf`/`lzhd`/`optimum`/`CM`, `mem=`, `b=`, сериализован `CLS_THREAD_SAFE = 0`) |
@@ -500,6 +501,7 @@ make -C cls/templates/rust arm64
 | `cls-reflate` | [madler/zlib](https://github.com/madler/zlib) и [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) (Eric Biggers) | zlib 1.4, libdeflate 1.24 | zlib / MIT |
 | `cls-base64` | [aklomp/base64](https://github.com/aklomp/base64) (Alfred Klomp) | — | BSD-2-Clause |
 | `cls-uharc` | [seb3773/uharc](https://github.com/seb3773/uharc) (переработка на чистом C99 по мотивам Uwe Herklotz и `roytam1`) | 0.6b | MIT |
+| `cls-nintendo` | Оригинальный чистый C11 побайтово точный прекомпрессор Yaz0/Yay0/MIO0/LZ10/LZ11 (без зависимостей) | 1.0.0 | MIT |
 | `cls-wavpack` | [dbry/WavPack](https://github.com/dbry/WavPack) (David Bryant) | `libwavpack` | BSD-3-Clause |
 | `cls-kanzi` | [flanglet/kanzi-cpp](https://github.com/flanglet/kanzi-cpp) (Frédéric Langlet) | v2.6.0 | Apache-2.0 |
 | `cls-nanozip` | [YadeWira/nanozip-re](https://github.com/YadeWira/nanozip-re) (Yade Bravo / YadeWira) | — | MIT |

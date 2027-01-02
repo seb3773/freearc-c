@@ -8267,6 +8267,40 @@ PY
   pass_case "Bundled cls-paqi.so (baiango/paqi MIT-0, PPM/BMP-padded/PNG-raw, Win64 cross-decode, invalid opt check)"
 fi
 
+if [ -f "$ROOT_DIR/cls/build/linux/cls-nintendo.so" ] && [ -f "$ROOT_DIR/cls/build/win64/cls-nintendo.dll" ]; then
+  echo ""
+  echo "=== Bundled cls-nintendo (Yaz0/Yay0/MIO0 bit-exact precompressor) ==="
+  mkdir -p "$TMP/nt_in" "$TMP/nt_out" "$TMP/nt_out_win" "$TMP/nt_lin_bin" "$TMP/nt_win_bin"
+  cp "$ARC_LIN" "$UNARC_LIN" "$ROOT_DIR/cls/build/linux/cls-nintendo.so" "$ROOT_DIR/cls/build/linux/cls-zstd.so" "$TMP/nt_lin_bin/"
+  python3 "$ROOT_DIR/_work/nintendo_ws/tests/make_samples.py" "$TMP/nt_in" >/dev/null 2>&1 || python3 - "$TMP/nt_in" <<'PY'
+import os, struct, sys
+d = sys.argv[1]
+raw = (b"SARC\x00\x14\xfe\xffNintendo Yaz0 test!\x00" * 100)[:2048]
+out = bytearray(b"Yaz0" + struct.pack(">I", len(raw)) + b"NINT2027")
+pos = 0
+while pos < len(raw):
+    chunk = raw[pos:pos+8]
+    out.append(0xFF)
+    out.extend(chunk)
+    pos += len(chunk)
+open(os.path.join(d, "sample.szs"), "wb").write(out)
+open(os.path.join(d, "fake_huge.bin"), "wb").write(b"Yaz0\x7f\xff\xff\xff" + b"\x00" * 32)
+PY
+  "$TMP/nt_lin_bin/arc" a -cfg- -y -mnintendo+zstd:l=19 "$TMP/nt.arc" -dp"$TMP/nt_in" -r . >/dev/null
+  "$TMP/nt_lin_bin/unarc" x -cfg- -y -dp"$TMP/nt_out" "$TMP/nt.arc" >/dev/null
+  diff -ru "$TMP/nt_in" "$TMP/nt_out"
+  if command -v wine >/dev/null 2>&1 && [ -f "$UNARC_WIN" ]; then
+    cp "$UNARC_WIN" "$ROOT_DIR/cls/build/win64/cls-nintendo.dll" "$ROOT_DIR/cls/build/win64/cls-zstd.dll" "$TMP/nt_win_bin/"
+    WINEDEBUG=-all wine "$TMP/nt_win_bin/unarc.exe" x -cfg- -y -dp"$TMP/nt_out_win" "$TMP/nt.arc" >/dev/null 2>&1
+    diff -ru "$TMP/nt_in" "$TMP/nt_out_win"
+  fi
+  if "$TMP/nt_lin_bin/arc" a -cfg- -y -mnintendo:fmt=snes_lz5 "$TMP/nt_bad.arc" -dp"$TMP/nt_in" -r . >/dev/null 2>&1; then
+    echo "FAIL: cls-nintendo accepted unsupported fmt=snes_lz5" >&2
+    exit 1
+  fi
+  pass_case "Bundled cls-nintendo.so (Yaz0/Yay0/MIO0+zstd:19, fake huge, Win64 cross-decode, invalid opt check)"
+fi
+
 if [ "${SKIP_CLS_ABI:-0}" != "1" ] && [ -f "$ROOT_DIR/tests/test_cls_abi.py" ]; then
   CLS_ROOT="$ROOT_DIR" python3 "$ROOT_DIR/tests/test_cls_abi.py"
   pass_case "CLS ABI/hardening suite (tests/test_cls_abi.py across all built plugins)"
